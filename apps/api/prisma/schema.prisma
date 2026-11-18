@@ -1446,3 +1446,72 @@ model SchoolEvent {
 
   @@map("school_event")
 }
+
+
+// ==============================================================================
+// GROUP 10: Governance, Decisions & Account Restrictions (MOD-12)
+// Governance Gate TC-058: Account restrictions require prior recorded governance decision
+// ==============================================================================
+
+model GovernanceMeeting {
+  id                  String   @id @default(uuid()) @db.Uuid
+  meetingCode         String   @unique @map("meeting_code") @db.VarChar(40)
+  scheduledAt         DateTime @map("scheduled_at") @db.Timestamptz
+  quorumNote          String?  @map("quorum_note") @db.Text
+  reviewPackScopeJson Json?    @map("review_pack_scope_json") // SC-07 Board scope
+  status              String   @default("Scheduled") @db.VarChar(30)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  decisions GovernanceDecision[]
+
+  @@map("governance_meeting")
+}
+
+model GovernanceDecision {
+  id                  String   @id @default(uuid()) @db.Uuid
+  governanceMeetingId String?  @map("governance_meeting_id") @db.Uuid
+  decisionNumber      String   @unique @map("decision_number") @db.VarChar(40)
+  decisionType        String   @map("decision_type") @db.VarChar(60) // AccountRestriction, Expulsion, PolicyApproval
+  targetEntityType    String   @map("target_entity_type") @db.VarChar(50)
+  targetEntityId      String   @map("target_entity_id") @db.Uuid
+  summary             String   @db.Text
+  decidedByUserId     String   @map("decided_by_user_id") @db.Uuid
+  decidedAt           DateTime @default(now()) @map("decided_at") @db.Timestamptz
+
+  meeting             GovernanceMeeting?   @relation(fields: [governanceMeetingId], references: [id], onDelete: SetNull)
+  accountRestrictions AccountRestriction[]
+
+  @@map("governance_decision")
+}
+
+model AccountRestriction {
+  id                   String    @id @default(uuid()) @db.Uuid
+  userId               String    @map("user_id") @db.Uuid
+  governanceDecisionId String    @map("governance_decision_id") @db.Uuid
+  reason               String    @db.Text
+  status               String    @default("Active") @db.VarChar(30) // Active, Appealed, Restored
+  appliedByUserId      String    @map("applied_by_user_id") @db.Uuid
+  appliedAt            DateTime  @default(now()) @map("applied_at") @db.Timestamptz
+  restoredAt           DateTime? @map("restored_at") @db.Timestamptz
+
+  governanceDecision GovernanceDecision  @relation(fields: [governanceDecisionId], references: [id], onDelete: Restrict)
+  restrictionReviews RestrictionReview[]
+
+  @@index([userId, status])
+  @@map("account_restriction")
+}
+
+model RestrictionReview {
+  id                   String    @id @default(uuid()) @db.Uuid
+  accountRestrictionId String    @map("account_restriction_id") @db.Uuid
+  appealText           String    @map("appeal_text") @db.Text
+  reviewerUserId       String?   @map("reviewer_user_id") @db.Uuid
+  outcome              String    @default("Pending") @db.VarChar(30) // Pending, Upheld, Restored
+  decisionNotes        String?   @map("decision_notes") @db.Text
+  reviewedAt           DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  accountRestriction AccountRestriction @relation(fields: [accountRestrictionId], references: [id], onDelete: Cascade)
+
+  @@map("restriction_review")
+}
