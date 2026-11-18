@@ -1,0 +1,168 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  UseGuards,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
+import {
+  ActorCode,
+  AdmissionDecisionSchema,
+  IssueOfferSchema,
+  SubmitAdmissionApplicationSchema,
+  VerifyDocumentSchema,
+} from '@mafed/shared';
+import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
+import {
+  CurrentSession,
+  PublicRoute,
+  RequireActor,
+} from '../auth/decorators/auth.decorators.js';
+import type { SmisSession } from '../auth/session.service.js';
+import { AdmissionCampaignService } from './admission-campaign.service.js';
+import { AdmissionApplicationService } from './admission-application.service.js';
+import { DocumentVerificationService } from './document-verification.service.js';
+import { AdmissionDecisionService } from './admission-decision.service.js';
+import { SeatReservationService } from './seat-reservation.service.js';
+import { OfferAcceptanceService } from './offer-acceptance.service.js';
+
+@Controller('admissions')
+@UseGuards(SmisAuthzGuard)
+export class AdmissionsController {
+  constructor(
+    private readonly campaignService: AdmissionCampaignService,
+    private readonly applicationService: AdmissionApplicationService,
+    private readonly docVerificationService: DocumentVerificationService,
+    private readonly decisionService: AdmissionDecisionService,
+    private readonly reservationService: SeatReservationService,
+    private readonly offerAcceptanceService: OfferAcceptanceService,
+  ) {}
+
+  /**
+   * Create admission campaign (UC-05, BR-001)
+   */
+  @Post('campaigns')
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_04)
+  async createCampaign(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.campaignService.createCampaign(body, session.userId);
+  }
+
+  /**
+   * Get active campaign for public applicant submission
+   */
+  @Get('campaigns/active')
+  @PublicRoute()
+  async getActiveCampaign() {
+    return await this.campaignService.getActiveCampaign();
+  }
+
+  /**
+   * Submit admission application (UC-05, PR-03, TC-005)
+   */
+  @Post('applications')
+  @PublicRoute()
+  async submitApplication(@Body() body: any) {
+    const validated = SubmitAdmissionApplicationSchema.parse(body);
+    return await this.applicationService.submitApplication(validated);
+  }
+
+  /**
+   * Verify uploaded applicant document (UC-06, BR-031, UAT-01)
+   */
+  @Post('documents/:id/verify')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async verifyDocument(
+    @Param('id') documentId: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.docVerificationService.verifyDocument(
+      documentId,
+      session.userId,
+      body.notes,
+      body.flagDismissalReason,
+    );
+  }
+
+  /**
+   * Reject uploaded applicant document with mandatory rejection reason (UAT-01)
+   */
+  @Post('documents/:id/reject')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async rejectDocument(
+    @Param('id') documentId: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.docVerificationService.rejectDocument(
+      documentId,
+      session.userId,
+      body.rejectionReason,
+    );
+  }
+
+  /**
+   * Record committee admission decision (UC-08, BR-010, UAT-01)
+   */
+  @Post('decisions')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async recordDecision(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    const validated = AdmissionDecisionSchema.parse(body);
+    return await this.decisionService.recordDecision(
+      validated.applicationId,
+      validated.outcome,
+      session.userId,
+      validated.reason,
+    );
+  }
+
+  /**
+   * Issue admission offer & atomic seat reservation (UC-09, IC-10, TC-010)
+   */
+  @Post('offers')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async issueOffer(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    const validated = IssueOfferSchema.parse(body);
+    return await this.reservationService.issueOffer(
+      validated.applicationId,
+      session.userId,
+      new Date(validated.expiresAt),
+    );
+  }
+
+  /**
+   * Accept admission offer (UC-10, UC-11, BR-009)
+   */
+  @Post('offers/:id/accept')
+  @HttpCode(HttpStatus.OK)
+  async acceptOffer(
+    @Param('id') offerId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.offerAcceptanceService.acceptOffer(offerId, session.userId);
+  }
+
+  /**
+   * Decline admission offer & release reserved seat (UC-10, IC-10)
+   */
+  @Post('offers/:id/decline')
+  @HttpCode(HttpStatus.OK)
+  async declineOffer(
+    @Param('id') offerId: string,
+    @Body() body: any,
+  ) {
+    return await this.offerAcceptanceService.declineOffer(offerId, body?.reason);
+  }
+}
