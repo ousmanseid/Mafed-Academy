@@ -1671,3 +1671,51 @@ model LostFoundItem {
 
   @@map("lost_found_item")
 }
+
+
+// ==============================================================================
+// GROUP 13: Keleme Grounded AI Assistant (MOD-14, FR-022, TBD-18)
+// RAG Sandboxing SC-25..SC-28: Approved sources only; zero write privileges on domain tables
+// ==============================================================================
+
+model AiKnowledgeDocument {
+  id               String   @id @default(uuid()) @db.Uuid
+  title            String   @db.VarChar(200)
+  sourceOffice     String   @map("source_office") @db.VarChar(80) // Registrar, Finance, Academics, Director
+  audienceScope    String   @map("audience_scope") @db.VarChar(40) // Public, Student, Parent, Staff, All
+  versionNo        Int      @default(1) @map("version_no")
+  approvalStatus   String   @default("Draft") @map("approval_status") @db.VarChar(30) // Draft, Approved, Retired (SC-26)
+  approvedByUserId String?  @map("approved_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  knowledgeChunks KnowledgeChunk[]
+
+  @@map("ai_knowledge_document")
+}
+
+model KnowledgeChunk {
+  id            String @id @default(uuid()) @db.Uuid
+  documentId    String @map("document_id") @db.Uuid
+  chunkIndex    Int    @map("chunk_index")
+  contentText   String @map("content_text") @db.Text // SC-27: Treated as passive text data
+  embeddingJson Json?  @map("embedding_json")
+  audienceScope String @map("audience_scope") @db.VarChar(40)
+
+  document AiKnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, chunkIndex])
+  @@map("knowledge_chunk")
+}
+
+model AiInteractionLog {
+  id                  String   @id @default(uuid()) @db.Uuid
+  callerUserId        String?  @map("caller_user_id") @db.Uuid
+  queryClassification String   @map("query_classification") @db.VarChar(40) // Public, RoleSpecific, Personal
+  outcome             String   @db.VarChar(40) // Answered, RefusedUnauthorised, EscalatedUnconfirmed, OutputBlocked
+  citedDocIdsJson     Json?    @map("cited_doc_ids_json")
+  redactedSummary     String?  @map("redacted_summary") @db.Text // SC-28: PII minimised
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([callerUserId, createdAt])
+  @@map("ai_interaction_log")
+}
