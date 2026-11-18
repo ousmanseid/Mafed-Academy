@@ -32,6 +32,8 @@ model Person {
 
   userAccount UserAccount?
   employee    Employee?
+  student     Student?
+  guardian    Guardian?
 
   @@map("person")
 }
@@ -283,4 +285,112 @@ model LeaveRequest {
 
   @@index([employeeId, status])
   @@map("leave_request")
+}
+
+
+// ==============================================================================
+// GROUP 3: Students, Enrollments & Guardian Links (MOD-03, MOD-05)
+// Core Domain Principle P-3: permanent Student ID != yearly enrollment (IC-01, IC-02)
+// Core Domain Principle P-4: parent account != verified relationship (IC-03, IC-04)
+// ==============================================================================
+
+model Student {
+  id                     String   @id @default(uuid()) @db.Uuid
+  personId               String   @unique @map("person_id") @db.Uuid
+  studentCode            String   @unique @map("student_code") @db.VarChar(40) // IC-01: permanent Student ID, never reused
+  firstEnrolledAt        DateTime @default(now()) @map("first_enrolled_at") @db.Timestamptz
+  enrolledByUserId       String   @map("enrolled_by_user_id") @db.Uuid
+  currentLifecycleStatus String   @default("Active") @map("current_lifecycle_status") @db.VarChar(30)
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  person             Person              @relation(fields: [personId], references: [id], onDelete: Restrict)
+  enrollments        StudentEnrollment[]
+  parentStudentLinks ParentStudentLink[]
+  documents          Document[]
+  disciplinaryCases  DisciplinaryCase[]
+
+  @@map("student")
+}
+
+model StudentEnrollment {
+  id             String    @id @default(uuid()) @db.Uuid
+  studentId      String    @map("student_id") @db.Uuid
+  academicYearId String    @map("academic_year_id") @db.Uuid
+  gradeId        String    @map("grade_id") @db.Uuid
+  streamId       String?   @map("stream_id") @db.Uuid
+  sectionId      String?   @map("section_id") @db.Uuid
+  pathway        String    @default("New") @db.VarChar(30) // New, Transfer, Returning
+  status         String    @default("Pending") @db.VarChar(30) // Pending, Active, Repeating, Completed, TransferredOut, Withdrawn
+  enrolledAt     DateTime  @default(now()) @map("enrolled_at") @db.Timestamptz
+  graduatedAt    DateTime? @map("graduated_at") @db.Timestamptz
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([studentId, academicYearId], name: "ic_02_unique_student_year") // IC-02: 1 enrollment per student per academic year
+  @@index([academicYearId, gradeId, sectionId])
+  @@map("student_enrollment")
+}
+
+model Guardian {
+  id               String   @id @default(uuid()) @db.Uuid
+  personId         String   @unique @map("person_id") @db.Uuid
+  occupation       String?  @db.VarChar(100)
+  preferredChannel String   @default("SMS") @map("preferred_channel") @db.VarChar(20)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  person             Person              @relation(fields: [personId], references: [id], onDelete: Restrict)
+  parentStudentLinks ParentStudentLink[]
+
+  @@map("guardian")
+}
+
+model ParentStudentLink {
+  id                 String    @id @default(uuid()) @db.Uuid
+  guardianId         String    @map("guardian_id") @db.Uuid
+  studentId          String    @map("student_id") @db.Uuid
+  relationshipType   String    @map("relationship_type") @db.VarChar(40) // Father, Mother, LegalGuardian, Sponsor
+  verificationStatus String    @default("Pending") @map("verification_status") @db.VarChar(30) // Pending, Verified, Rejected, Revoked
+  academicAccess     Boolean   @default(false) @map("academic_access") // IC-04 requires Verified
+  financialAccess    Boolean   @default(false) @map("financial_access") // IC-04 requires Verified
+  notificationAccess Boolean   @default(false) @map("notification_access") // IC-04 requires Verified
+  verifiedByUserId   String?   @map("verified_by_user_id") @db.Uuid
+  verifiedAt         DateTime? @map("verified_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
+  student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([guardianId, studentId], name: "ic_03_unique_guardian_student") // IC-03
+  @@index([studentId, verificationStatus])
+  @@map("parent_student_link")
+}
+
+model Document {
+  id               String    @id @default(uuid()) @db.Uuid
+  studentId        String    @map("student_id") @db.Uuid
+  documentType     String    @map("document_type") @db.VarChar(60)
+  documentFileId   String    @map("document_file_id") @db.Uuid
+  verifiedByUserId String?   @map("verified_by_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@map("document")
+}
+
+model DisciplinaryCase {
+  id               String   @id @default(uuid()) @db.Uuid
+  studentId        String   @map("student_id") @db.Uuid
+  academicYearId   String   @map("academic_year_id") @db.Uuid
+  summary          String   @db.Text
+  severity         String   @db.VarChar(30) // Minor, Moderate, Major, Severe
+  status           String   @default("Open") @db.VarChar(30)
+  recordedByUserId String   @map("recorded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, academicYearId])
+  @@map("disciplinary_case")
 }
