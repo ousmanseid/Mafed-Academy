@@ -1,0 +1,145 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Param,
+  Query,
+  UseGuards,
+  ParseUUIDPipe,
+} from '@nestjs/common';
+import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
+import {
+  CurrentSession,
+  PublicRoute,
+  RequireActor,
+} from '../auth/decorators/auth.decorators.js';
+import type { SmisSession } from '../auth/session.service.js';
+import { ActorCode } from '@mafed/shared';
+import { DigitalStudentCardService } from './digital-student-card.service.js';
+import {
+  StudentServicesService,
+  CreateLostFoundDto,
+  RequestOfficialDocumentDto,
+} from './student-services.service.js';
+
+/**
+ * Enterprise Digital Student Services Controller (MOD-14, FR-023, UC-46)
+ * Source Authority: ARCHITECTURE.md, FR-023, TC-064, TC-065, TBD-19
+ */
+@Controller('student-services')
+@UseGuards(SmisAuthzGuard)
+export class StudentServicesController {
+  constructor(
+    private readonly idCardService: DigitalStudentCardService,
+    private readonly servicesService: StudentServicesService,
+  ) {}
+
+  // ==========================================
+  // DIGITAL ID CARDS (FR-023, TC-064, TC-065)
+  // ==========================================
+
+  @Post('id-cards/issue')
+  @RequireActor(
+    ActorCode.ACT_04,
+    ActorCode.ACT_01,
+    ActorCode.ACT_02,
+    ActorCode.ACT_03,
+  )
+  async issueDigitalCard(
+    @Body('studentEnrollmentId', ParseUUIDPipe) studentEnrollmentId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.idCardService.issueDigitalCard(
+      studentEnrollmentId,
+      session.userId,
+    );
+  }
+
+  @Get('id-cards/verify/:cardSerial')
+  @PublicRoute()
+  async verifyDigitalCard(
+    @Param('cardSerial') cardSerial: string,
+    @Query('tokenHashPrefix') tokenHashPrefix?: string,
+  ) {
+    return await this.idCardService.verifyDigitalCard(cardSerial, tokenHashPrefix);
+  }
+
+  @Post('id-cards/:cardSerial/revoke')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_01)
+  async revokeDigitalCard(
+    @Param('cardSerial') cardSerial: string,
+    @Body('reason') reason: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.idCardService.revokeCard(cardSerial, reason, session.userId);
+  }
+
+  // ==========================================
+  // DOCUMENT REQUESTS (MOD-14)
+  // ==========================================
+
+  @Post('documents/request')
+  @RequireActor(
+    ActorCode.ACT_11,
+    ActorCode.ACT_12,
+    ActorCode.ACT_04,
+    ActorCode.ACT_01,
+  )
+  async requestDocument(
+    @Body() dto: RequestOfficialDocumentDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.servicesService.requestDocument(dto, session.userId);
+  }
+
+  @Get('documents')
+  async listDocuments(
+    @Query('studentId') studentId?: string,
+    @CurrentSession() session?: SmisSession,
+  ) {
+    return await this.servicesService.listDocumentRequests(studentId, session?.userId);
+  }
+
+  // ==========================================
+  // LOST & FOUND REGISTRY (MOD-14)
+  // ==========================================
+
+  @Post('lost-found')
+  async logLostFoundItem(
+    @Body() dto: CreateLostFoundDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.servicesService.logLostFoundItem(dto, session.userId);
+  }
+
+  @Get('lost-found')
+  @PublicRoute()
+  async listLostFoundItems(@Query('status') status?: string) {
+    return await this.servicesService.listLostFoundItems(status);
+  }
+
+  @Post('lost-found/:id/claim')
+  async claimLostFoundItem(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.servicesService.claimLostFoundItem(id, session.userId);
+  }
+
+  // ==========================================
+  // TRANSPORT & LIBRARY (MOD-14)
+  // ==========================================
+
+  @Get('transport/routes')
+  @PublicRoute()
+  async listTransportRoutes() {
+    return await this.servicesService.listTransportRoutes();
+  }
+
+  @Get('library/resources')
+  @PublicRoute()
+  async searchLibraryResources(@Query('q') query?: string) {
+    return await this.servicesService.searchLibraryResources(query);
+  }
+}
