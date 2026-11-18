@@ -1,0 +1,104 @@
+import {
+  Injectable,
+  type CanActivate,
+  type ExecutionContext,
+} from '@nestjs/common';
+import { PrismaService } from '../../database/prisma.service.js';
+import { ActorCode, Errors } from '@mafed/shared';
+import type { SmisSession } from '../../auth/session.service.js';
+
+export interface ChildContext {
+  studentId: string;
+  guardianId: string;
+  academicAccess: boolean;
+  financialAccess: boolean;
+  notificationAccess: boolean;
+}
+
+/**
+ * Enterprise Child Context Switcher & Data Ownership Guard
+ * Source Authority: SC-07, SC-08, TC-019, TC-085
+ *
+ * Rules:
+ * - Scoped Data Ownership (SC-07): A parent can ONLY access data for their own verified children
+ * - Uniform 404 (SC-08, TC-085): If parent attempts to access an unlinked or unverified student,
+ *   respond with generic 404 NOT FOUND (never 403) to prevent ID enumeration.
+ * - Extracts student ID from header 'x-child-student-id', route param ':studentId', or query param.
+ */
+@Injectable()
+export class ChildContextGuard implements CanActivate {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest();
+    const session: SmisSession = request.userSession;
+
+    // Staff actors (SuperAdmin, Director, Registrar, Teacher) bypass parent-child switcher
+    const staffActors = [
+      ActorCode.ACT_01,
+      ActorCode.ACT_02,
+      ActorCode.ACT_03,
+      ActorCode.ACT_04,
+      ActorCode.ACT_05,
+      ActorCode.ACT_06,
+      ActorCode.ACT_07,
+    ];
+
+    if (session && staffActors.includes(session.actorCode)) {
+      return true;
+    }
+
+    if (!session || session.actorCode !== ActorCode.ACT_10) {
+      // Non-parents attempting to use child context
+      throw Errors.notFound('Requested resource not found.');
+    }
+
+    // Extract target studentId from header, route param, or query
+    const studentId =
+      request.headers['x-child-student-id'] ||
+      request.params?.studentId ||
+      request.query?.studentId;
+
+    if (!studentId || typeof studentId !== 'string') {
+      throw Errors.validation(
+        'Child context required: provide x-child-student-id header or studentId parameter.',
+      );
+    }
+
+    // Find guardian profile associated with the logged-in session person
+    const guardian = await this.prisma.guardian.findUnique({
+      where: { personId: session.personId },
+    });
+
+    if (!guardian) {
+      // Uniform 404 (SC-08, TC-085)
+      throw Errors.notFound('Requested resource not found.');
+    }
+
+    // Check link between guardian and target student
+    const link = await this.prisma.parentStudentLink.findUnique({
+      where: {
+        guardianId_studentId: {
+          guardianId: guardian.id,
+          studentId,
+        },
+      },
+    });
+
+    // Enforce SC-08 & TC-085: link must exist and be 'Verified'
+    if (!link || link.verificationStatus !== 'Verified') {
+      throw Errors.notFound('Requested resource not found.');
+    }
+
+    // Attach validated child context to request
+    request.childContext = {
+      studentId: link.studentId,
+      guardianId: link.guardianId,
+      academicAccess: link.academicAccess,
+      financialAccess: link.financialAccess,
+      notificationAccess: link.notificationAccess,
+    };
+
+    return true;
+  }
+}
