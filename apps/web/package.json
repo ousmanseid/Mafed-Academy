@@ -1,0 +1,16 @@
+{
+  "name": "@mafed/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MAFED Academy SMIS — Next.js App Router Frontend with Stitch UI",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mafed/shared": "workspace:*"
+  }
+}
