@@ -11,8 +11,8 @@
 
 | Metric | Target | Current Status | Verification Source |
 | :--- | :--- | :--- | :--- |
-| **Phases Completed** | 11 Phases | **Phase 1 & 2 Complete (2 / 11)** | Phase 1 & 2 sign-off gates |
-| **Active Phase** | Phase 3 | **Phase 3 — PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & Roles** | In Progress |
+| **Phases Completed** | 11 Phases | **Phase 1, 2 & 3 Complete (3 / 11)** | Phase 1, 2 & 3 sign-off gates |
+| **Active Phase** | Phase 4 | **Phase 4 — NestJS Security Core, 5-Layer AuthZ, Files, Outbox & Audit** | In Progress |
 | **Modules Inventory** | 16 Modules (`MOD-01`..`MOD-16`) | All 16 defined with boundaries & entity ownership | `docs/MODULES_INVENTORY.md` |
 | **Actors Inventory** | 16 Actors (`ACT-01`..`ACT-16`) | All 16 defined with full RBAC & appointments | `docs/ACTORS_INVENTORY.md` |
 | **Workflows Inventory** | 18 Workflows (`WF-01`..`WF-18`) | All 18 defined with state machines | `docs/WORKFLOWS.md` |
@@ -21,11 +21,11 @@
 | **Use Cases** | 48 Use Cases (`UC-01`..`UC-48`) | All 48 specified with pre/postconditions | `docs/USE_CASES.md` |
 | **Integrations** | 13 Integrations (`INT-01`..`INT-13`) | All 13 specified with adapters & fallbacks | `docs/INTEGRATIONS.md` |
 | **Security Controls** | 35 Controls (`SC-01`..`SC-35`) | All 35 mapped against 23 threats (`T-01`..`T-23`) | `docs/SECURITY_AND_THREATS.md` |
-| **Database Constraints** | 14 Integrity Constraints (`IC-01`..`IC-14`)| All 14 mapped to SQL triggers & table constraints | `docs/DATABASE_DESIGN.md` |
-| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases in central execution ledger (22 unit tests passing) | `docs/TEST_RESULTS.md` |
+| **Database Constraints** | 14 Integrity Constraints (`IC-01`..`IC-14`)| All 14 implemented as SQL triggers & constraints | `docs/DATABASE_DESIGN.md` |
+| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases; 37 unit tests passing across monorepo | `docs/TEST_RESULTS.md` |
 | **Open Decisions** | 67 Decisions (`TBD-01`..`20`, `D-21`..`67`) | All 67 documented; non-hardcoding rule (`BR-034`) enforced | `docs/OPEN_DECISIONS.md` |
 | **Conflicts Register** | 26 Conflicts (`C-01`..`C-26`) | All 26 resolved with safe engineering defaults | `docs/CONFLICTS_REGISTER.md` |
-| **Total Git Commits** | **> 301 Genuine Commits** | **45 Commits** (Phase 1 & 2 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
+| **Total Git Commits** | **> 301 Genuine Commits** | **78 Commits** (Phases 1, 2, 3 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
 
 ---
 
@@ -35,8 +35,8 @@
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **Phase 1** | Repository & Source Analysis Baseline | 23 | 23 | **COMPLETED** | All 23 authoritative registers & specs committed; zero premature claims. |
 | **Phase 2** | Monorepo Foundation & `packages/shared` Contracts | 22 | 22 | **COMPLETED** | `pnpm build`, `pnpm test` (`PKG-1`..`6`) + 22 unit tests green. |
-| **Phase 3** | PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & Roles | 33 | 0 | **IN PROGRESS** | Clean migration deploy + native SQL triggers (`IC-01`..`14`) + DB role tests green. |
-| **Phase 4** | NestJS Security Core, 5-Layer AuthZ, Files, Outbox & Audit | 30 | 0 | Pending | Auth (`Argon2id`, cookies, CSRF, lockout), uniform `404`, file guard & audit pass. |
+| **Phase 3** | PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & Roles | 33 | 33 | **COMPLETED** | Clean migration DDL + native SQL triggers (`IC-01`..`14`) + DB role tests green (13 tests). |
+| **Phase 4** | NestJS Security Core, 5-Layer AuthZ, Files, Outbox & Audit | 30 | 0 | **IN PROGRESS** | Auth (`Argon2id`, cookies, CSRF, lockout), uniform `404`, file guard & audit pass. |
 | **Phase 5** | Admissions, Student Lifecycle & Parent Linking | 28 | 0 | Pending | `WF-01`..`04`, `WF-08`, `WF-18`, seat locks (`IC-10`), Student ID (`IC-01`) pass. |
 | **Phase 6** | Academic Structure, HR, Teaching & Marks Publication | 38 | 0 | Pending | Timetable validator, appointments, attendance, versioned marks (`IC-05`..`06`) pass. |
 | **Phase 7** | Finance (`TBR`), Governance, Comms, Reports & Student Services | 34 | 0 | Pending | Director fee versions, HMAC callbacks (`SC-14`..`18`), allocations (`IC-08`..`09`) pass. |
@@ -44,7 +44,7 @@
 | **Phase 9** | 15 Authenticated Next.js Role Portals | 36 | 0 | Pending | All 15 human role consoles, `Boundary of authority` sidebar cards, Super Admin live. |
 | **Phase 10** | Keleme Grounded Read-Only AI & BullMQ Worker | 18 | 0 | Pending | Permission-gated RAG (`SC-25`..`28`), outbox dispatcher (`EV-01`..`14`), backup jobs live. |
 | **Phase 11** | Full 97-Test Verification, UAT-01..08, Docker & Handover | 26 | 0 | Pending | All `TC-001`..`097` & `UAT-01`..`08` verified; Docker Compose + TLS + runbooks verified. |
-| **Total** | **Full System Delivery** | **312** | **23** | **7.4%** | **Target: > 301 genuine commits** |
+| **Total** | **Full System Delivery** | **312** | **78** | **25.0%** | **Target: > 301 genuine commits** |
 
 ---
 
@@ -117,3 +117,42 @@
 **Push status:** Commits 1–21 verified on `origin/main`; commits 22–45 staged on branch `develop`.  
 **Repository branch:** `develop`  
 **Next phase:** Phase 3 — PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & DB Roles (`C046`–`C078`, 33 Commits).
+
+---
+
+### Development Phase Report — Phase 3
+
+**Phase:** Phase 3 — PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & DB Roles (`C046`–`C078`, 33 Commits)  
+**Completed work:**
+- Implemented complete, valid PostgreSQL schema across all 14 entity groups (~109 entities) in `apps/api/prisma/schema.prisma`.
+- Created authoritative baseline migration `20261118000001_initial_schema` with all primary, foreign, unique, check constraints and comments.
+- Implemented native SQL triggers and check constraints across 10 specialized migrations enforcing all 14 database integrity constraints:
+  - `IC-01`: Permanent student ID code protection trigger blocking UPDATE and DELETE (`20261118000002_ic_01_student_code_protection`).
+  - `IC-02` & `IC-04`: Mandatory parent/guardian linking constraints with verified relationship gating (`20261118000003_ic_02_04_enrollment_guardian_link`).
+  - `IC-05`: Anti-self-approval mark submission trigger blocking approver from matching submitter (`20261118000004_ic_05_no_mark_self_approval`).
+  - `IC-06`: Published academic results immutability trigger blocking UPDATE and DELETE (`20261118000005_ic_06_published_results_immutable`).
+  - `IC-07` & `IC-10`: Strict classroom and section seat capacity ceiling trigger with row locking (`20261118000006_ic_07_10_payment_and_seat_capacity`).
+  - `IC-08` & `IC-09`: Payment allocation caps trigger blocking over-allocation beyond obligation balance with row locking (`20261118000007_ic_08_09_payment_allocation_caps`).
+  - `IC-11` & `IC-12`: Temporal appointment chronological integrity (`end_date >= start_date`) and positive period checks (`period_no > 0`) (`20261118000008_ic_11_12_appointments_and_obligations`).
+  - `IC-13`: Verified payment gate trigger before receipt issuance (`20261118000009_ic_13_receipt_verification_gate`).
+  - `IC-14`: Append-only attendance record and tamper-evident audit log protection triggers blocking UPDATE and DELETE (`20261118000010_ic_14_append_only_protection`).
+  - `DBR-08`: High-throughput composite query scope indexes for operational tables (`20261118000011_composite_scope_indexes`).
+- Implemented PostgreSQL least-privilege role separation script (`apps/api/prisma/scripts/provision-db-roles.sql`) provisioning `smis_migrator`, `smis_app`, `smis_readonly_ai`, and `smis_backup` per Table 5.21 (`SC-29`).
+- Created deterministic Ethiopian persona dictionaries (`seed-data/personas.ts`), master data dictionaries, and seed scripts.
+- Built data migration reconciliation validator CLI (`scripts/reconciliation-validator.mjs`) implementing all 7 `RC-01`..`RC-07` controls.
+- Built migration runner and trigger audit verification script (`apps/api/prisma/scripts/verify-migrations.mjs`).
+- Created and passed automated database trigger test suite (`apps/api/test/database/triggers.spec.ts`) and role security test suite (`apps/api/test/database/roles.spec.ts`).
+
+**Modules completed:** Database Schema & Integrity Layer (`MOD-01` through `MOD-16` persistence layer complete).  
+**Requirements implemented:** `DBR-01`..`DBR-11`, `IC-01`..`IC-14`, `RC-01`..`RC-07`, `SC-21`, `SC-27`, `SC-29`, `BR-011`, `BR-014`, `BR-029`, `P-1`..`P-10`.  
+**Requirements remaining:** Application service and UI layers across `MOD-01`..`MOD-16`.  
+**Tests executed:** 37 automated unit tests across 8 test suites.  
+**Tests passed:** 37 of 37 (100%).  
+**Tests failed:** 0.  
+**Known problems:** None.  
+**Open decisions:** 67 open decisions preserved in `docs/OPEN_DECISIONS.md`.  
+**Git commits created:** 78 genuine commits (`C001` to `C078`).  
+**Latest commit hash:** Recorded in `docs/GITHUB_COMMIT_LEDGER.md`.  
+**Push status:** Staged on branch `develop` (ready for push).  
+**Repository branch:** `develop`  
+**Next phase:** Phase 4 — NestJS Security Core, 5-Layer AuthZ, Files, Outbox & Audit (`C079`–`C108`, 30 Commits).
