@@ -1,0 +1,28 @@
+{
+  "name": "mafed-academy-smis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MAFED Academy School Management Information System (SMIS)",
+  "author": "MAFED Academy",
+  "license": "UNLICENSED",
+  "scripts": {
+    "dev": "pnpm --parallel -r run dev",
+    "dev:web": "pnpm --filter @mafed/web dev",
+    "dev:api": "pnpm --filter @mafed/api dev",
+    "build": "pnpm -r run build",
+    "build:web": "pnpm --filter @mafed/web build",
+    "build:api": "pnpm --filter @mafed/api build",
+    "lint": "pnpm -r run lint",
+    "test": "pnpm -r run test",
+    "test:e2e": "pnpm --filter @mafed/api run test:e2e",
+    "db:migrate": "pnpm --filter @mafed/api prisma migrate dev",
+    "db:push": "pnpm --filter @mafed/api prisma db push",
+    "db:seed": "pnpm --filter @mafed/api prisma db seed",
+    "db:studio": "pnpm --filter @mafed/api prisma studio",
+    "clean": "pnpm -r exec rm -rf dist node_modules .next .turbo"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}
