@@ -24,6 +24,7 @@ import {
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
 import { BoundaryOfAuthorityCard } from './boundary-of-authority-card';
+import { ConsoleHeader } from './console-header';
 
 export interface AuthenticatedUser {
   id: string;
@@ -205,63 +206,13 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
 
       {/* Main Content Workspace */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Top Navbar */}
-        <header className="h-16 bg-white border-b border-stitch-border px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              className="p-2 rounded-lg text-stitch-primary hover:bg-slate-100 md:hidden"
-              aria-label="Open Navigation Menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-
-            {/* Quick Command Palette Button (⌘K) */}
-            <button
-              type="button"
-              onClick={onOpenCommandPalette}
-              className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg border border-stitch-border bg-slate-50 text-stitch-slate-muted hover:bg-slate-100 text-xs transition-colors"
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>Search modules, students, or commands...</span>
-              <kbd className="px-1.5 py-0.5 rounded bg-white border border-stitch-border text-[10px] font-mono font-bold text-slate-600 shadow-xs">
-                ⌘K
-              </kbd>
-            </button>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {/* Dual Ethiopic / Gregorian Status Badge */}
-            <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-stitch-surface border border-stitch-border text-[11px] text-stitch-slate-dark">
-              <span className="font-semibold">2017 E.C.</span>
-              <span className="text-stitch-gold font-bold">•</span>
-              <span className="text-stitch-slate-muted">2026/2027 Regular Semester</span>
-            </div>
-
-            {/* Notifications Trigger */}
-            <button
-              type="button"
-              onClick={onOpenNotifications}
-              className="p-2 rounded-lg text-stitch-slate-body hover:bg-slate-100 relative transition-colors"
-              title="Notifications"
-            >
-              <Bell className="w-5 h-5" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-stitch-gold ring-2 ring-white" />
-            </button>
-
-            {/* Active User Pill */}
-            <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-              <div className="w-8 h-8 rounded-full bg-stitch-primary text-white flex items-center justify-center font-bold text-xs shrink-0">
-                {user.avatarInitials || user.name.slice(0, 2).toUpperCase()}
-              </div>
-              <div className="hidden md:block text-left text-xs">
-                <span className="font-bold text-stitch-slate-dark block leading-tight">{user.name}</span>
-                <span className="text-[10px] text-stitch-gold-700 font-semibold block">{user.roleTitle}</span>
-              </div>
-            </div>
-          </div>
-        </header>
+        {/* Top Navbar Header */}
+        <ConsoleHeader
+          user={user}
+          onOpenSidebar={() => setSidebarOpen(true)}
+          onOpenCommandPalette={onOpenCommandPalette}
+          onOpenNotifications={onOpenNotifications}
+        />
 
         {/* Workspace Body */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">{children}</main>
