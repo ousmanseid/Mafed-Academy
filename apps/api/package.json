@@ -1,6 +1,7 @@
 {
   "name": "@mafed/api",
   "version": "0.1.0",
+  "type": "module",
   "private": true,
   "description": "MAFED Academy SMIS — NestJS Core Domain Monolith",
   "scripts": {
