@@ -775,3 +775,149 @@ model TimetableSlot {
   @@unique([timetableId, sectionId, dayOfWeek, periodNo])
   @@map("timetable_slot")
 }
+
+
+// ==============================================================================
+// GROUP 6: Teaching Operations, Attendance & Assignments (MOD-07, MOD-08)
+// Scope Rule BR-017: Teachers access assigned sections and subjects only
+// Append-Only Rule IC-14: Attendance records can never be deleted
+// ==============================================================================
+
+model TeacherAssignment {
+  id             String   @id @default(uuid()) @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  sectionId      String   @map("section_id") @db.Uuid
+  subjectId      String   @map("subject_id") @db.Uuid
+  employeeId     String   @map("employee_id") @db.Uuid
+  assignmentRole String   @default("Primary") @map("assignment_role") @db.VarChar(30) // Primary, CoTeacher (D-45)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  employee          Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  teachingMaterials TeachingMaterial[]
+  assignments       Assignment[]
+
+  @@index([employeeId, isActive])
+  @@map("teacher_assignment")
+}
+
+model TeachingMaterial {
+  id                  String   @id @default(uuid()) @db.Uuid
+  teacherAssignmentId String   @map("teacher_assignment_id") @db.Uuid
+  title               String   @db.VarChar(200)
+  description         String?  @db.Text
+  documentFileId      String   @map("document_file_id") @db.Uuid
+  publishedAt         DateTime @default(now()) @map("published_at") @db.Timestamptz
+
+  teacherAssignment TeacherAssignment @relation(fields: [teacherAssignmentId], references: [id], onDelete: Cascade)
+
+  @@map("teaching_material")
+}
+
+model AttendanceRecord {
+  id                  String   @id @default(uuid()) @db.Uuid
+  studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
+  sectionId           String   @map("section_id") @db.Uuid
+  subjectId           String?  @map("subject_id") @db.Uuid
+  attendanceDate      DateTime @map("attendance_date") @db.Date
+  periodNo            Int?     @map("period_no")
+  status              String   @default("Present") @db.VarChar(30) // Present, AbsentUnexcused, AbsentExcused, Late, PartialDay, PendingReview
+  recordedByUserId    String   @map("recorded_by_user_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  studentEnrollment     StudentEnrollment      @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  absenceExplanations   AbsenceExplanation[]
+  attendanceCorrections AttendanceCorrection[]
+
+  @@index([sectionId, attendanceDate])
+  @@index([studentEnrollmentId, attendanceDate])
+  @@map("attendance_record")
+}
+
+model AbsenceExplanation {
+  id                 String   @id @default(uuid()) @db.Uuid
+  attendanceRecordId String   @map("attendance_record_id") @db.Uuid
+  submittedByUserId  String   @map("submitted_by_user_id") @db.Uuid
+  explanationText    String   @map("explanation_text") @db.Text
+  evidenceFileId     String?  @map("evidence_file_id") @db.Uuid
+  status             String   @default("Submitted") @db.VarChar(30) // Submitted, Approved, Rejected
+  reviewedByUserId   String?  @map("reviewed_by_user_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  attendanceRecord AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
+
+  @@map("absence_explanation")
+}
+
+model AttendanceCorrection {
+  id                 String   @id @default(uuid()) @db.Uuid
+  attendanceRecordId String   @map("attendance_record_id") @db.Uuid
+  previousStatus     String   @map("previous_status") @db.VarChar(30)
+  correctedStatus    String   @map("corrected_status") @db.VarChar(30)
+  reason             String   @db.Text // Mandatory audit reason (TC-030)
+  approvedByUserId   String   @map("approved_by_user_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  attendanceRecord AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
+
+  @@map("attendance_correction")
+}
+
+model Assignment {
+  id                  String   @id @default(uuid()) @db.Uuid
+  teacherAssignmentId String   @map("teacher_assignment_id") @db.Uuid
+  termId              String   @map("term_id") @db.Uuid
+  title               String   @db.VarChar(200)
+  instructions        String   @db.Text
+  maxScore            Decimal  @map("max_score") @db.Decimal(6, 2)
+  dueAt               DateTime @map("due_at") @db.Timestamptz
+  allowLate           Boolean  @default(false) @map("allow_late")
+  status              String   @default("Published") @db.VarChar(30)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  teacherAssignment     TeacherAssignment      @relation(fields: [teacherAssignmentId], references: [id], onDelete: Cascade)
+  assignmentSubmissions AssignmentSubmission[]
+
+  @@map("assignment")
+}
+
+model AssignmentSubmission {
+  id                  String   @id @default(uuid()) @db.Uuid
+  assignmentId        String   @map("assignment_id") @db.Uuid
+  studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
+  versionNo           Int      @map("version_no")
+  submittedAt         DateTime @default(now()) @map("submitted_at") @db.Timestamptz
+  isLate              Boolean  @default(false) @map("is_late")
+  notes               String?  @db.Text
+
+  assignment        Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  studentEnrollment StudentEnrollment  @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  submissionFiles   SubmissionFile[]
+  feedbacks         Feedback[]
+
+  @@unique([assignmentId, studentEnrollmentId, versionNo]) // TC-032 versioned submissions
+  @@map("assignment_submission")
+}
+
+model SubmissionFile {
+  id                     String @id @default(uuid()) @db.Uuid
+  assignmentSubmissionId String @map("assignment_submission_id") @db.Uuid
+  documentFileId         String @map("document_file_id") @db.Uuid
+
+  assignmentSubmission AssignmentSubmission @relation(fields: [assignmentSubmissionId], references: [id], onDelete: Cascade)
+
+  @@map("submission_file")
+}
+
+model Feedback {
+  id                     String   @id @default(uuid()) @db.Uuid
+  assignmentSubmissionId String   @map("assignment_submission_id") @db.Uuid
+  teacherUserId          String   @map("teacher_user_id") @db.Uuid
+  score                  Decimal? @db.Decimal(6, 2)
+  comment                String?  @db.Text
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  assignmentSubmission AssignmentSubmission @relation(fields: [assignmentSubmissionId], references: [id], onDelete: Cascade)
+
+  @@map("feedback")
+}
