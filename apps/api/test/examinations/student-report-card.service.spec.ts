@@ -1,0 +1,131 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { StudentReportCardService } from '../../src/examinations/student-report-card.service.js';
+import { GradeScaleService } from '../../src/examinations/grade-scale.service.js';
+import type { AttendanceAbsenceThresholdService } from '../../src/attendance/attendance-absence-threshold.service.js';
+import { PrismaService } from '../../src/database/prisma.service.js';
+import { SmisDomainError } from '@mafed/shared';
+import { Prisma } from '@prisma/client';
+
+describe('StudentReportCardService (MOD-08, UC-33, TC-036, FR-014)', () => {
+  let service: StudentReportCardService;
+  let mockPrisma: any;
+  let mockThresholdService: any;
+  let gradeScale: GradeScaleService;
+
+  const enrId = 'enr-100';
+  const examId = 'exam-200';
+  const secId = 'sec-300';
+
+  beforeEach(() => {
+    gradeScale = new GradeScaleService();
+
+    mockThresholdService = {
+      evaluateStudentAbsences: vi.fn().mockResolvedValue({
+        totalSessions: 20,
+        presentCount: 19,
+        absentUnexcusedCount: 1,
+        absentExcusedCount: 0,
+        lateCount: 0,
+      }),
+    };
+
+    mockPrisma = {
+      studentEnrollment: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: enrId,
+          sectionId: secId,
+          student: {
+            id: 'stu-1',
+            studentCode: 'MAFED/2026/0010',
+            person: {
+              firstName: 'Yohannes',
+              fatherName: 'Haile',
+              grandfatherName: 'Kassa',
+              gender: 'Male',
+            },
+          },
+          section: {
+            id: secId,
+            name: 'Section 9A',
+            grade: { name: 'Grade 9' },
+            academicYear: { name: '2026/2027 Academic Year' },
+          },
+        }),
+        findMany: vi.fn().mockResolvedValue([
+          { id: enrId },
+          { id: 'enr-peer-2' },
+        ]),
+      },
+      examination: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: examId,
+          name: 'Semester 1 Final Examination',
+        }),
+      },
+      publishedResult: {
+        findMany: vi.fn().mockImplementation((args) => {
+          if (args.where.studentEnrollmentId === enrId) {
+            return Promise.resolve([
+              {
+                id: 'res-1',
+                subjectId: 'sub-1',
+                finalScore: new Prisma.Decimal(88),
+                subject: { name: 'Mathematics', code: 'MATH-09' },
+              },
+              {
+                id: 'res-2',
+                subjectId: 'sub-2',
+                finalScore: new Prisma.Decimal(82),
+                subject: { name: 'English', code: 'ENG-09' },
+              },
+            ]);
+          } else {
+            // Peer results for ranking
+            return Promise.resolve([
+              { finalScore: new Prisma.Decimal(75) },
+              { finalScore: new Prisma.Decimal(80) },
+            ]);
+          }
+        }),
+      },
+    };
+
+    service = new StudentReportCardService(
+      mockPrisma as unknown as PrismaService,
+      gradeScale,
+      mockThresholdService as unknown as AttendanceAbsenceThresholdService,
+    );
+  });
+
+  it('should generate complete official report card with GPA, rank, and attendance summary (TC-036)', async () => {
+    const card = await service.generateReportCard(enrId, examId);
+
+    expect(card.student.fullName).toBe('Yohannes Haile Kassa');
+    expect(card.student.studentCode).toBe('MAFED/2026/0010');
+    expect(card.academic.sectionName).toBe('Section 9A');
+    expect(card.subjects).toHaveLength(2);
+    expect(card.subjects[0].letterGrade).toBe('A');
+    expect(card.subjects[1].letterGrade).toBe('B+');
+    expect(card.summary.totalSubjects).toBe(2);
+    expect(card.summary.passedSubjects).toBe(2);
+    expect(card.summary.termGpa).toBe(3.75); // (4.0 + 3.5) / 2
+    expect(card.summary.averageScore).toBe(85); // (88 + 82) / 2
+    expect(card.summary.sectionRank).toBe(1); // Higher than peer (avg 77.5)
+    expect(card.summary.totalStudentsInSection).toBe(2);
+    expect(card.summary.isPromotedEligible).toBe(true);
+    expect(card.attendance.totalSessions).toBe(20);
+    expect(card.attendance.presentCount).toBe(19);
+  });
+
+  it('should throw notFound if no published results exist for the student (P-8, TC-036)', async () => {
+    mockPrisma.publishedResult.findMany.mockResolvedValue([]);
+
+    await expect(service.generateReportCard(enrId, examId)).rejects.toThrow(SmisDomainError);
+  });
+
+  it('should throw notFound if enrollment does not exist', async () => {
+    mockPrisma.studentEnrollment.findUnique.mockResolvedValue(null);
+
+    await expect(service.generateReportCard('unknown', examId)).rejects.toThrow(SmisDomainError);
+  });
+});
