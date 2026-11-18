@@ -1,0 +1,249 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { ActorCode } from '@mafed/shared';
+import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
+import {
+  CurrentSession,
+  RequireActor,
+} from '../auth/decorators/auth.decorators.js';
+import type { SmisSession } from '../auth/session.service.js';
+import {
+  AssessmentWeightingService,
+  CreateAssessmentComponentDto,
+} from './assessment-weighting.service.js';
+import { GradeScaleService } from './grade-scale.service.js';
+import {
+  MarkEntryService,
+  SaveDraftMarksDto,
+  SubmitMarksForReviewDto,
+} from './mark-entry.service.js';
+import {
+  MarkVerificationService,
+  ReviewSubjectMarksDto,
+  ReviewGradeMarksDto,
+} from './mark-verification.service.js';
+import {
+  MarksLockService,
+  PublishExaminationResultsDto,
+} from './marks-lock.service.js';
+import {
+  MarksAuditAdjustmentService,
+  CreateCorrectionRequestDto,
+  ReviewCorrectionRequestDto,
+} from './marks-audit-adjustment.service.js';
+import { StudentReportCardService } from './student-report-card.service.js';
+
+@Controller('examinations')
+@UseGuards(SmisAuthzGuard)
+export class ExaminationsController {
+  constructor(
+    private readonly assessmentWeighting: AssessmentWeightingService,
+    private readonly gradeScale: GradeScaleService,
+    private readonly markEntry: MarkEntryService,
+    private readonly markVerification: MarkVerificationService,
+    private readonly marksLock: MarksLockService,
+    private readonly marksAdjustment: MarksAuditAdjustmentService,
+    private readonly reportCardService: StudentReportCardService,
+  ) {}
+
+  /**
+   * Retrieve active institutional grade scale boundaries
+   */
+  @Get('grade-scale')
+  getGradeScale() {
+    return this.gradeScale.getGradeBands();
+  }
+
+  /**
+   * Create an assessment component (MOD-08, BR-004)
+   */
+  @Post('components')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_09)
+  async createComponent(
+    @Body() dto: CreateAssessmentComponentDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.assessmentWeighting.createComponent(dto, session.userId);
+  }
+
+  /**
+   * Validate subject 100% component weighting
+   */
+  @Get('components/validate')
+  async validateWeighting(
+    @Query('examinationId') examinationId: string,
+    @Query('subjectId') subjectId: string,
+  ) {
+    return await this.assessmentWeighting.validateSubjectWeighting(examinationId, subjectId);
+  }
+
+  /**
+   * Delete an assessment component
+   */
+  @Delete('components/:id')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
+  async deleteComponent(
+    @Param('id') id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.assessmentWeighting.deleteComponent(id, session.userId);
+  }
+
+  /**
+   * Save draft marks for a component (TC-032, TC-034)
+   */
+  @Post('marks/draft')
+  @RequireActor(ActorCode.ACT_08)
+  async saveDraftMarks(
+    @Body() dto: SaveDraftMarksDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.markEntry.saveDraftMarks(dto, session.userId);
+  }
+
+  /**
+   * Submit marks for Department Head review (WF-07, EV-05)
+   */
+  @Post('marks/submit')
+  @RequireActor(ActorCode.ACT_08)
+  async submitMarks(
+    @Body() dto: SubmitMarksForReviewDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.markEntry.submitMarksForReview(dto, session.userId);
+  }
+
+  /**
+   * Tier 1: Department Head review of subject marks (BR-018, IC-05, TC-037)
+   */
+  @Post('marks/review/department')
+  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_03)
+  async reviewDepartmentMarks(
+    @Body() dto: ReviewSubjectMarksDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.markVerification.reviewDepartmentSubjectMarks(dto, session.userId);
+  }
+
+  /**
+   * Tier 2: Head of Grade review of grade marks (BR-018, IC-05, TC-033)
+   */
+  @Post('marks/review/grade')
+  @RequireActor(ActorCode.ACT_10, ActorCode.ACT_03)
+  async reviewGradeMarks(
+    @Body() dto: ReviewGradeMarksDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.markVerification.reviewHeadOfGradeMarks(dto, session.userId);
+  }
+
+  /**
+   * Retrieve mark submission details and approval trail
+   */
+  @Get('marks/submissions/:id')
+  async getSubmissionDetails(@Param('id') id: string) {
+    return await this.markVerification.getSubmissionApprovals(id);
+  }
+
+  /**
+   * Officially publish approved results (BR-019, IC-06, EV-06)
+   */
+  @Post('results/publish')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
+  async publishResults(
+    @Body() dto: PublishExaminationResultsDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.marksLock.publishExaminationResults(dto, session.userId);
+  }
+
+  /**
+   * Get student published results
+   */
+  @Get('results/student/:enrollmentId')
+  @RequireActor(
+    ActorCode.ACT_11,
+    ActorCode.ACT_12,
+    ActorCode.ACT_08,
+    ActorCode.ACT_04,
+    ActorCode.ACT_03,
+  )
+  async getStudentPublishedResults(
+    @Param('enrollmentId') enrollmentId: string,
+    @Query('examinationId') examinationId?: string,
+  ) {
+    return await this.marksLock.getStudentPublishedResults(enrollmentId, examinationId);
+  }
+
+  /**
+   * Submit post-publication correction request (WF-16, BR-020)
+   */
+  @Post('corrections/request')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_04, ActorCode.ACT_03)
+  async requestCorrection(
+    @Body() dto: CreateCorrectionRequestDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.marksAdjustment.requestCorrection(dto, session.userId);
+  }
+
+  /**
+   * Review post-publication correction petition (WF-16)
+   */
+  @Put('corrections/:id/review')
+  @RequireActor(ActorCode.ACT_03)
+  async reviewCorrection(
+    @Param('id') id: string,
+    @Body() body: { decision: 'Approved' | 'Rejected'; reviewReason?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.marksAdjustment.reviewCorrectionRequest(
+      {
+        requestId: id,
+        decision: body.decision,
+        reviewReason: body.reviewReason,
+      },
+      session.userId,
+    );
+  }
+
+  /**
+   * Publish revised results version N+1 following approved correction (PR-05, IC-06, EV-06)
+   */
+  @Post('corrections/:id/publish')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
+  async publishRevision(
+    @Param('id') id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.marksAdjustment.publishCorrectionRevision(id, session.userId);
+  }
+
+  /**
+   * Generate official academic report card (UC-33, TC-036)
+   */
+  @Get('report-card/:enrollmentId/:examinationId')
+  @RequireActor(
+    ActorCode.ACT_11,
+    ActorCode.ACT_12,
+    ActorCode.ACT_08,
+    ActorCode.ACT_04,
+    ActorCode.ACT_03,
+    ActorCode.ACT_01,
+  )
+  async getReportCard(
+    @Param('enrollmentId') enrollmentId: string,
+    @Param('examinationId') examinationId: string,
+  ) {
+    return await this.reportCardService.generateReportCard(enrollmentId, examinationId);
+  }
+}
