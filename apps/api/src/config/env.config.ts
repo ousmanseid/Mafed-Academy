@@ -1,0 +1,87 @@
+import { z } from 'zod';
+
+/**
+ * MAFED Academy SMIS — Validated Environment Configuration
+ * Source Authority: ARCHITECTURE.md Section 4, SC-30, CON-D
+ */
+
+export const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  TZ: z.string().default('Africa/Addis_Ababa'),
+  PORT: z.coerce.number().int().positive().default(4000),
+  API_BASE_URL: z.string().url().default('http://localhost:4000/api/v1'),
+  WEB_BASE_URL: z.string().url().default('http://localhost:3000'),
+
+  // PostgreSQL 16 Isolated Roles (Table 5.21, SC-29)
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required for smis_app connection'),
+  MIGRATION_DATABASE_URL: z.string().optional(),
+  AI_READONLY_DATABASE_URL: z.string().optional(),
+
+  // Redis (D-41)
+  REDIS_HOST: z.string().default('localhost'),
+  REDIS_PORT: z.coerce.number().int().positive().default(6379),
+  REDIS_PASSWORD: z.string().optional().default(''),
+  REDIS_DB: z.coerce.number().int().min(0).default(0),
+
+  // Session & Authentication (SC-11, SC-12)
+  SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters for 256-bit entropy'),
+  COOKIE_SIGNING_SECRET: z.string().min(16).default('cookie_signing_secret_dev_32_characters_min'),
+  TOKEN_ENCRYPTION_KEY: z.string().min(32).default('aes256_encryption_key_dev_32_chars_min!'),
+
+  // CORS & CSRF (SC-10)
+  CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:3000,http://127.0.0.1:3000'),
+  CSRF_SECRET: z.string().min(16).default('csrf_secret_dev_32_chars_min_protection'),
+
+  // Storage (SC-22..SC-24, D-40)
+  STORAGE_DRIVER: z.enum(['local_disk', 's3_compatible']).default('local_disk'),
+  LOCAL_STORAGE_ROOT: z.string().default('./storage/private_uploads'),
+  MAX_UPLOAD_SIZE_BYTES: z.coerce.number().int().positive().default(10485760), // 10MB
+  ALLOWED_UPLOAD_MIME_TYPES: z.string().default('application/pdf,image/jpeg,image/png'),
+
+  // ClamAV Scanner (INT-09, SC-23)
+  CLAMAV_HOST: z.string().default('localhost'),
+  CLAMAV_PORT: z.coerce.number().int().positive().default(3310),
+  CLAMAV_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(false),
+
+  // Notifications (INT-01..INT-03)
+  SMTP_HOST: z.string().default('smtp.mailtrap.io'),
+  SMTP_PORT: z.coerce.number().int().positive().default(2525),
+  SMTP_USER: z.string().optional().default(''),
+  SMTP_PASS: z.string().optional().default(''),
+  SMTP_FROM_EMAIL: z.string().email().default('notifications@mafed.edu.et'),
+  SMS_PROVIDER: z.enum(['mock', 'ethiotelecom', 'twilio']).default('mock'),
+  SMS_API_KEY: z.string().optional().default(''),
+  SMS_SENDER_ID: z.string().default('MAFED'),
+
+  // Payment Gateways (INT-04..INT-06, SC-14..SC-18)
+  TELEBIRR_WEBHOOK_SECRET: z.string().default('dev_telebirr_secret_at_least_32_chars_len'),
+  CBE_BIRR_WEBHOOK_SECRET: z.string().default('dev_cbe_secret_at_least_32_chars_len'),
+
+  // Keleme AI (MOD-14, INT-11)
+  KELEME_AI_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(true),
+  KELEME_AI_PROVIDER: z.enum(['mock', 'local_ollama', 'google_gemini']).default('mock'),
+  KELEME_AI_MODEL: z.string().default('gemini-1.5-flash'),
+  KELEME_AI_API_KEY: z.string().optional().default(''),
+  KELEME_LOCAL_ENDPOINT: z.string().url().default('http://localhost:11434'),
+
+  // Rate Limiting (SC-02, SC-33)
+  RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(100),
+  RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(5),
+  RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+  SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('superadmin@mafed.edu.et'),
+
+  // Backup (SC-32)
+  BACKUP_ENCRYPTION_KEY: z.string().min(16).default('backup_encryption_key_dev_32_chars!'),
+  BACKUP_STORAGE_PATH: z.string().default('./storage/backups'),
+});
+
+export type EnvConfig = z.infer<typeof envSchema>;
+
+export function validateEnv(rawEnv: Record<string, unknown> = process.env): EnvConfig {
+  const result = envSchema.safeParse(rawEnv);
+  if (!result.success) {
+    const issues = result.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(`Environment validation failed (SC-30, CON-D):\n${issues}`);
+  }
+  return result.data;
+}
