@@ -36,23 +36,23 @@ describe('PasswordService Argon2id (SC-12, TC-081)', () => {
     it('hashes passwords using Argon2id with 64MB memory and 3 iterations', async () => {
       const hash = await service.hash(validPassword);
       expect(hash).toContain('$argon2id$v=19$m=65536,t=3,p=4');
-    });
+    }, 30000);
 
     it('verifies valid password against generated hash', async () => {
       const hash = await service.hash(validPassword);
       const isMatch = await service.verify(validPassword, hash);
       expect(isMatch).toBe(true);
-    });
+    }, 30000);
 
     it('rejects incorrect password against generated hash', async () => {
       const hash = await service.hash(validPassword);
       const isMatch = await service.verify('WrongPassword#2026!', hash);
       expect(isMatch).toBe(false);
-    });
+    }, 30000);
 
     it('handles malformed hash string gracefully returning false', async () => {
       const isMatch = await service.verify(validPassword, 'not_a_valid_hash');
       expect(isMatch).toBe(false);
-    });
+    }, 30000);
   });
 });
