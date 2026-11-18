@@ -1291,3 +1291,158 @@ model ReconciliationRecord {
 
   @@map("reconciliation_record")
 }
+
+
+// ==============================================================================
+// GROUP 9: Communication, Announcements, Requests & Messaging (MOD-13, MOD-06)
+// Security Rule SC-19: Body text sanitized before storage and rendering
+// Isolation Rule TC-053: Notifications are strictly child/parent isolated
+// ==============================================================================
+
+model InstitutionalRequest {
+  id                String    @id @default(uuid()) @db.Uuid
+  ticketNumber      String    @unique @map("ticket_number") @db.VarChar(40)
+  submittedByUserId String    @map("submitted_by_user_id") @db.Uuid
+  studentId         String?   @map("student_id") @db.Uuid
+  category          String    @db.VarChar(60) // AcademicInquiry, FeeClarification, DocumentIssue, Complaint
+  priority          String    @default("MEDIUM") @db.VarChar(20) // LOW, MEDIUM, HIGH, URGENT
+  status            String    @default("Submitted") @db.VarChar(30) // Submitted, Assigned, InProgress, PendingUserResponse, Resolved, Closed, Rejected
+  ownerUserId       String?   @map("owner_user_id") @db.Uuid
+  dueAt             DateTime? @map("due_at") @db.Timestamptz
+  closureReason     String?   @map("closure_reason") @db.Text
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  comments    RequestComment[]
+  attachments RequestAttachment[]
+
+  @@map("request")
+}
+
+model RequestComment {
+  id             String   @id @default(uuid()) @db.Uuid
+  requestId      String   @map("request_id") @db.Uuid
+  authorUserId   String   @map("author_user_id") @db.Uuid
+  bodySanitized  String   @map("body_sanitized") @db.Text // SC-19 sanitized
+  isInternalNote Boolean  @default(false) @map("is_internal_note")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  request InstitutionalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@map("request_comment")
+}
+
+model RequestAttachment {
+  id             String @id @default(uuid()) @db.Uuid
+  requestId      String @map("request_id") @db.Uuid
+  documentFileId String @map("document_file_id") @db.Uuid
+
+  request InstitutionalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@map("request_attachment")
+}
+
+model Announcement {
+  id                 String    @id @default(uuid()) @db.Uuid
+  title              String    @db.VarChar(200)
+  bodySanitized      String    @map("body_sanitized") @db.Text
+  audienceScope      String    @map("audience_scope") @db.VarChar(40) // Public, AllAuthenticated, Role, Grade, Section
+  audienceFilterJson Json?     @map("audience_filter_json")
+  status             String    @default("Draft") @db.VarChar(30) // Draft, PendingApproval, Scheduled, Published, Expired, Withdrawn
+  publishedAt        DateTime? @map("published_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("announcement")
+}
+
+model Notification {
+  id               String    @id @default(uuid()) @db.Uuid
+  recipientUserId  String    @map("recipient_user_id") @db.Uuid
+  studentContextId String?   @map("student_context_id") @db.Uuid
+  category         String    @db.VarChar(40) // Academic, Attendance, Finance, Announcement, Security
+  title            String    @db.VarChar(160)
+  body             String    @db.Text
+  readAt           DateTime? @map("read_at") @db.Timestamptz
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  deliveries NotificationDelivery[]
+
+  @@index([recipientUserId, readAt])
+  @@map("notification")
+}
+
+model NotificationDelivery {
+  id                String   @id @default(uuid()) @db.Uuid
+  notificationId    String   @map("notification_id") @db.Uuid
+  channel           String   @db.VarChar(20) // InApp, Email, SMS, Push
+  providerMessageId String?  @map("provider_message_id") @db.VarChar(120)
+  status            String   @default("Pending") @db.VarChar(30) // Pending, Delivered, Failed
+  attemptedAt       DateTime @default(now()) @map("attempted_at") @db.Timestamptz
+
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@map("notification_delivery")
+}
+
+model Conversation {
+  id               String   @id @default(uuid()) @db.Uuid
+  subject          String   @db.VarChar(160)
+  studentContextId String?  @map("student_context_id") @db.Uuid
+  createdByUserId  String   @map("created_by_user_id") @db.Uuid
+  status           String   @default("Active") @db.VarChar(30)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  messages Message[]
+
+  @@map("conversation")
+}
+
+model Message {
+  id             String   @id @default(uuid()) @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  senderUserId   String   @map("sender_user_id") @db.Uuid
+  bodySanitized  String   @map("body_sanitized") @db.Text
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@map("message")
+}
+
+model MeetingRequest {
+  id              String   @id @default(uuid()) @db.Uuid
+  requesterUserId String   @map("requester_user_id") @db.Uuid
+  staffUserId     String   @map("staff_user_id") @db.Uuid
+  studentId       String?  @map("student_id") @db.Uuid
+  proposedSlot    DateTime @map("proposed_slot") @db.Timestamptz
+  status          String   @default("Pending") @db.VarChar(30) // Pending, Accepted, Declined, Completed
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("meeting_request")
+}
+
+model CalendarEvent {
+  id                String   @id @default(uuid()) @db.Uuid
+  academicYearId    String   @map("academic_year_id") @db.Uuid
+  title             String   @db.VarChar(160)
+  eventType         String   @map("event_type") @db.VarChar(50) // ExamPeriod, NationalHoliday, Break, StaffDev
+  startsAt          DateTime @map("starts_at") @db.Timestamptz
+  endsAt            DateTime @map("ends_at") @db.Timestamptz
+  isProtectedPeriod Boolean  @default(false) @map("is_protected_period") // D-66 blackout period
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("calendar_event")
+}
+
+model SchoolEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String   @db.VarChar(160)
+  description String?  @db.Text
+  visibility  String   @default("Internal") @db.VarChar(20) // Public, Internal
+  startsAt    DateTime @map("starts_at") @db.Timestamptz
+  endsAt      DateTime @map("ends_at") @db.Timestamptz
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("school_event")
+}
