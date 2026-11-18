@@ -31,6 +31,7 @@ model Person {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   userAccount UserAccount?
+  employee    Employee?
 
   @@map("person")
 }
@@ -201,4 +202,85 @@ model SystemConfig {
   updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("system_config")
+}
+
+
+// ==============================================================================
+// GROUP 2: Staff, Contracts, Appointments & Leave (MOD-11, MOD-07)
+// Core Domain Principle P-2: Role != appointment, single employee profile
+// ==============================================================================
+
+model Employee {
+  id               String   @id @default(uuid()) @db.Uuid
+  personId         String   @unique @map("person_id") @db.Uuid
+  employeeCode     String   @unique @map("employee_code") @db.VarChar(40)
+  departmentId     String?  @map("department_id") @db.Uuid
+  jobTitle         String   @map("job_title") @db.VarChar(100)
+  employmentStatus String   @default("Active") @map("employment_status") @db.VarChar(30) // Active, OnLeave, Suspended, Exited
+  hireDate         DateTime @map("hire_date") @db.Date
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  person              Person               @relation(fields: [personId], references: [id], onDelete: Restrict)
+  appointments        Appointment[]
+  employmentContracts EmploymentContract[]
+  leaveRequests       LeaveRequest[]
+
+  @@map("employee")
+}
+
+model Appointment {
+  id               String    @id @default(uuid()) @db.Uuid
+  employeeId       String    @map("employee_id") @db.Uuid
+  appointmentType  String    @map("appointment_type") @db.VarChar(40) // DepartmentHead, HeadOfGrade
+  departmentId     String?   @map("department_id") @db.Uuid
+  gradeId          String?   @map("grade_id") @db.Uuid
+  sectionId        String?   @map("section_id") @db.Uuid
+  status           String    @default("Draft") @db.VarChar(30) // Draft, Active, Ended, Revoked
+  startDate        DateTime  @map("start_date") @db.Date
+  endDate          DateTime  @map("end_date") @db.Date // IC-11: end_date >= start_date
+  approvedByUserId String?   @map("approved_by_user_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, status])
+  @@map("appointment")
+}
+
+model EmploymentContract {
+  id             String    @id @default(uuid()) @db.Uuid
+  employeeId     String    @map("employee_id") @db.Uuid
+  versionNo      Int       @map("version_no")
+  contractType   String    @map("contract_type") @db.VarChar(40) // Permanent, FixedTerm, Probation
+  startDate      DateTime  @map("start_date") @db.Date
+  endDate        DateTime? @map("end_date") @db.Date
+  salaryEtb      Decimal   @map("salary_etb") @db.Decimal(12, 2)
+  documentFileId String?   @map("document_file_id") @db.Uuid
+  status         String    @default("Active") @db.VarChar(30)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@unique([employeeId, versionNo])
+  @@map("employment_contract")
+}
+
+model LeaveRequest {
+  id               String    @id @default(uuid()) @db.Uuid
+  employeeId       String    @map("employee_id") @db.Uuid
+  leaveType        String    @map("leave_type") @db.VarChar(40) // Annual, Sick, Maternity, Emergency
+  startDate        DateTime  @map("start_date") @db.Date
+  endDate          DateTime  @map("end_date") @db.Date
+  reason           String    @db.Text
+  status           String    @default("Submitted") @db.VarChar(30) // Submitted, Approved, Rejected, Cancelled
+  reviewedByUserId String?   @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt       DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, status])
+  @@map("leave_request")
 }
