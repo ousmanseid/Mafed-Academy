@@ -9,6 +9,10 @@ import { StorageModule } from './storage/storage.module.js';
 import { AdmissionsModule } from './admissions/admissions.module.js';
 import { StudentsModule } from './students/students.module.js';
 import { ParentsModule } from './parents/parents.module.js';
+import { AcademicStructureModule } from './academics/academic-structure.module.js';
+import { StaffModule } from './staff/staff.module.js';
+import { AttendanceModule } from './attendance/attendance.module.js';
+import { ExaminationsModule } from './examinations/examinations.module.js';
 import { SmisExceptionFilter } from './common/filters/smis-exception.filter.js';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
 
@@ -23,6 +27,10 @@ import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
     AdmissionsModule,
     StudentsModule,
     ParentsModule,
+    AcademicStructureModule,
+    StaffModule,
+    AttendanceModule,
+    ExaminationsModule,
   ],
   providers: [
     {
