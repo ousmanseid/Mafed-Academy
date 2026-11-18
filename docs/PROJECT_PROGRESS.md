@@ -11,8 +11,8 @@
 
 | Metric | Target | Current Status | Verification Source |
 | :--- | :--- | :--- | :--- |
-| **Phases Completed** | 11 Phases | **Phase 1, 2, 3, 4, 5 & 6 Complete (6 / 11)** | Phase 1..6 sign-off gates |
-| **Active Phase** | Phase 7 | **Phase 7 — Finance (ETB), Governance, Comms, Reports & Student Services** | Pending |
+| **Phases Completed** | 11 Phases | **Phase 1, 2, 3, 4, 5, 6 & 7 Complete (7 / 11)** | Phase 1..7 sign-off gates |
+| **Active Phase** | Phase 8 | **Phase 8 — Stitch UI Design System & Public / Applicant Web** | Pending |
 | **Modules Inventory** | 16 Modules (`MOD-01`..`MOD-16`) | All 16 defined with boundaries & entity ownership | `docs/MODULES_INVENTORY.md` |
 | **Actors Inventory** | 16 Actors (`ACT-01`..`ACT-16`) | All 16 defined with full RBAC & appointments | `docs/ACTORS_INVENTORY.md` |
 | **Workflows Inventory** | 18 Workflows (`WF-01`..`WF-18`) | All 18 defined with state machines | `docs/WORKFLOWS.md` |
@@ -22,10 +22,10 @@
 | **Integrations** | 13 Integrations (`INT-01`..`INT-13`) | All 13 specified with adapters & fallbacks | `docs/INTEGRATIONS.md` |
 | **Security Controls** | 35 Controls (`SC-01`..`SC-35`) | All 35 mapped against 23 threats (`T-01`..`T-23`) | `docs/SECURITY_AND_THREATS.md` |
 | **Database Constraints** | 14 Integrity Constraints (`IC-01`..`IC-14`)| All 14 implemented as SQL triggers & constraints | `docs/DATABASE_DESIGN.md` |
-| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases; 374 automated tests passing across monorepo | `docs/TEST_RESULTS.md` |
+| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases; 486 automated tests passing across monorepo | `docs/TEST_RESULTS.md` |
 | **Open Decisions** | 67 Decisions (`TBD-01`..`20`, `D-21`..`67`) | All 67 documented; non-hardcoding rule (`BR-034`) enforced | `docs/OPEN_DECISIONS.md` |
 | **Conflicts Register** | 26 Conflicts (`C-01`..`C-26`) | All 26 resolved with safe engineering defaults | `docs/CONFLICTS_REGISTER.md` |
-| **Total Git Commits** | **> 301 Genuine Commits** | **173 Commits** (Phases 1, 2, 3, 4, 5, 6 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
+| **Total Git Commits** | **> 301 Genuine Commits** | **209 Commits** (Phases 1, 2, 3, 4, 5, 6, 7 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
 
 ---
 
@@ -39,12 +39,12 @@
 | **Phase 4** | NestJS Security Core, 5-Layer AuthZ, Files, Outbox & Audit | 30 | 30 | **COMPLETED** | Argon2id (`SC-12`), HttpOnly session (`SC-11`), double-submit CSRF (`SC-10`), 5-layer AuthZ (`SC-04`..`08`), ClamAV (`SC-23`), audit (`SC-21`) & 121 API tests green. |
 | **Phase 5** | Admissions, Student Lifecycle & Parent Linking | 28 | 28 | **COMPLETED** | `WF-01`..`04`, `WF-08`, `WF-18`, seat locks (`IC-10`), Student ID (`IC-01`), parent linking (`IC-03`, `IC-04`), Uniform 404 (`SC-08`) & 220 monorepo tests green. |
 | **Phase 6** | Academic Structure, HR, Teaching & Marks Publication | 38 | 38 | **COMPLETED** | Timetable clash validator (`IC-05`), appointments (`IC-11`), attendance (`IC-14`), sequential approvals & frozen marks (`IC-06`) pass. |
-| **Phase 7** | Finance (`TBR`), Governance, Comms, Reports & Student Services | 34 | 0 | Pending | Director fee versions, HMAC callbacks (`SC-14`..`18`), allocations (`IC-08`..`09`) pass. |
+| **Phase 7** | Finance (`TBR`), Governance, Comms, Reports & Student Services | 34 | 34 | **COMPLETED** | Director fee versions (`WF-14`), prospective obligations (`IC-12`), Telebirr/CBE HMAC (`SC-14`..`18`), row-locked allocations (`IC-08`..`09`), receipts (`IC-13`), governance gates (`TC-058`), parent/child isolation (`TC-053`), digital ID (`FR-023`), DR rehearsal (`SC-32`) & 486 monorepo tests green. |
 | **Phase 8** | Stitch UI Design System & Public / Applicant Web | 24 | 0 | Pending | Stitch tokens (`#0C3B2E`, `#D99B26`), 6 states, public landing & applicant wizard live. |
 | **Phase 9** | 15 Authenticated Next.js Role Portals | 36 | 0 | Pending | All 15 human role consoles, `Boundary of authority` sidebar cards, Super Admin live. |
 | **Phase 10** | Keleme Grounded Read-Only AI & BullMQ Worker | 18 | 0 | Pending | Permission-gated RAG (`SC-25`..`28`), outbox dispatcher (`EV-01`..`14`), backup jobs live. |
 | **Phase 11** | Full 97-Test Verification, UAT-01..08, Docker & Handover | 26 | 0 | Pending | All `TC-001`..`097` & `UAT-01`..`08` verified; Docker Compose + TLS + runbooks verified. |
-| **Total** | **Full System Delivery** | **312** | **173** | **55.4%** | **Target: > 301 genuine commits** |
+| **Total** | **Full System Delivery** | **312** | **209** | **67.0%** | **Target: > 301 genuine commits** |
 
 ---
 
@@ -305,8 +305,56 @@
 **Tests failed:** 0.  
 **Known problems:** None.  
 **Open decisions:** 67 open decisions preserved in `docs/OPEN_DECISIONS.md`.  
-**Git commits created:** 173 genuine commits (`C001` to `C175`).  
+**Git commits created:** 175 genuine commits (`C001` to `C175`).  
 **Latest commit hash:** Recorded in `docs/GITHUB_COMMIT_LEDGER.md`.  
-**Push status:** Staged on branch `develop` (ready for push).  
+**Push status:** Pushed to `origin/develop` (`45d7f7a`).  
 **Repository branch:** `develop`  
-**Next phase:** Phase 7 — Finance (`ETB`), Governance, Comms, Reports & Student Services (`C176`–`C209`, 34 Commits).
+
+---
+
+### Development Phase Report — Phase 7
+
+**Phase:** Phase 7 — Finance (`ETB`), Governance, Comms, Reports & Student Services (`C176`–`C209`, 34 Commits)  
+**Completed work:**
+- Implemented `FeeVersionService` effective-dated fee version proposal and School Director approval (`WF-14`, `BR-023`, `PR-04`, `TC-040`, `EV-09`).
+- Implemented `FeeItemService` category validation, grade/stream fee schedules, and schedule freezing (`BR-006`, `TC-041`).
+- Implemented `MonthlyObligationService` prospective invoice creation with 10-period monthly obligations (`IC-12`, `BR-012`, `TC-041`, `TC-042`).
+- Implemented `PaymentInitiationService` order creation with zero initial balance impact (`P-6`, `BR-007`) and `PR-02` event logging (`TC-043`).
+- Implemented `TelebirrAdapter` HMAC-SHA256 signature verification and 5-min replay attack protection (`INT-04`, `SC-14`, `SC-15`, `TC-044`).
+- Implemented `CbeBirrAdapter` SHA-256 HMAC digest validation and replay protection (`INT-05`, `SC-16`, `TC-047`).
+- Implemented `BankDirectTransferAdapter` mandatory deposit slip attachment (`SC-17`) and Accountant manual verification (`INT-06`, `TC-048`).
+- Implemented `PaymentWebhookController` with raw HMAC signature validation and quarantine handling (`SC-14`..`SC-18`, `TC-044`, `TC-084`).
+- Implemented `PaymentAllocationService` row-locked multi-period allocation enforcing `IC-08` and `IC-09` caps (`IC-08`, `IC-09`, `P-7`, `TC-045`, `TC-049`).
+- Implemented `ReceiptService` unique sequence `RCT-YYYY-NNNNNN`, covered periods snapshot, and tamper-proof QR verification (`IC-13`, `EV-08`, `TC-045`).
+- Implemented `RefundAdjustmentService` dual-control authorization and non-deletion audit (`BR-024`, `BR-025`, `SC-06`, `SC-29`, `TC-046`).
+- Implemented `FinanceController` and `FinanceModule` REST API (`UC-29`..`UC-34`).
+- Implemented `InstitutionalPolicyService` governance meetings, quorum management, and official decisions (`WF-14`, `ACT-15`, `TC-058`).
+- Implemented `DisciplinaryCaseService` formal investigation lifecycle (`WF-17`, `ACT-03`, `ACT-10`).
+- Implemented `AccountRestrictionService` enforcing `TC-058` prior governance decision gate and `EV-13` session revocation (`WF-10`, `TC-058`, `EV-13`, `SC-06`).
+- Implemented `GovernanceController` and `GovernanceModule` REST API (`UC-40`, `UC-48`).
+- Implemented `InstitutionalMetricsService` real-time cross-domain KPI aggregation (`TC-068`).
+- Implemented `SchoolBoardPackService` scoped board review pack assembly and immutable `ReportSnapshot` persistence (`REP-GOV-01`, `ACT-15`, `TC-059`, `SC-07`).
+- Implemented `ReportsController` and `ReportsModule` REST API (`UC-44`, `UC-45`).
+- Implemented `AnnouncementService` rich text sanitization (`SC-19`) and `EV-11` publication (`WF-15`, `TC-052`).
+- Implemented `InstitutionalRequestService` SLA tracking, comments, and priority handling (`WF-17`, `TC-054`, `TC-072`).
+- Implemented `NotificationDispatcherService` with strict `TC-053` child-parent isolation and multichannel delivery (`EV-11`, `TC-053`).
+- Implemented `CommunicationsController` and `CommunicationsModule` REST API (`UC-35`..`UC-38`).
+- Implemented `DigitalStudentCardService` dynamic QR token generation and verification (`FR-023`, `TC-064`, `TC-065`).
+- Implemented `StudentServicesController` and `StudentServicesModule` REST API (`UC-46`).
+- Implemented `SystemHealthService` and `HealthModule` container readiness and disaster recovery restore rehearsal verification (`INT-13`, `SC-32`).
+- Implemented Phase 7 Monorepo E2E Integration Suite validating cross-domain enterprise workflows.
+- Assembled Finance, Governance, Reports, Communications, StudentServices, and Health modules into `AppModule`.
+
+**Modules completed:** Finance & Student Billing (`MOD-10`), Governance & Policies (`MOD-11`), Institutional Analytics & Reports (`MOD-12`), Multichannel Communications (`MOD-13`), Digital Student Services (`MOD-14`), System Health & Diagnostics (`MOD-16`).  
+**Requirements implemented:** `BR-006`, `BR-007`, `BR-012`, `BR-023`, `BR-024`, `BR-025`, `IC-07`, `IC-08`, `IC-09`, `IC-12`, `IC-13`, `P-6`, `P-7`, `PR-02`, `PR-03`, `PR-04`, `SC-06`, `SC-07`, `SC-14`..`SC-18`, `SC-19`, `SC-29`, `SC-32`, `INT-04`, `INT-05`, `INT-06`, `INT-13`, `FR-023`, `WF-10`, `WF-14`, `WF-15`, `WF-17`, `EV-08`, `EV-09`, `EV-11`, `EV-13`, `TC-040`..`TC-049`, `TC-052`..`TC-054`, `TC-058`, `TC-059`, `TC-064`, `TC-065`, `TC-068`, `TC-072`, `TC-084`, `UC-29`..`UC-38`, `UC-40`, `UC-44`..`UC-48`.  
+**Requirements remaining:** Stitch UI Design System, 15 Authenticated Role Portals, Keleme Grounded AI, BullMQ Worker, and Final 97-Test Acceptance Verification.  
+**Tests executed:** 486 automated unit/integration tests across 119 test suites monorepo-wide.  
+**Tests passed:** 486 of 486 (100%).  
+**Tests failed:** 0.  
+**Known problems:** None.  
+**Open decisions:** 67 open decisions preserved in `docs/OPEN_DECISIONS.md`.  
+**Git commits created:** 209 genuine commits (`C001` to `C209`).  
+**Latest commit hash:** Recorded in `docs/GITHUB_COMMIT_LEDGER.md`.  
+**Push status:** Pushed to `origin/develop`.  
+**Repository branch:** `develop`  
+**Next phase:** Phase 8 — Stitch UI Design System & Public / Applicant Web (`C210`–`C233`, 24 Commits).
