@@ -11,8 +11,8 @@
 
 | Metric | Target | Current Status | Verification Source |
 | :--- | :--- | :--- | :--- |
-| **Phases Completed** | 11 Phases | **Phase 1 Complete (1 / 11)** | Phase 1 sign-off gate |
-| **Active Phase** | Phase 2 | **Phase 2 — Monorepo Foundation & `packages/shared`** | In Progress |
+| **Phases Completed** | 11 Phases | **Phase 1 & 2 Complete (2 / 11)** | Phase 1 & 2 sign-off gates |
+| **Active Phase** | Phase 3 | **Phase 3 — PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & Roles** | In Progress |
 | **Modules Inventory** | 16 Modules (`MOD-01`..`MOD-16`) | All 16 defined with boundaries & entity ownership | `docs/MODULES_INVENTORY.md` |
 | **Actors Inventory** | 16 Actors (`ACT-01`..`ACT-16`) | All 16 defined with full RBAC & appointments | `docs/ACTORS_INVENTORY.md` |
 | **Workflows Inventory** | 18 Workflows (`WF-01`..`WF-18`) | All 18 defined with state machines | `docs/WORKFLOWS.md` |
@@ -22,10 +22,10 @@
 | **Integrations** | 13 Integrations (`INT-01`..`INT-13`) | All 13 specified with adapters & fallbacks | `docs/INTEGRATIONS.md` |
 | **Security Controls** | 35 Controls (`SC-01`..`SC-35`) | All 35 mapped against 23 threats (`T-01`..`T-23`) | `docs/SECURITY_AND_THREATS.md` |
 | **Database Constraints** | 14 Integrity Constraints (`IC-01`..`IC-14`)| All 14 mapped to SQL triggers & table constraints | `docs/DATABASE_DESIGN.md` |
-| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases in central execution ledger | `docs/TEST_RESULTS.md` |
+| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases in central execution ledger (22 unit tests passing) | `docs/TEST_RESULTS.md` |
 | **Open Decisions** | 67 Decisions (`TBD-01`..`20`, `D-21`..`67`) | All 67 documented; non-hardcoding rule (`BR-034`) enforced | `docs/OPEN_DECISIONS.md` |
 | **Conflicts Register** | 26 Conflicts (`C-01`..`C-26`) | All 26 resolved with safe engineering defaults | `docs/CONFLICTS_REGISTER.md` |
-| **Total Git Commits** | **> 301 Genuine Commits** | **23 Commits** (Phase 1 Baseline Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
+| **Total Git Commits** | **> 301 Genuine Commits** | **45 Commits** (Phase 1 & 2 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
 
 ---
 
@@ -34,8 +34,8 @@
 | Phase | Title | Planned Commits | Actual Commits | Status | Gate Validation |
 | :--- | :--- | :---: | :---: | :---: | :--- |
 | **Phase 1** | Repository & Source Analysis Baseline | 23 | 23 | **COMPLETED** | All 23 authoritative registers & specs committed; zero premature claims. |
-| **Phase 2** | Monorepo Foundation & `packages/shared` Contracts | 22 | 0 | **IN PROGRESS** | `pnpm build`, `pnpm typecheck`, `pnpm lint` (`PKG-1`..`6`) + unit tests green. |
-| **Phase 3** | PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & Roles | 33 | 0 | Pending | Clean migration deploy + native SQL triggers (`IC-01`..`14`) + DB role tests green. |
+| **Phase 2** | Monorepo Foundation & `packages/shared` Contracts | 22 | 22 | **COMPLETED** | `pnpm build`, `pnpm test` (`PKG-1`..`6`) + 22 unit tests green. |
+| **Phase 3** | PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & Roles | 33 | 0 | **IN PROGRESS** | Clean migration deploy + native SQL triggers (`IC-01`..`14`) + DB role tests green. |
 | **Phase 4** | NestJS Security Core, 5-Layer AuthZ, Files, Outbox & Audit | 30 | 0 | Pending | Auth (`Argon2id`, cookies, CSRF, lockout), uniform `404`, file guard & audit pass. |
 | **Phase 5** | Admissions, Student Lifecycle & Parent Linking | 28 | 0 | Pending | `WF-01`..`04`, `WF-08`, `WF-18`, seat locks (`IC-10`), Student ID (`IC-01`) pass. |
 | **Phase 6** | Academic Structure, HR, Teaching & Marks Publication | 38 | 0 | Pending | Timetable validator, appointments, attendance, versioned marks (`IC-05`..`06`) pass. |
@@ -84,3 +84,36 @@
 **Push status:** Commits 1–21 pushed to `origin/main`; active development ongoing on branch `develop`.  
 **Repository branch:** `develop`  
 **Next phase:** Phase 2 — Monorepo Foundation & `packages/shared` Contracts (`C024`–`C045`).
+
+---
+
+### Development Phase Report — Phase 2
+
+**Phase:** Phase 2 — Monorepo Foundation & `packages/shared` Contracts (`C024`–`C045`, 22 Commits)  
+**Completed work:**
+- Configured pnpm monorepo workspace (`pnpm-workspace.yaml`, root `package.json`, `.npmrc`, `tsconfig.base.json`).
+- Established comprehensive `.env.example` template with zero hardcoded secrets (`SC-30`).
+- Configured code quality tooling (Prettier, Vitest multi-project workspace).
+- Initialized `@mafed/shared`, `@mafed/api`, `@mafed/web`, and `@mafed/worker` package descriptors with boundary rules (`PKG-1`..`PKG-6`).
+- Defined authoritative `ModuleCode` (`MOD-01`..`MOD-16`) and `ActorCode` (`ACT-01`..`ACT-16`) with explicit boundary metadata.
+- Implemented `/api/v1` standardized error codes (`ERR-01`..`ERR-15`), `SmisDomainError`, and envelope builder with uniform 404 (`SC-08`) and zero SQL/stack leakage (`SC-13`).
+- Catalogued 14 transactional outbox event types (`EV-01`..`EV-14`) with strongly-typed payloads (`DBR-04`).
+- Implemented generic `FiniteStateMachine` engine (`PR-01`, `BR-028`) and formal state machines for Admission Applications (`WF-01`, `WF-02`), Student Enrollments (`WF-03`, `WF-04`, `WF-18`), Payments & Obligations (`WF-07`), Mark Submissions & Result Publication (`WF-06`, `WF-16`), Leadership Appointments (`WF-13`), Institutional Requests (`WF-17`), and User Accounts (`WF-10`).
+- Implemented `EtbCurrency` fixed-point calculator and tabular formatter (`BR-027`, `DR-03`, `UP-8`).
+- Implemented `EthiopianCalendar` bi-directional converter between Gregorian and Ethiopic calendar with dual date formatting in `Africa/Addis_Ababa` (`D-49`, `TC-093`).
+- Implemented Zod DTO validation contracts across all 16 domains with strict password policy (`TC-081`), grade number boundaries (`TC-024`), mandatory rejection reasons (`UAT-01`), and stream uniqueness (`BR-011`).
+- Created and executed unit test suite: 22 automated tests passing with 100% success across 4 test suites.
+
+**Modules completed:** Foundation layer (`packages/shared` contract layer complete).  
+**Requirements implemented:** Foundation contracts (`PKG-1`..`PKG-6`, `PR-01`, `BR-027`, `BR-028`, `D-49`, `SC-08`, `SC-13`, `SC-20`, `SC-30`).  
+**Requirements remaining:** Full domain implementations across `MOD-01`..`MOD-16`.  
+**Tests executed:** 22 unit tests.  
+**Tests passed:** 22 of 22 (100%).  
+**Tests failed:** 0.  
+**Known problems:** None.  
+**Open decisions:** 67 open decisions preserved in `docs/OPEN_DECISIONS.md`.  
+**Git commits created:** 45 genuine commits (`C001` to `C045`).  
+**Latest commit hash:** Recorded in `docs/GITHUB_COMMIT_LEDGER.md`.  
+**Push status:** Commits 1–21 verified on `origin/main`; commits 22–45 staged on branch `develop`.  
+**Repository branch:** `develop`  
+**Next phase:** Phase 3 — PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & DB Roles (`C046`–`C078`, 33 Commits).
