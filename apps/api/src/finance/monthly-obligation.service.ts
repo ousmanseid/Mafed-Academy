@@ -10,6 +10,15 @@ export interface GenerateEnrollmentInvoiceDto {
   studentEnrollmentId: string;
 }
 
+export interface GenerateObligationsDto {
+  studentEnrollmentId?: string;
+  studentId?: string;
+  academicYearId?: string;
+  feeVersionId?: string;
+  annualTuitionEtb?: number;
+  academicYearStartMonth?: number;
+}
+
 export interface StudentFinancialSummary {
   studentEnrollmentId: string;
   invoiceId: string;
@@ -290,5 +299,112 @@ export class MonthlyObligationService {
       paidObligationsCount: paidCount,
       obligations: mappedObligations,
     };
+  }
+
+  /**
+   * Prospective generation helper for enrollment or student (TC-041, TC-042)
+   */
+  async generateProspectiveObligations(
+    dto: GenerateObligationsDto,
+    userId: string,
+  ) {
+    if (dto.studentEnrollmentId) {
+      return await this.generateEnrollmentInvoice(
+        { studentEnrollmentId: dto.studentEnrollmentId },
+        userId,
+      );
+    }
+
+    const periodCount = 10;
+    const monthlyRate = dto.annualTuitionEtb ? dto.annualTuitionEtb / periodCount : 1500;
+    const total = dto.annualTuitionEtb ?? monthlyRate * periodCount;
+
+    return await this.prisma.$transaction(async (tx) => {
+      const invoice = await tx.invoice.create({
+        data: {
+          invoiceNumber: `INV-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`,
+          studentId: dto.studentId || null,
+          academicYearId: dto.academicYearId || null,
+          feeVersionId: dto.feeVersionId || null,
+          totalAmountEtb: new Prisma.Decimal(total),
+          currency: 'ETB',
+          status: 'Issued',
+        },
+      });
+
+      const obligations = [];
+      for (let p = 1; p <= periodCount; p++) {
+        const dueDate = new Date();
+        dueDate.setMonth((dto.academicYearStartMonth ?? 9) - 1 + (p - 1));
+        dueDate.setDate(5);
+
+        const ob = await tx.monthlyObligation.create({
+          data: {
+            invoiceId: invoice.id,
+            periodNo: p,
+            periodLabel: MonthlyObligationService.PERIOD_LABELS[p - 1] ?? `Period ${p}`,
+            dueDate,
+            amountDue: new Prisma.Decimal(monthlyRate),
+            amountAllocated: new Prisma.Decimal(0),
+            status: 'Unpaid',
+          },
+        });
+        obligations.push(ob);
+      }
+
+      await this.audit.log(
+        {
+          actorUserId: userId,
+          action: 'PROSPECTIVE_OBLIGATIONS_GENERATED',
+          entityType: 'Invoice',
+          entityId: invoice.id,
+          details: {
+            studentId: dto.studentId,
+            periodCount,
+            monthlyRate,
+            total,
+          },
+        },
+        tx,
+      );
+
+      return {
+        invoiceId: invoice.id,
+        obligationsCount: obligations.length,
+        monthlyRateEtb: monthlyRate,
+        totalObligationAmount: total,
+        obligations,
+      };
+    });
+  }
+
+  /**
+   * Get all obligations for a student
+   */
+  async getStudentObligations(studentId: string) {
+    return await this.prisma.monthlyObligation.findMany({
+      where: {
+        invoice: { studentId },
+      },
+      orderBy: { periodNo: 'asc' },
+    });
+  }
+
+  /**
+   * Get unpaid or overdue obligations across the school
+   */
+  async getUnpaidObligations(daysOverdue?: number) {
+    const where: any = {
+      status: { in: ['Unpaid', 'PartiallyPaid'] },
+    };
+    if (daysOverdue) {
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - daysOverdue);
+      where.dueDate = { lt: cutoff };
+    }
+    return await this.prisma.monthlyObligation.findMany({
+      where,
+      orderBy: { dueDate: 'asc' },
+    });
   }
 }

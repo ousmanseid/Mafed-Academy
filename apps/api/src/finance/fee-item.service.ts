@@ -123,6 +123,47 @@ export class FeeItemService {
   }
 
   /**
+   * Retrieve all fee items for a fee version (alias for schedule)
+   */
+  async getFeeSchedule(feeVersionId: string, gradeId?: string, streamId?: string) {
+    return await this.getFeeItemsByVersion(feeVersionId, gradeId);
+  }
+
+  /**
+   * Freeze fee schedule to prevent further alterations (BR-006, TC-041)
+   */
+  async freezeFeeSchedule(feeVersionId: string, userId: string) {
+    const feeVersion = await this.prisma.feeVersion.findUnique({
+      where: { id: feeVersionId },
+    });
+
+    if (!feeVersion) {
+      throw Errors.notFound(`Fee version ${feeVersionId} not found.`);
+    }
+
+    return await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.feeVersion.update({
+        where: { id: feeVersionId },
+        data: { isScheduleFrozen: true },
+      });
+
+      await this.audit.log(
+        {
+          actorUserId: userId,
+          action: 'FEE_SCHEDULE_FROZEN',
+          entityType: 'FeeVersion',
+          entityId: feeVersionId,
+          details: { feeVersionId },
+        },
+        tx,
+      );
+
+      this.logger.log(`Fee schedule frozen for fee version ${feeVersionId}`);
+      return updated;
+    });
+  }
+
+  /**
    * Retrieve all fee items for a fee version
    */
   async getFeeItemsByVersion(feeVersionId: string, gradeId?: string) {
