@@ -207,7 +207,6 @@ model SystemConfig {
   @@map("system_config")
 }
 
-
 // ==============================================================================
 // GROUP 2: Staff, Contracts, Appointments & Leave (MOD-11, MOD-07)
 // Core Domain Principle P-2: Role != appointment, single employee profile
@@ -228,23 +227,24 @@ model Employee {
   appointments        Appointment[]
   employmentContracts EmploymentContract[]
   leaveRequests       LeaveRequest[]
+  teacherAssignments  TeacherAssignment[]
 
   @@map("employee")
 }
 
 model Appointment {
-  id               String    @id @default(uuid()) @db.Uuid
-  employeeId       String    @map("employee_id") @db.Uuid
-  appointmentType  String    @map("appointment_type") @db.VarChar(40) // DepartmentHead, HeadOfGrade
-  departmentId     String?   @map("department_id") @db.Uuid
-  gradeId          String?   @map("grade_id") @db.Uuid
-  sectionId        String?   @map("section_id") @db.Uuid
-  status           String    @default("Draft") @db.VarChar(30) // Draft, Active, Ended, Revoked
-  startDate        DateTime  @map("start_date") @db.Date
-  endDate          DateTime  @map("end_date") @db.Date // IC-11: end_date >= start_date
-  approvedByUserId String?   @map("approved_by_user_id") @db.Uuid
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  id               String   @id @default(uuid()) @db.Uuid
+  employeeId       String   @map("employee_id") @db.Uuid
+  appointmentType  String   @map("appointment_type") @db.VarChar(40) // DepartmentHead, HeadOfGrade
+  departmentId     String?  @map("department_id") @db.Uuid
+  gradeId          String?  @map("grade_id") @db.Uuid
+  sectionId        String?  @map("section_id") @db.Uuid
+  status           String   @default("Draft") @db.VarChar(30) // Draft, Active, Ended, Revoked
+  startDate        DateTime @map("start_date") @db.Date
+  endDate          DateTime @map("end_date") @db.Date // IC-11: end_date >= start_date
+  approvedByUserId String?  @map("approved_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
@@ -288,7 +288,6 @@ model LeaveRequest {
   @@map("leave_request")
 }
 
-
 // ==============================================================================
 // GROUP 3: Students, Enrollments & Guardian Links (MOD-03, MOD-05)
 // Core Domain Principle P-3: permanent Student ID != yearly enrollment (IC-01, IC-02)
@@ -326,7 +325,13 @@ model StudentEnrollment {
   enrolledAt     DateTime  @default(now()) @map("enrolled_at") @db.Timestamptz
   graduatedAt    DateTime? @map("graduated_at") @db.Timestamptz
 
-  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  student               Student                @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  attendanceRecords     AttendanceRecord[]
+  assignmentSubmissions AssignmentSubmission[]
+  studentMarks          StudentMark[]
+  markSubmissionLines   MarkSubmissionLine[]
+  publishedResults      PublishedResult[]
+  correctionRequests    CorrectionRequest[]
 
   @@unique([studentId, academicYearId], name: "ic_02_unique_student_year") // IC-02: 1 enrollment per student per academic year
   @@index([academicYearId, gradeId, sectionId])
@@ -368,12 +373,12 @@ model ParentStudentLink {
 }
 
 model Document {
-  id               String    @id @default(uuid()) @db.Uuid
-  studentId        String    @map("student_id") @db.Uuid
-  documentType     String    @map("document_type") @db.VarChar(60)
-  documentFileId   String    @map("document_file_id") @db.Uuid
-  verifiedByUserId String?   @map("verified_by_user_id") @db.Uuid
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id               String   @id @default(uuid()) @db.Uuid
+  studentId        String   @map("student_id") @db.Uuid
+  documentType     String   @map("document_type") @db.VarChar(60)
+  documentFileId   String   @map("document_file_id") @db.Uuid
+  verifiedByUserId String?  @map("verified_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
 
@@ -396,7 +401,6 @@ model DisciplinaryCase {
   @@map("disciplinary_case")
 }
 
-
 // ==============================================================================
 // GROUP 4: Admission, Campaigns, Documents & Decisions (MOD-02)
 // Core Domain Principle P-5: Application != enrolled student (BR-001, BR-005, BR-008)
@@ -404,16 +408,16 @@ model DisciplinaryCase {
 // ==============================================================================
 
 model AdmissionCampaign {
-  id                     String    @id @default(uuid()) @db.Uuid
-  academicYearId         String    @map("academic_year_id") @db.Uuid
-  name                   String    @db.VarChar(120)
-  opensAt                DateTime  @map("opens_at") @db.Timestamptz
-  closesAt               DateTime  @map("closes_at") @db.Timestamptz
-  allowGrade9Transfer    Boolean   @default(false) @map("allow_grade9_transfer") // TBD-01
-  applicationFeeRequired Boolean   @default(true) @map("application_fee_required") // TBD-03
-  status                 String    @default("Draft") @db.VarChar(30) // Draft, Active, Closed, Archived
-  approvedByUserId       String?   @map("approved_by_user_id") @db.Uuid
-  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                     String   @id @default(uuid()) @db.Uuid
+  academicYearId         String   @map("academic_year_id") @db.Uuid
+  name                   String   @db.VarChar(120)
+  opensAt                DateTime @map("opens_at") @db.Timestamptz
+  closesAt               DateTime @map("closes_at") @db.Timestamptz
+  allowGrade9Transfer    Boolean  @default(false) @map("allow_grade9_transfer") // TBD-01
+  applicationFeeRequired Boolean  @default(true) @map("application_fee_required") // TBD-03
+  status                 String   @default("Draft") @db.VarChar(30) // Draft, Active, Closed, Archived
+  approvedByUserId       String?  @map("approved_by_user_id") @db.Uuid
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   seatCapacities SeatCapacity[]
   applications   Application[]
@@ -584,7 +588,6 @@ model StreamPreference {
   @@map("stream_preference")
 }
 
-
 // ==============================================================================
 // GROUP 5: Academic Structure, Subjects, Timetables & Materials (MOD-06, MOD-08)
 // Structural Rule: Grades 9–12 only; Streams restricted to Grades 11–12 (TC-024)
@@ -600,10 +603,10 @@ model AcademicYear {
   status    String   @default("Active") @db.VarChar(30)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  terms       Term[]
-  sections    Section[]
-  curricula   Curriculum[]
-  timetables  Timetable[]
+  terms      Term[]
+  sections   Section[]
+  curricula  Curriculum[]
+  timetables Timetable[]
 
   @@map("academic_year")
 }
@@ -777,7 +780,6 @@ model TimetableSlot {
   @@map("timetable_slot")
 }
 
-
 // ==============================================================================
 // GROUP 6: Teaching Operations, Attendance & Assignments (MOD-07, MOD-08)
 // Scope Rule BR-017: Teachers access assigned sections and subjects only
@@ -891,8 +893,8 @@ model AssignmentSubmission {
   isLate              Boolean  @default(false) @map("is_late")
   notes               String?  @db.Text
 
-  assignment        Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
-  studentEnrollment StudentEnrollment  @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+  assignment        Assignment        @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  studentEnrollment StudentEnrollment @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
   submissionFiles   SubmissionFile[]
   feedbacks         Feedback[]
 
@@ -922,7 +924,6 @@ model Feedback {
 
   @@map("feedback")
 }
-
 
 // ==============================================================================
 // GROUP 7: Examinations, Marks, Approvals & Immutable Publications (MOD-09)
@@ -1024,15 +1025,15 @@ model MarkApproval {
 }
 
 model ResultPublication {
-  id                  String    @id @default(uuid()) @db.Uuid
-  examinationId       String    @map("examination_id") @db.Uuid
-  gradeId             String    @map("grade_id") @db.Uuid
-  sectionId           String?   @map("section_id") @db.Uuid
-  versionNo           Int       @default(1) @map("version_no")
-  isCurrent           Boolean   @default(true) @map("is_current")
-  publishedByUserId   String    @map("published_by_user_id") @db.Uuid
-  correctionRequestId String?   @map("correction_request_id") @db.Uuid
-  publishedAt         DateTime  @default(now()) @map("published_at") @db.Timestamptz
+  id                  String   @id @default(uuid()) @db.Uuid
+  examinationId       String   @map("examination_id") @db.Uuid
+  gradeId             String   @map("grade_id") @db.Uuid
+  sectionId           String?  @map("section_id") @db.Uuid
+  versionNo           Int      @default(1) @map("version_no")
+  isCurrent           Boolean  @default(true) @map("is_current")
+  publishedByUserId   String   @map("published_by_user_id") @db.Uuid
+  correctionRequestId String?  @map("correction_request_id") @db.Uuid
+  publishedAt         DateTime @default(now()) @map("published_at") @db.Timestamptz
 
   examination        Examination         @relation(fields: [examinationId], references: [id], onDelete: Restrict)
   publishedResults   PublishedResult[]
@@ -1076,7 +1077,6 @@ model CorrectionRequest {
 
   @@map("correction_request")
 }
-
 
 // ==============================================================================
 // GROUP 8: Finance, Fee Schedules, Invoices & Allocations (MOD-10 — TBR C-06)
@@ -1251,14 +1251,14 @@ model Receipt {
 }
 
 model Refund {
-  id               String   @id @default(uuid()) @db.Uuid
-  paymentId        String   @map("payment_id") @db.Uuid
-  amountEtb        Decimal  @map("amount_etb") @db.Decimal(12, 2)
-  reason           String   @db.Text
-  status           String   @default("Pending") @db.VarChar(30) // Pending, Approved, Processed, Rejected
-  requestedByUserId String  @map("requested_by_user_id") @db.Uuid
-  approvedByUserId String?  @map("approved_by_user_id") @db.Uuid // ACT-03 Director co-approval
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id                String   @id @default(uuid()) @db.Uuid
+  paymentId         String   @map("payment_id") @db.Uuid
+  amountEtb         Decimal  @map("amount_etb") @db.Decimal(12, 2)
+  reason            String   @db.Text
+  status            String   @default("Pending") @db.VarChar(30) // Pending, Approved, Processed, Rejected
+  requestedByUserId String   @map("requested_by_user_id") @db.Uuid
+  approvedByUserId  String?  @map("approved_by_user_id") @db.Uuid // ACT-03 Director co-approval
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
@@ -1292,7 +1292,6 @@ model ReconciliationRecord {
 
   @@map("reconciliation_record")
 }
-
 
 // ==============================================================================
 // GROUP 9: Communication, Announcements, Requests & Messaging (MOD-13, MOD-06)
@@ -1448,7 +1447,6 @@ model SchoolEvent {
   @@map("school_event")
 }
 
-
 // ==============================================================================
 // GROUP 10: Governance, Decisions & Account Restrictions (MOD-12)
 // Governance Gate TC-058: Account restrictions require prior recorded governance decision
@@ -1517,7 +1515,6 @@ model RestrictionReview {
   @@map("restriction_review")
 }
 
-
 // ==============================================================================
 // GROUP 11: Teacher Recruitment, Interviews & Hiring (MOD-07)
 // Executive Gate BR-021: Teacher hiring requires Director approval (TC-025)
@@ -1545,7 +1542,7 @@ model Candidate {
   qualificationSummary String?  @map("qualification_summary") @db.Text
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  person                 Person                   @relation(fields: [personId], references: [id], onDelete: Restrict)
+  person                  Person                   @relation(fields: [personId], references: [id], onDelete: Restrict)
   recruitmentApplications RecruitmentApplication[]
 
   @@map("candidate")
@@ -1609,7 +1606,6 @@ model HiringDecision {
   @@map("hiring_decision")
 }
 
-
 // ==============================================================================
 // GROUP 12: Student Services — Phased Behind Feature Flags (MOD-16, FR-023, TBD-19)
 // ==============================================================================
@@ -1662,16 +1658,15 @@ model TransportInformation {
 }
 
 model LostFoundItem {
-  id            String   @id @default(uuid()) @db.Uuid
-  itemTitle     String   @map("item_title") @db.VarChar(160)
-  foundLocation String   @map("found_location") @db.VarChar(120)
-  status        String   @default("Logged") @db.VarChar(30) // Logged, Claimed, Archived
-  loggedByUserId String  @map("logged_by_user_id") @db.Uuid
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id             String   @id @default(uuid()) @db.Uuid
+  itemTitle      String   @map("item_title") @db.VarChar(160)
+  foundLocation  String   @map("found_location") @db.VarChar(120)
+  status         String   @default("Logged") @db.VarChar(30) // Logged, Claimed, Archived
+  loggedByUserId String   @map("logged_by_user_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("lost_found_item")
 }
-
 
 // ==============================================================================
 // GROUP 13: Keleme Grounded AI Assistant (MOD-14, FR-022, TBD-18)
@@ -1718,4 +1713,71 @@ model AiInteractionLog {
 
   @@index([callerUserId, createdAt])
   @@map("ai_interaction_log")
+}
+
+// ==============================================================================
+// GROUP 14: Audit, Support Tickets, Backups & Reports (MOD-16, MOD-12, MOD-15)
+// Tamper-Evident Rule IC-14 & SC-21: audit_log is strictly append-only (no UPDATE/DELETE)
+// ==============================================================================
+
+model AuditLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  actorRole      String?  @map("actor_role") @db.VarChar(50)
+  eventCategory  String   @map("event_category") @db.VarChar(60) // Auth, GradeChange, FeeApproval, Enrollment, Suspension
+  action         String   @db.VarChar(80)
+  targetEntity   String   @map("target_entity") @db.VarChar(60)
+  targetId       String?  @map("target_id") @db.VarChar(80)
+  reason         String?  @db.Text
+  beforeRedacted Json?    @map("before_redacted")
+  afterRedacted  Json?    @map("after_redacted")
+  ipAddress      String?  @map("ip_address") @db.VarChar(45)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  // IC-14 / SC-21: Database trigger rejects UPDATE and DELETE
+  @@index([targetEntity, targetId])
+  @@index([actorUserId, createdAt])
+  @@index([eventCategory, createdAt])
+  @@map("audit_log")
+}
+
+model SupportTicket {
+  id               String   @id @default(uuid()) @db.Uuid
+  ticketCode       String   @unique @map("ticket_code") @db.VarChar(40)
+  requesterUserId  String   @map("requester_user_id") @db.Uuid
+  assignedItUserId String?  @map("assigned_it_user_id") @db.Uuid
+  category         String   @db.VarChar(50) // LoginIssue, ActivationLink, Hardware, Network
+  status           String   @default("Open") @db.VarChar(30) // Open, InProgress, EscalatedToSuperAdmin, Resolved, Closed
+  summary          String   @db.Text
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("support_ticket")
+}
+
+model BackupRecord {
+  id                   String    @id @default(uuid()) @db.Uuid
+  backupType           String    @map("backup_type") @db.VarChar(30) // Scheduled, OnDemand
+  encryptedArchivePath String    @map("encrypted_archive_path") @db.Text
+  sha256Checksum       String    @map("sha256_checksum") @db.Char(64)
+  byteSize             BigInt    @map("byte_size")
+  status               String    @default("Completed") @db.VarChar(30)
+  restoreVerifiedAt    DateTime? @map("restore_verified_at") @db.Timestamptz // Rehearsal verification (SC-32, UC-46)
+  triggeredByUserId    String?   @map("triggered_by_user_id") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("backup_record")
+}
+
+model ReportSnapshot {
+  id                String   @id @default(uuid()) @db.Uuid
+  reportCode        String   @map("report_code") @db.VarChar(60) // REP-SEC-01..REP-GOV-01
+  generatedByUserId String   @map("generated_by_user_id") @db.Uuid
+  scopeFilterJson   Json?    @map("scope_filter_json")
+  generatedAt       DateTime @default(now()) @map("generated_at") @db.Timestamptz // Authoritative server timestamp (TC-069)
+  rowCount          Int      @map("row_count")
+  fileStorageKey    String?  @map("file_storage_key") @db.Text
+
+  @@index([reportCode, generatedAt])
+  @@map("report_snapshot")
 }

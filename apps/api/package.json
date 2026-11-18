@@ -17,6 +17,10 @@
     "test:e2e": "vitest run --config ./vitest-e2e.config.ts"
   },
   "dependencies": {
-    "@mafed/shared": "workspace:*"
+    "@mafed/shared": "workspace:*",
+    "@prisma/client": "^6.19.3"
+  },
+  "devDependencies": {
+    "prisma": "^6.19.3"
   }
 }
