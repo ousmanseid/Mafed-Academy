@@ -582,3 +582,196 @@ model StreamPreference {
   @@unique([studentId, targetAcademicYearId])
   @@map("stream_preference")
 }
+
+
+// ==============================================================================
+// GROUP 5: Academic Structure, Subjects, Timetables & Materials (MOD-06, MOD-08)
+// Structural Rule: Grades 9–12 only; Streams restricted to Grades 11–12 (TC-024)
+// ==============================================================================
+
+model AcademicYear {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique @db.VarChar(20) // e.g., 2026-2027
+  name      String   @db.VarChar(80)
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+  isCurrent Boolean  @default(false) @map("is_current")
+  status    String   @default("Active") @db.VarChar(30)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  terms       Term[]
+  sections    Section[]
+  curricula   Curriculum[]
+  timetables  Timetable[]
+
+  @@map("academic_year")
+}
+
+model Term {
+  id             String   @id @default(uuid()) @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  name           String   @db.VarChar(60) // Term 1, Term 2, etc.
+  sequenceNo     Int      @map("sequence_no")
+  startDate      DateTime @map("start_date") @db.Date
+  endDate        DateTime @map("end_date") @db.Date
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  timetables   Timetable[]
+
+  @@unique([academicYearId, sequenceNo])
+  @@map("term")
+}
+
+model Grade {
+  id             String  @id @default(uuid()) @db.Uuid
+  gradeNumber    Int     @map("grade_number") // CHECK (grade_number BETWEEN 9 AND 12)
+  name           String  @db.VarChar(40) // Grade 9, Grade 10, Grade 11, Grade 12
+  requiresStream Boolean @default(false) @map("requires_stream") // true only for G11, G12
+
+  streamGrades StreamGrade[]
+  sections     Section[]
+  curricula    Curriculum[]
+
+  @@map("grade")
+}
+
+model Stream {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique @db.VarChar(30) // NATURAL_SCIENCE, SOCIAL_SCIENCE
+  name      String   @db.VarChar(80) // Natural Science, Social Science
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  streamGrades StreamGrade[]
+  sections     Section[]
+  curricula    Curriculum[]
+
+  @@map("stream")
+}
+
+model StreamGrade {
+  streamId String @map("stream_id") @db.Uuid
+  gradeId  String @map("grade_id") @db.Uuid
+
+  stream Stream @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  grade  Grade  @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+
+  @@id([streamId, gradeId])
+  @@map("stream_grade")
+}
+
+model Classroom {
+  id        String   @id @default(uuid()) @db.Uuid
+  roomCode  String   @unique @map("room_code") @db.VarChar(30)
+  building  String   @db.VarChar(80)
+  capacity  Int
+  roomType  String   @default("Standard") @map("room_type") @db.VarChar(40) // Standard, ScienceLab, ComputerLab
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  sections       Section[]
+  timetableSlots TimetableSlot[]
+
+  @@map("classroom")
+}
+
+model Section {
+  id             String  @id @default(uuid()) @db.Uuid
+  academicYearId String  @map("academic_year_id") @db.Uuid
+  gradeId        String  @map("grade_id") @db.Uuid
+  streamId       String? @map("stream_id") @db.Uuid
+  name           String  @db.VarChar(30) // Section A, Section B
+  capacity       Int     @default(40)
+  classroomId    String? @map("classroom_id") @db.Uuid
+
+  academicYear   AcademicYear    @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  grade          Grade           @relation(fields: [gradeId], references: [id], onDelete: Restrict)
+  stream         Stream?         @relation(fields: [streamId], references: [id], onDelete: Restrict)
+  classroom      Classroom?      @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  timetableSlots TimetableSlot[]
+
+  @@map("section")
+}
+
+model Department {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique @db.VarChar(30) // MATH, SCIENCE, LANG, SOC_STUDIES
+  name      String   @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  subjects Subject[]
+
+  @@map("department")
+}
+
+model Subject {
+  id           String   @id @default(uuid()) @db.Uuid
+  departmentId String   @map("department_id") @db.Uuid
+  code         String   @unique @db.VarChar(30)
+  name         String   @db.VarChar(120)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  department     Department      @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  curricula      Curriculum[]
+  timetableSlots TimetableSlot[]
+
+  @@map("subject")
+}
+
+model Curriculum {
+  id             String   @id @default(uuid()) @db.Uuid
+  academicYearId String   @map("academic_year_id") @db.Uuid
+  gradeId        String   @map("grade_id") @db.Uuid
+  streamId       String?  @map("stream_id") @db.Uuid
+  subjectId      String   @map("subject_id") @db.Uuid
+  weeklyPeriods  Int      @map("weekly_periods")
+  passingMark    Decimal? @map("passing_mark") @db.Decimal(5, 2)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
+  grade        Grade        @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  stream       Stream?      @relation(fields: [streamId], references: [id], onDelete: Cascade)
+  subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([academicYearId, gradeId, streamId, subjectId])
+  @@map("curriculum")
+}
+
+model Timetable {
+  id             String    @id @default(uuid()) @db.Uuid
+  academicYearId String    @map("academic_year_id") @db.Uuid
+  termId         String    @map("term_id") @db.Uuid
+  versionNo      Int       @map("version_no")
+  status         String    @default("Draft") @db.VarChar(30) // Draft, Published, Archived
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  academicYear   AcademicYear    @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
+  term           Term            @relation(fields: [termId], references: [id], onDelete: Restrict)
+  timetableSlots TimetableSlot[]
+
+  @@map("timetable")
+}
+
+model TimetableSlot {
+  id                String   @id @default(uuid()) @db.Uuid
+  timetableId       String   @map("timetable_id") @db.Uuid
+  sectionId         String   @map("section_id") @db.Uuid
+  subjectId         String   @map("subject_id") @db.Uuid
+  teacherEmployeeId String   @map("teacher_employee_id") @db.Uuid
+  classroomId       String   @map("classroom_id") @db.Uuid
+  dayOfWeek         Int      @map("day_of_week") // 1..7 (Monday..Sunday)
+  periodNo          Int      @map("period_no") // 1..12
+  startTime         DateTime @map("start_time") @db.Time
+  endTime           DateTime @map("end_time") @db.Time
+
+  timetable Timetable @relation(fields: [timetableId], references: [id], onDelete: Cascade)
+  section   Section   @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  subject   Subject   @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  classroom Classroom @relation(fields: [classroomId], references: [id], onDelete: Restrict)
+
+  @@unique([timetableId, classroomId, dayOfWeek, periodNo])
+  @@unique([timetableId, teacherEmployeeId, dayOfWeek, periodNo])
+  @@unique([timetableId, sectionId, dayOfWeek, periodNo])
+  @@map("timetable_slot")
+}
