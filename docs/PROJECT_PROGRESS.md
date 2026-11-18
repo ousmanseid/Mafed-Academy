@@ -11,8 +11,8 @@
 
 | Metric | Target | Current Status | Verification Source |
 | :--- | :--- | :--- | :--- |
-| **Phases Completed** | 11 Phases | **Phase 1, 2, 3 & 4 Complete (4 / 11)** | Phase 1..4 sign-off gates |
-| **Active Phase** | Phase 5 | **Phase 5 — Admissions, Student Lifecycle & Parent Linking** | In Progress |
+| **Phases Completed** | 11 Phases | **Phase 1, 2, 3, 4 & 5 Complete (5 / 11)** | Phase 1..5 sign-off gates |
+| **Active Phase** | Phase 6 | **Phase 6 — Academic Structure, HR, Teaching & Marks Publication** | Pending |
 | **Modules Inventory** | 16 Modules (`MOD-01`..`MOD-16`) | All 16 defined with boundaries & entity ownership | `docs/MODULES_INVENTORY.md` |
 | **Actors Inventory** | 16 Actors (`ACT-01`..`ACT-16`) | All 16 defined with full RBAC & appointments | `docs/ACTORS_INVENTORY.md` |
 | **Workflows Inventory** | 18 Workflows (`WF-01`..`WF-18`) | All 18 defined with state machines | `docs/WORKFLOWS.md` |
@@ -22,10 +22,10 @@
 | **Integrations** | 13 Integrations (`INT-01`..`INT-13`) | All 13 specified with adapters & fallbacks | `docs/INTEGRATIONS.md` |
 | **Security Controls** | 35 Controls (`SC-01`..`SC-35`) | All 35 mapped against 23 threats (`T-01`..`T-23`) | `docs/SECURITY_AND_THREATS.md` |
 | **Database Constraints** | 14 Integrity Constraints (`IC-01`..`IC-14`)| All 14 implemented as SQL triggers & constraints | `docs/DATABASE_DESIGN.md` |
-| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases; 145 automated tests passing across monorepo | `docs/TEST_RESULTS.md` |
+| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases; 220 automated tests passing across monorepo | `docs/TEST_RESULTS.md` |
 | **Open Decisions** | 67 Decisions (`TBD-01`..`20`, `D-21`..`67`) | All 67 documented; non-hardcoding rule (`BR-034`) enforced | `docs/OPEN_DECISIONS.md` |
 | **Conflicts Register** | 26 Conflicts (`C-01`..`C-26`) | All 26 resolved with safe engineering defaults | `docs/CONFLICTS_REGISTER.md` |
-| **Total Git Commits** | **> 301 Genuine Commits** | **107 Commits** (Phases 1, 2, 3, 4 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
+| **Total Git Commits** | **> 301 Genuine Commits** | **135 Commits** (Phases 1, 2, 3, 4, 5 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
 
 ---
 
@@ -37,14 +37,14 @@
 | **Phase 2** | Monorepo Foundation & `packages/shared` Contracts | 22 | 22 | **COMPLETED** | `pnpm build`, `pnpm test` (`PKG-1`..`6`) + 22 unit tests green. |
 | **Phase 3** | PostgreSQL 16 Schema, Migrations, `IC-01`..`14` Triggers & Roles | 33 | 33 | **COMPLETED** | Clean migration DDL + native SQL triggers (`IC-01`..`14`) + DB role tests green (13 tests). |
 | **Phase 4** | NestJS Security Core, 5-Layer AuthZ, Files, Outbox & Audit | 30 | 30 | **COMPLETED** | Argon2id (`SC-12`), HttpOnly session (`SC-11`), double-submit CSRF (`SC-10`), 5-layer AuthZ (`SC-04`..`08`), ClamAV (`SC-23`), audit (`SC-21`) & 121 API tests green. |
-| **Phase 5** | Admissions, Student Lifecycle & Parent Linking | 28 | 0 | **IN PROGRESS** | `WF-01`..`04`, `WF-08`, `WF-18`, seat locks (`IC-10`), Student ID (`IC-01`) pass. |
+| **Phase 5** | Admissions, Student Lifecycle & Parent Linking | 28 | 28 | **COMPLETED** | `WF-01`..`04`, `WF-08`, `WF-18`, seat locks (`IC-10`), Student ID (`IC-01`), parent linking (`IC-03`, `IC-04`), Uniform 404 (`SC-08`) & 220 monorepo tests green. |
 | **Phase 6** | Academic Structure, HR, Teaching & Marks Publication | 38 | 0 | Pending | Timetable validator, appointments, attendance, versioned marks (`IC-05`..`06`) pass. |
 | **Phase 7** | Finance (`TBR`), Governance, Comms, Reports & Student Services | 34 | 0 | Pending | Director fee versions, HMAC callbacks (`SC-14`..`18`), allocations (`IC-08`..`09`) pass. |
 | **Phase 8** | Stitch UI Design System & Public / Applicant Web | 24 | 0 | Pending | Stitch tokens (`#0C3B2E`, `#D99B26`), 6 states, public landing & applicant wizard live. |
 | **Phase 9** | 15 Authenticated Next.js Role Portals | 36 | 0 | Pending | All 15 human role consoles, `Boundary of authority` sidebar cards, Super Admin live. |
 | **Phase 10** | Keleme Grounded Read-Only AI & BullMQ Worker | 18 | 0 | Pending | Permission-gated RAG (`SC-25`..`28`), outbox dispatcher (`EV-01`..`14`), backup jobs live. |
 | **Phase 11** | Full 97-Test Verification, UAT-01..08, Docker & Handover | 26 | 0 | Pending | All `TC-001`..`097` & `UAT-01`..`08` verified; Docker Compose + TLS + runbooks verified. |
-| **Total** | **Full System Delivery** | **312** | **108** | **34.6%** | **Target: > 301 genuine commits** |
+| **Total** | **Full System Delivery** | **312** | **135** | **43.3%** | **Target: > 301 genuine commits** |
 
 ---
 
@@ -208,3 +208,54 @@
 **Push status:** Staged on branch `develop` (ready for push).  
 **Repository branch:** `develop`  
 **Next phase:** Phase 5 — Admissions, Student Lifecycle & Parent Linking (`C110`–`C137`, 28 Commits).
+
+---
+
+### Development Phase Report — Phase 5
+
+**Phase:** Phase 5 — Admissions, Student Lifecycle & Parent Linking  
+**Status:** COMPLETED  
+**Commits delivered:** 28 Commits (`C110` to `C137`).  
+
+**Summary of accomplishments:**
+- Implemented `AdmissionCampaignService` managing campaign lifecycle, date validation, single active campaign per year, and audit logging (`BR-001`, `C-23`, `UC-05`).
+- Implemented `SeatCapacityService` enforcing `IC-10` ceiling constraint (`reservedSeats + enrolledSeats <= approvedSeats`) and atomic reservation increments/releases (`C-23`, `TC-010`).
+- Implemented `AdmissionApplicationService` managing `APP-YYYY-SEQ` numbering (`BR-001`), capacity checks, atomic applicant creation, and `EV-01` outbox event emission (`UC-05`, `PR-03`).
+- Implemented `DocumentScreeningService` with advisory fraud warnings for duplicate hashes (`INT-08`, `BR-031`, `TC-007`).
+- Implemented `DocumentVerificationService` with `UAT-01` mandatory rejection reason and `WF-01` status propagation.
+- Implemented `TransferVerificationService` with prior school clearance verification (`BR-010`, `WF-02`, `TC-008`).
+- Implemented `EntranceAssessmentService` with dynamic passing threshold evaluation (`UC-07`, `BR-034`).
+- Implemented `AdmissionDecisionService` with committee decisions, transfer clearance gating, and `UAT-01` rejection reason.
+- Implemented `SeatReservationService` with atomic offer issuance, seat increment, `EV-02` outbox event, and offer expiration with seat release (`UC-09`, `IC-10`, `WF-01`, `TC-010`).
+- Implemented `OfferAcceptanceService` with registration fee obligation trigger (`UC-10`, `UC-11`, `BR-009`).
+- Implemented `AdmissionsController` and `AdmissionsModule` REST API endpoints (`UC-05`..`UC-11`).
+- Implemented `RegistrarEnrollmentService` assigning permanent `student_code` (`MAFED/YYYY/SEQ`), atomic student and enrollment creation, and `EV-03` outbox event emission (`UC-13`, `BR-002`, `IC-01`, `TC-011`).
+- Implemented `ReturningStudentService` with grade roll-forward and academic progression validation (`WF-03`, `BR-003`, `TC-012`).
+- Implemented `StreamPlacementService` for Grade 11/12 streaming rules (`WF-04`, `BR-011`, `TC-013`).
+- Implemented `SectionPlacementService` with strict `IC-07` capacity constraint check (`UC-14`, `TC-014`).
+- Implemented `StudentLifecycleService` with full `WF-18` state machine and `BR-012` mandatory reasons (`TC-015`).
+- Implemented `StudentArchiveService` strictly blocking hard deletion of student records (`IC-01`, `BR-029`).
+- Implemented `StudentLifecycleController` and `StudentsModule` REST API endpoints (`UC-12`..`UC-16`).
+- Implemented `GuardianProfileService` with profile management and contact validation (`MOD-05`, `BR-013`).
+- Implemented `ParentStudentLinkService` with `IC-03` unique pair constraint, `IC-04` access gating, and `EV-04` outbox event emission (`WF-08`, `TC-018`).
+- Implemented `PrimaryContactService` with verified guardian designation and financial obligor rules (`BR-013`).
+- Implemented `ChildContextGuard` with verified child switcher and Uniform 404 (`SC-07`, `SC-08`, `TC-019`, `TC-085`).
+- Implemented `ParentPortalController` and `ParentsModule` REST API endpoints (`UC-17`..`UC-19`).
+- Created Admissions Integration Test Suite (`WF-01`, `WF-02`, `TC-005`..`TC-010`, `UAT-01`).
+- Created Student Lifecycle Integration Test Suite (`WF-03`, `WF-04`, `WF-18`, `IC-01`, `IC-07`, `TC-011`..`TC-015`).
+- Created Parent Linking Integration Test Suite (`WF-08`, `IC-03`, `IC-04`, `TC-018`, `TC-019`, `TC-085`).
+- Assembled Admissions, Students, Parents, Auth, Storage, and Events modules into NestJS `AppModule`.
+
+**Modules completed:** Admissions (`MOD-02`), Student Identity & Lifecycle (`MOD-03`), Parent Portal & Linking (`MOD-05`).  
+**Requirements implemented:** `BR-001`, `BR-002`, `BR-003`, `BR-005`, `BR-009`, `BR-010`, `BR-011`, `BR-012`, `BR-013`, `BR-014`, `BR-029`, `BR-031`, `BR-034`, `IC-01`, `IC-03`, `IC-04`, `IC-07`, `IC-10`, `WF-01`, `WF-02`, `WF-03`, `WF-04`, `WF-08`, `WF-18`, `EV-01`, `EV-02`, `EV-03`, `EV-04`, `TC-005`..`TC-015`, `TC-018`, `TC-019`, `TC-085`, `UC-05`..`UC-19`, `UAT-01`.  
+**Requirements remaining:** Academic structure, timetabling, examinations, marks publication, finance, and UI portals.  
+**Tests executed:** 220 automated unit/integration tests across 54 test suites.  
+**Tests passed:** 220 of 220 (100%).  
+**Tests failed:** 0.  
+**Known problems:** None.  
+**Open decisions:** 67 open decisions preserved in `docs/OPEN_DECISIONS.md`.  
+**Git commits created:** 135 genuine commits (`C001` to `C137`).  
+**Latest commit hash:** Recorded in `docs/GITHUB_COMMIT_LEDGER.md`.  
+**Push status:** Pushed to GitHub remote `origin/develop`.  
+**Repository branch:** `develop`  
+**Next phase:** Phase 6 — Academic Structure, HR, Teaching & Marks Publication (`C138`–`C175`, 38 Commits).
