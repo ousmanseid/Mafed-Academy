@@ -921,3 +921,157 @@ model Feedback {
 
   @@map("feedback")
 }
+
+
+// ==============================================================================
+// GROUP 7: Examinations, Marks, Approvals & Immutable Publications (MOD-09)
+// Separation-of-Duties Rule IC-05: approver != submitter
+// Immutability Rule IC-06: published_result rows can never be updated or deleted
+// ==============================================================================
+
+model Examination {
+  id              String   @id @default(uuid()) @db.Uuid
+  academicYearId  String   @map("academic_year_id") @db.Uuid
+  termId          String   @map("term_id") @db.Uuid
+  gradeId         String   @map("grade_id") @db.Uuid
+  name            String   @db.VarChar(120)
+  examWindowStart DateTime @map("exam_window_start") @db.Date
+  examWindowEnd   DateTime @map("exam_window_end") @db.Date
+  status          String   @default("Draft") @db.VarChar(30) // Draft, Active, Completed, Closed
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  assessmentComponents AssessmentComponent[]
+  markSubmissions      MarkSubmission[]
+  resultPublications   ResultPublication[]
+
+  @@map("examination")
+}
+
+model AssessmentComponent {
+  id            String  @id @default(uuid()) @db.Uuid
+  examinationId String  @map("examination_id") @db.Uuid
+  subjectId     String  @map("subject_id") @db.Uuid
+  name          String  @db.VarChar(80) // Midterm, FinalExam, Quiz, Project
+  maxScore      Decimal @map("max_score") @db.Decimal(6, 2) // CHECK (max_score > 0)
+  weightPercent Decimal @map("weight_percent") @db.Decimal(5, 2)
+
+  examination  Examination   @relation(fields: [examinationId], references: [id], onDelete: Cascade)
+  studentMarks StudentMark[]
+
+  @@map("assessment_component")
+}
+
+model StudentMark {
+  id                    String   @id @default(uuid()) @db.Uuid
+  assessmentComponentId String   @map("assessment_component_id") @db.Uuid
+  studentEnrollmentId   String   @map("student_enrollment_id") @db.Uuid
+  rawScore              Decimal  @map("raw_score") @db.Decimal(6, 2)
+  enteredByUserId       String   @map("entered_by_user_id") @db.Uuid
+  status                String   @default("Draft") @db.VarChar(30) // Draft, LockedInSubmission
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  assessmentComponent AssessmentComponent @relation(fields: [assessmentComponentId], references: [id], onDelete: Restrict)
+  studentEnrollment   StudentEnrollment   @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+
+  @@unique([assessmentComponentId, studentEnrollmentId])
+  @@map("student_mark")
+}
+
+model MarkSubmission {
+  id                String    @id @default(uuid()) @db.Uuid
+  examinationId     String    @map("examination_id") @db.Uuid
+  sectionId         String    @map("section_id") @db.Uuid
+  subjectId         String    @map("subject_id") @db.Uuid
+  submittedByUserId String    @map("submitted_by_user_id") @db.Uuid
+  status            String    @default("Draft") @db.VarChar(30) // Draft, Submitted, ReturnedToTeacher, SubjectApproved, ReturnedToDeptHead, GradeApproved, Published
+  submittedAt       DateTime? @map("submitted_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  examination         Examination          @relation(fields: [examinationId], references: [id], onDelete: Restrict)
+  markSubmissionLines MarkSubmissionLine[]
+  markApprovals       MarkApproval[]
+
+  @@map("mark_submission")
+}
+
+model MarkSubmissionLine {
+  id                  String  @id @default(uuid()) @db.Uuid
+  markSubmissionId    String  @map("mark_submission_id") @db.Uuid
+  studentEnrollmentId String  @map("student_enrollment_id") @db.Uuid
+  totalWeightedScore  Decimal @map("total_weighted_score") @db.Decimal(6, 2)
+  componentBreakdown  Json    @map("component_breakdown_json")
+
+  markSubmission    MarkSubmission    @relation(fields: [markSubmissionId], references: [id], onDelete: Cascade)
+  studentEnrollment StudentEnrollment @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+
+  @@map("mark_submission_line")
+}
+
+model MarkApproval {
+  id               String   @id @default(uuid()) @db.Uuid
+  markSubmissionId String   @map("mark_submission_id") @db.Uuid
+  approvalStage    String   @map("approval_stage") @db.VarChar(30) // DepartmentHead, HeadOfGrade
+  approverUserId   String   @map("approver_user_id") @db.Uuid // IC-05: approver != submitter
+  appointmentId    String?  @map("appointment_id") @db.Uuid
+  decision         String   @db.VarChar(30) // Approved, Returned
+  comments         String?  @db.Text
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  markSubmission MarkSubmission @relation(fields: [markSubmissionId], references: [id], onDelete: Cascade)
+
+  @@map("mark_approval")
+}
+
+model ResultPublication {
+  id                  String    @id @default(uuid()) @db.Uuid
+  examinationId       String    @map("examination_id") @db.Uuid
+  gradeId             String    @map("grade_id") @db.Uuid
+  sectionId           String?   @map("section_id") @db.Uuid
+  versionNo           Int       @default(1) @map("version_no")
+  isCurrent           Boolean   @default(true) @map("is_current")
+  publishedByUserId   String    @map("published_by_user_id") @db.Uuid
+  correctionRequestId String?   @map("correction_request_id") @db.Uuid
+  publishedAt         DateTime  @default(now()) @map("published_at") @db.Timestamptz
+
+  examination        Examination         @relation(fields: [examinationId], references: [id], onDelete: Restrict)
+  publishedResults   PublishedResult[]
+  correctionRequests CorrectionRequest[]
+
+  @@map("result_publication")
+}
+
+model PublishedResult {
+  id                    String   @id @default(uuid()) @db.Uuid
+  resultPublicationId   String   @map("result_publication_id") @db.Uuid
+  studentEnrollmentId   String   @map("student_enrollment_id") @db.Uuid
+  subjectId             String   @map("subject_id") @db.Uuid
+  finalScore            Decimal  @map("final_score") @db.Decimal(6, 2)
+  letterGrade           String?  @map("letter_grade") @db.VarChar(10)
+  componentSnapshotJson Json?    @map("component_snapshot_json")
+  publishedAt           DateTime @default(now()) @map("published_at") @db.Timestamptz
+
+  resultPublication ResultPublication @relation(fields: [resultPublicationId], references: [id], onDelete: Restrict)
+  studentEnrollment StudentEnrollment @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+
+  // IC-06: Database trigger rejects UPDATE and DELETE
+  @@index([studentEnrollmentId, subjectId])
+  @@map("published_result")
+}
+
+model CorrectionRequest {
+  id                  String   @id @default(uuid()) @db.Uuid
+  resultPublicationId String   @map("result_publication_id") @db.Uuid
+  studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
+  subjectId           String   @map("subject_id") @db.Uuid
+  requestedByUserId   String   @map("requested_by_user_id") @db.Uuid
+  reason              String   @db.Text // Mandatory audit reason (WF-16, BR-020)
+  proposedScore       Decimal  @map("proposed_score") @db.Decimal(6, 2)
+  status              String   @default("CorrectionRequested") @db.VarChar(30) // CorrectionRequested, Approved, Rejected, Published
+  approvedByUserId    String?  @map("approved_by_user_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  resultPublication ResultPublication @relation(fields: [resultPublicationId], references: [id], onDelete: Restrict)
+  studentEnrollment StudentEnrollment @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
+
+  @@map("correction_request")
+}
