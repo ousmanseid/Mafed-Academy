@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --stitch-primary: #0C3B2E;
+    --stitch-gold: #D99B26;
+    --stitch-surface: #FDFBF7;
+    --stitch-slate: #1E293B;
+    --stitch-border: #E2E8F0;
+  }
+
+  body {
+    background-color: var(--stitch-surface);
+    color: var(--stitch-slate);
+    font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    min-height: 100vh;
+  }
+
+  /* Support for Ethiopic / Amharic typography (UP-7) */
+  [lang="am"] {
+    font-family: 'Noto Sans Ethiopic', 'Abyssinica SIL', system-ui, sans-serif;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    color: #0C3B2E;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+}
