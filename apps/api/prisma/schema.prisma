@@ -1075,3 +1075,219 @@ model CorrectionRequest {
 
   @@map("correction_request")
 }
+
+
+// ==============================================================================
+// GROUP 8: Finance, Fee Schedules, Invoices & Allocations (MOD-10 — TBR C-06)
+// Currency Rule BR-027: All amounts in ETB NUMERIC(12,2)
+// Non-Deletion Rule BR-024: Financial transactions are append-only; reversals via refund rows
+// Constraints IC-07..IC-09, IC-12, IC-13
+// ==============================================================================
+
+model FeeVersion {
+  id               String    @id @default(uuid()) @db.Uuid
+  academicYearId   String    @map("academic_year_id") @db.Uuid
+  versionNo        Int       @map("version_no")
+  name             String    @db.VarChar(120)
+  currency         String    @default("ETB") @db.Char(3) // CHECK (currency = 'ETB')
+  periodCount      Int       @default(10) @map("period_count") // BR-026, configurable D-46
+  status           String    @default("Draft") @db.VarChar(30) // Draft, Proposed, Approved, Active, Superseded
+  effectiveFrom    DateTime  @map("effective_from") @db.Date
+  effectiveTo      DateTime? @map("effective_to") @db.Date
+  proposedByUserId String    @map("proposed_by_user_id") @db.Uuid
+  approvedByUserId String?   @map("approved_by_user_id") @db.Uuid // ACT-03 Director approval (BR-023)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  feeItems FeeItem[]
+  invoices Invoice[]
+
+  @@unique([academicYearId, versionNo])
+  @@map("fee_version")
+}
+
+model FeeItem {
+  id                    String   @id @default(uuid()) @db.Uuid
+  feeVersionId          String   @map("fee_version_id") @db.Uuid
+  gradeId               String?  @map("grade_id") @db.Uuid
+  category              String   @db.VarChar(40) // Application, Enrollment, Educational, Reinforcement, Other (BR-006)
+  amountEtb             Decimal  @map("amount_etb") @db.Decimal(12, 2)
+  isRecurringPeriodized Boolean  @default(true) @map("is_recurring_periodized")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  feeVersion   FeeVersion    @relation(fields: [feeVersionId], references: [id], onDelete: Cascade)
+  invoiceItems InvoiceItem[]
+
+  @@map("fee_item")
+}
+
+model Invoice {
+  id                  String   @id @default(uuid()) @db.Uuid
+  invoiceNumber       String   @unique @map("invoice_number") @db.VarChar(40)
+  feeVersionId        String   @map("fee_version_id") @db.Uuid
+  studentEnrollmentId String?  @map("student_enrollment_id") @db.Uuid
+  applicationId       String?  @map("application_id") @db.Uuid
+  totalAmountEtb      Decimal  @map("total_amount_etb") @db.Decimal(12, 2)
+  currency            String   @default("ETB") @db.Char(3)
+  status              String   @default("Issued") @db.VarChar(30) // Issued, PartiallyPaid, Paid, Cancelled
+  issuedAt            DateTime @default(now()) @map("issued_at") @db.Timestamptz
+
+  feeVersion         FeeVersion          @relation(fields: [feeVersionId], references: [id], onDelete: Restrict)
+  invoiceItems       InvoiceItem[]
+  monthlyObligations MonthlyObligation[]
+  adjustments        Adjustment[]
+
+  @@map("invoice")
+}
+
+model InvoiceItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  invoiceId   String  @map("invoice_id") @db.Uuid
+  feeItemId   String  @map("fee_item_id") @db.Uuid
+  description String  @db.VarChar(160)
+  amountEtb   Decimal @map("amount_etb") @db.Decimal(12, 2)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  feeItem FeeItem @relation(fields: [feeItemId], references: [id], onDelete: Restrict)
+
+  @@map("invoice_item")
+}
+
+model MonthlyObligation {
+  id              String   @id @default(uuid()) @db.Uuid
+  invoiceId       String   @map("invoice_id") @db.Uuid
+  periodNo        Int      @map("period_no") // IC-12: period_no > 0
+  periodLabel     String   @map("period_label") @db.VarChar(40) // Month 1 (Tikimt), etc.
+  dueDate         DateTime @map("due_date") @db.Date
+  amountDue       Decimal  @map("amount_due") @db.Decimal(12, 2)
+  amountAllocated Decimal  @default(0) @map("amount_allocated") @db.Decimal(12, 2) // IC-09: sum <= amountDue
+  status          String   @default("Unpaid") @db.VarChar(30) // Unpaid, PartiallyPaid, Paid, Adjusted
+
+  invoice           Invoice             @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  paymentAllocation PaymentAllocation[]
+
+  @@unique([invoiceId, periodNo], name: "ic_12_unique_invoice_period") // IC-12
+  @@map("monthly_obligation")
+}
+
+model Payment {
+  id                String   @id @default(uuid()) @db.Uuid
+  payerUserId       String?  @map("payer_user_id") @db.Uuid
+  studentId         String?  @map("student_id") @db.Uuid
+  applicationId     String?  @map("application_id") @db.Uuid
+  provider          String   @db.VarChar(40) // telebirr, cbe_birr, bank_transfer
+  providerReference String?  @map("provider_reference") @db.VarChar(120) // IC-07 unique
+  amount            Decimal  @db.Decimal(12, 2)
+  currency          String   @default("ETB") @db.Char(3)
+  status            String   @default("Initiated") @db.VarChar(30) // Initiated, Pending, Confirmed, Failed, Timeout, Duplicate, Verified, Allocated, Receipted, Reversed, Refunded
+  verifiedByUserId  String?  @map("verified_by_user_id") @db.Uuid
+  evidenceFileId    String?  @map("evidence_file_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  paymentEvents      PaymentEvent[]
+  paymentAllocations PaymentAllocation[]
+  receipt            Receipt?
+  refunds            Refund[]
+
+  @@unique([provider, providerReference], name: "ic_07_unique_provider_ref") // IC-07
+  @@index([status, createdAt])
+  @@map("payment")
+}
+
+model PaymentEvent {
+  id           String   @id @default(uuid()) @db.Uuid
+  paymentId    String   @map("payment_id") @db.Uuid
+  fromStatus   String?  @map("from_status") @db.VarChar(30)
+  toStatus     String   @map("to_status") @db.VarChar(30)
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  metadataJson Json?    @map("metadata_json")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@map("payment_event")
+}
+
+model ProviderCallback {
+  id                String   @id @default(uuid()) @db.Uuid
+  provider          String   @db.VarChar(40)
+  providerEventId   String?  @map("provider_event_id") @db.VarChar(120)
+  rawPayload        String   @map("raw_payload") @db.Text
+  signatureValid    Boolean  @map("signature_valid")
+  timestampValid    Boolean  @map("timestamp_valid")
+  processingOutcome String   @map("processing_outcome") @db.VarChar(40)
+  receivedAt        DateTime @default(now()) @map("received_at") @db.Timestamptz
+
+  @@map("provider_callback")
+}
+
+model PaymentAllocation {
+  id                String   @id @default(uuid()) @db.Uuid
+  paymentId         String   @map("payment_id") @db.Uuid
+  obligationId      String   @map("obligation_id") @db.Uuid
+  amount            Decimal  @db.Decimal(12, 2)
+  allocatedByUserId String?  @map("allocated_by_user_id") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  payment    Payment           @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  obligation MonthlyObligation @relation(fields: [obligationId], references: [id], onDelete: Restrict)
+
+  @@map("payment_allocation")
+}
+
+model Receipt {
+  id                 String   @id @default(uuid()) @db.Uuid
+  receiptNumber      String   @unique @map("receipt_number") @db.VarChar(40) // IC-13
+  paymentId          String   @unique @map("payment_id") @db.Uuid // IC-13: 1 receipt per verified payment
+  issuedToName       String   @map("issued_to_name") @db.VarChar(160)
+  amountEtb          Decimal  @map("amount_etb") @db.Decimal(12, 2)
+  coveredPeriodsJson Json     @map("covered_periods_json")
+  issuedAt           DateTime @default(now()) @map("issued_at") @db.Timestamptz
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@map("receipt")
+}
+
+model Refund {
+  id               String   @id @default(uuid()) @db.Uuid
+  paymentId        String   @map("payment_id") @db.Uuid
+  amountEtb        Decimal  @map("amount_etb") @db.Decimal(12, 2)
+  reason           String   @db.Text
+  status           String   @default("Pending") @db.VarChar(30) // Pending, Approved, Processed, Rejected
+  requestedByUserId String  @map("requested_by_user_id") @db.Uuid
+  approvedByUserId String?  @map("approved_by_user_id") @db.Uuid // ACT-03 Director co-approval
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@map("refund")
+}
+
+model Adjustment {
+  id               String   @id @default(uuid()) @db.Uuid
+  invoiceId        String   @map("invoice_id") @db.Uuid
+  obligationId     String?  @map("obligation_id") @db.Uuid
+  adjustmentType   String   @map("adjustment_type") @db.VarChar(30) // Credit, Debit, Waiver
+  amountEtb        Decimal  @map("amount_etb") @db.Decimal(12, 2)
+  reason           String   @db.Text
+  approvedByUserId String   @map("approved_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@map("adjustment")
+}
+
+model ReconciliationRecord {
+  id                 String   @id @default(uuid()) @db.Uuid
+  providerCallbackId String?  @map("provider_callback_id") @db.Uuid
+  paymentId          String?  @map("payment_id") @db.Uuid
+  discrepancyType    String   @map("discrepancy_type") @db.VarChar(60) // UnmatchedReference, AmountMismatch, Replay
+  status             String   @default("Quarantined") @db.VarChar(30) // Quarantined, Matched, Resolved
+  resolvedByUserId   String?  @map("resolved_by_user_id") @db.Uuid
+  notes              String?  @db.Text
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("reconciliation_record")
+}
