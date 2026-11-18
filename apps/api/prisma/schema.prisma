@@ -34,6 +34,7 @@ model Person {
   employee    Employee?
   student     Student?
   guardian    Guardian?
+  candidate   Candidate?
 
   @@map("person")
 }
@@ -1514,4 +1515,96 @@ model RestrictionReview {
   accountRestriction AccountRestriction @relation(fields: [accountRestrictionId], references: [id], onDelete: Cascade)
 
   @@map("restriction_review")
+}
+
+
+// ==============================================================================
+// GROUP 11: Teacher Recruitment, Interviews & Hiring (MOD-07)
+// Executive Gate BR-021: Teacher hiring requires Director approval (TC-025)
+// ==============================================================================
+
+model Vacancy {
+  id            String   @id @default(uuid()) @db.Uuid
+  departmentId  String   @map("department_id") @db.Uuid
+  subjectId     String?  @map("subject_id") @db.Uuid
+  title         String   @db.VarChar(160)
+  openingsCount Int      @default(1) @map("openings_count")
+  status        String   @default("Open") @db.VarChar(30) // Open, Reviewing, Closed
+  closesAt      DateTime @map("closes_at") @db.Timestamptz
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  recruitmentApplications RecruitmentApplication[]
+
+  @@map("vacancy")
+}
+
+model Candidate {
+  id                   String   @id @default(uuid()) @db.Uuid
+  personId             String   @unique @map("person_id") @db.Uuid
+  cvFileId             String   @map("cv_file_id") @db.Uuid
+  qualificationSummary String?  @map("qualification_summary") @db.Text
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  person                 Person                   @relation(fields: [personId], references: [id], onDelete: Restrict)
+  recruitmentApplications RecruitmentApplication[]
+
+  @@map("candidate")
+}
+
+model RecruitmentApplication {
+  id          String   @id @default(uuid()) @db.Uuid
+  vacancyId   String   @map("vacancy_id") @db.Uuid
+  candidateId String   @map("candidate_id") @db.Uuid
+  status      String   @default("Submitted") @db.VarChar(30) // Submitted, Shortlisted, Interviewed, Offered, Rejected
+  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz
+
+  vacancy         Vacancy          @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  candidate       Candidate        @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  interviews      Interview[]
+  hiringDecisions HiringDecision[]
+
+  @@unique([vacancyId, candidateId])
+  @@map("recruitment_application")
+}
+
+model Interview {
+  id                       String   @id @default(uuid()) @db.Uuid
+  recruitmentApplicationId String   @map("recruitment_application_id") @db.Uuid
+  scheduledAt              DateTime @map("scheduled_at") @db.Timestamptz
+  panelUserIdsJson         Json     @map("panel_user_ids_json")
+  status                   String   @default("Scheduled") @db.VarChar(30) // Scheduled, Completed, Cancelled
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  recruitmentApplication RecruitmentApplication @relation(fields: [recruitmentApplicationId], references: [id], onDelete: Cascade)
+  evaluations            Evaluation[]
+
+  @@map("interview")
+}
+
+model Evaluation {
+  id              String   @id @default(uuid()) @db.Uuid
+  interviewId     String   @map("interview_id") @db.Uuid
+  evaluatorUserId String   @map("evaluator_user_id") @db.Uuid
+  score           Decimal  @db.Decimal(5, 2)
+  recommendation  String   @db.VarChar(30) // StrongHire, Hire, Hold, Reject
+  notes           String?  @db.Text
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  @@unique([interviewId, evaluatorUserId])
+  @@map("evaluation")
+}
+
+model HiringDecision {
+  id                       String   @id @default(uuid()) @db.Uuid
+  recruitmentApplicationId String   @map("recruitment_application_id") @db.Uuid
+  directorUserId           String   @map("director_user_id") @db.Uuid // ACT-03 School Director
+  decision                 String   @db.VarChar(30) // Approved, Rejected
+  reason                   String?  @db.Text
+  decidedAt                DateTime @default(now()) @map("decided_at") @db.Timestamptz
+
+  recruitmentApplication RecruitmentApplication @relation(fields: [recruitmentApplicationId], references: [id], onDelete: Cascade)
+
+  @@map("hiring_decision")
 }
