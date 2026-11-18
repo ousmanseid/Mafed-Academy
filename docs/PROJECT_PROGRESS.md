@@ -11,8 +11,8 @@
 
 | Metric | Target | Current Status | Verification Source |
 | :--- | :--- | :--- | :--- |
-| **Phases Completed** | 11 Phases | **Phase 1, 2, 3, 4, 5, 6, 7 & 8 Complete (8 / 11)** | Phase 1..8 sign-off gates |
-| **Active Phase** | Phase 9 | **Phase 9 — 15 Authenticated Next.js Role Portals & Stitch Consoles** | Pending |
+| **Phases Completed** | 11 Phases | **Phase 1, 2, 3, 4, 5, 6, 7, 8 & 9 Complete (9 / 11)** | Phase 1..9 sign-off gates |
+| **Active Phase** | Phase 10 | **Phase 10 — Keleme Grounded Read-Only AI & BullMQ Worker** | Pending |
 | **Modules Inventory** | 16 Modules (`MOD-01`..`MOD-16`) | All 16 defined with boundaries & entity ownership | `docs/MODULES_INVENTORY.md` |
 | **Actors Inventory** | 16 Actors (`ACT-01`..`ACT-16`) | All 16 defined with full RBAC & appointments | `docs/ACTORS_INVENTORY.md` |
 | **Workflows Inventory** | 18 Workflows (`WF-01`..`WF-18`) | All 18 defined with state machines | `docs/WORKFLOWS.md` |
@@ -22,10 +22,10 @@
 | **Integrations** | 13 Integrations (`INT-01`..`INT-13`) | All 13 specified with adapters & fallbacks | `docs/INTEGRATIONS.md` |
 | **Security Controls** | 35 Controls (`SC-01`..`SC-35`) | All 35 mapped against 23 threats (`T-01`..`T-23`) | `docs/SECURITY_AND_THREATS.md` |
 | **Database Constraints** | 14 Integrity Constraints (`IC-01`..`IC-14`)| All 14 implemented as SQL triggers & constraints | `docs/DATABASE_DESIGN.md` |
-| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases; 545 automated tests passing across monorepo | `docs/TEST_RESULTS.md` |
+| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases; 579 automated tests passing across monorepo | `docs/TEST_RESULTS.md` |
 | **Open Decisions** | 67 Decisions (`TBD-01`..`20`, `D-21`..`67`) | All 67 documented; non-hardcoding rule (`BR-034`) enforced | `docs/OPEN_DECISIONS.md` |
 | **Conflicts Register** | 26 Conflicts (`C-01`..`C-26`) | All 26 resolved with safe engineering defaults | `docs/CONFLICTS_REGISTER.md` |
-| **Total Git Commits** | **> 301 Genuine Commits** | **233 Commits** (Phases 1, 2, 3, 4, 5, 6, 7, 8 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
+| **Total Git Commits** | **> 301 Genuine Commits** | **269 Commits** (Phases 1 through 9 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
 
 ---
 
@@ -41,10 +41,10 @@
 | **Phase 6** | Academic Structure, HR, Teaching & Marks Publication | 38 | 38 | **COMPLETED** | Timetable clash validator (`IC-05`), appointments (`IC-11`), attendance (`IC-14`), sequential approvals & frozen marks (`IC-06`) pass. |
 | **Phase 7** | Finance (`TBR`), Governance, Comms, Reports & Student Services | 34 | 34 | **COMPLETED** | Director fee versions (`WF-14`), prospective obligations (`IC-12`), Telebirr/CBE HMAC (`SC-14`..`18`), row-locked allocations (`IC-08`..`09`), receipts (`IC-13`), governance gates (`TC-058`), parent/child isolation (`TC-053`), digital ID (`FR-023`), DR rehearsal (`SC-32`) & 486 monorepo tests green. |
 | **Phase 8** | Stitch UI Design System & Public / Applicant Web | 24 | 24 | **COMPLETED** | Stitch tokens (`#0C3B2E`, `#D99B26`), 6 standard states, public landing, 5-step applicant wizard, status tracking, ID & ETB receipt verification live; 60 web tests green. |
-| **Phase 9** | 15 Authenticated Next.js Role Portals | 36 | 0 | Pending | All 15 human role consoles, `Boundary of authority` sidebar cards, Super Admin live. |
+| **Phase 9** | 15 Authenticated Next.js Role Portals & Stitch Consoles | 36 | 36 | **COMPLETED** | All 15 human role consoles, pinned `Boundary of authority` sidebar cards (`UP-2`), Super Admin live; Next.js 23 routes built & 579 monorepo tests green. |
 | **Phase 10** | Keleme Grounded Read-Only AI & BullMQ Worker | 18 | 0 | Pending | Permission-gated RAG (`SC-25`..`28`), outbox dispatcher (`EV-01`..`14`), backup jobs live. |
 | **Phase 11** | Full 97-Test Verification, UAT-01..08, Docker & Handover | 26 | 0 | Pending | All `TC-001`..`097` & `UAT-01`..`08` verified; Docker Compose + TLS + runbooks verified. |
-| **Total** | **Full System Delivery** | **312** | **233** | **74.7%** | **Target: > 301 genuine commits** |
+| **Total** | **Full System Delivery** | **312** | **269** | **86.2%** | **Target: > 301 genuine commits** |
 
 ---
 
@@ -387,3 +387,45 @@
 - Implemented comprehensive unit and component test suite for Stitch UI in `apps/web/test/stitch-components.spec.ts` (`C231`).
 - Implemented Phase 8 Public Web & Applicant E2E integration test suite in `apps/web/test/e2e/public-portal.spec.ts` (`C232`).
 - Verified monorepo-wide test suite (545 tests passing across 143 test files) and production build (`C233`).
+
+
+---
+
+### Phase 9 — 15 Authenticated Next.js Role Portals & Stitch Consoles (Completed: 2026-11-19)
+
+- Implemented Shared Authenticated Console Layout with responsive `#0C3B2E` Sidebar, active route indicator, and user profile switcher in `apps/web/src/components/layout/authenticated-layout.tsx` (`C234`).
+- Implemented Pinned `Boundary of Authority` Sidebar Card (`UP-2`) detailing Actor Code, active role title, appointed department/grade scope, explicit privilege boundaries, and contextual cream warning banners for all 16 institutional actors in `apps/web/src/components/layout/boundary-of-authority-card.tsx` (`C235`).
+- Implemented Console Top Navigation Bar with `⌘K` Quick Command Palette trigger, system alerts bell, and Ethiopian/Gregorian dual calendar status widget in `apps/web/src/components/layout/console-header.tsx` (`C236`).
+- Implemented Super Admin Executive KPI Stat Cards (Total Users, Active Sessions, Database Health, Security Threat Score) matching `stitch-super-admin-console.jpg` with 6 standard UI states in `apps/web/src/components/consoles/super-admin/kpi-grid.tsx` (`C237`).
+- Implemented Super Admin 14-Day Sign-in Activity Chart & Account Status Distribution Donut component in `apps/web/src/components/consoles/super-admin/activity-charts.tsx` (`C238`).
+- Implemented Super Admin System Health, Active Lockouts management table (`SC-02`), and Encrypted Backup Status panel in `apps/web/src/components/consoles/super-admin/system-health-panel.tsx` (`C239`).
+- Implemented Super Admin Immutable Audit Trail Viewer with filterable event streams and mandatory-reason CSV export modal (`SC-21`, `SC-29`, `REP-SEC-01`, `SC-33`) in `apps/web/src/components/consoles/super-admin/audit-log-viewer.tsx` (`C240`).
+- Assembled complete Super Admin Console page matching `stitch-super-admin-console.jpg` at `apps/web/src/app/(authenticated)/admin/super/page.tsx` (`C241`).
+- Implemented `ACT-03` School Director Executive Console with institutional KPIs and governance appeals sign-off docket (`WF-17`, `IC-06`) at `apps/web/src/app/(authenticated)/director/page.tsx` (`C242`).
+- Implemented `ACT-02` Administrator Operations Console with campus facility scheduling and noticeboard publisher (`MOD-13`) at `apps/web/src/app/(authenticated)/admin/page.tsx` (`C243`).
+- Implemented `ACT-04` Registrar Official Docket with student enrollment roster, section transfers, and digital ID card issuance (`MOD-14`) at `apps/web/src/app/(authenticated)/registrar/page.tsx` (`C244`).
+- Implemented `ACT-05` Admission Officer Portal with applicant credential screening, entrance exam scoring, and offer extension at `apps/web/src/app/(authenticated)/admissions/portal/page.tsx` (`C245`).
+- Implemented `ACT-06` HR Officer Console with faculty directory, pedagogical credentials verification, and leave requests approval workflow (`WF-07`) at `apps/web/src/app/(authenticated)/hr/page.tsx` (`C246`).
+- Implemented `ACT-07` Accountant / Finance Console with ETB tuition ledger, Telebirr & CBE transaction tracking, and payment vouchers at `apps/web/src/app/(authenticated)/finance/page.tsx` (`C247`).
+- Implemented `ACT-14` IT Support Workspace with campus workstation telemetry, first-tier MFA resets, and incident helpdesk queue (`MOD-15`) at `apps/web/src/app/(authenticated)/it-support/page.tsx` (`C248`).
+- Implemented `ACT-15` School Board Executive Review with quarterly financial balance sheet, accreditation standing, and PDF board pack export at `apps/web/src/app/(authenticated)/board/page.tsx` (`C249`).
+- Implemented `ACT-16` Auditor & Inspector Console with statutory compliance checklist (`IC-01`..`IC-14`, `SC-01`..`SC-35`) and forensic query logging at `apps/web/src/app/(authenticated)/auditor/page.tsx` (`C250`).
+- Implemented `ACT-08` Teacher Classroom Workspace with daily attendance roll call, continuous assessment gradebook, and mark lock submission (`IC-05`) at `apps/web/src/app/(authenticated)/teacher/page.tsx` (`C251`).
+- Implemented `ACT-09` Appointed Department Head Console with curriculum moderation and continuous assessment batch verification (`WF-06`, `IC-06`) at `apps/web/src/app/(authenticated)/department-head/page.tsx` (`C252`).
+- Implemented `ACT-10` Appointed Head of Grade Console with cohort pastoral care, section balancing, at-risk interventions, and disciplinary hearings docket at `apps/web/src/app/(authenticated)/grade-head/page.tsx` (`C253`).
+- Implemented `ACT-11` Student Learning Portal with class timetable, verified term marks gradebook, and digital ID card link at `apps/web/src/app/(authenticated)/student/page.tsx` (`C254`).
+- Implemented Verified Child Switcher component enforcing biological/legal guardian access boundaries (`IC-04`) for multi-child households in `apps/web/src/components/consoles/parent/verified-child-switcher.tsx` (`C255`).
+- Implemented `ACT-12` Parent & Guardian Portal with verified child progress dashboard, attendance alerts, and tuition fee settlement at `apps/web/src/app/(authenticated)/parent/page.tsx` (`C256`).
+- Implemented Unified Role Portal Router & Dashboard Hub with role category filters and direct console navigation at `apps/web/src/app/(authenticated)/dashboard/page.tsx` (`C257`).
+- Implemented Official Portal Sign-In Page (`/login`) with role-based routing, `SC-02` lockout safeguards, and quick demo role switcher in `apps/web/src/app/(public)/login/page.tsx` (`C258`).
+- Implemented Global Command Palette (`⌘K`) Modal with fuzzy search across modules, student records, and system actions in `apps/web/src/components/layout/command-palette.tsx` (`C259`).
+- Implemented Contextual Notification Drawer with category filters, unread counters, and instant mark-all-read in `apps/web/src/components/layout/notification-drawer.tsx` (`C260`).
+- Implemented Authenticated Layout route group wrapper in `apps/web/src/app/(authenticated)/layout.tsx` (`C261`).
+- Implemented Dual-Leadership Mark Review & Amendment Modal (`IC-05`, `IC-06`) in `apps/web/src/components/consoles/academic/mark-review-modal.tsx` (`C262`).
+- Implemented Disciplinary Case Hearing Modal with 3-tier severity classification (`WF-17`) in `apps/web/src/components/consoles/governance/disciplinary-case-modal.tsx` (`C263`).
+- Implemented Bank Deposit Slip Reconciliation & Dual-Signed Receipt Minting Drawer (`MOD-10`, `IC-13`) in `apps/web/src/components/consoles/finance/payment-reconciliation-modal.tsx` (`C264`).
+- Implemented unit tests for authenticated shell components in `apps/web/test/authenticated-shell.spec.ts` (`C265`).
+- Implemented unit tests for all 15 institutional role consoles and modals in `apps/web/test/role-consoles.spec.ts` (`C266`).
+- Implemented Phase 9 Super Admin & Role Portals End-to-End Integration Suite in `apps/web/test/e2e/role-portals.spec.ts` (`C267`).
+- Verified Next.js 14 production build and TypeScript typechecking across all 23 static & dynamic routes (`C268`).
+- Verified monorepo-wide test suite (579 tests passing across 146 test suites monorepo-wide), synchronized commit ledger to 269 commits, updated documentation, and pushed branch to remote GitHub repository (`C269`).
