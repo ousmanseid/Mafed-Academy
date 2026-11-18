@@ -1,0 +1,138 @@
+import {
+  type ArgumentsHost,
+  type ExceptionFilter,
+  Catch,
+  HttpException,
+  HttpStatus,
+  Logger,
+} from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { ApiErrorCode, createErrorEnvelope, SmisDomainError } from '@mafed/shared';
+
+/**
+ * Global Exception Filter for MAFED Academy SMIS
+ * Enforces:
+ * - Uniform 404 (SC-08): identical message whether ID does not exist or caller is out-of-scope
+ * - Zero SQL / stack trace leakage (SC-13): suppresses DB error details in response
+ * - Standardized error envelope (ERR-01..ERR-15)
+ */
+@Catch()
+export class SmisExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(SmisExceptionFilter.name);
+
+  catch(exception: unknown, host: ArgumentsHost): void {
+    const ctx = host.switchToHttp();
+    const response = ctx.getResponse<Response>();
+    const request = ctx.getRequest<Request>();
+
+    const requestId =
+      (request.headers['x-request-id'] as string) ||
+      `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+
+    let status = HttpStatus.INTERNAL_SERVER_ERROR;
+    let code = ApiErrorCode.ERR_15;
+    let message = 'An unexpected internal error occurred. Please contact IT Support.';
+    let subCode: string | undefined;
+    let details: Array<{ field?: string; message: string; code?: string }> | undefined;
+
+    if (exception instanceof SmisDomainError) {
+      status = exception.httpStatus;
+      code = exception.code;
+      message = exception.message;
+      subCode = exception.subCode;
+      details = exception.details.length > 0 ? exception.details : undefined;
+    } else if (exception instanceof HttpException) {
+      status = exception.getStatus();
+      const res = exception.getResponse();
+
+      if (typeof res === 'object' && res !== null) {
+        const resObj = res as Record<string, unknown>;
+        message = (resObj.message as string) || exception.message;
+        if (Array.isArray(resObj.message)) {
+          details = (resObj.message as string[]).map((msg) => ({ message: msg }));
+          message = 'Validation failed';
+        }
+      } else {
+        message = exception.message;
+      }
+
+      code = this.mapHttpStatusToErrorCode(status);
+    } else if (this.isPrismaError(exception)) {
+      const prismaErr = exception as { code?: string; message?: string };
+      // Handle known PostgreSQL / Prisma constraints
+      if (prismaErr.code === 'P2002') {
+        status = HttpStatus.CONFLICT;
+        code = ApiErrorCode.ERR_07;
+        message = 'A conflicting record with these unique details already exists.';
+        subCode = 'UNIQUE_CONSTRAINT_VIOLATION';
+      } else if (prismaErr.code === 'P2025') {
+        status = HttpStatus.NOT_FOUND;
+        code = ApiErrorCode.ERR_04;
+        message = 'The requested resource was not found.'; // Uniform 404 (SC-08)
+      } else if (typeof prismaErr.message === 'string' && prismaErr.message.includes('IC-')) {
+        // Native trigger constraint violation (IC-01..IC-14)
+        status = HttpStatus.UNPROCESSABLE_ENTITY;
+        code = ApiErrorCode.ERR_09;
+        const match = prismaErr.message.match(/IC-\d{2}: [^"\n\r]+/);
+        message = match ? match[0] : 'Database integrity constraint violation.';
+        subCode = 'INTEGRITY_CONSTRAINT_VIOLATION';
+      } else {
+        // SC-13: Log raw database error on server, never return SQL to client
+        this.logger.error(`Database error [${requestId}]: ${prismaErr.message}`);
+        status = HttpStatus.INTERNAL_SERVER_ERROR;
+        code = ApiErrorCode.ERR_15;
+        message = 'A database operation error occurred. Contact IT Support.';
+      }
+    } else {
+      // General unhandled exception (SC-13)
+      const err = exception as Error;
+      this.logger.error(`Unhandled exception [${requestId}]: ${err?.message}`, err?.stack);
+      status = HttpStatus.INTERNAL_SERVER_ERROR;
+      code = ApiErrorCode.ERR_15;
+      message = 'An unexpected internal error occurred. Please contact IT Support.';
+    }
+
+    // Special rule for uniform 404 (SC-08)
+    if (status === HttpStatus.NOT_FOUND) {
+      code = ApiErrorCode.ERR_04;
+      message = 'The requested resource was not found.';
+    }
+
+    const envelope = createErrorEnvelope({
+      code,
+      message,
+      subCode,
+      details,
+      requestId,
+    });
+
+    response.status(status).json(envelope);
+  }
+
+  private mapHttpStatusToErrorCode(status: number): ApiErrorCode {
+    switch (status) {
+      case HttpStatus.BAD_REQUEST:
+        return ApiErrorCode.ERR_01;
+      case HttpStatus.UNAUTHORIZED:
+        return ApiErrorCode.ERR_02;
+      case HttpStatus.FORBIDDEN:
+        return ApiErrorCode.ERR_03;
+      case HttpStatus.NOT_FOUND:
+        return ApiErrorCode.ERR_04;
+      case HttpStatus.CONFLICT:
+        return ApiErrorCode.ERR_05;
+      case HttpStatus.UNPROCESSABLE_ENTITY:
+        return ApiErrorCode.ERR_09;
+      case HttpStatus.TOO_MANY_REQUESTS:
+        return ApiErrorCode.ERR_14;
+      default:
+        return ApiErrorCode.ERR_15;
+    }
+  }
+
+  private isPrismaError(err: unknown): boolean {
+    if (typeof err !== 'object' || err === null) return false;
+    const name = (err as { name?: string }).name;
+    return typeof name === 'string' && name.includes('Prisma');
+  }
+}
