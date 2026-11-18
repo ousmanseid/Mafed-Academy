@@ -83,7 +83,7 @@ function jdnToEthiopic(jdn: number): EthiopicDate {
 }
 
 function ethiopicToJdn(year: number, month: number, day: number): number {
-  return ETHIOPIC_EPOCH_JDN + 365 * (year - 1) + Math.floor(year / 4) + 30 * (month - 1) + day - 1;
+  return ETHIOPIC_EPOCH_JDN + 365 * year + Math.floor(year / 4) + 30 * (month - 1) + day - 1;
 }
 
 export class EthiopianCalendar {
