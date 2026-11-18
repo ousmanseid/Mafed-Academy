@@ -26,10 +26,14 @@ import { ActorCode } from '@mafed/shared';
 
 export default function ParentPortalPage() {
   const [childrenList] = useState<LinkedChild[]>(DEFAULT_LINKED_CHILDREN);
-  const [selectedChildId, setSelectedChildId] = useState<string>(DEFAULT_LINKED_CHILDREN[0].id);
+  const [selectedChildId, setSelectedChildId] = useState<string>(
+    DEFAULT_LINKED_CHILDREN[0]?.id ?? 'ch-01'
+  );
 
-  const activeChild =
-    childrenList.find((c) => c.id === selectedChildId) || childrenList[0];
+  const activeChild: LinkedChild =
+    childrenList.find((c) => c.id === selectedChildId) ??
+    childrenList[0] ??
+    DEFAULT_LINKED_CHILDREN[0]!;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">

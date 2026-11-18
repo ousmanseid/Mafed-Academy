@@ -9,6 +9,10 @@ const nextConfig = {
   transpilePackages: ['@mafed/shared'],
   webpack: (config) => {
     config.resolve.alias['@'] = path.resolve(__dirname, 'src');
+    config.resolve.extensionAlias = {
+      '.js': ['.ts', '.tsx', '.js'],
+      '.jsx': ['.tsx', '.jsx'],
+    };
     return config;
   },
 };
