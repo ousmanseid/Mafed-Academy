@@ -394,3 +394,191 @@ model DisciplinaryCase {
   @@index([studentId, academicYearId])
   @@map("disciplinary_case")
 }
+
+
+// ==============================================================================
+// GROUP 4: Admission, Campaigns, Documents & Decisions (MOD-02)
+// Core Domain Principle P-5: Application != enrolled student (BR-001, BR-005, BR-008)
+// Core Domain Principle P-9: Document upload != authenticity (BR-031 human verification)
+// ==============================================================================
+
+model AdmissionCampaign {
+  id                     String    @id @default(uuid()) @db.Uuid
+  academicYearId         String    @map("academic_year_id") @db.Uuid
+  name                   String    @db.VarChar(120)
+  opensAt                DateTime  @map("opens_at") @db.Timestamptz
+  closesAt               DateTime  @map("closes_at") @db.Timestamptz
+  allowGrade9Transfer    Boolean   @default(false) @map("allow_grade9_transfer") // TBD-01
+  applicationFeeRequired Boolean   @default(true) @map("application_fee_required") // TBD-03
+  status                 String    @default("Draft") @db.VarChar(30) // Draft, Active, Closed, Archived
+  approvedByUserId       String?   @map("approved_by_user_id") @db.Uuid
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  seatCapacities SeatCapacity[]
+  applications   Application[]
+
+  @@map("admission_campaign")
+}
+
+model SeatCapacity {
+  id            String  @id @default(uuid()) @db.Uuid
+  campaignId    String  @map("campaign_id") @db.Uuid
+  gradeId       String  @map("grade_id") @db.Uuid
+  streamId      String? @map("stream_id") @db.Uuid
+  approvedSeats Int     @map("approved_seats") // IC-10 ceiling
+  reservedSeats Int     @default(0) @map("reserved_seats")
+  enrolledSeats Int     @default(0) @map("enrolled_seats")
+
+  campaign         AdmissionCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  seatReservations SeatReservation[]
+
+  @@unique([campaignId, gradeId, streamId], name: "ic_10_unique_campaign_grade_stream")
+  @@map("seat_capacity")
+}
+
+model SeatReservation {
+  id             String   @id @default(uuid()) @db.Uuid
+  seatCapacityId String   @map("seat_capacity_id") @db.Uuid
+  applicationId  String   @map("application_id") @db.Uuid
+  status         String   @default("Active") @db.VarChar(30) // Active, Converted, Released, Expired
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  seatCapacity SeatCapacity @relation(fields: [seatCapacityId], references: [id], onDelete: Restrict)
+  application  Application  @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  offers       Offer[]
+
+  @@map("seat_reservation")
+}
+
+model Application {
+  id                String    @id @default(uuid()) @db.Uuid
+  applicationNumber String    @unique @map("application_number") @db.VarChar(40) // BR-001
+  campaignId        String    @map("campaign_id") @db.Uuid
+  applicantPersonId String    @map("applicant_person_id") @db.Uuid
+  submittedByUserId String    @map("submitted_by_user_id") @db.Uuid
+  pathway           String    @db.VarChar(30) // New, Transfer
+  targetGradeId     String    @map("target_grade_id") @db.Uuid
+  targetStreamId    String?   @map("target_stream_id") @db.Uuid
+  status            String    @default("Draft") @db.VarChar(30) // Draft, Submitted, UnderReview, Accepted, Rejected, OfferIssued, Enrolled, Withdrawn
+  submittedAt       DateTime? @map("submitted_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  campaign             AdmissionCampaign     @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  seatReservations     SeatReservation[]
+  applicationDocuments ApplicationDocument[]
+  admissionDecisions   AdmissionDecision[]
+  offers               Offer[]
+  transferRecords      TransferRecord[]
+
+  @@index([campaignId, status])
+  @@map("application")
+}
+
+model DocumentFile {
+  id               String   @id @default(uuid()) @db.Uuid
+  storageKey       String   @map("storage_key") @db.Text
+  originalFilename String   @map("original_filename") @db.VarChar(255)
+  mimeType         String   @map("mime_type") @db.VarChar(100)
+  byteSize         BigInt   @map("byte_size")
+  sha256Hex        String   @map("sha256_hex") @db.Char(64)
+  scanStatus       String   @default("PendingScan") @map("scan_status") @db.VarChar(30) // PendingScan, Clean, Quarantined, Rejected
+  uploadedByUserId String   @map("uploaded_by_user_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  applicationDocuments ApplicationDocument[]
+  transferRecords      TransferRecord[]
+
+  @@map("document_file")
+}
+
+model ApplicationDocument {
+  id                 String   @id @default(uuid()) @db.Uuid
+  applicationId      String   @map("application_id") @db.Uuid
+  docRequirementCode String   @map("doc_requirement_code") @db.VarChar(60) // BirthCertificate, PreviousTranscript, etc.
+  documentFileId     String   @map("document_file_id") @db.Uuid
+  advisoryFlagsJson  Json?    @map("advisory_flags_json") // BR-031 advisory rules
+  verificationStatus String   @default("Pending") @map("verification_status") @db.VarChar(30) // Pending, Verified, Rejected
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  application           Application            @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  documentFile          DocumentFile           @relation(fields: [documentFileId], references: [id], onDelete: Restrict)
+  documentVerifications DocumentVerification[]
+
+  @@map("application_document")
+}
+
+model DocumentVerification {
+  id                    String   @id @default(uuid()) @db.Uuid
+  applicationDocumentId String   @map("application_document_id") @db.Uuid
+  reviewerUserId        String   @map("reviewer_user_id") @db.Uuid
+  decision              String   @db.VarChar(30) // Verified, Rejected
+  notes                 String?  @db.Text
+  flagDismissalReason   String?  @map("flag_dismissal_reason") @db.Text
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  applicationDocument ApplicationDocument @relation(fields: [applicationDocumentId], references: [id], onDelete: Cascade)
+
+  @@map("document_verification")
+}
+
+model AdmissionDecision {
+  id              String   @id @default(uuid()) @db.Uuid
+  applicationId   String   @map("application_id") @db.Uuid
+  decidedByUserId String   @map("decided_by_user_id") @db.Uuid
+  outcome         String   @db.VarChar(30) // Accepted, Rejected, WaitingList
+  reason          String?  @db.Text // Mandatory on Rejected (UAT-01)
+  decidedAt       DateTime @default(now()) @map("decided_at") @db.Timestamptz
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@map("admission_decision")
+}
+
+model Offer {
+  id                String    @id @default(uuid()) @db.Uuid
+  applicationId     String    @map("application_id") @db.Uuid
+  seatReservationId String?   @map("seat_reservation_id") @db.Uuid
+  issuedByUserId    String    @map("issued_by_user_id") @db.Uuid
+  status            String    @default("OfferIssued") @db.VarChar(30) // OfferIssued, OfferAccepted, OfferDeclined, OfferExpired
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz
+  respondedAt       DateTime? @map("responded_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  application     Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  seatReservation SeatReservation? @relation(fields: [seatReservationId], references: [id], onDelete: SetNull)
+
+  @@map("offer")
+}
+
+model TransferRecord {
+  id                 String   @id @default(uuid()) @db.Uuid
+  applicationId      String   @map("application_id") @db.Uuid
+  previousSchoolName String   @map("previous_school_name") @db.VarChar(200)
+  lastGradeCompleted Int      @map("last_grade_completed")
+  transcriptFileId   String   @map("transcript_file_id") @db.Uuid
+  verificationStatus String   @default("Pending") @map("verification_status") @db.VarChar(30) // Pending, Verified, Rejected
+  verifiedByUserId   String?  @map("verified_by_user_id") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  application  Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  documentFile DocumentFile @relation(fields: [transcriptFileId], references: [id], onDelete: Restrict)
+
+  @@map("transfer_record")
+}
+
+model StreamPreference {
+  id                   String   @id @default(uuid()) @db.Uuid
+  studentId            String   @map("student_id") @db.Uuid
+  targetAcademicYearId String   @map("target_academic_year_id") @db.Uuid
+  firstChoiceStreamId  String   @map("first_choice_stream_id") @db.Uuid
+  secondChoiceStreamId String   @map("second_choice_stream_id") @db.Uuid
+  eligibilityScore     Decimal? @map("eligibility_score") @db.Decimal(6, 2)
+  assignedStreamId     String?  @map("assigned_stream_id") @db.Uuid
+  status               String   @default("Submitted") @db.VarChar(30)
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([studentId, targetAcademicYearId])
+  @@map("stream_preference")
+}
