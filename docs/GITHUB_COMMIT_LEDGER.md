@@ -2,7 +2,7 @@
 
 > **Repository:** `https://github.com/ousmanseid/Mafed-Academy.git` (`main`)  
 > **Generator:** `node scripts/update-commit-ledger.mjs` (pass `--pushed` after verifying remote push when remote tracking ref is not cached locally)  
-> **Total Recorded Commits:** 135 (`Verified on origin`: 21 | `Pending push`: 114)
+> **Total Recorded Commits:** 136 (`Verified on origin`: 21 | `Pending push`: 115)
 
 | Commit # | Commit Hash | Date | Related Module | Related Requirement ID | Commit Message | Files Changed | Validation Performed | Push Status |
 | :---: | :---: | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -141,3 +141,4 @@
 | 133 | `48d419c` | 2026-11-18 14:58 | MOD-01..MOD-16 | WF-03, WF-04, WF-18, IC-01, IC-07, TC-011, TC-015 | test(students): add comprehensive student lifecycle integration suite WF-03 WF-04 WF-18 IC-01 IC-07 TC-011..TC-015 | `apps/api/test/students/student-lifecycle-integration.spec.ts` | Automated test execution | Pending push |
 | 134 | `8df1805` | 2026-11-18 14:59 | MOD-01..MOD-16 | WF-08, IC-03, IC-04, TC-018, TC-019, TC-085 | test(parents): add comprehensive parent linking integration suite WF-08 IC-03 IC-04 TC-018 TC-019 TC-085 | `apps/api/test/parents/parent-linking-integration.spec.ts` | Automated test execution | Pending push |
 | 135 | `2a5f1b9` | 2026-11-18 15:01 | MOD-01..MOD-16 | NFR-MNT-01 | feat(api): assemble Admissions, Students, Parents, Auth, Storage and Events modules into AppModule | `apps/api/src/app.module.ts`, `apps/api/src/audit/audit.module.ts`, `apps/api/src/auth/auth.module.ts` (+3 more) | Build, lint & repository check | Pending push |
+| 136 | `2b78f16` | 2026-11-18 15:39 | MOD-01..MOD-16 | FR-001..FR-025, TC-001..TC-097 | docs(progress): record Phase 5 completion sign-off and update commit ledger C110-C137 | `docs/GITHUB_COMMIT_LEDGER.md`, `docs/PROJECT_PROGRESS.md` | Phase 1 gate & `git log` audit | Pending push |
