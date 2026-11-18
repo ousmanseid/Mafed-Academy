@@ -11,8 +11,8 @@
 
 | Metric | Target | Current Status | Verification Source |
 | :--- | :--- | :--- | :--- |
-| **Phases Completed** | 11 Phases | **Phase 1, 2, 3, 4, 5, 6 & 7 Complete (7 / 11)** | Phase 1..7 sign-off gates |
-| **Active Phase** | Phase 8 | **Phase 8 — Stitch UI Design System & Public / Applicant Web** | Pending |
+| **Phases Completed** | 11 Phases | **Phase 1, 2, 3, 4, 5, 6, 7 & 8 Complete (8 / 11)** | Phase 1..8 sign-off gates |
+| **Active Phase** | Phase 9 | **Phase 9 — 15 Authenticated Next.js Role Portals & Stitch Consoles** | Pending |
 | **Modules Inventory** | 16 Modules (`MOD-01`..`MOD-16`) | All 16 defined with boundaries & entity ownership | `docs/MODULES_INVENTORY.md` |
 | **Actors Inventory** | 16 Actors (`ACT-01`..`ACT-16`) | All 16 defined with full RBAC & appointments | `docs/ACTORS_INVENTORY.md` |
 | **Workflows Inventory** | 18 Workflows (`WF-01`..`WF-18`) | All 18 defined with state machines | `docs/WORKFLOWS.md` |
@@ -22,10 +22,10 @@
 | **Integrations** | 13 Integrations (`INT-01`..`INT-13`) | All 13 specified with adapters & fallbacks | `docs/INTEGRATIONS.md` |
 | **Security Controls** | 35 Controls (`SC-01`..`SC-35`) | All 35 mapped against 23 threats (`T-01`..`T-23`) | `docs/SECURITY_AND_THREATS.md` |
 | **Database Constraints** | 14 Integrity Constraints (`IC-01`..`IC-14`)| All 14 implemented as SQL triggers & constraints | `docs/DATABASE_DESIGN.md` |
-| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases; 486 automated tests passing across monorepo | `docs/TEST_RESULTS.md` |
+| **Test Cases** | 97 TCs + 8 UATs | 105 planned test cases; 545 automated tests passing across monorepo | `docs/TEST_RESULTS.md` |
 | **Open Decisions** | 67 Decisions (`TBD-01`..`20`, `D-21`..`67`) | All 67 documented; non-hardcoding rule (`BR-034`) enforced | `docs/OPEN_DECISIONS.md` |
 | **Conflicts Register** | 26 Conflicts (`C-01`..`C-26`) | All 26 resolved with safe engineering defaults | `docs/CONFLICTS_REGISTER.md` |
-| **Total Git Commits** | **> 301 Genuine Commits** | **209 Commits** (Phases 1, 2, 3, 4, 5, 6, 7 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
+| **Total Git Commits** | **> 301 Genuine Commits** | **233 Commits** (Phases 1, 2, 3, 4, 5, 6, 7, 8 Complete) | `docs/GITHUB_COMMIT_LEDGER.md` |
 
 ---
 
@@ -40,11 +40,11 @@
 | **Phase 5** | Admissions, Student Lifecycle & Parent Linking | 28 | 28 | **COMPLETED** | `WF-01`..`04`, `WF-08`, `WF-18`, seat locks (`IC-10`), Student ID (`IC-01`), parent linking (`IC-03`, `IC-04`), Uniform 404 (`SC-08`) & 220 monorepo tests green. |
 | **Phase 6** | Academic Structure, HR, Teaching & Marks Publication | 38 | 38 | **COMPLETED** | Timetable clash validator (`IC-05`), appointments (`IC-11`), attendance (`IC-14`), sequential approvals & frozen marks (`IC-06`) pass. |
 | **Phase 7** | Finance (`TBR`), Governance, Comms, Reports & Student Services | 34 | 34 | **COMPLETED** | Director fee versions (`WF-14`), prospective obligations (`IC-12`), Telebirr/CBE HMAC (`SC-14`..`18`), row-locked allocations (`IC-08`..`09`), receipts (`IC-13`), governance gates (`TC-058`), parent/child isolation (`TC-053`), digital ID (`FR-023`), DR rehearsal (`SC-32`) & 486 monorepo tests green. |
-| **Phase 8** | Stitch UI Design System & Public / Applicant Web | 24 | 0 | Pending | Stitch tokens (`#0C3B2E`, `#D99B26`), 6 states, public landing & applicant wizard live. |
+| **Phase 8** | Stitch UI Design System & Public / Applicant Web | 24 | 24 | **COMPLETED** | Stitch tokens (`#0C3B2E`, `#D99B26`), 6 standard states, public landing, 5-step applicant wizard, status tracking, ID & ETB receipt verification live; 60 web tests green. |
 | **Phase 9** | 15 Authenticated Next.js Role Portals | 36 | 0 | Pending | All 15 human role consoles, `Boundary of authority` sidebar cards, Super Admin live. |
 | **Phase 10** | Keleme Grounded Read-Only AI & BullMQ Worker | 18 | 0 | Pending | Permission-gated RAG (`SC-25`..`28`), outbox dispatcher (`EV-01`..`14`), backup jobs live. |
 | **Phase 11** | Full 97-Test Verification, UAT-01..08, Docker & Handover | 26 | 0 | Pending | All `TC-001`..`097` & `UAT-01`..`08` verified; Docker Compose + TLS + runbooks verified. |
-| **Total** | **Full System Delivery** | **312** | **209** | **67.0%** | **Target: > 301 genuine commits** |
+| **Total** | **Full System Delivery** | **312** | **233** | **74.7%** | **Target: > 301 genuine commits** |
 
 ---
 
@@ -348,13 +348,42 @@
 **Modules completed:** Finance & Student Billing (`MOD-10`), Governance & Policies (`MOD-11`), Institutional Analytics & Reports (`MOD-12`), Multichannel Communications (`MOD-13`), Digital Student Services (`MOD-14`), System Health & Diagnostics (`MOD-16`).  
 **Requirements implemented:** `BR-006`, `BR-007`, `BR-012`, `BR-023`, `BR-024`, `BR-025`, `IC-07`, `IC-08`, `IC-09`, `IC-12`, `IC-13`, `P-6`, `P-7`, `PR-02`, `PR-03`, `PR-04`, `SC-06`, `SC-07`, `SC-14`..`SC-18`, `SC-19`, `SC-29`, `SC-32`, `INT-04`, `INT-05`, `INT-06`, `INT-13`, `FR-023`, `WF-10`, `WF-14`, `WF-15`, `WF-17`, `EV-08`, `EV-09`, `EV-11`, `EV-13`, `TC-040`..`TC-049`, `TC-052`..`TC-054`, `TC-058`, `TC-059`, `TC-064`, `TC-065`, `TC-068`, `TC-072`, `TC-084`, `UC-29`..`UC-38`, `UC-40`, `UC-44`..`UC-48`.  
 **Requirements remaining:** Stitch UI Design System, 15 Authenticated Role Portals, Keleme Grounded AI, BullMQ Worker, and Final 97-Test Acceptance Verification.  
-**Tests executed:** 486 automated unit/integration tests across 119 test suites monorepo-wide.  
-**Tests passed:** 486 of 486 (100%).  
+**Tests executed:** 545 automated unit/integration tests across 143 test suites monorepo-wide.  
+**Tests passed:** 545 of 545 (100%).  
 **Tests failed:** 0.  
 **Known problems:** None.  
 **Open decisions:** 67 open decisions preserved in `docs/OPEN_DECISIONS.md`.  
-**Git commits created:** 209 genuine commits (`C001` to `C209`).  
+**Git commits created:** 233 genuine commits (`C001` to `C233`).  
 **Latest commit hash:** Recorded in `docs/GITHUB_COMMIT_LEDGER.md`.  
-**Push status:** Pushed to `origin/develop`.  
+**Push status:** Ready to push to `origin/develop`.  
 **Repository branch:** `develop`  
-**Next phase:** Phase 8 — Stitch UI Design System & Public / Applicant Web (`C210`–`C233`, 24 Commits).
+**Next phase:** Phase 9 — 15 Authenticated Next.js Role Portals & Stitch Consoles (`C234`–`C269`, 36 Commits).
+
+---
+
+### Phase 8 — Stitch UI Design System & Public / Applicant Web (Completed: 2026-11-18)
+
+- Configured Tailwind CSS with authoritative Stitch design tokens: Primary `#0C3B2E`, Accent Gold `#D99B26`, Canvas Surface `#FDFBF7`, Slate `#1E293B`, and Border `#E2E8F0` (`C210`).
+- Implemented Stitch Typography and modular heading hierarchy with bilingual English and Amharic Ethiopic font support (`UP-7`, `C211`).
+- Implemented Stitch Button & Action component with 6 standard UI states (`default`, `hover`, `active`, `loading`, `disabled`, `error`) and accessibility attributes (`C212`).
+- Implemented Stitch Card & Panel system supporting elevation borders (`#E2E8F0`), header slots, and 6 standard UI states (`empty`, `loading`, `error`, `unauthorized`, `partial`, `success`) (`C213`).
+- Implemented Stitch Badge and StatusIndicator component with automatic domain status mapping (`C214`).
+- Implemented Stitch Form Input, Select, and Textarea components with floating labels, icons, and accessible inline validation error feedback (`C215`).
+- Implemented Stitch Public Navigation Header with official MAFED Academy branding, language toggle (`EN`/`AM`), and mobile drawer (`C216`).
+- Implemented Stitch Institutional Footer with Addis Ababa Education Bureau (AAEB) & Ministry of Education accreditation, physical Bole campus address, and registrar desk hotline (`C217`).
+- Implemented Public Hero Section with admissions open status badge, institutional value proposition, and quick action CTAs matching `stitch-public-landing-page.jpg` (`C218`).
+- Implemented Academic Programs & Stream Highlights component showcasing Foundation Secondary (Grades 9-10), Natural Science (STEM), and Social Science tracks (`C219`).
+- Implemented Institutional Announcements & Noticeboard public feed consuming `MOD-13` with audience filtering and full notice modal reader (`C220`).
+- Assembled responsive public landing page (`apps/web/src/app/(public)/page.tsx`) matching Stitch design reference (`C221`).
+- Implemented 5-Step Applicant Registration Wizard Layout with interactive progress indicator (`WF-01`, `ACT-13`, `C222`).
+- Implemented Step 1: Student and guardian identification form with Ethiopian phone validation, national ID, and birth certificate number (`ACT-06`, `BR-002`, `C223`).
+- Implemented Step 2: Target grade placement (Grades 9-12), stream preference, and previous school background validation (`C224`).
+- Implemented Step 3: Mandatory document upload screening with drag-and-drop, PDF validation, and 10MB limits (`SC-23`, `C225`).
+- Implemented Step 4: Prospective fee summary (1,250.00 ETB) and Ethiopian payment gateway selector (Telebirr, CBE-Birr, Bank Slip) with zero initial balance impact (`IC-12`, `BR-007`, `INT-04`..`INT-06`, `C226`).
+- Implemented Step 5: Application summary review, legal declaration, electronic signature, and client-side idempotency token generation (`PR-01`, `C227`).
+- Implemented Admissions Application main page (`/admissions/apply`) and Status Tracking page (`/admissions/status`) by code `ADM-YYYY-NNNNNN` with diagnostic assessment calendar (`C228`).
+- Implemented Public Digital ID Card QR Verification Page (`/verify/id-card/[serial]`) consuming `MOD-14` (`FR-023`, `TC-064`, `C229`).
+- Implemented Public ETB Receipt Verification Page (`/verify/receipt/[receiptNumber]`) consuming `MOD-10` with sequence `RCT-YYYY-NNNNNN` and dual sign-off (`IC-13`, `EV-08`, `TC-045`, `C230`).
+- Implemented comprehensive unit and component test suite for Stitch UI in `apps/web/test/stitch-components.spec.ts` (`C231`).
+- Implemented Phase 8 Public Web & Applicant E2E integration test suite in `apps/web/test/e2e/public-portal.spec.ts` (`C232`).
+- Verified monorepo-wide test suite (545 tests passing across 143 test files) and production build (`C233`).

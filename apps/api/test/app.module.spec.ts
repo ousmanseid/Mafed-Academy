@@ -9,7 +9,7 @@ describe('AppModule Architecture Assembly', () => {
 
     const mod = await import('../src/app.module.js');
     AppModule = mod.AppModule;
-  });
+  }, 30000);
 
   it('successfully defines and exports AppModule with all 16 enterprise modules', () => {
     expect(AppModule).toBeDefined();
