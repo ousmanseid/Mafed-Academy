@@ -9,10 +9,16 @@ import { StorageModule } from './storage/storage.module.js';
 import { AdmissionsModule } from './admissions/admissions.module.js';
 import { StudentsModule } from './students/students.module.js';
 import { ParentsModule } from './parents/parents.module.js';
-import { AcademicStructureModule } from './academics/academic-structure.module.js';
+import { AcademicsModule } from './academics/academics.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { AttendanceModule } from './attendance/attendance.module.js';
 import { ExaminationsModule } from './examinations/examinations.module.js';
+import { FinanceModule } from './finance/finance.module.js';
+import { GovernanceModule } from './governance/governance.module.js';
+import { ReportsModule } from './reports/reports.module.js';
+import { CommunicationsModule } from './communications/communications.module.js';
+import { StudentServicesModule } from './student-services/student-services.module.js';
+import { HealthModule } from './health/health.module.js';
 import { SmisExceptionFilter } from './common/filters/smis-exception.filter.js';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
 
@@ -27,10 +33,16 @@ import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
     AdmissionsModule,
     StudentsModule,
     ParentsModule,
-    AcademicStructureModule,
+    AcademicsModule,
     StaffModule,
     AttendanceModule,
     ExaminationsModule,
+    FinanceModule,
+    GovernanceModule,
+    ReportsModule,
+    CommunicationsModule,
+    StudentServicesModule,
+    HealthModule,
   ],
   providers: [
     {
