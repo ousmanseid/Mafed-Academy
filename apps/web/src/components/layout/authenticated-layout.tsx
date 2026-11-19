@@ -25,6 +25,8 @@ import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
 import { BoundaryOfAuthorityCard } from './boundary-of-authority-card';
 import { ConsoleHeader } from './console-header';
+import { KelemeDrawer } from './keleme-drawer';
+import { Sparkles } from 'lucide-react';
 
 export interface AuthenticatedUser {
   id: string;
@@ -77,6 +79,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   onOpenNotifications,
 }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [kelemeOpen, setKelemeOpen] = useState(false);
   const pathname = usePathname();
 
   const isAllowed = (item: NavItem): boolean => {
@@ -212,10 +215,35 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
           onOpenSidebar={() => setSidebarOpen(true)}
           onOpenCommandPalette={onOpenCommandPalette}
           onOpenNotifications={onOpenNotifications}
+          onOpenKeleme={() => setKelemeOpen(true)}
         />
 
         {/* Workspace Body */}
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">{children}</main>
+
+        {/* Floating Keleme AI Assistant Button */}
+        <button
+          type="button"
+          onClick={() => setKelemeOpen(true)}
+          className="fixed bottom-6 right-6 z-40 flex items-center gap-2 px-4 py-3 rounded-2xl bg-stitch-primary text-white shadow-xl hover:bg-stitch-primary-800 border border-stitch-primary-600 transition-all hover:scale-105 active:scale-95 group"
+          title="Open Keleme AI Assistant"
+        >
+          <div className="w-6 h-6 rounded-lg bg-stitch-gold text-slate-900 flex items-center justify-center font-bold">
+            <Sparkles className="w-3.5 h-3.5" />
+          </div>
+          <span className="font-heading font-bold text-xs tracking-wide">Ask Keleme</span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-stitch-primary-900 text-stitch-gold font-bold">
+            AI
+          </span>
+        </button>
+
+        {/* Keleme Grounded AI Assistant Drawer (UP-11, MOD-14) */}
+        <KelemeDrawer
+          isOpen={kelemeOpen}
+          onClose={() => setKelemeOpen(false)}
+          userRole={user.actorCode}
+          userName={user.name}
+        />
       </div>
     </div>
   );

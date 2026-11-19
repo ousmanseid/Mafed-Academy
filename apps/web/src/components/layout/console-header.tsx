@@ -9,6 +9,7 @@ import {
   MapPin,
   ShieldCheck,
   ChevronDown,
+  Sparkles,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -19,6 +20,7 @@ export interface ConsoleHeaderProps {
   onOpenSidebar?: () => void;
   onOpenCommandPalette?: () => void;
   onOpenNotifications?: () => void;
+  onOpenKeleme?: () => void;
   unreadNotificationsCount?: number;
   className?: string;
 }
@@ -28,6 +30,7 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
   onOpenSidebar,
   onOpenCommandPalette,
   onOpenNotifications,
+  onOpenKeleme,
   unreadNotificationsCount = 2,
   className,
 }) => {
@@ -78,6 +81,18 @@ export const ConsoleHeader: React.FC<ConsoleHeaderProps> = ({
           <span className="text-stitch-gold font-black">•</span>
           <span className="text-slate-500 font-medium">Semester I (2026/2027)</span>
         </div>
+
+        {/* Keleme AI Assistant Trigger */}
+        <button
+          type="button"
+          onClick={onOpenKeleme}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-stitch-primary text-stitch-gold hover:bg-stitch-primary-800 border border-stitch-primary-700 transition-colors shadow-xs text-xs font-semibold"
+          title="Open Keleme Grounded AI Assistant (⌘J)"
+          aria-label="Keleme AI Assistant"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-stitch-gold animate-pulse" />
+          <span className="hidden sm:inline font-bold">Keleme AI</span>
+        </button>
 
         {/* System Notifications Bell */}
         <button
