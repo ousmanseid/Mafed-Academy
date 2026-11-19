@@ -6,6 +6,11 @@ export const metadata: Metadata = {
   title: 'MAFED Academy — School Management Information System (SMIS)',
   description:
     'MAFED Academy delivers world-class accredited secondary education (Grades 9-12) in Addis Ababa, Ethiopia.',
+  icons: {
+    icon: '/images/mafed-crest.png',
+    shortcut: '/favicon.ico',
+    apple: '/images/mafed-crest.png',
+  },
   keywords: [
     'MAFED Academy',
     'Addis Ababa High School',

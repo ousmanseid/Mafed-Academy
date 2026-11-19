@@ -69,9 +69,9 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               Career
             </a>
             <span className="text-emerald-700/60">|</span>
-            <a href="#about" className="text-emerald-200 hover:text-[#D99B26] transition-colors">
+            <Link href="/alumni" className="text-emerald-200 hover:text-[#D99B26] transition-colors">
               Alumni
-            </a>
+            </Link>
             <span className="text-emerald-700/60">|</span>
             <a href="#announcements" className="text-emerald-200 hover:text-[#D99B26] transition-colors">
               News &amp; Events
@@ -381,6 +381,13 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             >
               GALLERY
             </a>
+            <Link
+              href="/alumni"
+              onClick={() => setMobileMenuOpen(false)}
+              className="hover:text-[#0C3B2E] py-1 border-b border-slate-100 uppercase"
+            >
+              ALUMNI
+            </Link>
             <a
               href="#contact"
               onClick={() => setMobileMenuOpen(false)}

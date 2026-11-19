@@ -7,6 +7,7 @@ import { EventsModule } from '../events/events.module.js';
 import { AnnouncementService } from './announcement.service.js';
 import { InstitutionalRequestService } from './institutional-request.service.js';
 import { NotificationDispatcherService } from './notification-dispatcher.service.js';
+import { AlumniService } from './alumni.service.js';
 
 // Controller
 import { CommunicationsController } from './communications.controller.js';
@@ -22,11 +23,13 @@ import { CommunicationsController } from './communications.controller.js';
     AnnouncementService,
     InstitutionalRequestService,
     NotificationDispatcherService,
+    AlumniService,
   ],
   exports: [
     AnnouncementService,
     InstitutionalRequestService,
     NotificationDispatcherService,
+    AlumniService,
   ],
 })
 export class CommunicationsModule {}
