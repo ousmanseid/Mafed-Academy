@@ -121,7 +121,7 @@ export class OutboxPollerWorker {
           });
           break;
 
-        case OutboxEventType.EV_03_OFFER_EXTENDED:
+        case OutboxEventType.EV_02_ADMISSION_DECISION_OR_OFFER:
         case 'offer.extended':
           await this.queueService.add('notification-queue', 'send-email-sms', {
             type: 'ADMISSION_OFFER',
@@ -130,7 +130,7 @@ export class OutboxPollerWorker {
           });
           break;
 
-        case OutboxEventType.EV_08_RECEIPT_MINTED:
+        case OutboxEventType.EV_08_PAYMENT_ALLOCATED_AND_RECEIPTED:
         case 'payment.receipt_minted':
           await this.queueService.add('notification-queue', 'send-email-sms', {
             type: 'PAYMENT_RECEIPT',
@@ -139,7 +139,7 @@ export class OutboxPollerWorker {
           });
           break;
 
-        case OutboxEventType.EV_10_RESULTS_PUBLISHED:
+        case OutboxEventType.EV_06_RESULTS_PUBLISHED:
         case 'results.published':
           await this.queueService.add('notification-queue', 'send-email-sms', {
             type: 'RESULTS_PUBLISHED',
