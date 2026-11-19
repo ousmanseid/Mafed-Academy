@@ -78,13 +78,13 @@ export const AcademicsSection: React.FC = () => {
             </div>
           </div>
 
-          {/* Right Side: Featured Holistic Growth Card */}
-          <div className="lg:col-span-5 flex flex-col rounded-2xl overflow-hidden shadow-xl border border-slate-100 group">
-            {/* Top Photo */}
+          {/* Right Side: Featured Holistic Growth Card (Exact Stitch Uploaded Image) */}
+          <div className="lg:col-span-5 flex flex-col rounded-2xl overflow-hidden shadow-xl border border-slate-100 group bg-[#0C3B2E]">
+            {/* Top Photo: Student reading from uploaded design */}
             <div
               className="h-60 sm:h-72 w-full bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
               style={{
-                backgroundImage: `url('https://images.unsplash.com/photo-1577896851231-70ef18881754?auto=format&fit=crop&w=800&q=80')`,
+                backgroundImage: `url('/images/holistic-growth.jpg')`,
               }}
             />
 

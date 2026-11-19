@@ -189,14 +189,9 @@ export const PublicFooter: React.FC = () => {
                 </a>
               </li>
               <li>
-                <Link href="/verify/id-card/sample" className="hover:text-white transition-colors">
-                  Verify Student ID
-                </Link>
-              </li>
-              <li>
-                <Link href="/verify/receipt/sample" className="hover:text-white transition-colors">
-                  Verify Official Receipt
-                </Link>
+                <a href="#about" className="hover:text-white transition-colors">
+                  Career Opportunities
+                </a>
               </li>
             </ul>
           </div>

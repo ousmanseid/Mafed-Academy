@@ -10,7 +10,10 @@ import {
   Bus,
   HeartHandshake,
   FlaskConical,
+  ArrowRight,
+  Lock,
 } from 'lucide-react';
+import { useAdmissionStatus } from '@/lib/admissions';
 
 export interface HeroSectionProps {
   currentLang?: 'en' | 'am';
@@ -18,20 +21,21 @@ export interface HeroSectionProps {
 
 export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) => {
   const [activeSlide, setActiveSlide] = useState(0);
+  const { isOpen: isAdmissionOpen } = useAdmissionStatus();
 
   return (
     <div className="relative w-full bg-slate-900 pb-20 sm:pb-24">
-      {/* 1. HERO BACKGROUND BANNER */}
+      {/* 1. HERO BACKGROUND BANNER (Exact Uploaded Stitch Design Assets) */}
       <section className="relative min-h-[580px] sm:min-h-[640px] lg:min-h-[700px] w-full flex items-center overflow-hidden">
-        {/* Background Image with Classroom Students & Open Laptop */}
+        {/* Exact Stitch Uploaded Background Image */}
         <div
-          className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-transform duration-700 scale-105"
+          className="absolute inset-0 bg-cover bg-right lg:bg-center bg-no-repeat transition-transform duration-700 scale-105"
           style={{
-            backgroundImage: `url('https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=2000&q=80')`,
+            backgroundImage: `url('/images/hero-full.jpg')`,
           }}
         >
           {/* Authentic Warm Overlay Matching Stitch Reference */}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#061B14]/90 via-[#0C3B2E]/70 to-[#0C3B2E]/30" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#061B14]/95 via-[#0C3B2E]/75 to-transparent" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#061B14] via-transparent to-black/30" />
         </div>
 
@@ -53,15 +57,22 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
               Explore a world of opportunities from secondary education to university preparation in Addis Ababa.
             </p>
 
-            {/* Action Buttons */}
+            {/* Dynamic Action Buttons based on Admission Status */}
             <div className="pt-2 flex flex-wrap items-center gap-4">
-              <Link
-                href="/admissions/apply"
-                className="inline-flex items-center gap-2 bg-[#D99B26] hover:bg-[#c6891e] text-[#0C3B2E] font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-md transition-all shadow-lg hover:shadow-[#D99B26]/30 hover:scale-[1.02]"
-              >
-                <span>Admission Open</span>
-                <ChevronDown className="w-4 h-4 text-[#0C3B2E]" />
-              </Link>
+              {isAdmissionOpen ? (
+                <Link
+                  href="/admissions/apply"
+                  className="inline-flex items-center gap-2 bg-[#D99B26] hover:bg-[#c6891e] text-[#0C3B2E] font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-md transition-all shadow-lg hover:shadow-[#D99B26]/30 hover:scale-[1.02]"
+                >
+                  <span>Admission Open</span>
+                  <ChevronDown className="w-4 h-4 text-[#0C3B2E]" />
+                </Link>
+              ) : (
+                <div className="inline-flex items-center gap-2 bg-white/10 text-amber-200 border border-amber-300/40 font-semibold text-xs px-5 py-3.5 rounded-md backdrop-blur-sm select-none">
+                  <Lock className="w-4 h-4 text-amber-300" />
+                  <span>Admissions Currently Closed</span>
+                </div>
+              )}
 
               <a
                 href="#about"
@@ -83,9 +94,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
               key={dot}
               type="button"
               onClick={() => setActiveSlide(dot)}
-              className={`h-2 rounded-full transition-all ${
-                activeSlide === dot ? 'w-6 bg-[#D99B26]' : 'w-2 bg-white/40 hover:bg-white/70'
-              }`}
+              className={`h-2 rounded-full transition-all ${activeSlide === dot ? 'w-6 bg-[#D99B26]' : 'w-2 bg-white/40 hover:bg-white/70'
+                }`}
               aria-label={`Slide ${dot + 1}`}
             />
           ))}
@@ -101,11 +111,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
               <Monitor className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-slate-900 leading-tight">
-                Smart Classrooms
-              </h4>
+              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Smart Classrooms</h4>
               <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                with digital aids &amp; e-learning tools
+                With interactive digital learning aids
               </p>
             </div>
           </div>
@@ -116,11 +124,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
               <GraduationCap className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-slate-900 leading-tight">
-                Experienced Faculty
-              </h4>
+              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Experienced Faculty</h4>
               <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                Qualified &amp; dedicated educators
+                Qualified educators &amp; mentorship
               </p>
             </div>
           </div>
@@ -131,11 +137,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
               <Bus className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-slate-900 leading-tight">
-                Safe Transport
-              </h4>
+              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Safe Transport</h4>
               <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                GPS tracked fleet for student safety
+                GPS-tracked bus fleet coverage
               </p>
             </div>
           </div>
@@ -146,11 +150,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
               <HeartHandshake className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-slate-900 leading-tight">
-                Holistic Growth
-              </h4>
+              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Holistic Growth</h4>
               <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                Sports, arts &amp; leadership skills
+                Mind, body &amp; character values
               </p>
             </div>
           </div>
@@ -161,11 +163,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
               <FlaskConical className="w-5 h-5" />
             </div>
             <div>
-              <h4 className="text-xs font-bold text-slate-900 leading-tight">
-                Modern Labs
-              </h4>
+              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Modern Labs</h4>
               <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                Well equipped for practical learning
+                Full experimental STEM facilities
               </p>
             </div>
           </div>

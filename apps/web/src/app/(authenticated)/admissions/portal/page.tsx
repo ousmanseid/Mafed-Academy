@@ -15,8 +15,10 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
+import { useAdmissionStatus } from '@/lib/admissions';
 
 interface ApplicantDossier {
   id: string;
@@ -77,6 +79,7 @@ const INITIAL_APPLICANTS: ApplicantDossier[] = [
 ];
 
 export default function AdmissionOfficerConsolePage() {
+  const { isOpen: isAdmissionOpen, setAdmissionStatus } = useAdmissionStatus();
   const [applicants, setApplicants] = useState<ApplicantDossier[]>(INITIAL_APPLICANTS);
   const [filterText, setFilterText] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -126,6 +129,58 @@ export default function AdmissionOfficerConsolePage() {
         actorCode={ActorCode.ACT_05}
         customNotice="Admissions Officer Authority: Application screening, birth certificate / transcript verification, and entrance exam scheduling. Direct student matriculation requires Registrar clearance."
       />
+
+      {/* Dynamic Admission Campaign Status Control (Controlled by ACT-05) */}
+      <Card className="p-5 border-l-4 border-l-[#0C3B2E] bg-white shadow-sm">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Institutional Admission Window Control
+              </span>
+              <Badge variant={isAdmissionOpen ? 'active' : 'neutral'}>
+                {isAdmissionOpen ? 'WINDOW OPEN' : 'WINDOW CLOSED'}
+              </Badge>
+            </div>
+            <h3 className="text-base font-bold text-slate-900">
+              Academic Year 2025–2026 Public Intake Window
+            </h3>
+            <p className="text-xs text-slate-500">
+              {isAdmissionOpen
+                ? 'Public application portal is OPEN. Visitors can start new applications and view "Apply Now" buttons.'
+                : 'Public application portal is CLOSED. Visitors cannot start applications ("Admissions are currently closed" is displayed).'}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {isAdmissionOpen ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setAdmissionStatus(false);
+                  setActionFeedback('Admissions campaign closed by Admissions Officer. Public landing page updated to closed state.');
+                }}
+                className="text-xs border-rose-300 text-rose-700 hover:bg-rose-50"
+              >
+                Close Admissions Window
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setAdmissionStatus(true);
+                  setActionFeedback('Admissions campaign opened by Admissions Officer. Public landing page updated to open state with Apply Now.');
+                }}
+                className="text-xs bg-[#0C3B2E] hover:bg-[#08281F]"
+              >
+                Open Admissions Window
+              </Button>
+            )}
+          </div>
+        </div>
+      </Card>
 
       {/* Intake Funnel KPI Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

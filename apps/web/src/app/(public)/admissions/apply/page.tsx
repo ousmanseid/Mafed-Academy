@@ -1,14 +1,18 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
+import { Lock, ArrowLeft, Mail, Phone } from 'lucide-react';
 import { ApplicantWizard } from '@/components/admission/applicant-wizard';
 import { Step1PersonalInfo, Step1Data } from '@/components/admission/step1-personal-info';
 import { Step2AcademicSelection, Step2Data } from '@/components/admission/step2-academic-selection';
 import { Step3DocumentUpload, Step3Data } from '@/components/admission/step3-document-upload';
 import { Step4PaymentSelection, Step4Data } from '@/components/admission/step4-payment-selection';
 import { Step5ReviewSubmit, CompleteApplicationData } from '@/components/admission/step5-review-submit';
+import { useAdmissionStatus } from '@/lib/admissions';
 
 export default function ApplyPage() {
+  const { isOpen: isAdmissionOpen, isLoading } = useAdmissionStatus();
   const [currentStep, setCurrentStep] = useState(1);
   const [step1Data, setStep1Data] = useState<Step1Data>({
     guardianFullName: '',
@@ -69,6 +73,51 @@ export default function ApplyPage() {
       trackingCode,
     };
   };
+
+  if (!isLoading && !isAdmissionOpen) {
+    return (
+      <div className="max-w-3xl mx-auto my-16 px-4">
+        <div className="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden text-center p-8 sm:p-12">
+          <div className="w-16 h-16 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-5 border border-amber-200">
+            <Lock className="w-8 h-8" />
+          </div>
+          <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#D99B26]">
+            Admissions Notice
+          </span>
+          <h1 className="mt-2 text-2xl sm:text-3xl font-serif font-black text-[#0C3B2E] tracking-tight">
+            Admissions are currently closed.
+          </h1>
+          <p className="mt-4 text-sm text-slate-600 leading-relaxed max-w-lg mx-auto">
+            The official admission application process is currently closed. New applications cannot be submitted at this time. Please check back when the authorized Admission Officer announces the next open campaign.
+          </p>
+          <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-6 text-xs text-slate-500">
+            <div className="flex items-center gap-1.5">
+              <Mail className="w-4 h-4 text-[#D99B26]" />
+              <span>info@mafedschool.com</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Phone className="w-4 h-4 text-[#D99B26]" />
+              <span>+251 91 165 8920</span>
+            </div>
+          </div>
+          <div className="mt-8 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-center gap-4 text-xs font-semibold">
+            <Link
+              href="/"
+              className="w-full sm:w-auto px-6 py-3 rounded-md bg-[#0C3B2E] text-white hover:bg-[#08281F] transition-colors"
+            >
+              Return to Homepage
+            </Link>
+            <Link
+              href="/admissions/status"
+              className="w-full sm:w-auto px-6 py-3 rounded-md border border-slate-300 text-slate-700 hover:border-[#0C3B2E] transition-colors"
+            >
+              Track Existing Application
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <ApplicantWizard currentStep={currentStep} onStepChange={setCurrentStep}>
