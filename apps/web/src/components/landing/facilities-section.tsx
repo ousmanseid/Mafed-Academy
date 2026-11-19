@@ -1,45 +1,49 @@
 'use client';
 
 import React from 'react';
-import { Monitor, FlaskConical, BookOpen, Bus, ArrowRight } from 'lucide-react';
+import { Monitor, FlaskConical, BookOpen, ArrowLeftRight, ArrowRight } from 'lucide-react';
 
 export const FacilitiesSection: React.FC = () => {
   const facilities = [
     {
       title: 'Smart Classrooms',
-      description: 'Spacious classrooms equipped with interactive smart boards & audio-visual tools.',
+      description:
+        'Digital classrooms with smart boards and audio-visual aids for interactive instruction.',
       icon: Monitor,
       imageUrl: '/images/facility-classrooms.jpg',
     },
     {
       title: 'Science Laboratories',
-      description: 'Well-equipped physics, chemistry, and biology labs with modern experimental equipment.',
+      description:
+        'Well-equipped labs to encourage hands-on curiosity, research, and scientific inquiry.',
       icon: FlaskConical,
       imageUrl: '/images/facility-labs.jpg',
     },
     {
       title: 'Library',
-      description: 'Comprehensive collection of physical books, periodicals, and digital research terminals.',
+      description:
+        'A rich collection of books, references, and digital resources to nurture reading and research.',
       icon: BookOpen,
       imageUrl: '/images/facility-library.jpg',
     },
     {
       title: 'Transport',
-      description: 'Safe and reliable bus fleet with real-time GPS tracking and experienced drivers.',
-      icon: Bus,
+      description:
+        'Safe, reliable, and GPS-enabled student transport routes connecting Addis Ababa zones.',
+      icon: ArrowLeftRight,
       imageUrl: '/images/facility-transport.jpg',
     },
   ];
 
   return (
-    <section id="facilities" className="py-20 lg:py-28 bg-white">
+    <section id="facilities" className="py-20 lg:py-24 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
-        <div className="mb-14">
-          <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#D99B26]">
-            Facilities
+        <div className="mb-10 lg:mb-12">
+          <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#D48B38]">
+            FACILITIES
           </span>
-          <h2 className="mt-2 text-3xl sm:text-4xl lg:text-4xl font-serif font-black text-[#0C3B2E] tracking-tight">
+          <h2 className="mt-2 text-3xl sm:text-4xl lg:text-[40px] font-serif font-black text-[#0B3A2C] tracking-tight">
             World-Class Infrastructure
           </h2>
         </div>
@@ -51,28 +55,28 @@ export const FacilitiesSection: React.FC = () => {
             return (
               <div
                 key={index}
-                className="bg-white rounded-xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl transition-all duration-300 group flex flex-col"
+                className="bg-white rounded-2xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-md transition-all duration-300 group flex flex-col"
               >
-                {/* Photo Header */}
-                <div className="relative h-48 w-full overflow-hidden bg-slate-900">
-                  <div
-                    className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
-                    style={{ backgroundImage: `url('${facility.imageUrl}')` }}
+                {/* Photo Header with Overlapping Badge */}
+                <div className="relative h-48 sm:h-52 w-full overflow-hidden bg-slate-100 flex-shrink-0">
+                  <img
+                    src={facility.imageUrl}
+                    alt={facility.title}
+                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent" />
 
-                  {/* Circular Icon Badge */}
-                  <div className="absolute bottom-3 left-4 w-9 h-9 rounded-full bg-[#0C3B2E] text-[#D99B26] flex items-center justify-center shadow-md border border-white/20">
-                    <Icon className="w-4 h-4" />
+                  {/* Dark Green Rounded Square Badge (Exact Stitch Reference) */}
+                  <div className="absolute -bottom-5 left-5 w-10 h-10 rounded-xl bg-[#0A4D39] text-white flex items-center justify-center shadow-md z-10 border-2 border-white">
+                    <Icon className="w-5 h-5 stroke-[2.2]" />
                   </div>
                 </div>
 
                 {/* Content */}
-                <div className="p-5 flex-1 flex flex-col justify-between space-y-2">
-                  <h3 className="text-base font-bold text-slate-900 group-hover:text-[#0C3B2E] transition-colors">
+                <div className="pt-8 px-6 pb-6 flex-1 flex flex-col justify-start space-y-2.5">
+                  <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-[#0B3A2C] transition-colors leading-snug tracking-tight">
                     {facility.title}
                   </h3>
-                  <p className="text-xs text-slate-500 leading-relaxed">
+                  <p className="text-sm text-slate-500 leading-relaxed font-normal">
                     {facility.description}
                   </p>
                 </div>
@@ -82,13 +86,13 @@ export const FacilitiesSection: React.FC = () => {
         </div>
 
         {/* Bottom Explore Button */}
-        <div className="mt-12 text-center">
+        <div className="mt-12 lg:mt-14 flex justify-center">
           <a
-            href="#student-life"
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-md border border-slate-300 text-xs font-bold uppercase tracking-wider text-slate-700 hover:border-[#0C3B2E] hover:text-[#0C3B2E] transition-all bg-white shadow-sm"
+            href="#facilities"
+            className="inline-flex items-center gap-2.5 px-7 py-3 rounded-xl border border-slate-200 bg-white text-xs font-bold uppercase tracking-[0.18em] text-slate-700 hover:border-[#0B3A2C] hover:text-[#0B3A2C] hover:shadow-sm transition-all"
           >
-            <span>Explore All Facilities</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span>View All Facilities</span>
+            <ArrowRight className="w-4 h-4 stroke-[2.2]" />
           </a>
         </div>
       </div>
