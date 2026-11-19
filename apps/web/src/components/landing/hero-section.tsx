@@ -74,39 +74,37 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
           <div className="max-w-2xl space-y-5 sm:space-y-6">
             {/* Multi-line Headline */}
             <h1 className="font-serif text-4xl sm:text-5xl lg:text-[56px] font-black text-white tracking-tight leading-[1.12]">
-              Empowering <br />
-              Education, <br />
+              Discover Your Potential, <br />
               <span className="italic font-normal text-[#E5A93C] font-serif">
-                Building Futures
+                Shape Your Future.
               </span>
             </h1>
 
             {/* Subtitle Paragraph */}
             <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed text-slate-100/90 drop-shadow-sm font-sans">
-              At Mafed Academy, we nurture young minds with strong ethical values,
-              modern digital learning, and boundless opportunities in Addis Ababa.
+              At Mafed School, we inspire curiosity, build knowledge, and empower every student to achieve excellence in Addis Ababa.
             </p>
 
             {/* Two Action Buttons side-by-side */}
             <div className="pt-2 flex flex-wrap items-center gap-3 sm:gap-4">
-              {/* Button 1: Solid Gold Pill */}
+              {/* Button 1: Solid Gold Pill (Apply Now controlled by admission status) */}
               {isAdmissionOpen ? (
                 <Link
                   href="/admissions/apply"
-                  className="inline-flex items-center gap-2 bg-[#E5A93C] hover:bg-[#d99b26] text-[#0C3B2E] font-extrabold text-xs uppercase tracking-wider px-6 py-3.5 rounded-full transition-all shadow-lg hover:scale-[1.02]"
+                  className="inline-flex items-center gap-2 bg-[#E5A93C] hover:bg-[#d99b26] text-[#0C3B2E] font-extrabold text-xs uppercase tracking-wider px-7 py-3.5 rounded-full transition-all shadow-lg hover:scale-[1.02]"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#0C3B2E]" />
-                  <span>ADMISSION OPEN</span>
+                  <span className="w-2 h-2 rounded-full bg-[#0C3B2E] animate-pulse" />
+                  <span>Apply Now</span>
                   <ArrowRight className="w-4 h-4 text-[#0C3B2E]" />
                 </Link>
               ) : (
-                <div className="inline-flex items-center gap-2 bg-white/10 text-amber-200 border border-amber-300/40 font-bold text-xs uppercase tracking-wider px-5 py-3.5 rounded-full backdrop-blur-sm select-none">
+                <div className="inline-flex items-center gap-2 bg-white/10 text-amber-200 border border-amber-300/40 font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-full backdrop-blur-sm select-none">
                   <Lock className="w-3.5 h-3.5 text-amber-300" />
-                  <span>ADMISSIONS CLOSED</span>
+                  <span>Admissions Currently Closed</span>
                 </div>
               )}
 
-              {/* Button 2: Translucent Green Outline Pill */}
+              {/* Button 2: Translucent Green Outline Pill (Explore Our School) */}
               <a
                 href="#about"
                 className="inline-flex items-center gap-2 bg-[#0C3B2E]/60 hover:bg-[#0C3B2E]/80 text-white font-extrabold text-xs uppercase tracking-wider px-6 py-3.5 rounded-full border border-white/30 backdrop-blur-sm transition-all hover:scale-[1.02]"
@@ -114,7 +112,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
                 <div className="w-4 h-4 rounded-full border border-white/40 flex items-center justify-center text-[#E5A93C]">
                   <Compass className="w-3 h-3 text-[#E5A93C]" />
                 </div>
-                <span>EXPLORE MAFED</span>
+                <span>Explore Our School</span>
                 <ChevronRight className="w-3.5 h-3.5 text-white/80" />
               </a>
             </div>

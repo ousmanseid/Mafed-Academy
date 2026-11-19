@@ -32,6 +32,7 @@ import {
   NotificationDispatcherService,
   DispatchNotificationDto,
 } from './notification-dispatcher.service.js';
+import { AlumniService, RegisterAlumniDto } from './alumni.service.js';
 
 /**
  * Enterprise Multichannel Communications Controller (MOD-13, UC-35..UC-38)
@@ -44,6 +45,7 @@ export class CommunicationsController {
     private readonly announcementService: AnnouncementService,
     private readonly requestService: InstitutionalRequestService,
     private readonly notificationDispatcher: NotificationDispatcherService,
+    private readonly alumniService: AlumniService,
   ) {}
 
   // ==========================================
@@ -270,5 +272,21 @@ export class CommunicationsController {
   @Post('notifications/read-all')
   async markAllNotificationsAsRead(@CurrentSession() session: SmisSession) {
     return await this.notificationDispatcher.markAllAsRead(session.userId);
+  }
+
+  // ==========================================
+  // ALUMNI RELATIONS (Public Directory & Registration)
+  // ==========================================
+
+  @Post('alumni/register')
+  @PublicRoute()
+  async registerAlumni(@Body() dto: RegisterAlumniDto) {
+    return await this.alumniService.registerAlumni(dto);
+  }
+
+  @Get('alumni/public')
+  @PublicRoute()
+  async getPublicAlumni() {
+    return await this.alumniService.getPublicAlumniData();
   }
 }

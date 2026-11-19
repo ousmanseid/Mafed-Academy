@@ -8,6 +8,7 @@ import { FacilitiesSection } from '../../components/landing/facilities-section';
 import { SchoolStatsSection } from '../../components/landing/school-stats-section';
 import { StudentCommunitySection } from '../../components/landing/student-community-section';
 import { StudentLifeSection } from '../../components/landing/student-life-section';
+import { AlumniSpotlightSection } from '../../components/landing/alumni-spotlight-section';
 import { AdmissionsBanner } from '../../components/landing/admissions-banner';
 import { AnnouncementsFeed } from '../../components/landing/announcements-feed';
 import { CampusLocationSection } from '../../components/landing/campus-location-section';
@@ -40,27 +41,30 @@ export default function PublicLandingPage() {
       {/* 6. Our Student Community (Restored Section: Natural Science & Social Science Stream Breakdown) */}
       <StudentCommunitySection />
 
-      {/* 7. Student Life / Gallery Section (Learning Beyond Classrooms + 5 Photos) */}
+      {/* 7. Student Life / Gallery Section (Learning Beyond Classrooms + 6 Photo Cards) */}
       <div id="gallery">
         <StudentLifeSection />
       </div>
 
-      {/* 8. Admissions Banner Ribbon (Dynamic Admissions Open / Closed Control) */}
+      {/* 8. Alumni Community Spotlight (Once a Mafed Student, Always Part of Our Community) */}
+      <AlumniSpotlightSection />
+
+      {/* 9. Admissions Banner Ribbon (Dynamic Admissions Open / Closed Control) */}
       <div id="admissions-callout">
         <AdmissionsBanner />
       </div>
 
-      {/* 9. Institutional Announcements Noticeboard (Latest News & Announcements) */}
+      {/* 10. Institutional Announcements Noticeboard (Latest News & Announcements) */}
       <div id="announcements">
         <AnnouncementsFeed />
       </div>
 
-      {/* 10. Campus Location & Interactive Map Section (Restored Section: Map, Address, Directions) */}
+      {/* 11. Campus Location & Interactive Map Section (Restored Section: Map, Address, Directions) */}
       <div id="contact">
         <CampusLocationSection />
       </div>
 
-      {/* 11. Keleme AI Grounded Floating Chatbot (Floating at bottom-right corner across scroll) */}
+      {/* 12. Keleme AI Grounded Floating Chatbot (Floating at bottom-right corner across scroll) */}
       <KelemeFloatingBot />
     </div>
   );

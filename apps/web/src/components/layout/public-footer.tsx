@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   MapPin,
   Phone,
@@ -54,15 +55,21 @@ export const PublicFooter: React.FC = () => {
           {/* Column 1: Brand & Social */}
           <div className="space-y-4 lg:col-span-1">
             <Link href="/" className="flex items-center gap-3 group">
-              <div className="w-10 h-10 rounded-lg bg-[#0C3B2E] flex items-center justify-center text-[#D99B26] shadow-md border border-white/15">
-                <span className="font-serif font-black text-xl">M</span>
+              <div className="w-11 h-12 relative flex items-center justify-center shrink-0">
+                <Image
+                  src="/images/mafed-crest.png"
+                  alt="MAFED Academy Crest"
+                  width={44}
+                  height={48}
+                  className="object-contain group-hover:scale-105 transition-transform"
+                />
               </div>
               <div className="flex flex-col">
-                <span className="text-lg font-serif font-black tracking-wider text-white leading-none">
+                <span className="text-xl font-serif font-black tracking-wider text-white leading-none">
                   MAFED
                 </span>
-                <span className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#D99B26] leading-tight mt-0.5">
-                  Public School
+                <span className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#D99B26] leading-tight mt-0.5">
+                  Academy
                 </span>
               </div>
             </Link>
@@ -142,6 +149,11 @@ export const PublicFooter: React.FC = () => {
               <li>
                 <Link href="/admissions/apply" className="hover:text-white transition-colors">
                   Admission
+                </Link>
+              </li>
+              <li>
+                <Link href="/alumni" className="hover:text-white transition-colors">
+                  Alumni Association
                 </Link>
               </li>
               <li>
