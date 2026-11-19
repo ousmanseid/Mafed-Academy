@@ -1,0 +1,57 @@
+# ==============================================================================
+# MAFED Academy SMIS — Caddy Reverse Proxy Configuration
+# Enforces SC-01 (TLS 1.3 Encryption, HTTPS Redirect, Strict Security Headers)
+# ==============================================================================
+
+{
+  admin off
+  auto_https disable_redirects
+}
+
+http://localhost:80, http://mafed.edu.et:80 {
+  # Redirect HTTP to HTTPS
+  redir https://{host}{uri} permanent
+}
+
+https://localhost:443, https://mafed.edu.et:443 {
+  tls internal
+
+  # Security Headers (SC-01, SC-10, SC-19)
+  header {
+    Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    X-XSS-Protection "1; mode=block"
+    Referrer-Policy "strict-origin-when-cross-origin"
+    Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    -Server
+  }
+
+  # Health Check Endpoint
+  handle /healthz {
+    respond "OK" 200
+  }
+
+  # NestJS Monolith API Route
+  handle /api/* {
+    reverse_proxy api:4000 {
+      header_up Host {host}
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto {scheme}
+    }
+  }
+
+  # Next.js 14 Web Application Route
+  handle {
+    reverse_proxy web:3000 {
+      header_up Host {host}
+      header_up X-Real-IP {remote_host}
+      header_up X-Forwarded-For {remote_host}
+      header_up X-Forwarded-Proto {scheme}
+    }
+  }
+
+  # Compression
+  encode zstd gzip
+}
