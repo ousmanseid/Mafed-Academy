@@ -98,9 +98,11 @@ export class RagRetrieverService {
 
     const candidates: RetrievedChunkContext[] = [];
 
+    const allowedScopes = callerContext.allowedScopes || ['Public'];
+
     // Filter memory knowledge base by caller's allowed audience scopes
     for (const doc of this.defaultKnowledgeBase) {
-      if (!callerContext.allowedScopes.includes(doc.audienceScope) && doc.audienceScope !== 'Public') {
+      if (!allowedScopes.includes(doc.audienceScope) && doc.audienceScope !== 'Public') {
         continue;
       }
 
