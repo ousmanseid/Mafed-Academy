@@ -9,14 +9,14 @@ export const WelcomeSection: React.FC = () => {
     <section id="about" className="py-20 lg:py-28 bg-white overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-center">
-          {/* Left Column: Campus Architecture Image with Badge */}
+          {/* Left Column: Campus Architecture Image with Badge (Exact Stitch Image Asset) */}
           <div className="lg:col-span-6">
-            <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-slate-100 group">
-              {/* Campus Building Photo */}
+            <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-slate-100 group bg-slate-900">
+              {/* Exact Stitch Uploaded Campus Building Photo */}
               <div
                 className="h-[380px] sm:h-[460px] w-full bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
                 style={{
-                  backgroundImage: `url('https://images.unsplash.com/photo-1562774053-701939374585?auto=format&fit=crop&w=1200&q=80')`,
+                  backgroundImage: `url('/images/campus-building.jpg')`,
                 }}
               >
                 {/* Gradient Bottom Overlay */}
@@ -58,51 +58,51 @@ export const WelcomeSection: React.FC = () => {
             {/* 4 Key Institutional Metrics Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-3 border-y border-slate-100">
               {/* Stat 1 */}
-              <div className="space-y-1">
-                <div className="text-2xl sm:text-3xl font-black text-[#0C3B2E] font-serif">
+              <div>
+                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0C3B2E]">
                   MoE
-                </div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                  National Accredited
-                </div>
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
+                  National Accreditation
+                </span>
               </div>
 
               {/* Stat 2 */}
-              <div className="space-y-1 sm:border-l sm:border-slate-100 sm:pl-4">
-                <div className="text-2xl sm:text-3xl font-black text-[#0C3B2E] font-serif">
+              <div>
+                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0C3B2E]">
                   1:20
-                </div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
                   Teacher Ratio
-                </div>
+                </span>
               </div>
 
               {/* Stat 3 */}
-              <div className="space-y-1 sm:border-l sm:border-slate-100 sm:pl-4">
-                <div className="text-2xl sm:text-3xl font-black text-[#0C3B2E] font-serif">
+              <div>
+                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0C3B2E]">
                   20+
-                </div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
                   Years of Excellence
-                </div>
+                </span>
               </div>
 
               {/* Stat 4 */}
-              <div className="space-y-1 sm:border-l sm:border-slate-100 sm:pl-4">
-                <div className="text-2xl sm:text-3xl font-black text-[#0C3B2E] font-serif">
+              <div>
+                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0C3B2E]">
                   100%
-                </div>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider">
                   Commitment
-                </div>
+                </span>
               </div>
             </div>
 
-            {/* CTA Button */}
+            {/* Read More Action Button */}
             <div className="pt-2">
               <a
                 href="#academics"
-                className="inline-flex items-center gap-2.5 bg-[#0C3B2E] hover:bg-[#08261E] text-white font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-md transition-all shadow-md hover:scale-[1.02]"
+                className="inline-flex items-center gap-2 bg-[#0C3B2E] hover:bg-[#08281F] text-white font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-md transition-colors shadow-md hover:shadow-lg"
               >
                 <span>Read More About Us</span>
                 <ArrowRight className="w-4 h-4 text-[#D99B26]" />

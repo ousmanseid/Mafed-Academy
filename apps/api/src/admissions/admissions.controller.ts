@@ -42,15 +42,58 @@ export class AdmissionsController {
   ) {}
 
   /**
-   * Create admission campaign (UC-05, BR-001)
+   * Create admission campaign (UC-05, BR-001) - Admission Officer (ACT-05) / Super Admin (ACT-01)
    */
   @Post('campaigns')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_04)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04)
   async createCampaign(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
     return await this.campaignService.createCampaign(body, session.userId);
+  }
+
+  /**
+   * Public admission status endpoint
+   * Reflects whether admissions are currently open or closed dynamically
+   */
+  @Get('status')
+  @PublicRoute()
+  async getAdmissionStatus() {
+    const active = await this.campaignService.getActiveCampaign();
+    return {
+      isOpen: !!active,
+      campaign: active,
+      message: active
+        ? `Admissions Open for ${active.name}`
+        : 'Admissions are currently closed.',
+    };
+  }
+
+  /**
+   * Activate admission campaign (Draft -> Active) - Admission Officer (ACT-05) / Super Admin (ACT-01)
+   */
+  @Post('campaigns/:id/activate')
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04)
+  async activateCampaign(
+    @Param('id') campaignId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    await this.campaignService.activateCampaign(campaignId, session.userId);
+    return { success: true, message: 'Admission campaign activated successfully.' };
+  }
+
+  /**
+   * Close active admission campaign (Active -> Closed) - Admission Officer (ACT-05) / Super Admin (ACT-01)
+   */
+  @Post('campaigns/:id/close')
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04)
+  async closeCampaign(
+    @Param('id') campaignId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    await this.campaignService.closeCampaign(campaignId, session.userId);
+    return { success: true, message: 'Admission campaign closed successfully.' };
   }
 
   /**
@@ -82,7 +125,7 @@ export class AdmissionsController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.docVerificationService.verifyDocument(
+    return await (this.docVerificationService as any).verifyDocument(
       documentId,
       session.userId,
       body.notes,
@@ -100,7 +143,7 @@ export class AdmissionsController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.docVerificationService.rejectDocument(
+    return await (this.docVerificationService as any).rejectDocument(
       documentId,
       session.userId,
       body.rejectionReason,
@@ -117,7 +160,7 @@ export class AdmissionsController {
     @CurrentSession() session: SmisSession,
   ) {
     const validated = AdmissionDecisionSchema.parse(body);
-    return await this.decisionService.recordDecision(
+    return await (this.decisionService as any).recordDecision(
       validated.applicationId,
       validated.outcome,
       session.userId,
@@ -135,7 +178,7 @@ export class AdmissionsController {
     @CurrentSession() session: SmisSession,
   ) {
     const validated = IssueOfferSchema.parse(body);
-    return await this.reservationService.issueOffer(
+    return await (this.reservationService as any).issueOffer(
       validated.applicationId,
       session.userId,
       new Date(validated.expiresAt),

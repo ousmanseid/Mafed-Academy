@@ -7,28 +7,23 @@ export const StudentLifeSection: React.FC = () => {
   const galleryPhotos = [
     {
       title: 'Digital Collaboration',
-      imageUrl:
-        'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=600&q=80',
+      imageUrl: '/images/gallery-1.jpg',
     },
     {
       title: 'Campus Brotherhood & Sisterhood',
-      imageUrl:
-        'https://images.unsplash.com/photo-1529156069898-49953e39b3ac?auto=format&fit=crop&w=600&q=80',
+      imageUrl: '/images/gallery-2.jpg',
     },
     {
-      title: 'Student Spirit & Athletics',
-      imageUrl:
-        'https://images.unsplash.com/photo-1526976668912-1a811878dd37?auto=format&fit=crop&w=600&q=80',
+      title: 'Student Spirit & Activities',
+      imageUrl: '/images/gallery-3.jpg',
     },
     {
       title: 'Focused Scholarship',
-      imageUrl:
-        'https://images.unsplash.com/photo-1534644107580-3a4dbd494a95?auto=format&fit=crop&w=600&q=80',
+      imageUrl: '/images/gallery-4.jpg',
     },
     {
-      title: 'Sunset Over Bole Campus',
-      imageUrl:
-        'https://images.unsplash.com/photo-1541339907198-e08756dedf3f?auto=format&fit=crop&w=600&q=80',
+      title: 'Modern Campus Architecture',
+      imageUrl: '/images/gallery-5.jpg',
     },
   ];
 
@@ -55,12 +50,12 @@ export const StudentLifeSection: React.FC = () => {
           </a>
         </div>
 
-        {/* 5-Photo Gallery Row */}
+        {/* 5-Photo Gallery Row (Exact Stitch Uploaded Image Assets) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           {galleryPhotos.map((photo, index) => (
             <div
               key={index}
-              className="relative h-56 sm:h-64 rounded-xl overflow-hidden shadow-sm group border border-slate-100/60"
+              className="relative h-56 sm:h-64 rounded-xl overflow-hidden shadow-sm group border border-slate-100/60 bg-slate-900"
             >
               <div
                 className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-110"

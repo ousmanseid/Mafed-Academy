@@ -9,29 +9,25 @@ export const FacilitiesSection: React.FC = () => {
       title: 'Smart Classrooms',
       description: 'Spacious classrooms equipped with interactive smart boards & audio-visual tools.',
       icon: Monitor,
-      imageUrl:
-        'https://images.unsplash.com/photo-1509062522246-3755977927d7?auto=format&fit=crop&w=600&q=80',
+      imageUrl: '/images/facility-classrooms.jpg',
     },
     {
       title: 'Science Laboratories',
       description: 'Well-equipped physics, chemistry, and biology labs with modern experimental equipment.',
       icon: FlaskConical,
-      imageUrl:
-        'https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=600&q=80',
+      imageUrl: '/images/facility-labs.jpg',
     },
     {
       title: 'Library',
       description: 'Comprehensive collection of physical books, periodicals, and digital research terminals.',
       icon: BookOpen,
-      imageUrl:
-        'https://images.unsplash.com/photo-1521587760476-6c12a4b040da?auto=format&fit=crop&w=600&q=80',
+      imageUrl: '/images/facility-library.jpg',
     },
     {
       title: 'Transport',
       description: 'Safe and reliable bus fleet with real-time GPS tracking and experienced drivers.',
       icon: Bus,
-      imageUrl:
-        'https://images.unsplash.com/photo-1570125909232-eb263c188f7e?auto=format&fit=crop&w=600&q=80',
+      imageUrl: '/images/facility-transport.jpg',
     },
   ];
 
@@ -48,7 +44,7 @@ export const FacilitiesSection: React.FC = () => {
           </h2>
         </div>
 
-        {/* 4 Photo Cards Grid */}
+        {/* 4 Photo Cards Grid (Exact Stitch Uploaded Image Assets) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {facilities.map((facility, index) => {
             const Icon = facility.icon;
@@ -58,7 +54,7 @@ export const FacilitiesSection: React.FC = () => {
                 className="bg-white rounded-xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl transition-all duration-300 group flex flex-col"
               >
                 {/* Photo Header */}
-                <div className="relative h-48 w-full overflow-hidden">
+                <div className="relative h-48 w-full overflow-hidden bg-slate-900">
                   <div
                     className="absolute inset-0 bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
                     style={{ backgroundImage: `url('${facility.imageUrl}')` }}

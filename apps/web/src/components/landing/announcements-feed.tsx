@@ -52,16 +52,16 @@ const sampleAnnouncements: AnnouncementItem[] = [
   },
   {
     id: 'ann-03',
-    title: 'Digital ID Card dynamic QR verification portal operational',
-    titleAmharic: 'የተማሪዎች ዲጂታል መታወቂያ ፈጣን የ QR ኮድ ማረጋገጫ አገልግሎት ጀመረ',
+    title: 'Digital Student ID Card Issuance & Security Guidelines',
+    titleAmharic: 'የተማሪዎች ዲጂታል መታወቂያ አሰጣጥ እና የደህንነት መመሪያ',
     category: 'Policy',
     publishedAt: '2026-10-15',
     excerpt:
-      'Campus security and examination officers can instantly verify student credentials and active enrollment via dynamic cryptographic QR verification.',
+      'The administrative office has published updated security guidelines for digital student credentials and active campus enrollment.',
     excerptAmharic:
-      'የግቢው የጥበቃ እና የፈተና ኃላፊዎች የተማሪዎችን ትክክለኛነት በዲጂታል QR ኮድ ወዲያውኑ ማረጋገጥ ይችላሉ።',
+      'አስተዳደሩ ለተማሪዎች ዲጂታል መታወቂያ እና የካምፓስ ምዝገባ የተሻሻለ የደህንነት መመሪያ አውጥቷል።',
     content:
-      'The digital credential verification system adheres strictly to the security framework, preventing forgery and unauthorized campus entry.',
+      'All students must carry their official institutional identification cards while on campus grounds.',
     targetAudience: 'PARENTS',
   },
 ];
