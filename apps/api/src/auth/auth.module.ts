@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { Global, Module } from '@nestjs/common';
 import { DatabaseModule } from '../database/database.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { ConfigModule } from '../config/config.module.js';
@@ -11,6 +11,7 @@ import { AuthController } from './auth.controller.js';
 import { AccountController } from './account.controller.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 
+@Global()
 @Module({
   imports: [DatabaseModule, AuditModule, ConfigModule],
   controllers: [AuthController, AccountController],

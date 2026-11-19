@@ -30,3 +30,4 @@ import { AcademicStructureController } from './academic-structure.controller.js'
   ],
 })
 export class AcademicStructureModule {}
+export { AcademicStructureModule as AcademicsModule };

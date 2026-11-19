@@ -53,7 +53,7 @@ import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
     },
     {
       provide: APP_PIPE,
-      useClass: ZodValidationPipe,
+      useValue: new ZodValidationPipe(),
     },
   ],
 })

@@ -9,7 +9,7 @@ import {
   HttpCode,
   HttpStatus,
   Logger,
-  TooManyRequestsException,
+  HttpException,
 } from '@nestjs/common';
 import { KnowledgeDocumentService, CreateKnowledgeDocumentDto } from './knowledge-document.service.js';
 import { KnowledgeChunkerService } from './knowledge-chunker.service.js';
@@ -138,7 +138,7 @@ export class KelemeController {
 
     if (entry.count >= this.MAX_QUERIES_PER_WINDOW) {
       this.logger.warn(`AI rate limit exceeded for key: ${clientKey} (SC-34)`);
-      throw new TooManyRequestsException('AI query rate limit exceeded. Please wait a minute before querying again.');
+      throw new HttpException('AI query rate limit exceeded. Please wait a minute before querying again.', HttpStatus.TOO_MANY_REQUESTS);
     }
 
     entry.count += 1;
