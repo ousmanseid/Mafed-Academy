@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Bell, Calendar, Tag, ChevronRight, Check } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Bell, Calendar, Tag, ChevronRight, Check, ArrowRight, ExternalLink } from 'lucide-react';
 import { Heading, Text } from '../ui/typography';
-import { Card, CardHeader, CardTitle, CardContent, CardFooter } from '../ui/card';
+import { Card } from '../ui/card';
 import { Badge } from '../ui/badge';
 import { Button } from '../ui/button';
 
@@ -11,12 +11,12 @@ export interface AnnouncementItem {
   id: string;
   title: string;
   titleAmharic?: string;
-  category: 'Admissions' | 'Academic' | 'Policy' | 'Event';
+  category: 'Admissions' | 'Academic' | 'Policy' | 'Event' | string;
   publishedAt: string;
   excerpt: string;
   excerptAmharic?: string;
   content: string;
-  targetAudience: 'PUBLIC' | 'APPLICANTS' | 'PARENTS';
+  targetAudience: 'PUBLIC' | 'APPLICANTS' | 'PARENTS' | string;
   pinned?: boolean;
 }
 
@@ -32,7 +32,7 @@ const sampleAnnouncements: AnnouncementItem[] = [
     excerptAmharic:
       'ከ 9ኛ እስከ 12ኛ ክፍል አዲስ ተማሪዎች ምዝገባ ተጀምሯል። አመልካቾች አስፈላጊ ማስረጃዎችን በኦንላይን ማስገባት ይችላሉ።',
     content:
-      'MAFED Academy announces the commencement of admission applications for the upcoming academic year. Both Natural Science and Social Science tracks have limited cohort capacities to preserve low student-to-teacher ratios.',
+      'MAFED Academy announces the commencement of admission applications for the upcoming academic year. Both Natural Science and Social Science tracks have limited cohort capacities to preserve low student-to-teacher ratios. Parents and applicants are advised to submit early to ensure document verification before entrance assessment dates.',
     targetAudience: 'PUBLIC',
     pinned: true,
   },
@@ -47,7 +47,7 @@ const sampleAnnouncements: AnnouncementItem[] = [
     excerptAmharic:
       'የፀደቀው የትምህርት ካላንደር ሁለት ወሰነ ትምህርቶችን፣ የምዘና ጊዜያትን እና የሀገር አቀፍ ፈተና ቀናትን ያካትታል።',
     content:
-      'Semester 1 begins in Meskerem (September) and concludes in Tir (January), followed immediately by comprehensive evaluation and report card issuance.',
+      'Semester 1 begins in Meskerem (September) and concludes in Tir (January), followed immediately by comprehensive evaluation and report card issuance. School breaks, national holiday observances, and parent-teacher conference schedules are detailed in the official calendar document.',
     targetAudience: 'PUBLIC',
   },
   {
@@ -61,7 +61,7 @@ const sampleAnnouncements: AnnouncementItem[] = [
     excerptAmharic:
       'አስተዳደሩ ለተማሪዎች ዲጂታል መታወቂያ እና የካምፓስ ምዝገባ የተሻሻለ የደህንነት መመሪያ አውጥቷል።',
     content:
-      'All students must carry their official institutional identification cards while on campus grounds.',
+      'All students must carry their official institutional identification cards while on campus grounds. Digital credentials feature cryptographic QR codes verified against active enrollment status. Lost or damaged cards should be reported immediately to the Registrar Desk.',
     targetAudience: 'PARENTS',
   },
 ];
@@ -77,75 +77,121 @@ export const AnnouncementsFeed: React.FC<AnnouncementsFeedProps> = ({
   announcements = sampleAnnouncements,
   state = 'success',
 }) => {
+  const [items, setItems] = useState<AnnouncementItem[]>(announcements);
   const [selectedAnnouncement, setSelectedAnnouncement] = useState<AnnouncementItem | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const isAmharic = currentLang === 'am';
 
+  useEffect(() => {
+    let isMounted = true;
+    async function fetchAnnouncements() {
+      try {
+        const res = await fetch('/api/v1/communications/announcements/feed?isPublicOnly=true');
+        if (res.ok) {
+          const data = await res.json();
+          if (isMounted && Array.isArray(data) && data.length > 0) {
+            const mapped = data.map((a: any) => ({
+              id: a.id,
+              title: a.title,
+              titleAmharic: a.titleAmharic,
+              category: a.category || 'General',
+              publishedAt: (a.publishedAt ? new Date(a.publishedAt).toISOString().split('T')[0] as string : null) || 'Recent',
+              excerpt: a.content ? a.content.substring(0, 140) + '...' : '',
+              excerptAmharic: a.contentAmharic ? a.contentAmharic.substring(0, 140) + '...' : '',
+              content: a.content || '',
+              targetAudience: a.targetAudience || 'PUBLIC',
+              pinned: !!a.pinned,
+            }));
+            setItems(mapped);
+          }
+        }
+      } catch {
+        // Keep sample announcements
+      }
+    }
+    fetchAnnouncements();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const displayedItems = showAll ? items : items.slice(0, 3);
+
   return (
-    <section id="announcements" className="py-16 sm:py-24 bg-stitch-surface border-b border-stitch-border">
+    <section id="announcements" className="py-20 bg-white border-b border-emerald-950/10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-3">
-            <Badge variant="gold" size="sm" dot>
-              <span className="flex items-center gap-1.5 font-semibold">
-                <Bell className="w-3.5 h-3.5 text-stitch-gold-700" />
-                {isAmharic ? 'ተቋማዊ ማስታወቂያዎች' : 'Institutional Noticeboard (MOD-13)'}
-              </span>
-            </Badge>
-            <Heading level="h2" isAmharic={isAmharic}>
-              {isAmharic ? 'የቅርብ ጊዜ ዜናዎችና ማስታወቂያዎች' : 'Official Bulletins & Notices'}
-            </Heading>
-            <Text variant="lead" isAmharic={isAmharic}>
+            <span className="text-xs font-black uppercase tracking-[0.25em] text-[#D99B26]">
+              {isAmharic ? 'ተቋማዊ ማስታወቂያዎች' : 'INSTITUTIONAL NOTICEBOARD'}
+            </span>
+            <h2 className="font-serif text-3xl sm:text-4xl font-black text-[#0C3B2E] tracking-tight">
+              {isAmharic ? 'የቅርብ ጊዜ ዜናዎችና ማስታወቂያዎች' : 'Latest News & Announcements'}
+            </h2>
+            <p className="text-sm sm:text-base text-slate-600 leading-relaxed font-sans max-w-2xl">
               {isAmharic
                 ? 'ከአካዳሚው አስተዳደር እና ሬጅስትራር ጽሕፈት ቤት የሚወጡ ይፋዊ መረጃዎች።'
                 : 'Direct public announcements regarding admissions, academic milestones, and institutional policies.'}
-            </Text>
+            </p>
           </div>
+
+          {/* View All Button */}
+          {items.length > 3 && (
+            <button
+              type="button"
+              onClick={() => setShowAll(!showAll)}
+              className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#0C3B2E] hover:text-[#D99B26] transition-colors pb-1 border-b-2 border-[#0C3B2E] hover:border-[#D99B26]"
+            >
+              <span>{showAll ? 'Show Fewer Notices' : 'View All Bulletins'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         {/* State container */}
         <Card state={state} emptyTitle="No Recent Bulletins" emptyDescription="All announcements are up to date.">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 p-6">
-            {announcements.map((item) => {
+            {displayedItems.map((item) => {
               const title = isAmharic && item.titleAmharic ? item.titleAmharic : item.title;
               const excerpt = isAmharic && item.excerptAmharic ? item.excerptAmharic : item.excerpt;
 
               return (
                 <div
                   key={item.id}
-                  className="rounded-xl border border-stitch-border bg-white p-5 flex flex-col justify-between hover:border-stitch-border-strong hover:shadow-stitch-card transition-all"
+                  className="rounded-xl border border-emerald-900/10 bg-[#FCFDFD] p-5 flex flex-col justify-between hover:border-[#D99B26]/50 hover:shadow-md transition-all group"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-stitch-gold-700 uppercase tracking-wide">
-                        <Tag className="w-3 h-3 text-stitch-gold-600" />
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-[#D99B26] uppercase tracking-wide">
+                        <Tag className="w-3 h-3 text-[#D99B26]" />
                         {item.category}
                       </span>
-                      <span className="flex items-center gap-1 text-xs text-stitch-slate-muted">
+                      <span className="flex items-center gap-1 text-xs text-slate-400">
                         <Calendar className="w-3 h-3" />
                         {item.publishedAt}
                       </span>
                     </div>
 
-                    <h4 className="text-base font-bold text-stitch-primary hover:text-stitch-gold transition-colors font-heading leading-snug">
+                    <h4 className="text-base font-bold text-[#0C3B2E] group-hover:text-[#D99B26] transition-colors font-serif leading-snug">
                       {title}
                     </h4>
 
-                    <p className="text-xs text-stitch-slate-muted leading-relaxed line-clamp-3">
+                    <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">
                       {excerpt}
                     </p>
                   </div>
 
                   <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between">
-                    <Badge variant="neutral" size="sm">
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600">
                       {item.targetAudience}
-                    </Badge>
+                    </span>
                     <button
                       type="button"
                       onClick={() => setSelectedAnnouncement(item)}
-                      className="inline-flex items-center text-xs font-semibold text-stitch-primary hover:text-stitch-gold transition-colors"
+                      className="inline-flex items-center text-xs font-bold text-[#0C3B2E] hover:text-[#D99B26] transition-colors"
                     >
-                      <span>{isAmharic ? 'ሙሉውን አንብብ' : 'Read Full Notice'}</span>
+                      <span>{isAmharic ? 'ሙሉውን አንብብ' : 'Read More'}</span>
                       <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
                     </button>
                   </div>
@@ -158,30 +204,36 @@ export const AnnouncementsFeed: React.FC<AnnouncementsFeedProps> = ({
 
       {/* Modal Dialog for Full Announcement */}
       {selectedAnnouncement && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-stitch-border">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-emerald-900/10">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <span className="text-xs font-bold uppercase tracking-wider text-stitch-gold-700">
+              <span className="text-xs font-bold uppercase tracking-wider text-[#D99B26]">
                 {selectedAnnouncement.category} • {selectedAnnouncement.publishedAt}
               </span>
               <button
                 type="button"
                 onClick={() => setSelectedAnnouncement(null)}
                 className="text-slate-400 hover:text-slate-700 p-1 text-lg font-bold"
+                aria-label="Close modal"
               >
                 ✕
               </button>
             </div>
-            <h3 className="text-lg font-bold text-stitch-primary font-heading">
+            <h3 className="text-xl font-bold text-[#0C3B2E] font-serif">
               {isAmharic && selectedAnnouncement.titleAmharic
                 ? selectedAnnouncement.titleAmharic
                 : selectedAnnouncement.title}
             </h3>
-            <p className="text-sm text-stitch-slate-body leading-relaxed">
+            <p className="text-sm text-slate-700 leading-relaxed font-sans">
               {selectedAnnouncement.content}
             </p>
             <div className="pt-3 border-t border-slate-100 flex justify-end">
-              <Button variant="primary" size="sm" onClick={() => setSelectedAnnouncement(null)}>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setSelectedAnnouncement(null)}
+                className="bg-[#0C3B2E] text-white"
+              >
                 Close Notice
               </Button>
             </div>
