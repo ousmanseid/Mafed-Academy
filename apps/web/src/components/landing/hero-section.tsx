@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import {
   ChevronLeft,
@@ -21,78 +21,34 @@ export interface HeroSectionProps {
   currentLang?: 'en' | 'am';
 }
 
-const HERO_SLIDES = [
-  {
-    id: 'students-celebration',
-    image: '/images/hero-slide-1.jpg',
-    position: 'bg-center sm:bg-[center_top]',
-    badge: 'Excellence & Ethics in Addis Ababa',
-    headlineLead: 'Discover Your Potential,',
-    headlineAccent: 'Shape Your Future.',
-    description:
-      'At Mafed School, we inspire curiosity, build knowledge, and empower every student to achieve excellence in Addis Ababa.',
-  },
-  {
-    id: 'campus-cohort',
-    image: '/images/hero-slide-2.jpg',
-    position: 'bg-center sm:bg-[center_28%]',
-    badge: 'Academic Rigor & Character Building',
-    headlineLead: 'Empowering Education,',
-    headlineAccent: 'Building Futures.',
-    description:
-      'At Mafed Academy, we nurture young minds with strong ethical values, modern digital learning, and boundless opportunities in Addis Ababa.',
-  },
-];
-
 export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) => {
   const [activeSlide, setActiveSlide] = useState(0);
   const { isOpen: isAdmissionOpen } = useAdmissionStatus();
 
-  // Auto-shift between slides smoothly every 6 seconds when website is opened
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, []);
-
   const handlePrev = () => {
-    setActiveSlide((prev) => (prev === 0 ? HERO_SLIDES.length - 1 : prev - 1));
+    setActiveSlide((prev) => (prev === 0 ? 3 : prev - 1));
   };
 
   const handleNext = () => {
-    setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
+    setActiveSlide((prev) => (prev === 3 ? 0 : prev + 1));
   };
-
-  const currentSlide = HERO_SLIDES[activeSlide] ?? HERO_SLIDES[0];
 
   return (
     <div className="relative w-full bg-slate-900 pb-16 sm:pb-20">
-      {/* 1. HERO BACKGROUND BANNER (Dynamic Cinematic Slide Shift with Faded Emerald Overlay) */}
-      <section className="relative min-h-[500px] sm:min-h-[560px] lg:min-h-[620px] w-full flex items-center overflow-hidden">
-        {/* Stacked Slide Layers with Ken Burns Smooth Ambient Crossfade */}
-        {HERO_SLIDES.map((slide, index) => {
-          const isActive = activeSlide === index;
-          return (
-            <div
-              key={slide.id}
-              className={`absolute inset-0 bg-cover ${slide.position} bg-no-repeat transition-all duration-1000 ease-in-out ${
-                isActive
-                  ? 'opacity-100 scale-100 z-0'
-                  : 'opacity-0 scale-105 z-0 pointer-events-none'
-              }`}
-              style={{
-                backgroundImage: `url('${slide.image}')`,
-              }}
-              aria-hidden={!isActive}
-            />
-          );
-        })}
-
-        {/* Faded Emerald Gradient: gentle on the left to show all students clearly, fading across center and right */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#06241C]/80 via-[#0C3B2E]/45 via-35% via-transparent to-black/25 z-[1] pointer-events-none" />
-        {/* Vertical Ambient Vignette for smooth contrast with navbar and floating pillar card */}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30 z-[1] pointer-events-none" />
+      {/* 1. HERO BACKGROUND BANNER (Single Authentic School Photograph with Faded Emerald Overlay) */}
+      <section className="relative min-h-[520px] sm:min-h-[580px] lg:min-h-[640px] w-full flex items-center overflow-hidden">
+        {/* Single authentic high-resolution library students photograph */}
+        <div
+          className="absolute inset-0 bg-cover bg-center sm:bg-[center_30%] bg-no-repeat transition-all duration-700"
+          style={{
+            backgroundImage: `url('/images/hero-full.jpg')`,
+          }}
+        >
+          {/* Faded Emerald Gradient: gentle on the left to show all students clearly, fading across center and right */}
+          <div className="absolute inset-0 bg-gradient-to-r from-[#06241C]/80 via-[#0C3B2E]/45 via-35% via-transparent to-black/25" />
+          {/* Vertical Ambient Vignette for smooth contrast with navbar and floating pillar card */}
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-transparent to-black/30" />
+        </div>
 
         {/* Carousel Arrow Left */}
         <button
@@ -118,22 +74,22 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-18 lg:py-20 w-full z-10">
           <div className="max-w-2xl space-y-5 sm:space-y-6">
             {/* Institutional Badge */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0C3B2E]/70 border border-white/20 text-[#E5A93C] text-xs font-semibold backdrop-blur-md shadow-md transition-all duration-700">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0C3B2E]/70 border border-white/20 text-[#E5A93C] text-xs font-semibold backdrop-blur-md shadow-md">
               <span className="w-2 h-2 rounded-full bg-[#E5A93C] animate-pulse" />
-              <span>{currentSlide.badge}</span>
+              <span>Excellence &amp; Ethics in Addis Ababa</span>
             </div>
 
             {/* Multi-line Headline with High-Legibility Shadows */}
-            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[56px] font-black text-white tracking-tight leading-[1.12] drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)] transition-all duration-700">
-              {currentSlide.headlineLead} <br />
+            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[56px] font-black text-white tracking-tight leading-[1.12] drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]">
+              Discover Your Potential, <br />
               <span className="italic font-normal text-[#E5A93C] font-serif drop-shadow-[0_2px_10px_rgba(229,169,60,0.35)]">
-                {currentSlide.headlineAccent}
+                Shape Your Future.
               </span>
             </h1>
 
             {/* Subtitle Paragraph */}
-            <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)] font-sans transition-all duration-700">
-              {currentSlide.description}
+            <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)] font-sans">
+              At Mafed School, we inspire curiosity, build knowledge, and empower every student to achieve excellence in Addis Ababa.
             </p>
 
             {/* Two Action Buttons side-by-side */}
@@ -171,15 +127,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
         </div>
 
         {/* Carousel Dot Indicators at Bottom Center of Hero */}
-        <div className="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2.5">
-          {HERO_SLIDES.map((slide, idx) => (
+        <div className="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+          {[0, 1, 2, 3].map((idx) => (
             <button
-              key={slide.id}
+              key={idx}
               onClick={() => setActiveSlide(idx)}
-              className={`h-2.5 rounded-full transition-all duration-500 shadow-md cursor-pointer ${
+              className={`h-2 rounded-full transition-all duration-300 ${
                 activeSlide === idx
-                  ? 'w-8 bg-[#E5A93C]'
-                  : 'w-2.5 bg-white/50 hover:bg-white/80'
+                  ? 'w-6 bg-[#E5A93C]'
+                  : 'w-2 bg-white/40 hover:bg-white/60'
               }`}
               aria-label={`Go to slide ${idx + 1}`}
             />
