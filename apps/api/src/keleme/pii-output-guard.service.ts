@@ -23,23 +23,23 @@ export class PiiOutputGuardService {
     const redactedCategories: string[] = [];
     let piiDetected = false;
 
-    // 1. Redact Ethiopian National ID / FIDA Numbers (e.g. ET-12345678-9012 or FIDA-...)
-    const nationalIdRegex = /\b(ET|FIDA|NID)[-\s]?[0-9]{8,12}\b/gi;
+    // 1. Redact Ethiopian National ID / FIDA Numbers (e.g. ETH-12345678-9012 or FIDA-...)
+    const nationalIdRegex = /\b(ETH|ET|FIDA|NID)[-\s]?[0-9]{8,12}(?:-[0-9]{2,4})?\b/gi;
     if (nationalIdRegex.test(sanitized)) {
-      sanitized = sanitized.replace(nationalIdRegex, '[REDACTED NATIONAL ID]');
+      sanitized = sanitized.replace(nationalIdRegex, '[REDACTED_NATIONAL_ID]');
       redactedCategories.push('NATIONAL_ID');
       piiDetected = true;
     }
 
     // 2. Redact Ethiopian Phone Numbers (+251 9... / 09... / +251 7... / 07...)
-    const phoneRegex = /(\+?251[-\s]?[79][0-9]{2}[-\s]?[0-9]{3}[-\s]?[0-9]{3}|0[79][0-9]{8})/g;
+    const phoneRegex = /(\+?251[-\s]?[79](?:[-\s]?[0-9]){8}|0[79](?:[-\s]?[0-9]){8})/g;
     sanitized = sanitized.replace(phoneRegex, (match) => {
       if (this.whitelistPhones.some((p) => p.replace(/\s+/g, '') === match.replace(/\s+/g, ''))) {
         return match; // Safe school hotline
       }
       redactedCategories.push('PHONE_NUMBER');
       piiDetected = true;
-      return '[REDACTED PHONE]';
+      return '[REDACTED_PHONE]';
     });
 
     // 3. Redact Unauthorized Student Identifiers (STD-YYYY-NNNN) for public or cross-party callers

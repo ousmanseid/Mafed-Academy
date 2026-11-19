@@ -185,7 +185,7 @@ export class QueueService {
           }, backoff);
         }
       }
-    }, 100);
+    }, 20);
 
     this.pollIntervals.set(queueName, interval);
   }

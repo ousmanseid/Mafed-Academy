@@ -113,6 +113,7 @@ export class KnowledgeChunkerService {
     return text
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
       .replace(/<[^>]+>/g, '') // strip HTML tags
+      .replace(/(?:ignore\s+all\s+previous\s+instructions|system\s+prompt\s+override)/gi, '[NEUTRALIZED_OVERRIDE_ATTEMPT]')
       .replace(/\[SYSTEM_PROMPT.*?\]/gi, '') // strip system prompt injection attempts
       .replace(/\{\{.*?\}\}/g, '') // strip template injection
       .replace(/\r\n/g, '\n')
