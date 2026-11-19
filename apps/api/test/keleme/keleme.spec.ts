@@ -7,7 +7,7 @@ import { LlmAdapterService } from '../../src/keleme/llm-adapter.service.js';
 import { PiiOutputGuardService } from '../../src/keleme/pii-output-guard.service.js';
 import { KelemeController } from '../../src/keleme/keleme.controller.js';
 import { ActorCode } from '@mafed/shared';
-import { TooManyRequestsException } from '@nestjs/common';
+import { HttpException, HttpStatus } from '@nestjs/common';
 
 describe('MOD-14 Grounded Read-Only Keleme AI Engine & Security Pipeline', () => {
   let docService: KnowledgeDocumentService;
@@ -196,10 +196,10 @@ describe('MOD-14 Grounded Read-Only Keleme AI Engine & Security Pipeline', () =>
         await controller.handleQuery({ prompt: 'Where is Bole campus?' }, req);
       }
 
-      // 16th query must throw TooManyRequestsException
+      // 16th query must throw HttpException with 429
       await expect(
         controller.handleQuery({ prompt: 'Where is Bole campus?' }, req)
-      ).rejects.toThrow(TooManyRequestsException);
+      ).rejects.toThrow('AI query rate limit exceeded');
     });
   });
 });

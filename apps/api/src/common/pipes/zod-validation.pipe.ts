@@ -1,4 +1,4 @@
-import { type ArgumentMetadata, Injectable, type PipeTransform } from '@nestjs/common';
+import { type ArgumentMetadata, Injectable, Optional, type PipeTransform } from '@nestjs/common';
 import type { ZodSchema } from 'zod';
 import { Errors } from '@mafed/shared';
 
@@ -10,7 +10,7 @@ import { Errors } from '@mafed/shared';
  */
 @Injectable()
 export class ZodValidationPipe implements PipeTransform {
-  constructor(private readonly schema?: ZodSchema) {}
+  constructor(@Optional() private readonly schema?: ZodSchema) {}
 
   transform(value: unknown, metadata: ArgumentMetadata): unknown {
     const targetSchema = this.schema || (metadata.metatype as unknown as { schema?: ZodSchema })?.schema;
