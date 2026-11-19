@@ -152,11 +152,6 @@ export const PublicFooter: React.FC = () => {
                 </Link>
               </li>
               <li>
-                <Link href="/alumni" className="hover:text-white transition-colors">
-                  Alumni Association
-                </Link>
-              </li>
-              <li>
                 <a href="#announcements" className="hover:text-white transition-colors">
                   News &amp; Events
                 </a>
@@ -193,11 +188,6 @@ export const PublicFooter: React.FC = () => {
               <li>
                 <a href="#gallery" className="hover:text-white transition-colors">
                   Photo Gallery
-                </a>
-              </li>
-              <li>
-                <a href="#about" className="hover:text-white transition-colors">
-                  Alumni Association
                 </a>
               </li>
               <li>
