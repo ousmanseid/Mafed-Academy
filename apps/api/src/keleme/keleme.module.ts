@@ -1,0 +1,33 @@
+import { Module } from '@nestjs/common';
+import { DatabaseModule } from '../database/database.module.js';
+import { KnowledgeDocumentService } from './knowledge-document.service.js';
+import { KnowledgeChunkerService } from './knowledge-chunker.service.js';
+import { QueryClassifierService } from './query-classifier.service.js';
+import { KelemeRbacGuard } from './keleme-rbac.guard.js';
+import { RagRetrieverService } from './rag-retriever.service.js';
+import { LlmAdapterService } from './llm-adapter.service.js';
+import { PiiOutputGuardService } from './pii-output-guard.service.js';
+import { KelemeController } from './keleme.controller.js';
+
+@Module({
+  imports: [DatabaseModule],
+  controllers: [KelemeController],
+  providers: [
+    KnowledgeDocumentService,
+    KnowledgeChunkerService,
+    QueryClassifierService,
+    KelemeRbacGuard,
+    RagRetrieverService,
+    LlmAdapterService,
+    PiiOutputGuardService,
+  ],
+  exports: [
+    KnowledgeDocumentService,
+    KnowledgeChunkerService,
+    QueryClassifierService,
+    RagRetrieverService,
+    LlmAdapterService,
+    PiiOutputGuardService,
+  ],
+})
+export class KelemeModule {}
