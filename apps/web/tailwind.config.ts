@@ -15,7 +15,7 @@ const config: Config = {
             DEFAULT: '#0C3B2E',
             50: '#F0F7F4',
             100: '#DCEEE6',
-            200: '#BCDEC F',
+            200: '#BCDECF',
             300: '#94C7B4',
             400: '#64AC94',
             500: '#3D8F76',
@@ -75,6 +75,7 @@ const config: Config = {
       fontFamily: {
         sans: ['Inter', 'Plus Jakarta Sans', 'system-ui', 'sans-serif'],
         heading: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
+        serif: ['"Playfair Display"', 'Merriweather', 'Georgia', 'serif'],
         ethiopic: ['Noto Sans Ethiopic', 'Abyssinica SIL', 'sans-serif'],
       },
       boxShadow: {

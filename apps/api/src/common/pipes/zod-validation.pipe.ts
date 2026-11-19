@@ -10,7 +10,7 @@ import { Errors } from '@mafed/shared';
  */
 @Injectable()
 export class ZodValidationPipe implements PipeTransform {
-  constructor(@Optional() private readonly schema?: ZodSchema) {}
+  constructor(@Optional() private readonly schema?: ZodSchema) { }
 
   transform(value: unknown, metadata: ArgumentMetadata): unknown {
     const targetSchema = this.schema || (metadata.metatype as unknown as { schema?: ZodSchema })?.schema;
