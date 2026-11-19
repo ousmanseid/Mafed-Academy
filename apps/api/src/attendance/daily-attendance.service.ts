@@ -1,0 +1,161 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { ActorCode, Errors } from '@mafed/shared';
+
+export interface StudentAttendanceEntry {
+  studentEnrollmentId: string;
+  status: 'Present' | 'AbsentUnexcused' | 'AbsentExcused' | 'Late';
+}
+
+export interface RecordDailyAttendanceDto {
+  sectionId: string;
+  attendanceDate: string | Date;
+  entries: StudentAttendanceEntry[];
+}
+
+/**
+ * Enterprise Daily Homeroom Attendance Recording Service
+ * Source Authority: MOD-07, BR-008, WF-06, TC-024
+ *
+ * Rules:
+ * - Cannot record attendance for future dates
+ * - Daily attendance has subjectId = null and periodNo = null
+ * - Batch recording for all enrolled active students in a section
+ * - Status must be one of: Present, AbsentUnexcused, AbsentExcused, Late
+ * - Full audit trail recorded (SC-21)
+ */
+@Injectable()
+export class DailyAttendanceService {
+  private readonly logger = new Logger(DailyAttendanceService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditLogService,
+  ) {}
+
+  /**
+   * Record batch daily homeroom attendance for a section (WF-06, TC-024)
+   */
+  async recordDailyAttendance(dto: RecordDailyAttendanceDto, recordedByUserId: string) {
+    const attendanceDate = new Date(dto.attendanceDate);
+    const today = new Date();
+    today.setHours(23, 59, 59, 999);
+
+    if (attendanceDate > today) {
+      throw Errors.validation('Cannot record attendance for future dates.');
+    }
+
+    if (!dto.entries || dto.entries.length === 0) {
+      throw Errors.validation('Attendance entries cannot be empty.');
+    }
+
+    const section = await this.prisma.section.findUnique({
+      where: { id: dto.sectionId },
+    });
+
+    if (!section) {
+      throw Errors.notFound(`Section ${dto.sectionId} not found.`);
+    }
+
+    return await this.prisma.$transaction(async (tx) => {
+      const records = [];
+
+      for (const entry of dto.entries) {
+        // Upsert daily attendance record (subjectId is null, periodNo is null)
+        const existing = await tx.attendanceRecord.findFirst({
+          where: {
+            studentEnrollmentId: entry.studentEnrollmentId,
+            sectionId: dto.sectionId,
+            attendanceDate,
+            periodNo: null,
+            subjectId: null,
+          },
+        });
+
+        if (existing) {
+          const updated = await tx.attendanceRecord.update({
+            where: { id: existing.id },
+            data: {
+              status: entry.status,
+              recordedByUserId,
+            },
+          });
+          records.push(updated);
+        } else {
+          const created = await tx.attendanceRecord.create({
+            data: {
+              studentEnrollmentId: entry.studentEnrollmentId,
+              sectionId: dto.sectionId,
+              attendanceDate,
+              status: entry.status,
+              recordedByUserId,
+              periodNo: null,
+              subjectId: null,
+            },
+          });
+          records.push(created);
+        }
+      }
+
+      // Audit Log (SC-21)
+      await this.audit.log(
+        {
+          entityType: 'AttendanceRecord',
+          entityId: dto.sectionId,
+          action: 'CREATE',
+          actorCode: ActorCode.ACT_06, // Teacher / Homeroom Advisor
+          afterState: {
+            sectionId: dto.sectionId,
+            attendanceDate: attendanceDate.toISOString().split('T')[0],
+            totalRecords: records.length,
+            present: dto.entries.filter((e) => e.status === 'Present').length,
+            absent: dto.entries.filter((e) => e.status.startsWith('Absent')).length,
+            late: dto.entries.filter((e) => e.status === 'Late').length,
+          },
+        },
+        tx,
+      );
+
+      this.logger.log(
+        `Recorded daily attendance for section ${section.name} on ${attendanceDate.toISOString().split('T')[0]} (${records.length} students)`,
+      );
+
+      return {
+        sectionId: dto.sectionId,
+        date: attendanceDate.toISOString().split('T')[0],
+        totalRecorded: records.length,
+        summary: {
+          present: dto.entries.filter((e) => e.status === 'Present').length,
+          absent: dto.entries.filter((e) => e.status.startsWith('Absent')).length,
+          late: dto.entries.filter((e) => e.status === 'Late').length,
+        },
+      };
+    });
+  }
+
+  /**
+   * Get daily attendance records for a section on a given date
+   */
+  async getDailyAttendance(sectionId: string, date: string | Date) {
+    const attendanceDate = new Date(date);
+
+    return await this.prisma.attendanceRecord.findMany({
+      where: {
+        sectionId,
+        attendanceDate,
+        periodNo: null,
+        subjectId: null,
+      },
+      include: {
+        studentEnrollment: {
+          include: {
+            student: {
+              include: { person: true },
+            },
+          },
+        },
+      },
+    });
+  }
+}

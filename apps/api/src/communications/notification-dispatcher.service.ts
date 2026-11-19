@@ -1,0 +1,306 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { Errors } from '@mafed/shared';
+
+export type NotificationCategory =
+  | 'Academic'
+  | 'Attendance'
+  | 'Finance'
+  | 'Announcement'
+  | 'Security';
+
+export type DeliveryChannel = 'InApp' | 'Email' | 'SMS' | 'Push';
+
+export interface DispatchNotificationDto {
+  recipientUserId: string;
+  studentContextId?: string;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  channels?: DeliveryChannel[];
+}
+
+export interface DispatchedNotificationResult {
+  notificationId: string;
+  recipientUserId: string;
+  category: string;
+  title: string;
+  deliveries: Array<{
+    deliveryId: string;
+    channel: string;
+    status: string;
+  }>;
+}
+
+/**
+ * Enterprise Multichannel Notification Dispatcher Service (MOD-13, EV-11, TC-053)
+ * Source Authority: ARCHITECTURE.md, TC-053, IC-04, EV-11
+ *
+ * Rules:
+ * - Isolation Rule TC-053: Notifications are strictly child/parent isolated.
+ *   Recipients of student-contextual notifications MUST be verified guardians with notificationAccess = true.
+ * - Multi-channel logging: Every notification records delivery rows for InApp, SMS, Email
+ * - Unread tracking & authoritative read receipt timestamps
+ */
+@Injectable()
+export class NotificationDispatcherService {
+  private readonly logger = new Logger(NotificationDispatcherService.name);
+
+  public static readonly ALLOWED_CATEGORIES: NotificationCategory[] = [
+    'Academic',
+    'Attendance',
+    'Finance',
+    'Announcement',
+    'Security',
+  ];
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditLogService,
+  ) {}
+
+  /**
+   * Validate TC-053 parent/child isolation for student-contextual notifications
+   */
+  async assertNotificationIsolation(recipientUserId: string, studentContextId: string) {
+    const user = await this.prisma.userAccount.findUnique({
+      where: { id: recipientUserId },
+      include: { person: true },
+    });
+
+    if (!user) {
+      throw Errors.notFound(`Recipient user account ${recipientUserId} not found.`);
+    }
+
+    // Check if recipient is the student themselves
+    const student = await this.prisma.student.findUnique({
+      where: { id: studentContextId },
+    });
+
+    if (!student) {
+      throw Errors.notFound(`Student context ${studentContextId} not found.`);
+    }
+
+    if (student.personId === user.personId) {
+      return true; // Student receiving direct alert
+    }
+
+    // Check if recipient is a verified guardian with notification access (IC-04, TC-053)
+    const guardian = await this.prisma.guardian.findUnique({
+      where: { personId: user.personId },
+    });
+
+    if (!guardian) {
+      throw Errors.forbidden(
+        `TC-053 Isolation Violation: User ${recipientUserId} is not a registered guardian.`,
+        'ISOLATION_VIOLATION',
+      );
+    }
+
+    const link = await this.prisma.parentStudentLink.findUnique({
+      where: {
+        guardianId_studentId: {
+          guardianId: guardian.id,
+          studentId: studentContextId,
+        },
+      },
+    });
+
+    if (!link || link.verificationStatus !== 'Verified' || !link.notificationAccess) {
+      throw Errors.forbidden(
+        `TC-053 Isolation Violation: Recipient is not a verified linked guardian with notification access for student ${studentContextId}.`,
+        'ISOLATION_VIOLATION',
+      );
+    }
+
+    return true;
+  }
+
+  /**
+   * Dispatch a notification with TC-053 isolation enforcement and multi-channel delivery
+   */
+  async dispatchNotification(
+    dto: DispatchNotificationDto,
+    senderUserId?: string,
+  ): Promise<DispatchedNotificationResult> {
+    if (!dto.title || dto.title.trim().length === 0) {
+      throw Errors.validation('Notification title is required.');
+    }
+
+    if (!dto.body || dto.body.trim().length === 0) {
+      throw Errors.validation('Notification body is required.');
+    }
+
+    if (!NotificationDispatcherService.ALLOWED_CATEGORIES.includes(dto.category)) {
+      throw Errors.validation(`Invalid notification category '${dto.category}'.`);
+    }
+
+    // 1. Enforce TC-053 Parent/Child Isolation
+    if (dto.studentContextId) {
+      await this.assertNotificationIsolation(dto.recipientUserId, dto.studentContextId);
+    }
+
+    const channels: DeliveryChannel[] = dto.channels && dto.channels.length > 0 ? dto.channels : ['InApp'];
+
+    return await this.prisma.$transaction(async (tx) => {
+      // 2. Create Notification record
+      const notification = await tx.notification.create({
+        data: {
+          recipientUserId: dto.recipientUserId,
+          studentContextId: dto.studentContextId || null,
+          category: dto.category,
+          title: dto.title.trim(),
+          body: dto.body.trim(),
+        },
+      });
+
+      // 3. Create delivery channels
+      const deliveries = [];
+      for (const channel of channels) {
+        const delivery = await tx.notificationDelivery.create({
+          data: {
+            notificationId: notification.id,
+            channel,
+            status: channel === 'InApp' ? 'Delivered' : 'Pending', // InApp is instantly delivered to database
+            providerMessageId: channel === 'SMS' || channel === 'Email' ? `mock_msg_${Date.now()}` : null,
+          },
+        });
+        deliveries.push({
+          deliveryId: delivery.id,
+          channel: delivery.channel,
+          status: delivery.status,
+        });
+      }
+
+      // 4. Audit log
+      await this.audit.log(
+        {
+          actorUserId: senderUserId || 'SYSTEM',
+          action: 'NOTIFICATION_DISPATCHED',
+          entityType: 'Notification',
+          entityId: notification.id,
+          details: {
+            recipientUserId: dto.recipientUserId,
+            studentContextId: dto.studentContextId,
+            category: dto.category,
+            channels,
+          },
+        },
+        tx,
+      );
+
+      this.logger.log(
+        `Dispatched ${dto.category} notification ${notification.id} to user ${dto.recipientUserId} via ${channels.join(', ')}`,
+      );
+
+      return {
+        notificationId: notification.id,
+        recipientUserId: notification.recipientUserId,
+        category: notification.category,
+        title: notification.title,
+        deliveries,
+      };
+    });
+  }
+
+  /**
+   * Broadcast an alert to all verified guardians of a student (TC-053, EV-11)
+   */
+  async dispatchStudentAlertToGuardians(
+    studentId: string,
+    category: NotificationCategory,
+    title: string,
+    body: string,
+    channels: DeliveryChannel[] = ['InApp', 'SMS'],
+  ) {
+    const links = await this.prisma.parentStudentLink.findMany({
+      where: {
+        studentId,
+        verificationStatus: 'Verified',
+        notificationAccess: true,
+      },
+      include: {
+        guardian: {
+          include: {
+            person: {
+              include: {
+                userAccounts: {
+                  where: { status: 'Active' },
+                  take: 1,
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const results = [];
+    for (const link of links) {
+      const user = link.guardian.person.userAccounts[0];
+      if (user) {
+        const res = await this.dispatchNotification({
+          recipientUserId: user.id,
+          studentContextId: studentId,
+          category,
+          title,
+          body,
+          channels,
+        });
+        results.push(res);
+      }
+    }
+
+    return results;
+  }
+
+  /**
+   * Retrieve notifications for user
+   */
+  async getUserNotifications(userId: string, unreadOnly = false) {
+    return await this.prisma.notification.findMany({
+      where: {
+        recipientUserId: userId,
+        readAt: unreadOnly ? null : undefined,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+  }
+
+  /**
+   * Mark notification as read
+   */
+  async markAsRead(notificationId: string, userId: string) {
+    const notification = await this.prisma.notification.findUnique({
+      where: { id: notificationId },
+    });
+
+    if (!notification) {
+      throw Errors.notFound(`Notification ${notificationId} not found.`);
+    }
+
+    if (notification.recipientUserId !== userId) {
+      throw Errors.forbidden('Cannot mark another user notification as read.');
+    }
+
+    return await this.prisma.notification.update({
+      where: { id: notificationId },
+      data: { readAt: new Date() },
+    });
+  }
+
+  /**
+   * Mark all notifications as read for user
+   */
+  async markAllAsRead(userId: string) {
+    return await this.prisma.notification.updateMany({
+      where: {
+        recipientUserId: userId,
+        readAt: null,
+      },
+      data: { readAt: new Date() },
+    });
+  }
+}

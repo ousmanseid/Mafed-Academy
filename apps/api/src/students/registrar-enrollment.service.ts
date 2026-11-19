@@ -1,0 +1,186 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { OutboxService } from '../events/outbox.service.js';
+import {
+  ActorCode,
+  Errors,
+  OutboxEventType,
+  type StudentOfficiallyEnrolledPayload,
+} from '@mafed/shared';
+
+export interface ConfirmEnrollmentParams {
+  applicationId: string;
+  academicYearId: string;
+  gradeId: string;
+  streamId?: string;
+  sectionId?: string;
+  enrolledByUserId: string;
+}
+
+/**
+ * Enterprise Registrar Official Enrollment Service
+ * Source Authority: UC-13, BR-002, BR-005, WF-03, IC-01, TC-011
+ *
+ * Rules:
+ * - Application must be in 'OfferAccepted' status (BR-002, WF-03)
+ * - Assigns permanent non-reusable student ID format: MAFED/YYYY/SEQ (IC-01)
+ * - Atomic creation of Student, StudentEnrollment, and state transition to 'Enrolled'
+ * - Emits EV-03 (student.officially_enrolled)
+ * - Audit logs full enrollment event (SC-21)
+ */
+@Injectable()
+export class RegistrarEnrollmentService {
+  private readonly logger = new Logger(RegistrarEnrollmentService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditLogService,
+    private readonly outbox: OutboxService,
+  ) {}
+
+  /**
+   * Confirm official enrollment of an accepted applicant (UC-13, TC-011)
+   */
+  async confirmEnrollment(params: ConfirmEnrollmentParams) {
+    const { applicationId, academicYearId, gradeId, streamId, sectionId, enrolledByUserId } =
+      params;
+
+    const application = await this.prisma.application.findUnique({
+      where: { id: applicationId },
+      include: {
+        applicantPerson: true,
+        offers: {
+          where: { status: 'OfferAccepted' },
+          include: { seatReservation: true },
+        },
+      },
+    });
+
+    if (!application) {
+      throw Errors.notFound(`Admission application ${applicationId} not found.`);
+    }
+
+    // Rule BR-002 & WF-03: Application must be OfferAccepted
+    if (application.status !== 'OfferAccepted') {
+      throw Errors.illegalState(
+        `Application cannot be enrolled: status is '${application.status}' (must be 'OfferAccepted' per WF-03).`,
+        'INVALID_ENROLLMENT_STATE',
+      );
+    }
+
+    // Check if student already enrolled for this person (IC-01)
+    const existingStudent = await this.prisma.student.findUnique({
+      where: { personId: application.applicantPersonId },
+    });
+
+    if (existingStudent) {
+      throw Errors.conflict(
+        `Person ${application.applicantPersonId} is already officially enrolled as student ${existingStudent.studentCode} (IC-01).`,
+        'STUDENT_ALREADY_ENROLLED',
+      );
+    }
+
+    // Generate atomic permanent student code: MAFED/YYYY/SEQ (IC-01)
+    const currentYear = new Date().getFullYear();
+    const countStudentsThisYear = await this.prisma.student.count({
+      where: {
+        studentCode: {
+          startsWith: `MAFED/${currentYear}/`,
+        },
+      },
+    });
+    const seq = String(countStudentsThisYear + 1).padStart(4, '0');
+    const studentCode = `MAFED/${currentYear}/${seq}`;
+
+    return await this.prisma.$transaction(async (tx) => {
+      // 1. Create Student Master Record (IC-01)
+      const student = await tx.student.create({
+        data: {
+          personId: application.applicantPersonId,
+          studentCode,
+          enrolledByUserId,
+          currentLifecycleStatus: 'Active',
+        },
+      });
+
+      // 2. Create StudentEnrollment
+      const enrollment = await tx.studentEnrollment.create({
+        data: {
+          studentId: student.id,
+          academicYearId,
+          gradeId,
+          streamId,
+          sectionId,
+          pathway: application.pathway || 'New',
+          status: 'Active',
+        },
+      });
+
+      // 3. Update Application status to Enrolled
+      await tx.application.update({
+        where: { id: applicationId },
+        data: { status: 'Enrolled' },
+      });
+
+      // 4. Update Seat Reservation to Fulfilled and transfer seat from reserved to enrolled (IC-10)
+      const acceptedOffer = application.offers[0];
+      if (acceptedOffer?.seatReservationId && acceptedOffer.seatReservation) {
+        await tx.seatReservation.update({
+          where: { id: acceptedOffer.seatReservationId },
+          data: { status: 'Fulfilled' },
+        });
+
+        // Convert reserved seat into enrolled seat
+        await tx.seatCapacity.update({
+          where: { id: acceptedOffer.seatReservation.seatCapacityId },
+          data: {
+            reservedSeats: { decrement: 1 },
+            enrolledSeats: { increment: 1 },
+          },
+        });
+      }
+
+      // 5. Emit EV-03: student.officially_enrolled (DBR-04)
+      const payload: StudentOfficiallyEnrolledPayload = {
+        aggregateId: student.id,
+        occurredAt: new Date().toISOString(),
+        actorUserId: enrolledByUserId,
+        studentId: student.id,
+        studentCode,
+        personId: application.applicantPersonId,
+        academicYearId,
+        gradeId,
+        streamId,
+        sectionId,
+        enrolledByUserId,
+      };
+
+      await this.outbox.emit(
+        OutboxEventType.EV_03_STUDENT_OFFICIALLY_ENROLLED,
+        payload,
+        tx,
+      );
+
+      // 6. Write Audit Log (SC-21)
+      await this.audit.log(
+        {
+          entityType: 'Student',
+          entityId: student.id,
+          action: 'CREATE',
+          actorCode: ActorCode.ACT_03, // Registrar
+          afterState: {
+            studentCode,
+            status: 'Active',
+            enrollmentId: enrollment.id,
+            applicationId,
+          },
+        },
+        tx,
+      );
+
+      this.logger.log(`Student officially enrolled: ${studentCode} (${student.id})`);
+      return { student, enrollment };
+    });
+  }
+}

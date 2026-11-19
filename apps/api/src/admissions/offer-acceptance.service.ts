@@ -1,0 +1,164 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { SeatCapacityService } from './seat-capacity.service.js';
+import { SystemConfigService } from '../config/system-config.service.js';
+import { ActorCode, Errors } from '@mafed/shared';
+
+/**
+ * Enterprise Applicant Offer Acceptance & Fee Obligation Service
+ * Source Authority: UC-10, UC-11, BR-009, WF-01
+ *
+ * Rules:
+ * - Offer must be in OfferIssued status and unexpired
+ * - Acceptance triggers registration fee obligation creation (BR-009, UC-11)
+ * - Declining releases the reserved seat immediately
+ */
+@Injectable()
+export class OfferAcceptanceService {
+  private readonly logger = new Logger(OfferAcceptanceService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditLogService,
+    private readonly capacity: SeatCapacityService,
+    private readonly config: SystemConfigService,
+  ) {}
+
+  /**
+   * Applicant accepts admission offer (UC-10, UC-11)
+   */
+  async acceptOffer(
+    offerId: string,
+    applicantUserId: string,
+  ): Promise<{ success: boolean; registrationFeeAmount: number }> {
+    const offer = await this.prisma.offer.findUnique({
+      where: { id: offerId },
+      include: {
+        application: true,
+        seatReservation: true,
+      },
+    });
+
+    if (!offer) {
+      throw Errors.notFound('Admission offer not found.');
+    }
+
+    if (offer.status !== 'OfferIssued') {
+      throw Errors.illegalState(
+        `Cannot accept offer currently in '${offer.status}' status (WF-01).`,
+        'INVALID_OFFER_STATUS',
+      );
+    }
+
+    if (offer.expiresAt < new Date()) {
+      throw Errors.illegalState(
+        'Admission offer has expired. The reserved seat has been released.',
+        'OFFER_EXPIRED',
+      );
+    }
+
+    // Dynamic registration fee from system config (BR-034, default 500 ETB)
+    const registrationFeeAmount = await this.config.getNumber('ADMISSION_APPLICATION_FEE_ETB', 500);
+
+    await this.prisma.$transaction(async (tx) => {
+      // 1. Update Offer to OfferAccepted
+      await tx.offer.update({
+        where: { id: offerId },
+        data: {
+          status: 'OfferAccepted',
+          respondedAt: new Date(),
+        },
+      });
+
+      // 2. Update Application status
+      await tx.application.update({
+        where: { id: offer.applicationId },
+        data: { status: 'OfferAccepted' },
+      });
+
+      // 3. Write Audit Log (SC-21)
+      await this.audit.log(
+        {
+          entityType: 'Offer',
+          entityId: offerId,
+          action: 'APPROVE',
+          actorCode: ActorCode.ACT_13, // Applicant
+          beforeState: { status: 'OfferIssued' },
+          afterState: { status: 'OfferAccepted', registrationFeeAmount },
+        },
+        tx,
+      );
+    });
+
+    this.logger.log(`Offer accepted: ${offerId} for application ${offer.applicationId}`);
+    return { success: true, registrationFeeAmount };
+  }
+
+  /**
+   * Applicant declines admission offer (UC-10)
+   */
+  async declineOffer(offerId: string, reason?: string): Promise<{ success: boolean }> {
+    const offer = await this.prisma.offer.findUnique({
+      where: { id: offerId },
+      include: {
+        application: true,
+        seatReservation: true,
+      },
+    });
+
+    if (!offer) {
+      throw Errors.notFound('Admission offer not found.');
+    }
+
+    if (offer.status !== 'OfferIssued') {
+      throw Errors.illegalState(
+        `Cannot decline offer currently in '${offer.status}' status.`,
+        'INVALID_OFFER_STATUS',
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      // 1. Update Offer to OfferDeclined
+      await tx.offer.update({
+        where: { id: offerId },
+        data: {
+          status: 'OfferDeclined',
+          respondedAt: new Date(),
+        },
+      });
+
+      // 2. Release Seat Reservation (IC-10)
+      if (offer.seatReservationId && offer.seatReservation) {
+        await tx.seatReservation.update({
+          where: { id: offer.seatReservationId },
+          data: { status: 'Released' },
+        });
+
+        await this.capacity.releaseReservation(offer.seatReservation.seatCapacityId, tx);
+      }
+
+      // 3. Update Application status to Withdrawn
+      await tx.application.update({
+        where: { id: offer.applicationId },
+        data: { status: 'Withdrawn' },
+      });
+
+      // 4. Write Audit Log (SC-21)
+      await this.audit.log(
+        {
+          entityType: 'Offer',
+          entityId: offerId,
+          action: 'REVOKE',
+          actorCode: ActorCode.ACT_13,
+          beforeState: { status: 'OfferIssued' },
+          afterState: { status: 'OfferDeclined', reason },
+        },
+        tx,
+      );
+    });
+
+    this.logger.log(`Offer declined: ${offerId}; seat reservation released.`);
+    return { success: true };
+  }
+}

@@ -1,0 +1,144 @@
+import { Injectable, Logger } from '@nestjs/common';
+import * as crypto from 'crypto';
+
+export interface CbeBirrCallbackPayload {
+  merchantTransactionId: string; // Internal paymentId
+  cbeTransactionId: string;      // CBE Birr unique transaction ID (IC-07)
+  amount: string | number;       // ETB amount
+  payerPhone?: string;
+  timestamp: string;             // ISO or epoch timestamp
+  checksum: string;              // HMAC-SHA256 checksum
+}
+
+export interface CbeBirrVerificationResult {
+  isValid: boolean;
+  paymentId: string;
+  providerReference: string;
+  amountEtb: number;
+  payerPhone?: string;
+  isSuccessful: boolean;
+  failureReason?: string;
+}
+
+/**
+ * Enterprise CBE Birr Payment Gateway Adapter
+ * Source Authority: INT-05, SC-16, TC-047
+ *
+ * Rules:
+ * - SC-16: Strict SHA-256 HMAC digest validation
+ * - TC-047: Idempotent callback processing and replay defense window (5 min)
+ * - Canonical checksum payload: merchantTransactionId|cbeTransactionId|amount|timestamp
+ */
+@Injectable()
+export class CbeBirrAdapter {
+  private readonly logger = new Logger(CbeBirrAdapter.name);
+
+  public static readonly MAX_TIMESTAMP_SKEW_MS = 300000;
+
+  private readonly secretKey: string;
+
+  constructor() {
+    this.secretKey = process.env.CBE_BIRR_SECRET_KEY || 'cbe_birr_mock_secret_key_2026';
+  }
+
+  /**
+   * Generate canonical HMAC-SHA256 checksum for CBE Birr
+   */
+  generateChecksum(
+    merchantTransactionId: string,
+    cbeTransactionId: string,
+    amount: string | number,
+    timestamp: string,
+    secret: string = this.secretKey,
+  ): string {
+    const canonicalString = `${merchantTransactionId}|${cbeTransactionId}|${Number(amount).toFixed(2)}|${timestamp}`;
+    return crypto.createHmac('sha256', secret).update(canonicalString).digest('hex');
+  }
+
+  /**
+   * Verify CBE Birr incoming callback (SC-16, TC-047)
+   */
+  verifyCallback(payload: CbeBirrCallbackPayload, secret: string = this.secretKey): CbeBirrVerificationResult {
+    if (
+      !payload.merchantTransactionId ||
+      !payload.cbeTransactionId ||
+      !payload.amount ||
+      !payload.checksum
+    ) {
+      return {
+        isValid: false,
+        paymentId: payload.merchantTransactionId || '',
+        providerReference: payload.cbeTransactionId || '',
+        amountEtb: Number(payload.amount) || 0,
+        isSuccessful: false,
+        failureReason: 'Missing mandatory CBE Birr callback fields.',
+      };
+    }
+
+    // 1. Check timestamp freshness for replay defense (TC-047)
+    if (payload.timestamp) {
+      const timeMs = new Date(payload.timestamp).getTime();
+      const currentMs = Date.now();
+      const skew = Math.abs(currentMs - timeMs);
+
+      if (isNaN(timeMs) || skew > CbeBirrAdapter.MAX_TIMESTAMP_SKEW_MS) {
+        this.logger.warn(`CBE Birr callback timestamp outside allowed skew: ${skew}ms`);
+        return {
+          isValid: false,
+          paymentId: payload.merchantTransactionId,
+          providerReference: payload.cbeTransactionId,
+          amountEtb: Number(payload.amount),
+          isSuccessful: false,
+          failureReason: `REPLAY_ATTACK_SUSPECTED: Timestamp skew (${skew}ms) exceeds tolerance.`,
+        };
+      }
+    }
+
+    // 2. Compute Expected Checksum
+    const expectedChecksum = this.generateChecksum(
+      payload.merchantTransactionId,
+      payload.cbeTransactionId,
+      payload.amount,
+      payload.timestamp,
+      secret,
+    );
+
+    const providedBuf = Buffer.from(payload.checksum.toLowerCase(), 'utf8');
+    const expectedBuf = Buffer.from(expectedChecksum.toLowerCase(), 'utf8');
+
+    if (providedBuf.length !== expectedBuf.length) {
+      this.logger.warn(`CBE Birr checksum length mismatch for txn ${payload.merchantTransactionId}`);
+      return {
+        isValid: false,
+        paymentId: payload.merchantTransactionId,
+        providerReference: payload.cbeTransactionId,
+        amountEtb: Number(payload.amount),
+        isSuccessful: false,
+        failureReason: 'CHECKSUM_VERIFICATION_FAILED',
+      };
+    }
+
+    const isMatch = crypto.timingSafeEqual(providedBuf, expectedBuf);
+
+    if (!isMatch) {
+      this.logger.warn(`CBE Birr checksum mismatch for txn ${payload.merchantTransactionId}`);
+      return {
+        isValid: false,
+        paymentId: payload.merchantTransactionId,
+        providerReference: payload.cbeTransactionId,
+        amountEtb: Number(payload.amount),
+        isSuccessful: false,
+        failureReason: 'CHECKSUM_VERIFICATION_FAILED',
+      };
+    }
+
+    return {
+      isValid: true,
+      paymentId: payload.merchantTransactionId,
+      providerReference: payload.cbeTransactionId,
+      amountEtb: Number(payload.amount),
+      payerPhone: payload.payerPhone,
+      isSuccessful: true,
+    };
+  }
+}

@@ -1,0 +1,213 @@
+import {
+  type CanActivate,
+  type ExecutionContext,
+  Injectable,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { Request } from 'express';
+import { ActorCode, Errors } from '@mafed/shared';
+import { SessionService, type SmisSession } from '../session.service.js';
+import { PrismaService } from '../../database/prisma.service.js';
+import {
+  IS_PUBLIC_KEY,
+  REQUIRED_ACTORS_KEY,
+  REQUIRED_PERMISSIONS_KEY,
+  REQUIRE_ACTIVE_APPOINTMENT_KEY,
+} from '../decorators/auth.decorators.js';
+
+export const SESSION_COOKIE_NAME = 'mafed_session';
+
+/**
+ * 5-Layer SMIS Enterprise Authorization Guard
+ * Source Authority: ARCHITECTURE.md Section 2.2, SC-04..SC-08, BR-030, IC-04, IC-11
+ *
+ * Layer 1: Authentication & Session Integrity (SC-04)
+ * Layer 2: Account Lifecycle & Lockout Status (SC-05, WF-10)
+ * Layer 3: Actor Role & System Permission Check with Super Admin Boundary (SC-06, BR-030)
+ * Layer 4: Temporal Leadership Appointment Gating (IC-11, WF-13, TC-026)
+ * Layer 5: Scoped Entity Ownership & Data Boundary with Uniform 404 (SC-07, SC-08, TC-085)
+ */
+@Injectable()
+export class SmisAuthzGuard implements CanActivate {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly sessionService: SessionService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    if (isPublic) {
+      return true;
+    }
+
+    const request = context.switchToHttp().getRequest<Request & { userSession?: SmisSession }>();
+
+    // =========================================================================
+    // LAYER 1: Authentication & Session Verification (SC-04)
+    // =========================================================================
+    const sessionId = this.extractSessionId(request);
+    if (!sessionId) {
+      throw Errors.unauthorized('Authentication required. Missing session credentials (SC-04).');
+    }
+
+    const session = await this.sessionService.getSession(sessionId);
+    request.userSession = session;
+
+    // =========================================================================
+    // LAYER 2: Account Lifecycle Status Verification (SC-05, WF-10)
+    // =========================================================================
+    // Verify that user account is active in database
+    const userAccount = await this.prisma.userAccount.findUnique({
+      where: { id: session.userId },
+      select: { id: true, status: true },
+    });
+
+    if (!userAccount || userAccount.status !== 'Active') {
+      throw Errors.forbidden('User account is not in an active state (WF-10).', 'ACCOUNT_INACTIVE');
+    }
+
+    // =========================================================================
+    // LAYER 3: Actor Role & System Permission Check (SC-06, BR-030)
+    // =========================================================================
+    const requiredActors = this.reflector.getAllAndOverride<ActorCode[]>(REQUIRED_ACTORS_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    const requiredPermissions = this.reflector.getAllAndOverride<string[]>(REQUIRED_PERMISSIONS_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
+    // Rule BR-030: Super Admin technical boundary check
+    // Super Admin cannot execute academic mark approvals or fee authorisations
+    if (session.actorCode === ActorCode.ACT_01) {
+      const hasAcademicApprovalReq = requiredPermissions?.some((p) =>
+        ['mark:approve', 'marks:publish', 'fee_version:approve'].includes(p),
+      );
+      if (hasAcademicApprovalReq) {
+        throw Errors.separationOfDuties(
+          'Super Admin is strictly prohibited from academic mark approvals and fee authorisations (BR-030).',
+          'SUPER_ADMIN_TECHNICAL_BOUNDARY_VIOLATION',
+        );
+      }
+    }
+
+    if (requiredActors && requiredActors.length > 0) {
+      if (!requiredActors.includes(session.actorCode)) {
+        throw Errors.forbidden(
+          `Actor '${session.actorCode}' lacks authorization for this endpoint (SC-06).`,
+          'ACTOR_FORBIDDEN',
+        );
+      }
+    }
+
+    if (requiredPermissions && requiredPermissions.length > 0) {
+      const hasAllPermissions = requiredPermissions.every((perm) =>
+        session.permissions.includes(perm),
+      );
+      if (!hasAllPermissions) {
+        throw Errors.forbidden(
+          'Missing required permissions to perform this action (SC-06).',
+          'INSUFFICIENT_PERMISSIONS',
+        );
+      }
+    }
+
+    // =========================================================================
+    // LAYER 4: Temporal Leadership Appointment Gating (IC-11, WF-13, TC-026)
+    // =========================================================================
+    const requiredAppointment = this.reflector.getAllAndOverride<string>(
+      REQUIRE_ACTIVE_APPOINTMENT_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+
+    if (requiredAppointment) {
+      const now = new Date();
+      const activeAppointment = await this.prisma.appointment.findFirst({
+        where: {
+          personId: session.personId,
+          roleTitle: requiredAppointment,
+          status: 'Active',
+          startDate: { lte: now },
+          endDate: { gte: now },
+        },
+      });
+
+      if (!activeAppointment) {
+        throw Errors.forbidden(
+          `Action requires an active and valid temporal appointment as '${requiredAppointment}' (IC-11).`,
+          'APPOINTMENT_EXPIRED_OR_INACTIVE',
+        );
+      }
+    }
+
+    // =========================================================================
+    // LAYER 5: Scoped Entity Ownership & Data Boundary with Uniform 404 (SC-07, SC-08, TC-085)
+    // =========================================================================
+    await this.validateDataScope(session, request);
+
+    return true;
+  }
+
+  private extractSessionId(req: Request): string | null {
+    // Check signed or raw cookie
+    if (req.signedCookies?.[SESSION_COOKIE_NAME]) {
+      return req.signedCookies[SESSION_COOKIE_NAME];
+    }
+    if (req.cookies?.[SESSION_COOKIE_NAME]) {
+      return req.cookies[SESSION_COOKIE_NAME];
+    }
+    // Check Bearer authorization header
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      return authHeader.substring(7).trim();
+    }
+    return null;
+  }
+
+  /**
+   * Validates data ownership boundaries and enforces Uniform 404 (SC-08)
+   */
+  private async validateDataScope(session: SmisSession, req: Request): Promise<void> {
+    const targetStudentId = (req.params?.studentId || req.query?.studentId) as string | undefined;
+
+    if (!targetStudentId) {
+      return;
+    }
+
+    // If caller is a Parent (ACT-10), verify that a 'Verified' parent_student_link exists (IC-04, BR-014)
+    if (session.actorCode === ActorCode.ACT_10) {
+      const verifiedLink = await this.prisma.parentStudentLink.findFirst({
+        where: {
+          parentPersonId: session.personId,
+          studentId: targetStudentId,
+          verificationStatus: 'Verified',
+        },
+      });
+
+      if (!verifiedLink) {
+        // Enforce SC-08 & TC-085: Uniform 404 to avoid information disclosure
+        throw Errors.notFound('The requested resource was not found.');
+      }
+    }
+
+    // If caller is a Student (ACT-09), verify caller's personId matches the target student record
+    if (session.actorCode === ActorCode.ACT_09) {
+      const student = await this.prisma.student.findUnique({
+        where: { id: targetStudentId },
+        select: { personId: true },
+      });
+
+      if (!student || student.personId !== session.personId) {
+        // Enforce SC-08 & TC-085: Uniform 404 to avoid information disclosure
+        throw Errors.notFound('The requested resource was not found.');
+      }
+    }
+  }
+}
