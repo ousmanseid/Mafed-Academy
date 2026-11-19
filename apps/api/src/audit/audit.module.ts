@@ -8,4 +8,4 @@ import { AuditLogService } from './audit-log.service.js';
   providers: [AuditLogService],
   exports: [AuditLogService],
 })
-export class AuditModule {}
+export class AuditModule { }

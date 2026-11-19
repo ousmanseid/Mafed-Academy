@@ -32,4 +32,4 @@ import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
     RateLimiterService,
   ],
 })
-export class AuthModule {}
+export class AuthModule { }

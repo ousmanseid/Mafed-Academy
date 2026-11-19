@@ -58,14 +58,14 @@ export default function LoginPage() {
         {/* Brand Header */}
         <div className="text-center">
           <Link href="/" className="inline-flex items-center gap-3 group">
-            <div className="w-12 h-12 rounded-2xl bg-stitch-primary text-white flex items-center justify-center shadow-stitch-card group-hover:scale-105 transition-transform">
-              <GraduationCap className="w-7 h-7 text-stitch-gold" />
+            <div className="w-14 h-14 rounded-xl bg-[#0C3B2E] text-[#D99B26] flex items-center justify-center shadow-lg border border-[#0C3B2E] group-hover:scale-105 transition-transform">
+              <span className="font-serif font-black text-3xl">M</span>
             </div>
           </Link>
-          <h2 className="mt-4 text-2xl font-extrabold text-slate-900 font-heading tracking-tight">
+          <h2 className="mt-3 text-3xl font-serif font-black text-[#0C3B2E] tracking-wider leading-none">
             MAFED ACADEMY
           </h2>
-          <p className="text-xs text-stitch-gold-700 font-bold uppercase tracking-wider mt-0.5">
+          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#D99B26] mt-1">
             School Management Information System
           </p>
           <p className="text-xs text-slate-500 mt-2">

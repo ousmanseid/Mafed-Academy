@@ -26,12 +26,15 @@
   }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    font-family: 'Playfair Display', 'Plus Jakarta Sans', Georgia, serif;
     color: #0C3B2E;
   }
 }
 
 @layer utilities {
+  .font-serif {
+    font-family: 'Playfair Display', Georgia, serif;
+  }
   .text-balance {
     text-wrap: balance;
   }

@@ -1,149 +1,176 @@
-import React from 'react';
+'use client';
+
+import React, { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, CheckCircle2, ShieldCheck, Sparkles, Search } from 'lucide-react';
-import { Button } from '../ui/button';
-import { Heading, Text } from '../ui/typography';
-import { Badge } from '../ui/badge';
+import {
+  ChevronDown,
+  Play,
+  Monitor,
+  GraduationCap,
+  Bus,
+  HeartHandshake,
+  FlaskConical,
+} from 'lucide-react';
 
 export interface HeroSectionProps {
   currentLang?: 'en' | 'am';
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) => {
-  const isAmharic = currentLang === 'am';
+  const [activeSlide, setActiveSlide] = useState(0);
 
   return (
-    <section className="relative overflow-hidden bg-gradient-to-b from-stitch-surface via-stitch-surface-muted to-white py-16 sm:py-24 border-b border-stitch-border">
-      {/* Decorative background grid subtle overlay */}
-      <div className="absolute inset-0 bg-[linear-gradient(to_right,#0c3b2e08_1px,transparent_1px),linear-gradient(to_bottom,#0c3b2e08_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_60%_50%_at_50%_0%,#000_70%,transparent_100%)] pointer-events-none" />
+    <div className="relative w-full bg-slate-900 pb-20 sm:pb-24">
+      {/* 1. HERO BACKGROUND BANNER */}
+      <section className="relative min-h-[580px] sm:min-h-[640px] lg:min-h-[700px] w-full flex items-center overflow-hidden">
+        {/* Background Image with Classroom Students & Open Laptop */}
+        <div
+          className="absolute inset-0 bg-cover bg-center bg-no-repeat transition-transform duration-700 scale-105"
+          style={{
+            backgroundImage: `url('https://images.unsplash.com/photo-1523240795612-9a054b0db644?auto=format&fit=crop&w=2000&q=80')`,
+          }}
+        >
+          {/* Authentic Warm Overlay Matching Stitch Reference */}
+          <div className="absolute inset-0 bg-gradient-to-r from-[#061B14]/90 via-[#0C3B2E]/70 to-[#0C3B2E]/30" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#061B14] via-transparent to-black/30" />
+        </div>
 
-      <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-3xl mx-auto space-y-6">
-          {/* Institutional Badge */}
-          <div className="inline-flex items-center">
-            <Badge variant="gold" size="md" dot>
-              <span className="flex items-center gap-1.5 font-semibold">
-                <Sparkles className="w-3.5 h-3.5 text-stitch-gold-700" />
-                {isAmharic
-                  ? 'የ 2017/2018 የትምህርት ዘመን • ምዝገባ ተጀምሯል'
-                  : '2026/2027 Academic Year • Admissions Open'}
+        {/* Hero Content Left */}
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 w-full z-10">
+          <div className="max-w-2xl space-y-6">
+            {/* Multi-line Headline */}
+            <h1 className="font-serif text-4xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.12]">
+              Empowering <br />
+              Education, <br />
+              <span className="italic font-normal text-[#E5A93C] font-serif">
+                Building Futures
               </span>
-            </Badge>
-          </div>
+            </h1>
 
-          {/* Main Title */}
-          <Heading level="h1" isAmharic={isAmharic} className="text-balance">
-            {isAmharic ? (
-              <>
-                በከፍተኛ የትምህርት ጥራትና በስነ-ምግባር የታነጹ{' '}
-                <span className="text-stitch-gold-600 underline decoration-stitch-gold decoration-4 underline-offset-8">
-                  የነገ መሪዎችን
-                </span>{' '}
-                ማፍራት
-              </>
-            ) : (
-              <>
-                Empowering Next-Generation Leaders Through{' '}
-                <span className="text-stitch-gold-600 underline decoration-stitch-gold decoration-4 underline-offset-8">
-                  Academic Rigor
-                </span>{' '}
-                & Character
-              </>
-            )}
-          </Heading>
+            {/* Subtitle Paragraph */}
+            <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed text-slate-200/90 drop-shadow-sm">
+              Empowering minds and shaping tomorrow with our comprehensive education system.
+              Explore a world of opportunities from secondary education to university preparation in Addis Ababa.
+            </p>
 
-          {/* Lead Description */}
-          <Text variant="lead" isAmharic={isAmharic} className="text-balance">
-            {isAmharic
-              ? 'ማፌድ አካዳሚ ከአዲስ አበባ ትምህርት ቢሮ እውቅና የተሰጠው፣ ከ 9ኛ እስከ 12ኛ ክፍል የተሟላ የተፈጥሮና ማህበራዊ ሳይንስ ትምህርትን በዘመናዊ የቴክኖሎጂ አሰራር የሚያቀርብ ተቋም ነው።'
-              : 'MAFED Academy delivers accredited secondary education (Grades 9–12) in Addis Ababa, offering comprehensive Natural and Social Science curricula backed by transparent institutional governance.'}
-          </Text>
-
-          {/* Action CTAs */}
-          <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href="/admissions/apply" className="w-full sm:w-auto">
-              <Button
-                variant="gold"
-                size="lg"
-                className="w-full sm:w-auto text-base shadow-stitch-gold font-bold"
-                rightIcon={<ArrowRight className="w-5 h-5 ml-1" />}
+            {/* Action Buttons */}
+            <div className="pt-2 flex flex-wrap items-center gap-4">
+              <Link
+                href="/admissions/apply"
+                className="inline-flex items-center gap-2 bg-[#D99B26] hover:bg-[#c6891e] text-[#0C3B2E] font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-md transition-all shadow-lg hover:shadow-[#D99B26]/30 hover:scale-[1.02]"
               >
-                {isAmharic ? 'አዲስ ማመልከቻ ያስገቡ' : 'Begin Online Admission'}
-              </Button>
-            </Link>
+                <span>Admission Open</span>
+                <ChevronDown className="w-4 h-4 text-[#0C3B2E]" />
+              </Link>
 
-            <Link href="/admissions/status" className="w-full sm:w-auto">
-              <Button
-                variant="outline"
-                size="lg"
-                className="w-full sm:w-auto text-base font-semibold"
-                leftIcon={<Search className="w-4 h-4 mr-1 text-stitch-primary" />}
+              <a
+                href="#about"
+                className="inline-flex items-center gap-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-md border border-white/40 backdrop-blur-sm transition-all hover:scale-[1.02]"
               >
-                {isAmharic ? 'የማመልከቻ ሁኔታን ይከታተሉ' : 'Track Application'}
-              </Button>
-            </Link>
-          </div>
-
-          {/* Trust Guarantees */}
-          <div className="pt-4 flex flex-wrap items-center justify-center gap-y-2 gap-x-6 text-xs text-stitch-slate-muted">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-stitch-primary shrink-0" />
-              100% MoE Curricula Aligned
-            </span>
-            <span className="flex items-center gap-1.5">
-              <ShieldCheck className="w-4 h-4 text-stitch-gold-600 shrink-0" />
-              Secure Digital Documents & QR Verification
-            </span>
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-stitch-primary shrink-0" />
-              Direct Telebirr / CBE-Birr Integration
-            </span>
+                <div className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center">
+                  <Play className="w-2.5 h-2.5 fill-white text-white ml-0.5" />
+                </div>
+                <span>Virtual Tour</span>
+              </a>
+            </div>
           </div>
         </div>
 
-        {/* 4 Feature Cards Grid */}
-        <div className="mt-16 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div className="bg-white rounded-xl p-6 border border-stitch-border shadow-stitch-card border-t-4 border-t-stitch-primary hover:shadow-stitch-hover transition-shadow">
-            <div className="text-3xl font-extrabold text-stitch-primary font-heading">100%</div>
-            <div className="text-sm font-semibold text-stitch-slate-dark mt-1">
-              National Exam Pass Rate
+        {/* Carousel Pagination Dots */}
+        <div className="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center space-x-2">
+          {[0, 1, 2, 3].map((dot) => (
+            <button
+              key={dot}
+              type="button"
+              onClick={() => setActiveSlide(dot)}
+              className={`h-2 rounded-full transition-all ${
+                activeSlide === dot ? 'w-6 bg-[#D99B26]' : 'w-2 bg-white/40 hover:bg-white/70'
+              }`}
+              aria-label={`Slide ${dot + 1}`}
+            />
+          ))}
+        </div>
+      </section>
+
+      {/* 2. FLOATING HIGHLIGHT 5-FEATURE BAR (Overlaps Hero Bottom) */}
+      <div className="relative -mt-10 sm:-mt-14 z-30 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-white rounded-xl shadow-2xl border border-slate-100 p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+          {/* 1. Smart Classrooms */}
+          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
+            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <Monitor className="w-5 h-5" />
             </div>
-            <p className="text-xs text-stitch-slate-muted mt-2">
-              Consistent record of university entrance exam excellence in Natural & Social streams.
-            </p>
+            <div>
+              <h4 className="text-xs font-bold text-slate-900 leading-tight">
+                Smart Classrooms
+              </h4>
+              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                with digital aids &amp; e-learning tools
+              </p>
+            </div>
           </div>
 
-          <div className="bg-white rounded-xl p-6 border border-stitch-border shadow-stitch-card border-t-4 border-t-stitch-gold hover:shadow-stitch-hover transition-shadow">
-            <div className="text-3xl font-extrabold text-stitch-gold-600 font-heading">1 : 25</div>
-            <div className="text-sm font-semibold text-stitch-slate-dark mt-1">
-              Max Student-Teacher Ratio
+          {/* 2. Experienced Faculty */}
+          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
+            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <GraduationCap className="w-5 h-5" />
             </div>
-            <p className="text-xs text-stitch-slate-muted mt-2">
-              Strict classroom capacity caps ensuring individualized mentoring and attention.
-            </p>
+            <div>
+              <h4 className="text-xs font-bold text-slate-900 leading-tight">
+                Experienced Faculty
+              </h4>
+              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                Qualified &amp; dedicated educators
+              </p>
+            </div>
           </div>
 
-          <div className="bg-white rounded-xl p-6 border border-stitch-border shadow-stitch-card border-t-4 border-t-stitch-primary hover:shadow-stitch-hover transition-shadow">
-            <div className="text-3xl font-extrabold text-stitch-primary font-heading">Grades 9–12</div>
-            <div className="text-sm font-semibold text-stitch-slate-dark mt-1">
-              Comprehensive High School
+          {/* 3. Safe Transport */}
+          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
+            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <Bus className="w-5 h-5" />
             </div>
-            <p className="text-xs text-stitch-slate-muted mt-2">
-              Structured dual semesters with rigorous assessment policies and continuous evaluation.
-            </p>
+            <div>
+              <h4 className="text-xs font-bold text-slate-900 leading-tight">
+                Safe Transport
+              </h4>
+              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                GPS tracked fleet for student safety
+              </p>
+            </div>
           </div>
 
-          <div className="bg-white rounded-xl p-6 border border-stitch-border shadow-stitch-card border-t-4 border-t-stitch-gold hover:shadow-stitch-hover transition-shadow">
-            <div className="text-3xl font-extrabold text-stitch-gold-600 font-heading">Digital</div>
-            <div className="text-sm font-semibold text-stitch-slate-dark mt-1">
-              Institutional SMIS Portal
+          {/* 4. Holistic Growth */}
+          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
+            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <HeartHandshake className="w-5 h-5" />
             </div>
-            <p className="text-xs text-stitch-slate-muted mt-2">
-              Real-time gradebooks, dynamic student ID cards, automated fee billing, and parent alerts.
-            </p>
+            <div>
+              <h4 className="text-xs font-bold text-slate-900 leading-tight">
+                Holistic Growth
+              </h4>
+              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                Sports, arts &amp; leadership skills
+              </p>
+            </div>
+          </div>
+
+          {/* 5. Modern Labs */}
+          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
+            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <FlaskConical className="w-5 h-5" />
+            </div>
+            <div>
+              <h4 className="text-xs font-bold text-slate-900 leading-tight">
+                Modern Labs
+              </h4>
+              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
+                Well equipped for practical learning
+              </p>
+            </div>
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 };

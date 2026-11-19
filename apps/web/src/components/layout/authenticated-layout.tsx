@@ -115,14 +115,14 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
           {/* Brand Header */}
           <div className="p-5 border-b border-stitch-primary-700/80 flex items-center justify-between">
             <Link href="/dashboard" className="flex items-center gap-3 group">
-              <div className="w-10 h-10 rounded-xl bg-stitch-gold text-slate-900 flex items-center justify-center font-bold shadow-stitch-card group-hover:scale-105 transition-transform">
-                <GraduationCap className="w-6 h-6" />
+              <div className="w-10 h-10 rounded-lg bg-[#08261E] border border-white/20 text-[#D99B26] flex items-center justify-center font-serif font-black text-xl shadow-md group-hover:scale-105 transition-transform">
+                M
               </div>
               <div>
-                <span className="block text-base font-extrabold tracking-tight text-white font-heading">
+                <span className="block text-base font-serif font-black tracking-wider text-white leading-tight">
                   MAFED ACADEMY
                 </span>
-                <span className="block text-[10px] font-bold uppercase tracking-wider text-stitch-gold">
+                <span className="block text-[9px] font-bold uppercase tracking-[0.2em] text-[#D99B26] leading-none mt-0.5">
                   SMIS Enterprise
                 </span>
               </div>
