@@ -9,7 +9,7 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
-import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
+import { CurrentSession, RequireActor, PublicRoute } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode } from '@mafed/shared';
 import { InstitutionalMetricsService } from './institutional-metrics.service.js';
@@ -26,6 +26,16 @@ export class ReportsController {
     private readonly metricsService: InstitutionalMetricsService,
     private readonly boardPackService: SchoolBoardPackService,
   ) {}
+
+  /**
+   * Public Landing Page Institutional Statistics
+   * Serves verified student enrollment totals, gender distribution, and academic stream metrics
+   */
+  @Get('public-stats')
+  @PublicRoute()
+  async getPublicLandingStats() {
+    return await this.metricsService.getPublicLandingStats();
+  }
 
   /**
    * Executive Overview Institutional KPIs (TC-068, UC-44)

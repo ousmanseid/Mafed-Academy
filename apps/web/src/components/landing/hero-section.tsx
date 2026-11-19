@@ -3,13 +3,15 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import {
+  ChevronLeft,
+  ChevronRight,
   ChevronDown,
-  Play,
   Monitor,
-  GraduationCap,
-  Bus,
-  HeartHandshake,
+  Users,
+  ArrowLeftRight,
+  Heart,
   FlaskConical,
+  Compass,
   ArrowRight,
   Lock,
 } from 'lucide-react';
@@ -23,27 +25,55 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
   const [activeSlide, setActiveSlide] = useState(0);
   const { isOpen: isAdmissionOpen } = useAdmissionStatus();
 
+  const handlePrev = () => {
+    setActiveSlide((prev) => (prev === 0 ? 3 : prev - 1));
+  };
+
+  const handleNext = () => {
+    setActiveSlide((prev) => (prev === 3 ? 0 : prev + 1));
+  };
+
   return (
-    <div className="relative w-full bg-slate-900 pb-20 sm:pb-24">
-      {/* 1. HERO BACKGROUND BANNER (Exact Uploaded Stitch Design Assets) */}
-      <section className="relative min-h-[580px] sm:min-h-[640px] lg:min-h-[700px] w-full flex items-center overflow-hidden">
+    <div className="relative w-full bg-slate-900 pb-16 sm:pb-20">
+      {/* 1. HERO BACKGROUND BANNER (Exact Uploaded Stitch Reference) */}
+      <section className="relative min-h-[520px] sm:min-h-[580px] lg:min-h-[640px] w-full flex items-center overflow-hidden">
         {/* Exact Stitch Uploaded Background Image */}
         <div
-          className="absolute inset-0 bg-cover bg-right lg:bg-center bg-no-repeat transition-transform duration-700 scale-105"
+          className="absolute inset-0 bg-cover bg-right lg:bg-center bg-no-repeat transition-all duration-700"
           style={{
             backgroundImage: `url('/images/hero-full.jpg')`,
           }}
         >
           {/* Authentic Warm Overlay Matching Stitch Reference */}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#061B14]/95 via-[#0C3B2E]/75 to-transparent" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#061B14] via-transparent to-black/30" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#0C3B2E]/95 via-[#0C3B2E]/75 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0C3B2E]/60 via-transparent to-black/20" />
         </div>
 
+        {/* Carousel Arrow Left */}
+        <button
+          type="button"
+          onClick={handlePrev}
+          className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/20 hover:bg-black/40 border border-white/20 text-white flex items-center justify-center transition-colors backdrop-blur-sm"
+          aria-label="Previous slide"
+        >
+          <ChevronLeft className="w-5 h-5 text-white" />
+        </button>
+
+        {/* Carousel Arrow Right */}
+        <button
+          type="button"
+          onClick={handleNext}
+          className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/20 hover:bg-black/40 border border-white/20 text-white flex items-center justify-center transition-colors backdrop-blur-sm"
+          aria-label="Next slide"
+        >
+          <ChevronRight className="w-5 h-5 text-white" />
+        </button>
+
         {/* Hero Content Left */}
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 w-full z-10">
-          <div className="max-w-2xl space-y-6">
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 w-full z-10">
+          <div className="max-w-2xl space-y-5 sm:space-y-6">
             {/* Multi-line Headline */}
-            <h1 className="font-serif text-4xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-[1.12]">
+            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[56px] font-black text-white tracking-tight leading-[1.12]">
               Empowering <br />
               Education, <br />
               <span className="italic font-normal text-[#E5A93C] font-serif">
@@ -52,121 +82,139 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
             </h1>
 
             {/* Subtitle Paragraph */}
-            <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed text-slate-200/90 drop-shadow-sm">
-              Empowering minds and shaping tomorrow with our comprehensive education system.
-              Explore a world of opportunities from secondary education to university preparation in Addis Ababa.
+            <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed text-slate-100/90 drop-shadow-sm font-sans">
+              At Mafed Academy, we nurture young minds with strong ethical values,
+              modern digital learning, and boundless opportunities in Addis Ababa.
             </p>
 
-            {/* Dynamic Action Buttons based on Admission Status */}
-            <div className="pt-2 flex flex-wrap items-center gap-4">
+            {/* Two Action Buttons side-by-side */}
+            <div className="pt-2 flex flex-wrap items-center gap-3 sm:gap-4">
+              {/* Button 1: Solid Gold Pill */}
               {isAdmissionOpen ? (
                 <Link
                   href="/admissions/apply"
-                  className="inline-flex items-center gap-2 bg-[#D99B26] hover:bg-[#c6891e] text-[#0C3B2E] font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-md transition-all shadow-lg hover:shadow-[#D99B26]/30 hover:scale-[1.02]"
+                  className="inline-flex items-center gap-2 bg-[#E5A93C] hover:bg-[#d99b26] text-[#0C3B2E] font-extrabold text-xs uppercase tracking-wider px-6 py-3.5 rounded-full transition-all shadow-lg hover:scale-[1.02]"
                 >
-                  <span>Admission Open</span>
-                  <ChevronDown className="w-4 h-4 text-[#0C3B2E]" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#0C3B2E]" />
+                  <span>ADMISSION OPEN</span>
+                  <ArrowRight className="w-4 h-4 text-[#0C3B2E]" />
                 </Link>
               ) : (
-                <div className="inline-flex items-center gap-2 bg-white/10 text-amber-200 border border-amber-300/40 font-semibold text-xs px-5 py-3.5 rounded-md backdrop-blur-sm select-none">
-                  <Lock className="w-4 h-4 text-amber-300" />
-                  <span>Admissions Currently Closed</span>
+                <div className="inline-flex items-center gap-2 bg-white/10 text-amber-200 border border-amber-300/40 font-bold text-xs uppercase tracking-wider px-5 py-3.5 rounded-full backdrop-blur-sm select-none">
+                  <Lock className="w-3.5 h-3.5 text-amber-300" />
+                  <span>ADMISSIONS CLOSED</span>
                 </div>
               )}
 
+              {/* Button 2: Translucent Green Outline Pill */}
               <a
                 href="#about"
-                className="inline-flex items-center gap-2.5 bg-white/10 hover:bg-white/20 text-white font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-md border border-white/40 backdrop-blur-sm transition-all hover:scale-[1.02]"
+                className="inline-flex items-center gap-2 bg-[#0C3B2E]/60 hover:bg-[#0C3B2E]/80 text-white font-extrabold text-xs uppercase tracking-wider px-6 py-3.5 rounded-full border border-white/30 backdrop-blur-sm transition-all hover:scale-[1.02]"
               >
-                <div className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center">
-                  <Play className="w-2.5 h-2.5 fill-white text-white ml-0.5" />
+                <div className="w-4 h-4 rounded-full border border-white/40 flex items-center justify-center text-[#E5A93C]">
+                  <Compass className="w-3 h-3 text-[#E5A93C]" />
                 </div>
-                <span>Virtual Tour</span>
+                <span>EXPLORE MAFED</span>
+                <ChevronRight className="w-3.5 h-3.5 text-white/80" />
               </a>
             </div>
           </div>
         </div>
 
-        {/* Carousel Pagination Dots */}
-        <div className="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center space-x-2">
-          {[0, 1, 2, 3].map((dot) => (
+        {/* Carousel Dot Indicators at Bottom Center of Hero */}
+        <div className="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+          {[0, 1, 2, 3].map((idx) => (
             <button
-              key={dot}
-              type="button"
-              onClick={() => setActiveSlide(dot)}
-              className={`h-2 rounded-full transition-all ${activeSlide === dot ? 'w-6 bg-[#D99B26]' : 'w-2 bg-white/40 hover:bg-white/70'
-                }`}
-              aria-label={`Slide ${dot + 1}`}
+              key={idx}
+              onClick={() => setActiveSlide(idx)}
+              className={`h-2 rounded-full transition-all duration-300 ${
+                activeSlide === idx
+                  ? 'w-6 bg-[#E5A93C]'
+                  : 'w-2 bg-white/40 hover:bg-white/60'
+              }`}
+              aria-label={`Go to slide ${idx + 1}`}
             />
           ))}
         </div>
       </section>
 
-      {/* 2. FLOATING HIGHLIGHT 5-FEATURE BAR (Overlaps Hero Bottom) */}
-      <div className="relative -mt-10 sm:-mt-14 z-30 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-white rounded-xl shadow-2xl border border-slate-100 p-4 sm:p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
-          {/* 1. Smart Classrooms */}
-          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
-            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <Monitor className="w-5 h-5" />
+      {/* 2. FLOATING 5-PILLAR HIGHLIGHT CARD BAR (Exact Stitch Reference) */}
+      <div className="relative -mt-10 sm:-mt-12 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 z-30">
+        <div className="bg-white rounded-2xl shadow-xl border border-slate-100 p-4 sm:p-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 lg:gap-2 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+            {/* Pillar 1: Smart Classrooms */}
+            <div className="flex items-center gap-3.5 py-2 sm:py-0 px-2 lg:px-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0C3B2E] flex items-center justify-center shrink-0">
+                <Monitor className="w-5 h-5 text-[#0C3B2E]" />
+              </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-bold text-[#0C3B2E] font-sans">
+                  Smart Classrooms
+                </h4>
+                <p className="text-[11px] text-slate-500 font-sans leading-tight mt-0.5">
+                  Technology-enabled learning for all
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Smart Classrooms</h4>
-              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                With interactive digital learning aids
-              </p>
-            </div>
-          </div>
 
-          {/* 2. Experienced Faculty */}
-          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
-            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <GraduationCap className="w-5 h-5" />
+            {/* Pillar 2: Experienced Faculty */}
+            <div className="flex items-center gap-3.5 py-2 sm:py-0 px-2 lg:px-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0C3B2E] flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5 text-[#0C3B2E]" />
+              </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-bold text-[#0C3B2E] font-sans">
+                  Experienced Faculty
+                </h4>
+                <p className="text-[11px] text-slate-500 font-sans leading-tight mt-0.5">
+                  Qualified mentors who inspire
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Experienced Faculty</h4>
-              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                Qualified educators &amp; mentorship
-              </p>
-            </div>
-          </div>
 
-          {/* 3. Safe Transport */}
-          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
-            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <Bus className="w-5 h-5" />
+            {/* Pillar 3: Safe Transport */}
+            <div className="flex items-center gap-3.5 py-2 sm:py-0 px-2 lg:px-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0C3B2E] flex items-center justify-center shrink-0">
+                <ArrowLeftRight className="w-5 h-5 text-[#0C3B2E]" />
+              </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-bold text-[#0C3B2E] font-sans">
+                  Safe Transport
+                </h4>
+                <p className="text-[11px] text-slate-500 font-sans leading-tight mt-0.5">
+                  Monitored buses for secure travel
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Safe Transport</h4>
-              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                GPS-tracked bus fleet coverage
-              </p>
-            </div>
-          </div>
 
-          {/* 4. Holistic Growth */}
-          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
-            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <HeartHandshake className="w-5 h-5" />
+            {/* Pillar 4: Holistic Growth */}
+            <div className="flex items-center gap-3.5 py-2 sm:py-0 px-2 lg:px-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0C3B2E] flex items-center justify-center shrink-0">
+                <Heart className="w-5 h-5 text-[#0C3B2E]" />
+              </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-bold text-[#0C3B2E] font-sans">
+                  Holistic Growth
+                </h4>
+                <p className="text-[11px] text-slate-500 font-sans leading-tight mt-0.5">
+                  Mind • Body • Character
+                </p>
+              </div>
             </div>
-            <div>
-              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Holistic Growth</h4>
-              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                Mind, body &amp; character values
-              </p>
-            </div>
-          </div>
 
-          {/* 5. Modern Labs */}
-          <div className="flex items-center gap-3.5 py-3 sm:py-0 px-2 sm:px-4">
-            <div className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
-              <FlaskConical className="w-5 h-5" />
-            </div>
-            <div>
-              <h4 className="text-xs font-bold text-slate-900 tracking-tight">Modern Labs</h4>
-              <p className="text-[11px] text-slate-500 leading-tight mt-0.5">
-                Full experimental STEM facilities
-              </p>
+            {/* Pillar 5: Modern Labs */}
+            <div className="flex items-center gap-3.5 py-2 sm:py-0 px-2 lg:px-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0C3B2E] flex items-center justify-center shrink-0">
+                <FlaskConical className="w-5 h-5 text-[#0C3B2E]" />
+              </div>
+              <div>
+                <h4 className="text-xs sm:text-sm font-bold text-[#0C3B2E] font-sans">
+                  Modern Labs
+                </h4>
+                <p className="text-[11px] text-slate-500 font-sans leading-tight mt-0.5">
+                  Well-equipped for practical science
+                </p>
+              </div>
             </div>
           </div>
         </div>
