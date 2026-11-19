@@ -8,7 +8,6 @@ import { FacilitiesSection } from '../../components/landing/facilities-section';
 import { SchoolStatsSection } from '../../components/landing/school-stats-section';
 import { StudentCommunitySection } from '../../components/landing/student-community-section';
 import { StudentLifeSection } from '../../components/landing/student-life-section';
-import { AlumniSpotlightSection } from '../../components/landing/alumni-spotlight-section';
 import { AdmissionsBanner } from '../../components/landing/admissions-banner';
 import { AnnouncementsFeed } from '../../components/landing/announcements-feed';
 import { CampusLocationSection } from '../../components/landing/campus-location-section';
@@ -46,10 +45,7 @@ export default function PublicLandingPage() {
         <StudentLifeSection />
       </div>
 
-      {/* 8. Alumni Community Spotlight (Once a Mafed Student, Always Part of Our Community) */}
-      <AlumniSpotlightSection />
-
-      {/* 9. Admissions Banner Ribbon (Dynamic Admissions Open / Closed Control) */}
+      {/* 8. Admissions Banner Ribbon (Dynamic Admissions Open / Closed Control) */}
       <div id="admissions-callout">
         <AdmissionsBanner />
       </div>
