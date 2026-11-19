@@ -23,9 +23,9 @@ export interface HeroSectionProps {
 
 const HERO_SLIDES = [
   {
-    id: 'library-cohort',
+    id: 'students-celebration',
     image: '/images/hero-slide-1.jpg',
-    position: 'bg-center sm:bg-[center_30%]',
+    position: 'bg-center sm:bg-[center_top]',
     badge: 'Excellence & Ethics in Addis Ababa',
     headlineLead: 'Discover Your Potential,',
     headlineAccent: 'Shape Your Future.',
