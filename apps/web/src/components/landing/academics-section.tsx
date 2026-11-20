@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import { BookOpen, GraduationCap, Lightbulb, ShieldCheck } from 'lucide-react';
 
 export const AcademicsSection: React.FC = () => {
@@ -86,10 +87,12 @@ export const AcademicsSection: React.FC = () => {
           <div className="lg:col-span-4 flex flex-col rounded-3xl overflow-hidden shadow-md border border-slate-100 bg-[#094E3C] h-full justify-between">
             {/* Top Photo: Exact Student writing photo from Stitch */}
             <div className="relative w-full h-56 sm:h-64 lg:h-64 overflow-hidden bg-slate-100 flex-shrink-0">
-              <img
+              <Image
                 src="/images/holistic-growth.jpg"
                 alt="Student writing in classroom at Mafed Academy"
-                className="w-full h-full object-cover object-center"
+                fill
+                className="object-cover object-center transition-transform duration-700 hover:scale-105"
+                sizes="(max-width: 1024px) 100vw, 33vw"
               />
             </div>
 
