@@ -255,20 +255,13 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             </div>
           </div>
 
-          {/* Utility Links Right: Career | Alumni | News & Events | Login | ADMISSIONS OPEN */}
+          {/* Utility Links Right: Career | News & Events | Login | ADMISSIONS OPEN */}
           <div className="flex items-center space-x-4 lg:space-x-5 text-[12px] font-medium">
             <a
               href="#about"
               className="text-white/90 hover:text-[#E5A93C] transition-colors"
             >
               Career
-            </a>
-            <span className="text-white/30 select-none">|</span>
-            <a
-              href="#about"
-              className="text-white/90 hover:text-[#E5A93C] transition-colors"
-            >
-              Alumni
             </a>
             <span className="text-white/30 select-none">|</span>
             <a
