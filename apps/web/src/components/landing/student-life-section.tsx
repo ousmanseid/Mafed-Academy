@@ -22,6 +22,7 @@ export interface GalleryItem {
   title: string;
   description: string;
   imageUrl: string;
+  imagePosition?: string;
   icon?: React.ComponentType<{ className?: string }>;
 }
 
@@ -33,6 +34,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Secondary scholars embodying school spirit, unity, and ambition on the campus grounds.',
     imageUrl: '/images/gallery-step-1.jpg',
+    imagePosition: 'object-[center_12%]',
     icon: Users,
   },
   {
@@ -42,6 +44,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Scholars sharing sisterhood, mutual encouragement, and active extracurricular engagement.',
     imageUrl: '/images/gallery-step-2.jpg',
+    imagePosition: 'object-[center_18%]',
     icon: Sparkles,
   },
   {
@@ -51,6 +54,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Outstanding student champions holding golden first-place trophies and awards in science, mathematics, and regional academic tournaments.',
     imageUrl: '/images/gallery-step-3.jpg',
+    imagePosition: 'object-[center_20%]',
     icon: Trophy,
   },
   {
@@ -59,6 +63,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Scholars actively engaging with vibrant energy, joy, and collaborative enthusiasm during school assemblies and interactive sessions.',
     imageUrl: '/images/gallery-4.jpg',
+    imagePosition: 'object-[center_15%]',
     icon: Sparkles,
   },
   {
@@ -67,6 +72,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Secondary school scholars proudly presenting their graduation certificates, academic merit recognitions, and leaving certificates.',
     imageUrl: '/images/gallery-5.jpg',
+    imagePosition: 'object-center',
     icon: GraduationCap,
   },
   {
@@ -75,6 +81,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Senior scholars attending dedicated counseling and briefings from visiting American university representatives at Bole Campus.',
     imageUrl: '/images/gallery-6.jpg',
+    imagePosition: 'object-[center_20%]',
     icon: Compass,
   },
 ];
@@ -224,9 +231,9 @@ export const StudentLifeGallery: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Single Image Slider Container */}
+      {/* Main Single Image Slider Container: fills entire container with object-fit: cover, bright, natural, with NO heavy black shade */}
       <div
-        className="relative w-full h-[440px] sm:h-[520px] md:h-[600px] lg:h-[660px] rounded-3xl overflow-hidden shadow-2xl bg-slate-950 border border-slate-200/20 group select-none"
+        className="relative w-full h-[420px] sm:h-[500px] md:h-[560px] lg:h-[620px] rounded-3xl overflow-hidden shadow-xl bg-slate-100 border border-slate-200/80 group select-none"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onTouchStart={handleTouchStart}
@@ -236,7 +243,7 @@ export const StudentLifeGallery: React.FC = () => {
         aria-label="School photo gallery slideshow"
       >
         {/* Animated 2.5s Progress Bar on Top */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-white/10 z-30 overflow-hidden">
+        <div className="absolute top-0 left-0 right-0 h-1 bg-white/25 z-30 overflow-hidden">
           <div
             key={currentIndex + (isPaused || isHovered ? '-paused' : '-active')}
             className={`h-full bg-gradient-to-r from-[#E5A83B] via-emerald-400 to-[#E5A83B] ${
@@ -250,7 +257,7 @@ export const StudentLifeGallery: React.FC = () => {
           />
         </div>
 
-        {/* Slides Presentation: Only ONE active image visible at a time */}
+        {/* Slides Presentation: Only ONE active image visible at a time with smooth crossfade */}
         {GALLERY_ITEMS.map((item, index) => {
           const isActive = index === currentIndex;
 
@@ -262,51 +269,40 @@ export const StudentLifeGallery: React.FC = () => {
                 isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
               }`}
             >
-              {/* Ambient Blurred Backdrop to smoothly frame any aspect ratio with its own colors */}
-              <div className="absolute inset-0 overflow-hidden pointer-events-none">
-                <Image
-                  src={item.imageUrl}
-                  alt=""
-                  fill
-                  className="object-cover blur-3xl scale-125 opacity-35 brightness-50"
-                  aria-hidden="true"
-                />
-              </div>
-
-              {/* Main Crisp School Photograph: object-contain ensures 100% full view of every face, trophy, and certificate */}
-              <div className="relative w-full h-full overflow-hidden flex items-center justify-center p-2 sm:p-4">
+              {/* Main Crisp School Photograph: object-cover fills 100% of the container with no empty spaces or black borders */}
+              <div className="relative w-full h-full overflow-hidden">
                 <Image
                   src={item.imageUrl}
                   alt={item.title}
                   fill
                   priority={isActive || index === nextIndex}
                   sizes="(max-width: 768px) 100vw, (max-width: 1280px) 90vw, 1280px"
-                  className={`object-contain drop-shadow-2xl transition-transform ease-out ${
+                  className={`object-cover ${item.imagePosition || 'object-center'} transition-transform ease-out ${
                     prefersReducedMotion ? 'duration-0' : 'duration-[2500ms]'
                   } ${isActive ? 'scale-100' : 'scale-105'}`}
                 />
               </div>
 
-              {/* Cinematic Bottom Gradient Overlay for High Text Readability */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
+              {/* Subtle, localized bottom gradient strictly behind the text (Top 70%+ is 100% bright, natural, and shade-free) */}
+              <div className="absolute inset-x-0 bottom-0 h-40 sm:h-48 bg-gradient-to-t from-black/80 via-black/30 to-transparent pointer-events-none" />
 
               {/* Subtle Top-Right Counter Pill */}
               <div className="absolute top-5 right-5 sm:top-6 sm:right-6 z-20 pointer-events-none">
-                <div className="px-3.5 py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-bold tracking-wider flex items-center gap-1.5 shadow-md">
+                <div className="px-3.5 py-1.5 rounded-full bg-black/45 backdrop-blur-md border border-white/20 text-white text-xs font-bold tracking-wider flex items-center gap-1.5 shadow-md">
                   <span className="text-[#E5A83B]">0{index + 1}</span>
                   <span className="text-white/40">/</span>
-                  <span className="text-slate-300">0{GALLERY_ITEMS.length}</span>
+                  <span className="text-slate-200">0{GALLERY_ITEMS.length}</span>
                 </div>
               </div>
 
-              {/* Image Information & Captions */}
-              <div className="absolute bottom-16 sm:bottom-18 left-5 sm:left-10 right-5 sm:right-28 z-20 pointer-events-none text-white">
+              {/* Image Information & Captions: high readability against subtle bottom gradient */}
+              <div className="absolute bottom-6 sm:bottom-8 left-5 sm:left-10 right-5 sm:right-28 z-20 pointer-events-none text-white">
                 <div className="flex flex-wrap items-center gap-2 mb-2">
-                  <span className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] text-[#E5A83B] bg-black/50 px-2.5 py-0.5 rounded-md backdrop-blur-xs border border-white/10">
+                  <span className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] text-[#E5A83B] bg-black/45 px-2.5 py-0.5 rounded-md backdrop-blur-xs border border-white/10">
                     {item.category}
                   </span>
                   {item.step && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#0B3A2C] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white shadow-xs border border-white/20 flex items-center gap-1">
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#0B3A2C]/90 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white shadow-xs border border-white/20 flex items-center gap-1 backdrop-blur-xs">
                       <Sparkles className="w-3 h-3 text-[#E5A83B]" />
                       <span>{item.step}</span>
                     </span>
@@ -316,7 +312,7 @@ export const StudentLifeGallery: React.FC = () => {
                 <h3 className="text-xl sm:text-2xl md:text-3xl font-bold text-white tracking-tight leading-snug drop-shadow-md max-w-3xl">
                   {item.title}
                 </h3>
-                <p className="mt-1.5 text-xs sm:text-sm md:text-base text-slate-200 line-clamp-2 max-w-2xl font-normal leading-relaxed drop-shadow-sm">
+                <p className="mt-1 text-xs sm:text-sm md:text-base text-slate-100 line-clamp-2 max-w-2xl font-normal leading-relaxed drop-shadow-sm">
                   {item.description}
                 </p>
               </div>
@@ -328,7 +324,7 @@ export const StudentLifeGallery: React.FC = () => {
         <button
           type="button"
           onClick={handlePrev}
-          className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/80 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
+          className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/40 hover:bg-black/75 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
           aria-label="Previous photograph"
           title="Previous photograph"
         >
@@ -339,7 +335,7 @@ export const StudentLifeGallery: React.FC = () => {
         <button
           type="button"
           onClick={handleNext}
-          className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/80 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
+          className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/40 hover:bg-black/75 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
           aria-label="Next photograph"
           title="Next photograph"
         >
@@ -347,7 +343,7 @@ export const StudentLifeGallery: React.FC = () => {
         </button>
 
         {/* Bottom Pagination Dots */}
-        <div className="absolute bottom-5 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 sm:gap-2.5 px-4 py-2 rounded-full bg-black/50 backdrop-blur-md border border-white/15 shadow-lg">
+        <div className="absolute bottom-5 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 sm:gap-2.5 px-4 py-2 rounded-full bg-black/45 backdrop-blur-md border border-white/15 shadow-lg">
           {GALLERY_ITEMS.map((item, dotIndex) => {
             const isCurrent = dotIndex === currentIndex;
             return (
@@ -369,7 +365,7 @@ export const StudentLifeGallery: React.FC = () => {
 
         {/* Hover Pause Notification Hint */}
         {isHovered && !isPaused && (
-          <div className="hidden sm:flex absolute top-5 left-5 z-20 items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-semibold border border-white/15 animate-in fade-in duration-200">
+          <div className="hidden sm:flex absolute top-5 left-5 z-20 items-center gap-1.5 px-3 py-1 rounded-full bg-black/50 backdrop-blur-md text-white text-[11px] font-semibold border border-white/15 animate-in fade-in duration-200">
             <Pause className="w-3 h-3 text-[#E5A83B]" />
             <span>Hover paused</span>
           </div>
@@ -399,7 +395,7 @@ export const StudentLifeGallery: React.FC = () => {
                   alt={item.title}
                   fill
                   sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 16vw"
-                  className="object-cover"
+                  className={`object-cover ${item.imagePosition || 'object-center'}`}
                 />
                 {item.step && (
                   <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-[#0B3A2C]/90 text-[9px] font-black uppercase text-white tracking-wider backdrop-blur-xs">

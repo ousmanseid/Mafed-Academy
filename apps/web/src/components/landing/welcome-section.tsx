@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { ArrowRight, Sparkles, Award, CheckCircle2, Compass } from 'lucide-react';
+import { AnimatedCounter } from '../ui/animated-counter';
 
 export const WelcomeSection: React.FC = () => {
   return (
@@ -89,7 +90,7 @@ export const WelcomeSection: React.FC = () => {
               {/* Stat 2: 1:20 */}
               <div className="p-3.5 rounded-xl bg-[#F9FBFA] border border-slate-100 hover:border-emerald-200 transition-colors">
                 <span className="block text-2xl sm:text-3xl font-serif font-black text-[#0B3A2C]">
-                  1:20
+                  1:<AnimatedCounter value={20} format={false} />
                 </span>
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
                   Teacher Ratio
@@ -99,7 +100,7 @@ export const WelcomeSection: React.FC = () => {
               {/* Stat 3: 10+ */}
               <div className="p-3.5 rounded-xl bg-[#F9FBFA] border border-slate-100 hover:border-emerald-200 transition-colors">
                 <span className="block text-2xl sm:text-3xl font-serif font-black text-[#0B3A2C]">
-                  10+
+                  <AnimatedCounter value={10} suffix="+" format={false} />
                 </span>
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
                   Years of Excellence
@@ -109,7 +110,7 @@ export const WelcomeSection: React.FC = () => {
               {/* Stat 4: 100% */}
               <div className="p-3.5 rounded-xl bg-[#F9FBFA] border border-slate-100 hover:border-emerald-200 transition-colors">
                 <span className="block text-2xl sm:text-3xl font-serif font-black text-[#0B3A2C]">
-                  100%
+                  <AnimatedCounter value={100} suffix="%" format={false} />
                 </span>
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
                   Commitment
