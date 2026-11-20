@@ -53,8 +53,8 @@ const HERO_SLIDES = [
   },
   {
     id: 'academic-excellence',
-    image: '/images/hero-slide-2.jpg',
-    position: 'bg-cover bg-center sm:bg-[center_28%]',
+    image: '/images/hero-slide-3.jpg',
+    position: 'bg-cover bg-center sm:bg-[center_25%]',
     headlineLine1: 'Academic Rigor,',
     headlineLine2: 'Ethical Values,',
     headlineAccent: 'Lifelong Success',
@@ -125,11 +125,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
   const [activeSlide, setActiveSlide] = useState(0);
   const { isOpen: isAdmissionOpen } = useAdmissionStatus();
 
-  // Auto-shift between slides in a smooth cinematic transition every 5 seconds
+  // Auto-shift between slides in a smooth cinematic transition every 3 seconds
   useEffect(() => {
     const timer = setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
-    }, 5000);
+    }, 3000);
     return () => clearInterval(timer);
   }, []);
 
@@ -198,7 +198,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
 
         {/* Hero Content Left: Aligned to Stitch Reference */}
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 lg:py-24 w-full z-10 pb-24 sm:pb-28">
-          <div className="max-w-xl lg:max-w-2xl space-y-4 sm:space-y-5">
+          <div
+            key={currentSlide.id}
+            className="max-w-xl lg:max-w-2xl space-y-4 sm:space-y-5 animate-in fade-in slide-in-from-bottom-1 duration-700"
+          >
             {/* 3-Line Headline: Pure Serif, Upright Gold Accent Line */}
             <h1 className="font-serif text-4xl sm:text-5xl lg:text-[56px] font-bold text-white tracking-tight leading-[1.14] drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)] transition-all duration-700">
               <span>{line1}</span>
