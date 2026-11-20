@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import React from 'react';
-import { StudentLifeSection, StudentLifeGallery } from '../src/components/landing/student-life-section';
+import {
+  StudentLifeSection,
+  StudentLifeGallery,
+  GALLERY_ITEMS,
+} from '../src/components/landing/student-life-section';
 
-describe('Student Life Gallery Section', () => {
+describe('Student Life Single-Image Automatic Slider', () => {
   it('instantiates StudentLifeSection without errors', () => {
     const el = React.createElement(StudentLifeSection);
     expect(el.type).toBe(StudentLifeSection);
@@ -18,5 +22,21 @@ describe('Student Life Gallery Section', () => {
     const el = React.createElement(StudentLifeGallery);
     expect(el.type).toBe(StudentLifeGallery);
     expect(React.isValidElement(el)).toBe(true);
+  });
+
+  it('contains exactly 7 high-quality gallery items with all required metadata', () => {
+    expect(GALLERY_ITEMS.length).toBe(7);
+    GALLERY_ITEMS.forEach((item) => {
+      expect(item.imageUrl).toBeTruthy();
+      expect(item.title).toBeTruthy();
+      expect(item.description).toBeTruthy();
+      expect(item.category).toBeTruthy();
+    });
+  });
+
+  it('features Step 01, Step 02, and Step 03 as initial showcase highlights', () => {
+    expect(GALLERY_ITEMS[0]?.step).toBe('Step 01');
+    expect(GALLERY_ITEMS[1]?.step).toBe('Step 02');
+    expect(GALLERY_ITEMS[2]?.step).toBe('Step 03');
   });
 });

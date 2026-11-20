@@ -1,16 +1,18 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Image from 'next/image';
 import {
-  X,
   ChevronLeft,
   ChevronRight,
+  Pause,
+  Play,
   Maximize2,
+  X,
   Sparkles,
 } from 'lucide-react';
 
-interface GalleryItem {
+export interface GalleryItem {
   step?: string;
   category: string;
   title: string;
@@ -19,8 +21,7 @@ interface GalleryItem {
   imagePosition?: string;
 }
 
-const GALLERY_ITEMS: GalleryItem[] = [
-  // --- Step 1, 2, 3: Feature Student Life Photographs ---
+export const GALLERY_ITEMS: GalleryItem[] = [
   {
     step: 'Step 01',
     category: 'CAMPUS COHORT & LEADERSHIP',
@@ -48,7 +49,6 @@ const GALLERY_ITEMS: GalleryItem[] = [
     imageUrl: '/images/gallery-step-3.jpg',
     imagePosition: 'object-[center_18%]',
   },
-  // --- Previous Campus Highlights (Occur after Step 1-3) ---
   {
     category: 'DIGITAL LITERACY & STEM',
     title: 'Digital Literacy & Active Classroom Engagement',
@@ -83,137 +83,342 @@ const GALLERY_ITEMS: GalleryItem[] = [
   },
 ];
 
+const SLIDE_INTERVAL_MS = 2500; // Exactly 2.5 seconds automatic transition
+
 export const StudentLifeGallery: React.FC = () => {
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isHovered, setIsHovered] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const touchStartX = useRef<number | null>(null);
 
-  const handlePrev = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (lightboxIndex !== null) {
-      setLightboxIndex((prev) => (prev === 0 ? GALLERY_ITEMS.length - 1 : (prev ?? 0) - 1));
+  // Check reduced-motion preferences
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      setPrefersReducedMotion(mediaQuery.matches);
+
+      const handleChange = (e: MediaQueryListEvent) => {
+        setPrefersReducedMotion(e.matches);
+      };
+      mediaQuery.addEventListener('change', handleChange);
+      return () => mediaQuery.removeEventListener('change', handleChange);
     }
+  }, []);
+
+  // Navigation handlers
+  const handleNext = useCallback(() => {
+    setCurrentIndex((prev) => (prev + 1) % GALLERY_ITEMS.length);
+  }, []);
+
+  const handlePrev = useCallback(() => {
+    setCurrentIndex((prev) => (prev === 0 ? GALLERY_ITEMS.length - 1 : prev - 1));
+  }, []);
+
+  const handleGoTo = useCallback((index: number) => {
+    setCurrentIndex(index);
+  }, []);
+
+  // Automatic slideshow timer: exactly 2500ms
+  useEffect(() => {
+    if (isHovered || isPaused) return;
+
+    const timer = setInterval(() => {
+      handleNext();
+    }, SLIDE_INTERVAL_MS);
+
+    return () => clearInterval(timer);
+  }, [isHovered, isPaused, currentIndex, handleNext]);
+
+  // Keyboard navigation when user interacts with slider
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (lightboxOpen) {
+        if (e.key === 'ArrowRight') handleNext();
+        if (e.key === 'ArrowLeft') handlePrev();
+        if (e.key === 'Escape') setLightboxOpen(false);
+        return;
+      }
+
+      if (e.key === 'ArrowRight') {
+        handleNext();
+      } else if (e.key === 'ArrowLeft') {
+        handlePrev();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleNext, handlePrev, lightboxOpen]);
+
+  // Touch swipe support for mobile & tablet
+  const handleTouchStart = (e: React.TouchEvent) => {
+    touchStartX.current = e.touches[0]?.clientX ?? null;
   };
 
-  const handleNext = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (lightboxIndex !== null) {
-      setLightboxIndex((prev) => ((prev ?? 0) + 1) % GALLERY_ITEMS.length);
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    if (touchStartX.current === null) return;
+    const touchEndX = e.changedTouches[0]?.clientX ?? 0;
+    const diff = touchStartX.current - touchEndX;
+
+    if (Math.abs(diff) > 40) {
+      if (diff > 0) {
+        handleNext();
+      } else {
+        handlePrev();
+      }
     }
+    touchStartX.current = null;
   };
 
-  const renderCard = (item: GalleryItem, index: number, extraClass = '') => (
-    <div
-      key={item.imageUrl}
-      onClick={() => setLightboxIndex(index)}
-      className={`bg-white rounded-3xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-xl hover:border-[#0B3A2C]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col cursor-pointer ${extraClass}`}
-    >
-      {/* Photo container - aspect-[4/3] provides natural height so portraits and faces are not compressed or cropped */}
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100 flex-shrink-0">
-        <Image
-          src={item.imageUrl}
-          alt={item.title}
-          fill
-          className={`object-cover ${item.imagePosition || 'object-center'} group-hover:scale-105 transition-transform duration-500`}
-          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-        />
-
-        {/* Hover overlay hint */}
-        <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-          <div className="px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-sm flex items-center gap-1.5 text-xs font-bold text-slate-800 shadow">
-            <Maximize2 className="w-3.5 h-3.5 text-[#0B3A2C]" />
-            <span>View Full Photo</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Text Content - Category and Step Badge placed cleanly here, keeping the entire photo and all faces 100% visible and unblocked */}
-      <div className="p-5 sm:p-6 flex-1 flex flex-col justify-start space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#D48B38]">
-            {item.category}
-          </span>
-          {item.step && (
-            <span className="px-2.5 py-0.5 rounded-full bg-[#0B3A2C] text-[10px] font-bold uppercase tracking-wider text-white shadow-xs border border-white/20 flex items-center gap-1 shrink-0">
-              <Sparkles className="w-3 h-3 text-[#E5A83B]" />
-              <span>{item.step}</span>
-            </span>
-          )}
-        </div>
-        <h3 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-[#0B3A2C] transition-colors leading-snug tracking-tight">
-          {item.title}
-        </h3>
-        <p className="text-xs sm:text-sm text-slate-500 leading-relaxed font-normal">
-          {item.description}
-        </p>
-      </div>
-    </div>
-  );
+  const currentItem = GALLERY_ITEMS[currentIndex] ?? GALLERY_ITEMS[0]!;
+  const nextIndex = (currentIndex + 1) % GALLERY_ITEMS.length;
 
   return (
     <>
-      {/* Header with Title Left & View Gallery Button Right */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10 lg:mb-12">
+      {/* Section Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8 lg:mb-10">
         <div>
-          <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#D48B38]">
-            STUDENT LIFE
+          <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#D48B38] flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-[#E5A83B]" />
+            STUDENT LIFE & EXPERIENCES
           </span>
-          <h2 className="mt-2 text-3xl sm:text-4xl lg:text-[40px] font-serif font-black text-[#0B3A2C] tracking-tight">
+          <h2 className="mt-2 text-3xl sm:text-4xl lg:text-[42px] font-serif font-black text-[#0B3A2C] tracking-tight">
             Learning Beyond Classrooms
           </h2>
+          <p className="mt-1 text-sm sm:text-base text-slate-500 max-w-2xl font-normal">
+            Experience vibrant moments, leadership journeys, and academic milestones from our school campus.
+          </p>
         </div>
 
-        {/* Interactive View Gallery Button */}
+        {/* Live Slideshow Status & Controls */}
+        <div className="flex items-center gap-3 shrink-0 self-start sm:self-auto">
+          {/* Pause / Play Toggle */}
+          <button
+            type="button"
+            onClick={() => setIsPaused((prev) => !prev)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:text-[#0B3A2C] hover:border-[#0B3A2C] transition-all shadow-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0B3A2C]/20"
+            aria-label={isPaused ? 'Resume slideshow' : 'Pause slideshow'}
+            title={isPaused ? 'Resume automatic slideshow' : 'Pause automatic slideshow'}
+          >
+            {isPaused ? (
+              <>
+                <Play className="w-3.5 h-3.5 text-emerald-600 fill-emerald-600" />
+                <span>Play</span>
+              </>
+            ) : (
+              <>
+                <Pause className="w-3.5 h-3.5 text-[#E5A83B] fill-[#E5A83B]" />
+                <span>Pause</span>
+              </>
+            )}
+          </button>
+
+          {/* Fullscreen Preview */}
+          <button
+            type="button"
+            onClick={() => setLightboxOpen(true)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B3A2C] text-white text-xs font-bold uppercase tracking-wider hover:bg-[#07271D] transition-all shadow-xs cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0B3A2C]/40"
+            aria-label="View Fullscreen Photo"
+          >
+            <Maximize2 className="w-3.5 h-3.5 text-[#E5A83B]" />
+            <span>Fullscreen</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Main Single Image Slider Container */}
+      <div
+        className="relative w-full h-[420px] sm:h-[500px] md:h-[580px] lg:h-[640px] rounded-3xl overflow-hidden shadow-2xl bg-slate-950 border border-slate-200/20 group select-none"
+        onMouseEnter={() => setIsHovered(true)}
+        onMouseLeave={() => setIsHovered(false)}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        role="region"
+        aria-roledescription="carousel"
+        aria-label="School photo gallery slideshow"
+      >
+        {/* Animated 2.5s Progress Bar on Top */}
+        <div className="absolute top-0 left-0 right-0 h-1 bg-white/10 z-30 overflow-hidden">
+          <div
+            key={currentIndex + (isPaused || isHovered ? '-paused' : '-active')}
+            className={`h-full bg-gradient-to-r from-[#E5A83B] to-emerald-400 ${
+              isPaused || isHovered ? 'w-0' : 'animate-progress-2500'
+            }`}
+            style={{
+              animationDuration: `${SLIDE_INTERVAL_MS}ms`,
+              animationTimingFunction: 'linear',
+              animationFillMode: 'forwards',
+            }}
+          />
+        </div>
+
+        {/* Slides Presentation: Only ONE active image visible at a time with smooth crossfade & zoom */}
+        {GALLERY_ITEMS.map((item, index) => {
+          const isActive = index === currentIndex;
+
+          return (
+            <div
+              key={item.imageUrl}
+              aria-hidden={!isActive}
+              className={`absolute inset-0 transition-opacity duration-700 ease-in-out ${
+                isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
+              }`}
+            >
+              {/* Ambient Blurred Backdrop to smoothly frame portrait/custom proportions without harsh black bars */}
+              <div className="absolute inset-0 overflow-hidden pointer-events-none">
+                <Image
+                  src={item.imageUrl}
+                  alt=""
+                  fill
+                  className="object-cover blur-2xl scale-110 opacity-30 brightness-50"
+                  aria-hidden="true"
+                />
+              </div>
+
+              {/* Main Crisp School Photograph */}
+              <div className="relative w-full h-full overflow-hidden flex items-center justify-center">
+                <Image
+                  src={item.imageUrl}
+                  alt={item.title}
+                  fill
+                  priority={isActive || index === nextIndex}
+                  sizes="(max-width: 768px) 100vw, (max-width: 1280px) 90vw, 1280px"
+                  className={`object-contain sm:object-cover ${item.imagePosition || 'object-center'} transition-transform ease-out ${
+                    prefersReducedMotion ? 'duration-0' : 'duration-[2500ms]'
+                  } ${isActive ? 'scale-100' : 'scale-105'}`}
+                />
+              </div>
+
+              {/* Cinematic Bottom Gradient Overlay for High Text Readability */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none" />
+
+              {/* Subtle Top-Right Counter Pill */}
+              <div className="absolute top-5 right-5 sm:top-6 sm:right-6 z-20 pointer-events-none">
+                <div className="px-3.5 py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/20 text-white text-xs font-bold tracking-wider flex items-center gap-1.5 shadow-md">
+                  <span className="text-[#E5A83B]">0{index + 1}</span>
+                  <span className="text-white/40">/</span>
+                  <span className="text-slate-300">0{GALLERY_ITEMS.length}</span>
+                </div>
+              </div>
+
+              {/* Image Information & Captions */}
+              <div className="absolute bottom-16 sm:bottom-18 left-5 sm:left-10 right-5 sm:right-28 z-20 pointer-events-none text-white">
+                <div className="flex flex-wrap items-center gap-2 mb-2">
+                  <span className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] text-[#E5A83B] bg-black/40 px-2.5 py-0.5 rounded-md backdrop-blur-xs border border-white/10">
+                    {item.category}
+                  </span>
+                  {item.step && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-[#0B3A2C] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white shadow-xs border border-white/20 flex items-center gap-1">
+                      <Sparkles className="w-3 h-3 text-[#E5A83B]" />
+                      <span>{item.step}</span>
+                    </span>
+                  )}
+                </div>
+
+                <h3 className="text-xl sm:text-2xl md:text-3xl font-bold text-white tracking-tight leading-snug drop-shadow-md max-w-3xl">
+                  {item.title}
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm md:text-base text-slate-200 line-clamp-2 max-w-2xl font-normal leading-relaxed drop-shadow-sm">
+                  {item.description}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+
+        {/* Navigation Arrow: Previous */}
         <button
           type="button"
-          onClick={() => setLightboxIndex(0)}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold uppercase tracking-[0.18em] text-slate-700 hover:border-[#0B3A2C] hover:text-[#0B3A2C] hover:shadow-sm transition-all bg-white shadow-xs shrink-0 self-start sm:self-auto cursor-pointer focus:outline-none"
-          aria-label="Open Photo Gallery Preview"
+          onClick={handlePrev}
+          className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/40 hover:bg-black/75 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
+          aria-label="Previous photograph"
+          title="Previous photograph"
         >
-          <span>View Gallery</span>
-          <Maximize2 className="w-3.5 h-3.5 text-[#0B3A2C]" />
+          <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
         </button>
+
+        {/* Navigation Arrow: Next */}
+        <button
+          type="button"
+          onClick={handleNext}
+          className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/40 hover:bg-black/75 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
+          aria-label="Next photograph"
+          title="Next photograph"
+        >
+          <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 text-white" />
+        </button>
+
+        {/* Bottom Pagination Dots */}
+        <div className="absolute bottom-5 sm:bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 sm:gap-2.5 px-4 py-2 rounded-full bg-black/50 backdrop-blur-md border border-white/15 shadow-lg">
+          {GALLERY_ITEMS.map((item, dotIndex) => {
+            const isCurrent = dotIndex === currentIndex;
+            return (
+              <button
+                key={item.imageUrl}
+                type="button"
+                onClick={() => handleGoTo(dotIndex)}
+                className={`transition-all duration-300 rounded-full cursor-pointer focus:outline-none ${
+                  isCurrent
+                    ? 'w-7 sm:w-8 h-2 sm:h-2.5 bg-[#E5A83B] shadow-sm'
+                    : 'w-2 sm:w-2.5 h-2 sm:h-2.5 bg-white/40 hover:bg-white/80'
+                }`}
+                aria-label={`Jump to slide ${dotIndex + 1}: ${item.title}`}
+                title={item.title}
+              />
+            );
+          })}
+        </div>
+
+        {/* Hover Pause Notification Hint */}
+        {isHovered && !isPaused && (
+          <div className="hidden sm:flex absolute top-5 left-5 z-20 items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-semibold border border-white/15 animate-in fade-in duration-200">
+            <Pause className="w-3 h-3 text-[#E5A83B]" />
+            <span>Hover paused</span>
+          </div>
+        )}
       </div>
 
-      {/* Unified 3-Column Normal Photo Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
-        {GALLERY_ITEMS.map((item, index) => {
-          const extraClass = index === 6 ? 'sm:col-span-2 lg:col-span-1 lg:col-start-2' : '';
-          return renderCard(item, index, extraClass);
-        })}
-      </div>
-
-      {/* Interactive Lightbox Modal */}
-      {lightboxIndex !== null && (
+      {/* Interactive Fullscreen Lightbox Modal */}
+      {lightboxOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200"
-          onClick={() => setLightboxIndex(null)}
+          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200"
+          onClick={() => setLightboxOpen(false)}
           role="dialog"
           aria-modal="true"
         >
           {/* Close Button */}
           <button
             type="button"
-            onClick={() => setLightboxIndex(null)}
-            className="absolute top-5 right-5 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors z-50 focus:outline-none cursor-pointer"
-            aria-label="Close photo preview"
+            onClick={() => setLightboxOpen(false)}
+            className="absolute top-5 right-5 w-11 h-11 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-colors z-50 focus:outline-none cursor-pointer"
+            aria-label="Close fullscreen view"
           >
             <X className="w-6 h-6" />
           </button>
 
-          {/* Prev Button */}
+          {/* Modal Prev Button */}
           <button
             type="button"
-            onClick={handlePrev}
-            className="absolute left-4 sm:left-8 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors z-50 focus:outline-none cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              handlePrev();
+            }}
+            className="absolute left-4 sm:left-8 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors z-50 focus:outline-none cursor-pointer"
             aria-label="Previous photo"
           >
             <ChevronLeft className="w-6 h-6" />
           </button>
 
-          {/* Next Button */}
+          {/* Modal Next Button */}
           <button
             type="button"
-            onClick={handleNext}
-            className="absolute right-4 sm:right-8 top-1/2 -translate-y-1/2 w-11 h-11 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors z-50 focus:outline-none cursor-pointer"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleNext();
+            }}
+            className="absolute right-4 sm:right-8 top-1/2 -translate-y-1/2 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 text-white flex items-center justify-center transition-colors z-50 focus:outline-none cursor-pointer"
             aria-label="Next photo"
           >
             <ChevronRight className="w-6 h-6" />
@@ -221,31 +426,37 @@ export const StudentLifeGallery: React.FC = () => {
 
           {/* Modal Container */}
           <div
-            className="relative max-w-4xl w-full max-h-[90vh] flex flex-col bg-slate-900 rounded-2xl overflow-hidden shadow-2xl border border-white/10"
+            className="relative max-w-5xl w-full max-h-[92vh] flex flex-col bg-slate-900 rounded-3xl overflow-hidden shadow-2xl border border-white/10"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="relative w-full h-[55vh] sm:h-[65vh] bg-black">
+            <div className="relative w-full h-[60vh] sm:h-[70vh] bg-black">
               <Image
-                src={GALLERY_ITEMS[lightboxIndex].imageUrl}
-                alt={GALLERY_ITEMS[lightboxIndex].title}
+                src={currentItem.imageUrl}
+                alt={currentItem.title}
                 fill
                 className="object-contain"
-                sizes="(max-width: 1024px) 100vw, 80vw"
+                sizes="(max-width: 1280px) 100vw, 1280px"
                 priority
               />
             </div>
 
-            {/* Bottom Caption */}
+            {/* Bottom Modal Caption */}
             <div className="p-5 sm:p-6 bg-slate-950 text-white border-t border-white/10 flex flex-col space-y-1.5">
-              <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#E5A83B]">
-                {GALLERY_ITEMS[lightboxIndex].category} • PHOTO {lightboxIndex + 1} OF{' '}
-                {GALLERY_ITEMS.length}
-              </span>
-              <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                {GALLERY_ITEMS[lightboxIndex].title}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#E5A83B]">
+                  {currentItem.category} • PHOTO {currentIndex + 1} OF {GALLERY_ITEMS.length}
+                </span>
+                {currentItem.step && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#0B3A2C] text-[10px] font-bold uppercase tracking-wider text-white border border-white/20">
+                    {currentItem.step}
+                  </span>
+                )}
+              </div>
+              <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">
+                {currentItem.title}
               </h3>
               <p className="text-xs sm:text-sm text-slate-300 font-normal leading-relaxed">
-                {GALLERY_ITEMS[lightboxIndex].description}
+                {currentItem.description}
               </p>
             </div>
           </div>
