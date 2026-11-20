@@ -23,12 +23,12 @@ export const AcademicsSection: React.FC = () => {
           {/* Left Side: 2x2 Feature Grid */}
           <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-2 gap-6">
             {/* Card 1: National Curriculum */}
-            <div className="bg-white rounded-2xl p-7 sm:p-8 shadow-sm border border-slate-100 hover:shadow-md transition-shadow flex flex-col justify-start space-y-4">
-              <div className="w-11 h-11 rounded-xl bg-[#E8F8F0] text-[#0A5C36] flex items-center justify-center flex-shrink-0">
+            <div className="bg-white rounded-2xl p-7 sm:p-8 shadow-sm border border-slate-100 hover:shadow-lg hover:border-emerald-200/80 hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-start space-y-4 group">
+              <div className="w-12 h-12 rounded-xl bg-[#E8F8F0] text-[#0A5C36] group-hover:bg-[#0B3A2C] group-hover:text-white transition-colors flex items-center justify-center flex-shrink-0">
                 <BookOpen className="w-5 h-5 stroke-[2.2]" />
               </div>
               <div className="space-y-2">
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-[#0B3A2C] transition-colors tracking-tight leading-snug">
                   National Curriculum
                 </h3>
                 <p className="text-sm text-slate-500 leading-relaxed font-normal">
@@ -38,12 +38,12 @@ export const AcademicsSection: React.FC = () => {
             </div>
 
             {/* Card 2: Experienced Faculty */}
-            <div className="bg-white rounded-2xl p-7 sm:p-8 shadow-sm border border-slate-100 hover:shadow-md transition-shadow flex flex-col justify-start space-y-4">
-              <div className="w-11 h-11 rounded-xl bg-[#E8F8F0] text-[#0A5C36] flex items-center justify-center flex-shrink-0">
+            <div className="bg-white rounded-2xl p-7 sm:p-8 shadow-sm border border-slate-100 hover:shadow-lg hover:border-emerald-200/80 hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-start space-y-4 group">
+              <div className="w-12 h-12 rounded-xl bg-[#E8F8F0] text-[#0A5C36] group-hover:bg-[#0B3A2C] group-hover:text-white transition-colors flex items-center justify-center flex-shrink-0">
                 <GraduationCap className="w-5 h-5 stroke-[2.2]" />
               </div>
               <div className="space-y-2">
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-[#0B3A2C] transition-colors tracking-tight leading-snug">
                   Experienced Faculty
                 </h3>
                 <p className="text-sm text-slate-500 leading-relaxed font-normal">
@@ -53,12 +53,12 @@ export const AcademicsSection: React.FC = () => {
             </div>
 
             {/* Card 3: Innovative Learning */}
-            <div className="bg-white rounded-2xl p-7 sm:p-8 shadow-sm border border-slate-100 hover:shadow-md transition-shadow flex flex-col justify-start space-y-4">
-              <div className="w-11 h-11 rounded-xl bg-[#E8F8F0] text-[#0A5C36] flex items-center justify-center flex-shrink-0">
+            <div className="bg-white rounded-2xl p-7 sm:p-8 shadow-sm border border-slate-100 hover:shadow-lg hover:border-emerald-200/80 hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-start space-y-4 group">
+              <div className="w-12 h-12 rounded-xl bg-[#E8F8F0] text-[#0A5C36] group-hover:bg-[#0B3A2C] group-hover:text-white transition-colors flex items-center justify-center flex-shrink-0">
                 <Lightbulb className="w-5 h-5 stroke-[2.2]" />
               </div>
               <div className="space-y-2">
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-[#0B3A2C] transition-colors tracking-tight leading-snug">
                   Innovative Learning
                 </h3>
                 <p className="text-sm text-slate-500 leading-relaxed font-normal">
@@ -68,12 +68,12 @@ export const AcademicsSection: React.FC = () => {
             </div>
 
             {/* Card 4: Excellence Driven */}
-            <div className="bg-white rounded-2xl p-7 sm:p-8 shadow-sm border border-slate-100 hover:shadow-md transition-shadow flex flex-col justify-start space-y-4">
-              <div className="w-11 h-11 rounded-xl bg-[#E8F8F0] text-[#0A5C36] flex items-center justify-center flex-shrink-0">
+            <div className="bg-white rounded-2xl p-7 sm:p-8 shadow-sm border border-slate-100 hover:shadow-lg hover:border-emerald-200/80 hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-start space-y-4 group">
+              <div className="w-12 h-12 rounded-xl bg-[#E8F8F0] text-[#0A5C36] group-hover:bg-[#0B3A2C] group-hover:text-white transition-colors flex items-center justify-center flex-shrink-0">
                 <ShieldCheck className="w-5 h-5 stroke-[2.2]" />
               </div>
               <div className="space-y-2">
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 group-hover:text-[#0B3A2C] transition-colors tracking-tight leading-snug">
                   Excellence Driven
                 </h3>
                 <p className="text-sm text-slate-500 leading-relaxed font-normal">
@@ -97,7 +97,7 @@ export const AcademicsSection: React.FC = () => {
             </div>
 
             {/* Bottom Forest Green Content Panel (Exact centered typography from Stitch reference) */}
-            <div className="flex-1 bg-[#094E3C] p-7 sm:p-8 text-white flex flex-col items-center justify-center text-center space-y-3">
+            <div className="flex-1 bg-gradient-to-b from-[#094E3C] to-[#063326] p-7 sm:p-8 text-white flex flex-col items-center justify-center text-center space-y-3.5">
               <h3 className="text-2xl sm:text-3xl font-serif font-bold text-white tracking-tight">
                 Holistic Growth
               </h3>
@@ -107,6 +107,11 @@ export const AcademicsSection: React.FC = () => {
               <p className="text-xs sm:text-sm text-[#D2E6DC] leading-relaxed font-normal max-w-xs mx-auto">
                 Fostering intellectual vigor alongside moral responsibility to build tomorrow&apos;s leaders.
               </p>
+              <div className="pt-2 flex flex-wrap justify-center gap-1.5 text-[11px] font-semibold text-emerald-100">
+                <span className="px-2.5 py-1 rounded-full bg-white/10 border border-white/15">STEM Rigor</span>
+                <span className="px-2.5 py-1 rounded-full bg-white/10 border border-white/15">Civic Ethics</span>
+                <span className="px-2.5 py-1 rounded-full bg-white/10 border border-white/15">Leadership</span>
+              </div>
             </div>
           </div>
         </div>

@@ -7,7 +7,7 @@ import {
   Send,
   ShieldCheck,
   Building,
-  Phone,
+  Mail,
   Clock,
   BookOpen,
   AlertTriangle,
@@ -48,7 +48,7 @@ const DEFAULT_SUGGESTIONS = [
   'What are the official tuition payment deadlines for 2026/27?',
   'What documents are mandatory for Grade 9 admission screening?',
   'What is the passing score percentage policy?',
-  'Where is the Bole Campus Registrar Office located?',
+  'Where is the Bole Bulbula Campus Registrar Office located?',
 ];
 
 const INITIAL_MESSAGES: KelemeMessage[] = [
@@ -239,8 +239,8 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
                           <span className="font-semibold">{msg.escalationOffice}</span>
                         </div>
                         <div className="flex items-center gap-2 text-slate-600">
-                          <Phone className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Bole Campus Admin Bldg, Desk 104 · (+251) 11 661 2233</span>
+                          <Mail className="w-3.5 h-3.5 text-slate-500" />
+                          <span>Bole Bulbula Campus Admin Bldg · info@mafedschool.edu.et</span>
                         </div>
                         <div className="flex items-center gap-2 text-slate-600">
                           <Clock className="w-3.5 h-3.5 text-slate-500" />

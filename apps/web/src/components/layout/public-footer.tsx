@@ -5,7 +5,6 @@ import Link from 'next/link';
 import Image from 'next/image';
 import {
   MapPin,
-  Phone,
   Mail,
   ArrowRight,
   CheckCircle2,
@@ -222,6 +221,15 @@ export const PublicFooter: React.FC = () => {
                   >
                     info@mafedschool.edu.et
                   </a>
+                  <div className="pt-2">
+                    <a
+                      href="mailto:info@mafedschool.edu.et?subject=Inquiry%20to%20MAFED%20Academy"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-[#D99B26] text-white hover:text-[#061812] font-bold text-[10px] uppercase tracking-wider transition-colors border border-white/15"
+                    >
+                      <Mail className="w-3 h-3" />
+                      <span>Send Us an Email</span>
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>

@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { Lock, ArrowLeft, Mail, Phone } from 'lucide-react';
+import { Lock, ArrowLeft, Mail, MapPin } from 'lucide-react';
 import { ApplicantWizard } from '@/components/admission/applicant-wizard';
 import { Step1PersonalInfo, Step1Data } from '@/components/admission/step1-personal-info';
 import { Step2AcademicSelection, Step2Data } from '@/components/admission/step2-academic-selection';
@@ -91,13 +91,16 @@ export default function ApplyPage() {
             The official admission application process is currently closed. New applications cannot be submitted at this time. Please check back when the authorized Admission Officer announces the next open campaign.
           </p>
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-6 text-xs text-slate-500">
-            <div className="flex items-center gap-1.5">
+            <a
+              href="mailto:info@mafedschool.edu.et"
+              className="flex items-center gap-1.5 hover:text-[#0C3B2E] transition-colors"
+            >
               <Mail className="w-4 h-4 text-[#D99B26]" />
-              <span>info@mafedschool.com</span>
-            </div>
+              <span className="font-semibold text-slate-700">info@mafedschool.edu.et</span>
+            </a>
             <div className="flex items-center gap-1.5">
-              <Phone className="w-4 h-4 text-[#D99B26]" />
-              <span>+251 91 165 8920</span>
+              <MapPin className="w-4 h-4 text-[#D99B26]" />
+              <span>Bole Bulbula (HQ) &amp; Saris Adey Ababa</span>
             </div>
           </div>
           <div className="mt-8 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-center gap-4 text-xs font-semibold">

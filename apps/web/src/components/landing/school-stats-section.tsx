@@ -70,53 +70,53 @@ export const SchoolStatsSection: React.FC = () => {
         {/* 4 Professional Metric Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {/* Card 1: Total Enrolled Students */}
-          <div className="bg-white rounded-2xl p-6 border border-emerald-900/10 shadow-sm hover:shadow-md transition-all hover:border-[#D99B26]/50 group flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-emerald-900/10 shadow-sm hover:shadow-xl hover:border-[#0B3A2C]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Total Enrolled
               </span>
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 text-[#0C3B2E] flex items-center justify-center group-hover:scale-110 transition-transform">
-                <Users className="w-5 h-5 text-[#0C3B2E]" />
+              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#0B3A2C] group-hover:bg-[#0B3A2C] group-hover:text-white transition-colors flex items-center justify-center">
+                <Users className="w-5 h-5" />
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0C3B2E] tracking-tight">
+              <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
                 {stats.totalStudents.toLocaleString()}
               </div>
-              <p className="text-xs font-semibold text-[#D99B26] mt-1 flex items-center gap-1">
+              <p className="text-xs font-bold text-[#D48B38] mt-1 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Active School Body</span>
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
               <span>Grades 9 through 12</span>
-              <span className="font-semibold text-[#0C3B2E]">100% Cohort</span>
+              <span className="font-bold text-[#0B3A2C]">100% Cohort</span>
             </div>
           </div>
 
           {/* Card 2: Male Students */}
-          <div className="bg-white rounded-2xl p-6 border border-emerald-900/10 shadow-sm hover:shadow-md transition-all hover:border-[#D99B26]/50 group flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-emerald-900/10 shadow-sm hover:shadow-xl hover:border-[#0B3A2C]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Male Students
               </span>
-              <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-800 flex items-center justify-center group-hover:scale-110 transition-transform">
-                <UserCheck className="w-5 h-5 text-blue-700" />
+              <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-800 group-hover:bg-blue-600 group-hover:text-white transition-colors flex items-center justify-center">
+                <UserCheck className="w-5 h-5" />
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0C3B2E] tracking-tight">
+              <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
                 {stats.totalMaleStudents.toLocaleString()}
               </div>
-              <p className="text-xs font-semibold text-blue-700 mt-1">
+              <p className="text-xs font-bold text-blue-700 mt-1">
                 {malePercent}% of student body
               </p>
             </div>
             {/* Progress bar */}
             <div className="mt-4 pt-3 border-t border-slate-100 space-y-1.5">
-              <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+              <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
                 <div
-                  className="bg-blue-600 h-1.5 rounded-full transition-all duration-1000"
+                  className="bg-blue-600 h-2 rounded-full transition-all duration-1000"
                   style={{ width: `${malePercent}%` }}
                 />
               </div>
@@ -127,28 +127,28 @@ export const SchoolStatsSection: React.FC = () => {
           </div>
 
           {/* Card 3: Female Students */}
-          <div className="bg-white rounded-2xl p-6 border border-emerald-900/10 shadow-sm hover:shadow-md transition-all hover:border-[#D99B26]/50 group flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-emerald-900/10 shadow-sm hover:shadow-xl hover:border-[#0B3A2C]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Female Students
               </span>
-              <div className="w-10 h-10 rounded-xl bg-purple-50 text-purple-800 flex items-center justify-center group-hover:scale-110 transition-transform">
-                <UserCheck className="w-5 h-5 text-purple-700" />
+              <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-800 group-hover:bg-purple-600 group-hover:text-white transition-colors flex items-center justify-center">
+                <UserCheck className="w-5 h-5" />
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0C3B2E] tracking-tight">
+              <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
                 {stats.totalFemaleStudents.toLocaleString()}
               </div>
-              <p className="text-xs font-semibold text-purple-700 mt-1">
+              <p className="text-xs font-bold text-purple-700 mt-1">
                 {femalePercent}% of student body
               </p>
             </div>
             {/* Progress bar */}
             <div className="mt-4 pt-3 border-t border-slate-100 space-y-1.5">
-              <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+              <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
                 <div
-                  className="bg-purple-600 h-1.5 rounded-full transition-all duration-1000"
+                  className="bg-purple-600 h-2 rounded-full transition-all duration-1000"
                   style={{ width: `${femalePercent}%` }}
                 />
               </div>
@@ -159,26 +159,26 @@ export const SchoolStatsSection: React.FC = () => {
           </div>
 
           {/* Card 4: Campuses */}
-          <div className="bg-white rounded-2xl p-6 border border-emerald-900/10 shadow-sm hover:shadow-md transition-all hover:border-[#D99B26]/50 group flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-emerald-900/10 shadow-sm hover:shadow-xl hover:border-[#0B3A2C]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Total Campuses
               </span>
-              <div className="w-10 h-10 rounded-xl bg-amber-50 text-[#D99B26] flex items-center justify-center group-hover:scale-110 transition-transform">
-                <Building2 className="w-5 h-5 text-[#D99B26]" />
+              <div className="w-12 h-12 rounded-2xl bg-amber-50 text-[#D48B38] group-hover:bg-[#0B3A2C] group-hover:text-white transition-colors flex items-center justify-center">
+                <Building2 className="w-5 h-5" />
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0C3B2E] tracking-tight">
+              <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
                 {stats.totalCampuses}
               </div>
-              <p className="text-xs font-semibold text-emerald-800 mt-1">
+              <p className="text-xs font-bold text-emerald-800 mt-1">
                 Addis Ababa, Ethiopia
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-600 flex items-center justify-between">
-              <span>Bole Bulbula &amp; Saris Adey Ababa</span>
-              <span className="font-bold text-[#D99B26]">2 Campuses</span>
+              <span className="font-medium">Bole Bulbula &amp; Saris Adey Ababa</span>
+              <span className="font-bold text-[#D48B38] bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60">2 Campuses</span>
             </div>
           </div>
         </div>

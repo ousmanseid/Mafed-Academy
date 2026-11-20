@@ -13,6 +13,7 @@ import {
   Compass,
   ArrowRight,
   Lock,
+  Sparkles,
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
 
@@ -172,6 +173,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
             key={currentSlide.id}
             className="max-w-xl lg:max-w-2xl space-y-4 sm:space-y-5 animate-in fade-in slide-in-from-bottom-1 duration-700"
           >
+            {/* Top Institutional Eyebrow Badge */}
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-[#E5A83B] text-xs font-bold uppercase tracking-wider shadow-lg">
+              <Sparkles className="w-3.5 h-3.5 text-[#E5A83B]" />
+              <span>MoE Accredited · Addis Ababa, Ethiopia</span>
+            </div>
+
             {/* 3-Line Headline: Pure Serif, Upright Gold Accent Line */}
             <h1 className="font-serif text-4xl sm:text-5xl lg:text-[56px] font-bold text-white tracking-tight leading-[1.14] drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)] transition-all duration-700">
               <span>{line1}</span>

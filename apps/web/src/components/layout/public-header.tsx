@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
-  Phone,
+  Clock,
   Mail,
   MapPin,
   Search,
@@ -228,18 +228,9 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
       {/* 1. TOP UTILITY STRIP (Exact Reference: Deep Forest Green #082D22) */}
       <div className="bg-[#082D22] text-white text-xs py-2 px-4 sm:px-6 lg:px-8 border-b border-emerald-950/40 hidden md:block">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          {/* Contact Details Left: Phone, Email, Location with Exact Amber Outline Icons */}
+          {/* Contact Details Left: Email, Office Hours, Location with Amber Outline Icons */}
           <div className="flex items-center space-x-7 text-emerald-100 text-[12px] font-medium tracking-wide">
-            {/* Phone */}
-            <a
-              href="tel:+251912344908"
-              className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
-            >
-              <Phone className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span className="text-white/95 font-sans font-medium">+251 912 344 908</span>
-            </a>
-
-            {/* Email */}
+            {/* Primary Email */}
             <a
               href="mailto:info@mafedschool.edu.et"
               className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
@@ -247,6 +238,12 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               <Mail className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
               <span className="text-white/95 font-sans font-medium">info@mafedschool.edu.et</span>
             </a>
+
+            {/* Office Hours */}
+            <div className="flex items-center gap-2 text-white/90 font-sans">
+              <Clock className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
+              <span>Mon–Fri: 8:00 AM – 5:00 PM</span>
+            </div>
 
             {/* Location */}
             <div className="flex items-center gap-2 text-white/95 font-sans font-medium">
