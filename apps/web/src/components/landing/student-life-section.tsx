@@ -27,7 +27,7 @@ const GALLERY_ITEMS: GalleryItem[] = [
     title: 'Youth Leadership & Peer Fellowship',
     description:
       'Secondary scholars embodying school spirit, unity, and ambition on the campus grounds.',
-    imageUrl: '/images/gallery-step-1.png',
+    imageUrl: '/images/gallery-step-1.jpg',
     objectPosition: 'center 15%',
   },
   {
@@ -36,7 +36,7 @@ const GALLERY_ITEMS: GalleryItem[] = [
     title: 'National Pride & Cultural Celebration',
     description:
       'Scholars proudly celebrating Ethiopian identity, civic values, and cultural heritage.',
-    imageUrl: '/images/gallery-step-2.png',
+    imageUrl: '/images/gallery-step-2.jpg',
     objectPosition: 'center 20%',
   },
   {
@@ -45,7 +45,7 @@ const GALLERY_ITEMS: GalleryItem[] = [
     title: 'Student Camaraderie & Collaborative Life',
     description:
       'Scholars sharing sisterhood, mutual encouragement, and active extracurricular engagement.',
-    imageUrl: '/images/gallery-step-3.png',
+    imageUrl: '/images/gallery-step-3.jpg',
     objectPosition: 'center 30%',
   },
   // --- Previous Campus Highlights (Occur after Step 1-3) ---
