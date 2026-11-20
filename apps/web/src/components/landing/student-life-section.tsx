@@ -28,20 +28,6 @@ const GALLERY_ITEMS: GalleryItem[] = [
     imageUrl: '/images/gallery-4.jpg',
   },
   {
-    category: 'SCHOOL ASSEMBLY & MENTORSHIP',
-    title: 'Auditorium Assembly & Mentorship',
-    description:
-      'Secondary scholars participating in whole-school convocations, academic awards, and leadership development.',
-    imageUrl: '/images/gallery-5.jpg',
-  },
-  {
-    category: 'STUDENT COHORT & FELLOWSHIP',
-    title: 'Student Cohort & Peer Fellowship',
-    description:
-      'Secondary scholars building lifelong bonds, camaraderie, and academic mutual support across grade levels in the school courtyard.',
-    imageUrl: '/images/gallery-6.jpg',
-  },
-  {
     category: 'ACADEMIC HONORS',
     title: 'Graduation Certificates & Leaving Convocations',
     description:
@@ -127,8 +113,14 @@ export const StudentLifeGallery: React.FC = () => {
         </button>
       </div>
 
-      {/* Dynamic Photo Grid (6 initial, expands to all 9 when clicking View Gallery) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+      {/* Dynamic Photo Grid */}
+      <div
+        className={`grid gap-6 lg:gap-8 ${
+          displayedItems.length === 4
+            ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4'
+            : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+        }`}
+      >
         {displayedItems.map((item, index) => (
           <div
             key={item.imageUrl}
