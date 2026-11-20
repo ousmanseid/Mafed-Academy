@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import React from 'react';
 import { StudentLifeSection, StudentLifeGallery } from '../src/components/landing/student-life-section';
 
-describe('Instagram-Style Interactive Student Life Gallery', () => {
+describe('Student Life Gallery Section', () => {
   it('instantiates StudentLifeSection without errors', () => {
     const el = React.createElement(StudentLifeSection);
     expect(el.type).toBe(StudentLifeSection);
@@ -14,7 +14,7 @@ describe('Instagram-Style Interactive Student Life Gallery', () => {
     expect(React.isValidElement(component)).toBe(true);
   });
 
-  it('instantiates StudentLifeGallery with Instagram-style compact grid', () => {
+  it('instantiates StudentLifeGallery properly', () => {
     const el = React.createElement(StudentLifeGallery);
     expect(el.type).toBe(StudentLifeGallery);
     expect(React.isValidElement(el)).toBe(true);
