@@ -10,6 +10,10 @@ import {
   Maximize2,
   X,
   Sparkles,
+  Trophy,
+  GraduationCap,
+  Users,
+  Compass,
 } from 'lucide-react';
 
 export interface GalleryItem {
@@ -18,7 +22,7 @@ export interface GalleryItem {
   title: string;
   description: string;
   imageUrl: string;
-  imagePosition?: string;
+  icon?: React.ComponentType<{ className?: string }>;
 }
 
 export const GALLERY_ITEMS: GalleryItem[] = [
@@ -29,7 +33,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Secondary scholars embodying school spirit, unity, and ambition on the campus grounds.',
     imageUrl: '/images/gallery-step-1.jpg',
-    imagePosition: 'object-[center_12%]',
+    icon: Users,
   },
   {
     step: 'Step 02',
@@ -37,40 +41,41 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     title: 'Student Camaraderie & Collaborative Life',
     description:
       'Scholars sharing sisterhood, mutual encouragement, and active extracurricular engagement.',
-    imageUrl: '/images/gallery-step-3.jpg',
-    imagePosition: 'object-[center_18%]',
+    imageUrl: '/images/gallery-step-2.jpg',
+    icon: Sparkles,
   },
   {
-    category: 'DIGITAL LITERACY & STEM',
-    title: 'Digital Literacy & Active Classroom Engagement',
+    step: 'Step 03',
+    category: 'COMPETITIONS & EXCELLENCE',
+    title: 'Championship Trophies & Academic Honors',
     description:
-      'Students actively engaging with energy, joy, and collaborative enthusiasm during interactive technology and media sessions.',
+      'Outstanding student champions holding golden first-place trophies and awards in science, mathematics, and regional academic tournaments.',
+    imageUrl: '/images/gallery-step-3.jpg',
+    icon: Trophy,
+  },
+  {
+    category: 'SCHOOL SPIRIT & ENGAGEMENT',
+    title: 'Digital Literacy & Active Assembly Engagement',
+    description:
+      'Scholars actively engaging with vibrant energy, joy, and collaborative enthusiasm during school assemblies and interactive sessions.',
     imageUrl: '/images/gallery-4.jpg',
-    imagePosition: 'object-[center_18%]',
+    icon: Sparkles,
   },
   {
     category: 'ACADEMIC HONORS & MERIT',
     title: 'Graduation Certificates & Leaving Convocations',
     description:
       'Secondary school scholars proudly presenting their graduation certificates, academic merit recognitions, and leaving certificates.',
-    imageUrl: '/images/gallery-7.jpg',
-    imagePosition: 'object-center',
+    imageUrl: '/images/gallery-5.jpg',
+    icon: GraduationCap,
   },
   {
-    category: 'COMPETITIONS & EXCELLENCE',
-    title: 'Championship Trophies & Science Honors',
-    description:
-      'Outstanding student champions holding golden first-place trophies and awards in science, mathematics, and regional academic tournaments.',
-    imageUrl: '/images/gallery-8.jpg',
-    imagePosition: 'object-center',
-  },
-  {
-    category: 'GLOBAL PARTNERSHIPS & GUIDANCE',
+    category: 'GLOBAL GUIDANCE & ADMISSIONS',
     title: 'Universities from America Briefing at Bole Campus',
     description:
-      'Senior students attending dedicated counseling and briefings from visiting American university representatives at Bole Campus.',
-    imageUrl: '/images/gallery-9.jpg',
-    imagePosition: 'object-center',
+      'Senior scholars attending dedicated counseling and briefings from visiting American university representatives at Bole Campus.',
+    imageUrl: '/images/gallery-6.jpg',
+    icon: Compass,
   },
 ];
 
@@ -122,7 +127,7 @@ export const StudentLifeGallery: React.FC = () => {
     return () => clearInterval(timer);
   }, [isHovered, isPaused, currentIndex, handleNext]);
 
-  // Keyboard navigation when user interacts with slider
+  // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (lightboxOpen) {
@@ -179,7 +184,7 @@ export const StudentLifeGallery: React.FC = () => {
             Learning Beyond Classrooms
           </h2>
           <p className="mt-1 text-sm sm:text-base text-slate-500 max-w-2xl font-normal">
-            Experience vibrant moments, leadership journeys, and academic milestones from our school campus.
+            Experience vibrant moments, leadership journeys, competitions, and academic milestones from our school campus.
           </p>
         </div>
 
@@ -221,7 +226,7 @@ export const StudentLifeGallery: React.FC = () => {
 
       {/* Main Single Image Slider Container */}
       <div
-        className="relative w-full h-[420px] sm:h-[500px] md:h-[580px] lg:h-[640px] rounded-3xl overflow-hidden shadow-2xl bg-slate-950 border border-slate-200/20 group select-none"
+        className="relative w-full h-[440px] sm:h-[520px] md:h-[600px] lg:h-[660px] rounded-3xl overflow-hidden shadow-2xl bg-slate-950 border border-slate-200/20 group select-none"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onTouchStart={handleTouchStart}
@@ -234,7 +239,7 @@ export const StudentLifeGallery: React.FC = () => {
         <div className="absolute top-0 left-0 right-0 h-1 bg-white/10 z-30 overflow-hidden">
           <div
             key={currentIndex + (isPaused || isHovered ? '-paused' : '-active')}
-            className={`h-full bg-gradient-to-r from-[#E5A83B] to-emerald-400 ${
+            className={`h-full bg-gradient-to-r from-[#E5A83B] via-emerald-400 to-[#E5A83B] ${
               isPaused || isHovered ? 'w-0' : 'animate-progress-2500'
             }`}
             style={{
@@ -245,7 +250,7 @@ export const StudentLifeGallery: React.FC = () => {
           />
         </div>
 
-        {/* Slides Presentation: Only ONE active image visible at a time with smooth crossfade & zoom */}
+        {/* Slides Presentation: Only ONE active image visible at a time */}
         {GALLERY_ITEMS.map((item, index) => {
           const isActive = index === currentIndex;
 
@@ -257,33 +262,33 @@ export const StudentLifeGallery: React.FC = () => {
                 isActive ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'
               }`}
             >
-              {/* Ambient Blurred Backdrop to smoothly frame portrait/custom proportions without harsh black bars */}
+              {/* Ambient Blurred Backdrop to smoothly frame any aspect ratio with its own colors */}
               <div className="absolute inset-0 overflow-hidden pointer-events-none">
                 <Image
                   src={item.imageUrl}
                   alt=""
                   fill
-                  className="object-cover blur-2xl scale-110 opacity-30 brightness-50"
+                  className="object-cover blur-3xl scale-125 opacity-35 brightness-50"
                   aria-hidden="true"
                 />
               </div>
 
-              {/* Main Crisp School Photograph */}
-              <div className="relative w-full h-full overflow-hidden flex items-center justify-center">
+              {/* Main Crisp School Photograph: object-contain ensures 100% full view of every face, trophy, and certificate */}
+              <div className="relative w-full h-full overflow-hidden flex items-center justify-center p-2 sm:p-4">
                 <Image
                   src={item.imageUrl}
                   alt={item.title}
                   fill
                   priority={isActive || index === nextIndex}
                   sizes="(max-width: 768px) 100vw, (max-width: 1280px) 90vw, 1280px"
-                  className={`object-contain sm:object-cover ${item.imagePosition || 'object-center'} transition-transform ease-out ${
+                  className={`object-contain drop-shadow-2xl transition-transform ease-out ${
                     prefersReducedMotion ? 'duration-0' : 'duration-[2500ms]'
                   } ${isActive ? 'scale-100' : 'scale-105'}`}
                 />
               </div>
 
               {/* Cinematic Bottom Gradient Overlay for High Text Readability */}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-transparent pointer-events-none" />
 
               {/* Subtle Top-Right Counter Pill */}
               <div className="absolute top-5 right-5 sm:top-6 sm:right-6 z-20 pointer-events-none">
@@ -297,7 +302,7 @@ export const StudentLifeGallery: React.FC = () => {
               {/* Image Information & Captions */}
               <div className="absolute bottom-16 sm:bottom-18 left-5 sm:left-10 right-5 sm:right-28 z-20 pointer-events-none text-white">
                 <div className="flex flex-wrap items-center gap-2 mb-2">
-                  <span className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] text-[#E5A83B] bg-black/40 px-2.5 py-0.5 rounded-md backdrop-blur-xs border border-white/10">
+                  <span className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] text-[#E5A83B] bg-black/50 px-2.5 py-0.5 rounded-md backdrop-blur-xs border border-white/10">
                     {item.category}
                   </span>
                   {item.step && (
@@ -323,7 +328,7 @@ export const StudentLifeGallery: React.FC = () => {
         <button
           type="button"
           onClick={handlePrev}
-          className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/40 hover:bg-black/75 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
+          className="absolute left-3 sm:left-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/80 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
           aria-label="Previous photograph"
           title="Previous photograph"
         >
@@ -334,7 +339,7 @@ export const StudentLifeGallery: React.FC = () => {
         <button
           type="button"
           onClick={handleNext}
-          className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/40 hover:bg-black/75 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
+          className="absolute right-3 sm:right-5 top-1/2 -translate-y-1/2 z-30 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-black/45 hover:bg-black/80 backdrop-blur-md text-white border border-white/20 flex items-center justify-center transition-all duration-200 hover:scale-110 shadow-lg cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
           aria-label="Next photograph"
           title="Next photograph"
         >
@@ -369,6 +374,55 @@ export const StudentLifeGallery: React.FC = () => {
             <span>Hover paused</span>
           </div>
         )}
+      </div>
+
+      {/* Structured 6-Item Interactive Showcase Row */}
+      <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+        {GALLERY_ITEMS.map((item, thumbIndex) => {
+          const isSelected = thumbIndex === currentIndex;
+
+          return (
+            <button
+              key={item.imageUrl}
+              type="button"
+              onClick={() => handleGoTo(thumbIndex)}
+              className={`text-left p-2.5 rounded-2xl transition-all duration-300 flex flex-col gap-2 cursor-pointer border ${
+                isSelected
+                  ? 'bg-white border-[#0B3A2C] ring-2 ring-[#0B3A2C]/20 shadow-md -translate-y-1'
+                  : 'bg-white/70 hover:bg-white border-slate-200/70 hover:border-slate-300 opacity-80 hover:opacity-100 shadow-xs'
+              }`}
+            >
+              {/* Thumbnail Container */}
+              <div className="relative aspect-[16/10] w-full rounded-xl overflow-hidden bg-slate-100">
+                <Image
+                  src={item.imageUrl}
+                  alt={item.title}
+                  fill
+                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 16vw"
+                  className="object-cover"
+                />
+                {item.step && (
+                  <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-[#0B3A2C]/90 text-[9px] font-black uppercase text-white tracking-wider backdrop-blur-xs">
+                    {item.step}
+                  </span>
+                )}
+                <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/60 text-[9px] font-bold text-white tracking-wider backdrop-blur-xs">
+                  0{thumbIndex + 1}
+                </span>
+              </div>
+
+              {/* Title & Category */}
+              <div className="px-1 pb-1">
+                <span className="block text-[9px] font-black uppercase tracking-wider text-[#D48B38] truncate">
+                  {item.category.split('&')[0]}
+                </span>
+                <p className="text-xs font-bold text-slate-800 line-clamp-1 leading-snug">
+                  {item.title}
+                </p>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* Interactive Fullscreen Lightbox Modal */}

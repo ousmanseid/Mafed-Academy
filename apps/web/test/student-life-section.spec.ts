@@ -6,7 +6,7 @@ import {
   GALLERY_ITEMS,
 } from '../src/components/landing/student-life-section';
 
-describe('Student Life Single-Image Automatic Slider', () => {
+describe('Student Life Single-Image Automatic Slider & Showcase', () => {
   it('instantiates StudentLifeSection without errors', () => {
     const el = React.createElement(StudentLifeSection);
     expect(el.type).toBe(StudentLifeSection);
@@ -24,7 +24,7 @@ describe('Student Life Single-Image Automatic Slider', () => {
     expect(React.isValidElement(el)).toBe(true);
   });
 
-  it('contains exactly 6 high-quality gallery items with all required metadata', () => {
+  it('contains exactly 6 carefully selected school gallery items with all metadata', () => {
     expect(GALLERY_ITEMS.length).toBe(6);
     GALLERY_ITEMS.forEach((item) => {
       expect(item.imageUrl).toBeTruthy();
@@ -34,8 +34,9 @@ describe('Student Life Single-Image Automatic Slider', () => {
     });
   });
 
-  it('features Step 01 and Step 02 as initial showcase highlights', () => {
+  it('features Step 01, Step 02, and Step 03 as initial showcase highlights', () => {
     expect(GALLERY_ITEMS[0]?.step).toBe('Step 01');
     expect(GALLERY_ITEMS[1]?.step).toBe('Step 02');
+    expect(GALLERY_ITEMS[2]?.step).toBe('Step 03');
   });
 });
