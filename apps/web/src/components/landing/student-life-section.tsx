@@ -33,15 +33,6 @@ export const GALLERY_ITEMS: GalleryItem[] = [
   },
   {
     step: 'Step 02',
-    category: 'NATIONAL HERITAGE & PRIDE',
-    title: 'National Pride & Cultural Celebration',
-    description:
-      'Scholars proudly celebrating Ethiopian identity, civic values, and cultural heritage.',
-    imageUrl: '/images/gallery-step-2.jpg',
-    imagePosition: 'object-[center_15%]',
-  },
-  {
-    step: 'Step 03',
     category: 'STUDENT SISTERHOOD & COMMUNITY',
     title: 'Student Camaraderie & Collaborative Life',
     description:

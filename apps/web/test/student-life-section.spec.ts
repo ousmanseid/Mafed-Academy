@@ -24,8 +24,8 @@ describe('Student Life Single-Image Automatic Slider', () => {
     expect(React.isValidElement(el)).toBe(true);
   });
 
-  it('contains exactly 7 high-quality gallery items with all required metadata', () => {
-    expect(GALLERY_ITEMS.length).toBe(7);
+  it('contains exactly 6 high-quality gallery items with all required metadata', () => {
+    expect(GALLERY_ITEMS.length).toBe(6);
     GALLERY_ITEMS.forEach((item) => {
       expect(item.imageUrl).toBeTruthy();
       expect(item.title).toBeTruthy();
@@ -34,9 +34,8 @@ describe('Student Life Single-Image Automatic Slider', () => {
     });
   });
 
-  it('features Step 01, Step 02, and Step 03 as initial showcase highlights', () => {
+  it('features Step 01 and Step 02 as initial showcase highlights', () => {
     expect(GALLERY_ITEMS[0]?.step).toBe('Step 01');
     expect(GALLERY_ITEMS[1]?.step).toBe('Step 02');
-    expect(GALLERY_ITEMS[2]?.step).toBe('Step 03');
   });
 });
