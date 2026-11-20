@@ -62,7 +62,7 @@ export const SchoolStatsSection: React.FC = () => {
             Mafed School at a Glance
           </h2>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed font-sans">
-            Official enrollment metrics, gender parity records, and multi-campus educational footprint 
+            Official enrollment metrics, gender parity records, and multi-campus educational footprint
             verified by institutional administration and Ministry of Education standards.
           </p>
         </div>
