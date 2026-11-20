@@ -21,27 +21,6 @@ interface GalleryItem {
 
 const GALLERY_ITEMS: GalleryItem[] = [
   {
-    category: 'GLOBAL GUIDANCE',
-    title: 'International University Briefing at Bole Campus',
-    description:
-      'Senior high scholars participating in foreign university admission seminars and scholarship workshops.',
-    imageUrl: '/images/gallery-1.jpg',
-  },
-  {
-    category: 'CAMPUS LIFE',
-    title: 'Campus Garden & Extracurricular Gatherings',
-    description:
-      'Students collaborating outdoors in secondary school uniforms during eco-club and peer-learning sessions.',
-    imageUrl: '/images/gallery-2.jpg',
-  },
-  {
-    category: 'FIELD EXPERIENCE',
-    title: 'Cultural Field Trips & National Heritage Exploration',
-    description:
-      'Student excursions celebrating national pride, civics education, and experiential cultural discovery.',
-    imageUrl: '/images/gallery-3.jpg',
-  },
-  {
     category: 'DIGITAL LITERACY & STEM',
     title: 'Digital Literacy & Active Classroom Engagement',
     description:
@@ -62,7 +41,6 @@ const GALLERY_ITEMS: GalleryItem[] = [
       'Secondary scholars building lifelong bonds, camaraderie, and academic mutual support across grade levels in the school courtyard.',
     imageUrl: '/images/gallery-6.jpg',
   },
-  // Additional Gallery Items (Revealed when user clicks "View Gallery")
   {
     category: 'ACADEMIC HONORS',
     title: 'Graduation Certificates & Leaving Convocations',
@@ -90,7 +68,9 @@ export const StudentLifeGallery: React.FC = () => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  const displayedItems = isExpanded ? GALLERY_ITEMS : GALLERY_ITEMS.slice(0, 6);
+  const displayedItems = isExpanded || GALLERY_ITEMS.length <= 6
+    ? GALLERY_ITEMS
+    : GALLERY_ITEMS.slice(0, 6);
 
   const handlePrev = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -103,6 +83,14 @@ export const StudentLifeGallery: React.FC = () => {
     e.stopPropagation();
     if (lightboxIndex !== null) {
       setLightboxIndex((prev) => ((prev ?? 0) + 1) % GALLERY_ITEMS.length);
+    }
+  };
+
+  const handleToggleOrOpen = () => {
+    if (GALLERY_ITEMS.length > 6) {
+      setIsExpanded(!isExpanded);
+    } else {
+      setLightboxIndex(0);
     }
   };
 
@@ -122,15 +110,19 @@ export const StudentLifeGallery: React.FC = () => {
         {/* Interactive View Gallery Toggle Button */}
         <button
           type="button"
-          onClick={() => setIsExpanded(!isExpanded)}
+          onClick={handleToggleOrOpen}
           className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-bold uppercase tracking-[0.18em] text-slate-700 hover:border-[#0B3A2C] hover:text-[#0B3A2C] hover:shadow-sm transition-all bg-white shadow-xs shrink-0 self-start sm:self-auto cursor-pointer focus:outline-none"
-          aria-expanded={isExpanded}
+          aria-label={GALLERY_ITEMS.length > 6 ? (isExpanded ? 'Show Less' : 'View Gallery') : 'Open Photo Gallery Preview'}
         >
-          <span>{isExpanded ? 'Show Less' : 'View Gallery'}</span>
-          {isExpanded ? (
-            <ChevronUp className="w-4 h-4 text-[#0B3A2C]" />
+          <span>{GALLERY_ITEMS.length > 6 ? (isExpanded ? 'Show Less' : 'View Gallery') : 'View Gallery'}</span>
+          {GALLERY_ITEMS.length > 6 ? (
+            isExpanded ? (
+              <ChevronUp className="w-4 h-4 text-[#0B3A2C]" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-[#0B3A2C]" />
+            )
           ) : (
-            <ChevronDown className="w-4 h-4 text-[#0B3A2C]" />
+            <Maximize2 className="w-3.5 h-3.5 text-[#0B3A2C]" />
           )}
         </button>
       </div>
@@ -179,15 +171,15 @@ export const StudentLifeGallery: React.FC = () => {
         ))}
       </div>
 
-      {/* Bottom Expansion Banner Indicator when not expanded */}
-      {!isExpanded && (
+      {/* Bottom Expansion Banner Indicator when more than 6 items exist and not expanded */}
+      {!isExpanded && GALLERY_ITEMS.length > 6 && (
         <div className="mt-10 flex justify-center">
           <button
             type="button"
             onClick={() => setIsExpanded(true)}
             className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0B3A2C] hover:text-[#07241C] py-2 px-4 rounded-lg hover:bg-emerald-50/60 transition-colors cursor-pointer"
           >
-            <span>+3 More Campus Photos in Gallery</span>
+            <span>+{GALLERY_ITEMS.length - 6} More Campus Photos in Gallery</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
