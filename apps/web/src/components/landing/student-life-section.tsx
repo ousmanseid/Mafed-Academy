@@ -16,37 +16,33 @@ interface GalleryItem {
   title: string;
   description: string;
   imageUrl: string;
-  objectPosition?: string;
 }
 
 const GALLERY_ITEMS: GalleryItem[] = [
   // --- Step 1, 2, 3: Feature Student Life Photographs ---
   {
     step: 'Step 01',
-    category: 'STEP 01 • CAMPUS COHORT',
+    category: 'CAMPUS COHORT & LEADERSHIP',
     title: 'Youth Leadership & Peer Fellowship',
     description:
       'Secondary scholars embodying school spirit, unity, and ambition on the campus grounds.',
     imageUrl: '/images/gallery-step-1.jpg',
-    objectPosition: 'center 15%',
   },
   {
     step: 'Step 02',
-    category: 'STEP 02 • NATIONAL HERITAGE',
+    category: 'NATIONAL HERITAGE & PRIDE',
     title: 'National Pride & Cultural Celebration',
     description:
       'Scholars proudly celebrating Ethiopian identity, civic values, and cultural heritage.',
     imageUrl: '/images/gallery-step-2.jpg',
-    objectPosition: 'center 20%',
   },
   {
     step: 'Step 03',
-    category: 'STEP 03 • STUDENT SISTERHOOD',
+    category: 'STUDENT SISTERHOOD & COMMUNITY',
     title: 'Student Camaraderie & Collaborative Life',
     description:
       'Scholars sharing sisterhood, mutual encouragement, and active extracurricular engagement.',
     imageUrl: '/images/gallery-step-3.jpg',
-    objectPosition: 'center 30%',
   },
   // --- Previous Campus Highlights (Occur after Step 1-3) ---
   {
@@ -55,15 +51,13 @@ const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Students actively engaging with energy, joy, and collaborative enthusiasm during interactive technology and media sessions.',
     imageUrl: '/images/gallery-4.jpg',
-    objectPosition: 'center 20%',
   },
   {
-    category: 'ACADEMIC HONORS',
+    category: 'ACADEMIC HONORS & MERIT',
     title: 'Graduation Certificates & Leaving Convocations',
     description:
       'Secondary school scholars proudly presenting their graduation certificates, academic merit recognitions, and leaving certificates.',
     imageUrl: '/images/gallery-7.jpg',
-    objectPosition: 'center 35%',
   },
   {
     category: 'COMPETITIONS & EXCELLENCE',
@@ -71,15 +65,13 @@ const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Outstanding student champions holding golden first-place trophies and awards in science, mathematics, and regional academic tournaments.',
     imageUrl: '/images/gallery-8.jpg',
-    objectPosition: 'center 20%',
   },
   {
-    category: 'GLOBAL PARTNERSHIPS',
+    category: 'GLOBAL PARTNERSHIPS & GUIDANCE',
     title: 'Universities from America Briefing at Bole Campus',
     description:
       'Senior students attending dedicated counseling and briefings from visiting American university representatives at Bole Campus.',
     imageUrl: '/images/gallery-9.jpg',
-    objectPosition: 'center 30%',
   },
 ];
 
@@ -100,47 +92,44 @@ export const StudentLifeGallery: React.FC = () => {
     }
   };
 
-  const renderCard = (item: GalleryItem, index: number) => (
+  const renderCard = (item: GalleryItem, index: number, extraClass = '') => (
     <div
       key={item.imageUrl}
       onClick={() => setLightboxIndex(index)}
-      className="bg-white rounded-2xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-lg hover:border-[#0B3A2C]/30 transition-all duration-300 group flex flex-col cursor-pointer animate-in fade-in duration-300"
+      className={`bg-white rounded-2xl overflow-hidden border border-slate-100 shadow-sm hover:shadow-lg hover:border-[#0B3A2C]/30 transition-all duration-300 group flex flex-col cursor-pointer ${extraClass}`}
     >
-      {/* Photo Container with generous height & tailored focal point so photos are fully visible */}
-      <div className="relative h-64 sm:h-72 w-full overflow-hidden bg-slate-100 flex-shrink-0">
+      {/* Normal proportional photo container - 16:10 aspect ratio ensures complete visibility without edge cutting */}
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100 flex-shrink-0">
         <Image
           src={item.imageUrl}
           alt={item.title}
           fill
-          className="object-cover group-hover:scale-105 transition-transform duration-500"
-          style={{ objectPosition: item.objectPosition || 'center' }}
+          className="object-cover object-center group-hover:scale-105 transition-transform duration-500"
           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
         />
 
         {/* Hover overlay hint */}
-        <div className="absolute inset-0 bg-black/25 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+        <div className="absolute inset-0 bg-black/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
           <div className="px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-sm flex items-center gap-1.5 text-xs font-bold text-slate-800 shadow">
             <Maximize2 className="w-3.5 h-3.5 text-[#0B3A2C]" />
             <span>View Full Photo</span>
           </div>
         </div>
 
-        {/* Step Badge */}
+        {/* Step Badge cleanly placed at top-left corner */}
         {item.step && (
           <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-[#0B3A2C] text-[10px] font-black uppercase tracking-wider text-white shadow-sm border border-white/20 flex items-center gap-1">
             <Sparkles className="w-3 h-3 text-[#E5A83B]" />
             <span>{item.step}</span>
           </div>
         )}
-
-        {/* Category Badge on Photo */}
-        <div className="absolute bottom-3 left-3 px-3 py-1 rounded-md bg-[#0A4D39]/90 backdrop-blur-sm text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-[#E5A83B] shadow-sm border border-white/10">
-          {item.category}
-        </div>
       </div>
 
-      {/* Text Content */}
+      {/* Text Content - Category is placed cleanly here, keeping the bottom corner of the image 100% visible */}
       <div className="p-5 sm:p-6 flex-1 flex flex-col justify-start space-y-2">
+        <span className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#D48B38]">
+          {item.category}
+        </span>
         <h3 className="text-base sm:text-lg font-bold text-slate-900 group-hover:text-[#0B3A2C] transition-colors leading-snug tracking-tight">
           {item.title}
         </h3>
@@ -176,33 +165,12 @@ export const StudentLifeGallery: React.FC = () => {
         </button>
       </div>
 
-      {/* Two-Tier Structured Showcase: Step 1-3 first, followed by previous highlights */}
-      <div className="space-y-12">
-        {/* Tier 1: Step 01, Step 02, Step 03 */}
-        <div>
-          <div className="flex items-center gap-2.5 mb-5">
-            <span className="h-2 w-2 rounded-full bg-[#0B3A2C]"></span>
-            <span className="text-xs font-bold uppercase tracking-[0.22em] text-[#0B3A2C]">
-              Step Progression • Campus Life, Heritage & Fellowship
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
-            {GALLERY_ITEMS.slice(0, 3).map((item, index) => renderCard(item, index))}
-          </div>
-        </div>
-
-        {/* Tier 2: Academic & Achievement Milestones occurring after */}
-        <div>
-          <div className="flex items-center gap-2.5 mb-5">
-            <span className="h-2 w-2 rounded-full bg-[#D48B38]"></span>
-            <span className="text-xs font-bold uppercase tracking-[0.22em] text-[#D48B38]">
-              Academic Milestones & Global Outreach
-            </span>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 lg:gap-8">
-            {GALLERY_ITEMS.slice(3).map((item, index) => renderCard(item, index + 3))}
-          </div>
-        </div>
+      {/* Unified 3-Column Normal Photo Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+        {GALLERY_ITEMS.map((item, index) => {
+          const extraClass = index === 6 ? 'sm:col-span-2 lg:col-span-1 lg:col-start-2' : '';
+          return renderCard(item, index, extraClass);
+        })}
       </div>
 
       {/* Interactive Lightbox Modal */}
