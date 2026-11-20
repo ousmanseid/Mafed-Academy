@@ -54,7 +54,8 @@ const HERO_SLIDES = [
   {
     id: 'academic-excellence',
     image: '/images/hero-slide-3.jpg',
-    position: 'bg-cover bg-center sm:bg-[center_25%]',
+    isPortrait: true,
+    position: 'bg-contain bg-right',
     headlineLine1: 'Academic Rigor,',
     headlineLine2: 'Ethical Values,',
     headlineAccent: 'Lifelong Success',
@@ -158,16 +159,37 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
           return (
             <div
               key={slide.id}
-              className={`absolute inset-0 ${slide.position} bg-no-repeat transition-all duration-1000 ease-in-out ${
+              className={`absolute inset-0 transition-all duration-1000 ease-out ${
                 isActive
                   ? 'opacity-100 scale-100 z-0'
                   : 'opacity-0 scale-105 z-0 pointer-events-none'
               }`}
-              style={{
-                backgroundImage: `url('${slide.image}')`,
-              }}
               aria-hidden={!isActive}
-            />
+            >
+              {slide.isPortrait ? (
+                <div className="absolute inset-0 overflow-hidden">
+                  {/* Atmospheric blurred ambient backdrop filling any widescreen space */}
+                  <div
+                    className="absolute inset-0 bg-cover bg-center filter blur-3xl opacity-40 scale-110"
+                    style={{ backgroundImage: `url('${slide.image}')` }}
+                  />
+                  {/* Zoomed-out full portrait photograph on the right */}
+                  <div
+                    className="absolute inset-y-0 right-0 w-full sm:w-[68%] lg:w-[56%] xl:w-[50%] bg-contain bg-center sm:bg-right bg-no-repeat"
+                    style={{ backgroundImage: `url('${slide.image}')` }}
+                  />
+                  {/* Gentle feathering gradient to keep text on the left pristine */}
+                  <div className="absolute inset-0 bg-gradient-to-r from-[#06241C] via-[#06241C]/75 via-42% to-transparent pointer-events-none" />
+                </div>
+              ) : (
+                <div
+                  className={`absolute inset-0 ${slide.position} bg-no-repeat`}
+                  style={{
+                    backgroundImage: `url('${slide.image}')`,
+                  }}
+                />
+              )}
+            </div>
           );
         })}
 
