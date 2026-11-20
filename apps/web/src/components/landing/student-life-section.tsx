@@ -21,6 +21,20 @@ interface GalleryItem {
 
 const GALLERY_ITEMS: GalleryItem[] = [
   {
+    category: 'STUDENT COHORT & LEADERSHIP',
+    title: 'Student Leadership & Peer Fellowship',
+    description:
+      'Secondary scholars embodying unity, determination, and camaraderie on campus stairs, championing the school motto Built Within and Ethiopia Dreams Big.',
+    imageUrl: '/images/gallery-1.jpg',
+  },
+  {
+    category: 'NATIONAL HERITAGE & CIVICS',
+    title: 'Cultural Heritage & National Pride Celebration',
+    description:
+      'Scholars proudly celebrating Ethiopian national heritage, civic pride, and cultural identity in full uniform during campus festivities.',
+    imageUrl: '/images/gallery-2.jpg',
+  },
+  {
     category: 'DIGITAL LITERACY & STEM',
     title: 'Digital Literacy & Active Classroom Engagement',
     description:
