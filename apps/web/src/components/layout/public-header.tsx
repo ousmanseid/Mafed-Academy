@@ -12,9 +12,7 @@ import {
   Menu,
   X,
   Lock,
-  ArrowRight,
 } from 'lucide-react';
-import { Button } from '../ui/button';
 import { useAdmissionStatus } from '@/lib/admissions';
 
 export interface PublicHeaderProps {
@@ -149,7 +147,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
   const [activeNavId, setActiveNavId] = useState<string>('home');
   const [hoveredNavId, setHoveredNavId] = useState<string | null>(null);
 
-  // Measured indicator coordinates
+  // Container and item references for smooth underline measurement
   const navContainerRef = useRef<HTMLElement | null>(null);
   const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
 
@@ -182,7 +180,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
     }
   }, []);
 
-  // Sync indicator on mount, resize, and state changes
+  // Update underline on mount, state change, and resize
   useEffect(() => {
     const currentTarget = hoveredNavId || activeNavId;
     updateIndicatorPosition(currentTarget);
@@ -226,112 +224,79 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full bg-white font-sans shadow-sm">
-      {/* 1. TOP UTILITY STRIP (Dark Emerald #0C3B2E) */}
-      <div className="bg-[#0C3B2E] text-white text-xs py-2 px-4 sm:px-6 lg:px-8 border-b border-emerald-900/40 hidden md:block">
+    <header className="sticky top-0 z-50 w-full bg-white font-sans shadow-xs">
+      {/* 1. TOP UTILITY STRIP (Exact Reference: Deep Forest Green #082D22) */}
+      <div className="bg-[#082D22] text-white text-xs py-2 px-4 sm:px-6 lg:px-8 border-b border-emerald-950/40 hidden md:block">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          {/* Contact Details Left: Phone, Email, Location with Attractive Circular Micro-Icons */}
-          <div className="flex items-center space-x-6 text-emerald-100 text-[11.5px] font-medium tracking-wide">
+          {/* Contact Details Left: Phone, Email, Location with Exact Amber Outline Icons */}
+          <div className="flex items-center space-x-7 text-emerald-100 text-[12px] font-medium tracking-wide">
             {/* Phone */}
             <a
               href="tel:+251912344908"
-              className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors duration-200 group"
+              className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
             >
-              <div className="w-5 h-5 rounded-full bg-emerald-900/70 border border-emerald-700/50 flex items-center justify-center text-[#E5A93C] group-hover:bg-[#E5A93C] group-hover:text-[#0C3B2E] transition-all">
-                <Phone className="w-2.5 h-2.5 stroke-[2.5]" />
-              </div>
-              <span className="font-sans font-medium tracking-normal">+251 912 344 908</span>
+              <Phone className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
+              <span className="text-white/95 font-sans font-medium">+251 912 344 908</span>
             </a>
-
-            <span className="text-emerald-700/60 select-none">•</span>
 
             {/* Email */}
             <a
               href="mailto:info@mafedschool.edu.et"
-              className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors duration-200 group"
+              className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
             >
-              <div className="w-5 h-5 rounded-full bg-emerald-900/70 border border-emerald-700/50 flex items-center justify-center text-[#E5A93C] group-hover:bg-[#E5A93C] group-hover:text-[#0C3B2E] transition-all">
-                <Mail className="w-2.5 h-2.5 stroke-[2.5]" />
-              </div>
-              <span className="font-sans font-medium tracking-normal">info@mafedschool.edu.et</span>
+              <Mail className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
+              <span className="text-white/95 font-sans font-medium">info@mafedschool.edu.et</span>
             </a>
 
-            <span className="text-emerald-700/60 select-none">•</span>
-
             {/* Location */}
-            <div className="flex items-center gap-2 text-emerald-200">
-              <div className="w-5 h-5 rounded-full bg-emerald-900/70 border border-emerald-700/50 flex items-center justify-center text-[#E5A93C]">
-                <MapPin className="w-2.5 h-2.5 stroke-[2.5]" />
-              </div>
-              <span className="font-sans font-medium tracking-normal">Bole Sub-City, Addis Ababa, Ethiopia</span>
+            <div className="flex items-center gap-2 text-white/95 font-sans font-medium">
+              <MapPin className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
+              <span>Bole Sub-City, Addis Ababa, Ethiopia</span>
             </div>
           </div>
 
-          {/* Utility Links Right: Career | Alumni | News & Events | Language Switcher | Admissions Status */}
-          <div className="flex items-center space-x-4 text-[11.5px] font-medium">
+          {/* Utility Links Right: Career | Alumni | News & Events | Login | ADMISSIONS OPEN */}
+          <div className="flex items-center space-x-4 lg:space-x-5 text-[12px] font-medium">
             <a
               href="#about"
-              className="text-emerald-200 hover:text-[#E5A93C] transition-colors duration-200"
+              className="text-white/90 hover:text-[#E5A93C] transition-colors"
             >
               Career
             </a>
-            <span className="text-emerald-700/60 select-none">|</span>
+            <span className="text-white/30 select-none">|</span>
             <a
               href="#about"
-              className="text-emerald-200 hover:text-[#E5A93C] transition-colors duration-200"
+              className="text-white/90 hover:text-[#E5A93C] transition-colors"
             >
               Alumni
             </a>
-            <span className="text-emerald-700/60 select-none">|</span>
+            <span className="text-white/30 select-none">|</span>
             <a
               href="#announcements"
-              className="text-emerald-200 hover:text-[#E5A93C] transition-colors duration-200"
+              className="text-white/90 hover:text-[#E5A93C] transition-colors"
             >
               News &amp; Events
             </a>
+            <span className="text-white/30 select-none">|</span>
+            <Link
+              href="/login"
+              className="text-white hover:text-[#E5A93C] font-semibold transition-colors"
+            >
+              Login
+            </Link>
 
-            {/* Bilingual Language Switcher */}
-            <div className="flex items-center border border-emerald-700/60 rounded-full px-1.5 py-0.5 text-[10px] bg-emerald-900/40">
-              <button
-                type="button"
-                onClick={() => onLanguageChange?.('en')}
-                className={`px-1.5 py-0.5 rounded-full font-bold transition-all ${
-                  currentLang === 'en'
-                    ? 'bg-[#E5A93C] text-[#0C3B2E]'
-                    : 'text-emerald-200 hover:text-white'
-                }`}
-                aria-label="Switch to English"
-              >
-                EN
-              </button>
-              <span className="text-emerald-600 px-0.5 select-none">/</span>
-              <button
-                type="button"
-                onClick={() => onLanguageChange?.('am')}
-                className={`px-1.5 py-0.5 rounded-full font-bold transition-all ${
-                  currentLang === 'am'
-                    ? 'bg-[#E5A93C] text-[#0C3B2E]'
-                    : 'text-emerald-200 hover:text-white'
-                }`}
-                aria-label="Switch to Amharic"
-              >
-                አማ
-              </button>
-            </div>
-
-            {/* Dynamic Admission CTA Badge */}
-            <div className="ml-1">
+            {/* Dynamic Admission CTA Button (Exact Golden Rounded Rectangle) */}
+            <div className="ml-2">
               {isAdmissionOpen ? (
                 <Link
                   href="/admissions/apply"
-                  className="inline-flex items-center gap-1.5 bg-[#E5A93C] hover:bg-[#d99b26] text-[#0C3B2E] font-extrabold text-[10.5px] uppercase tracking-wider px-3 py-1 rounded-full shadow-sm transition-all hover:scale-105"
+                  className="inline-flex items-center bg-[#E5A93C] hover:bg-[#d49629] text-[#0C3B2E] font-bold text-[11px] uppercase tracking-wider px-3.5 py-1.5 rounded-sm shadow-xs transition-colors"
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#0C3B2E] animate-pulse" />
                   <span>ADMISSIONS OPEN</span>
                 </Link>
               ) : (
-                <div className="inline-flex items-center gap-1 bg-white/10 text-amber-200 border border-amber-300/30 font-semibold text-[10.5px] uppercase tracking-wider px-2.5 py-0.5 rounded-full select-none">
-                  <Lock className="w-2.5 h-2.5 text-amber-300" />
+                <div className="inline-flex items-center bg-white/10 text-amber-200 border border-amber-300/30 font-semibold text-[11px] uppercase tracking-wider px-3 py-1.5 rounded-sm select-none">
+                  <Lock className="w-3 h-3 text-amber-300 mr-1" />
                   <span>ADMISSIONS CLOSED</span>
                 </div>
               )}
@@ -340,10 +305,10 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
         </div>
       </div>
 
-      {/* 2. MAIN NAVBAR - Strictly Organized Row (Far Left: Logo, Center: Nav, Far Right: Login) */}
+      {/* 2. MAIN NAVBAR - Pure White (Exact Alignment: Left Logo, Right Nav Links + Search) */}
       <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-[78px] gap-4">
-          {/* FAR LEFT: School Logo & Crest Emblem */}
+        <div className="flex items-center justify-between h-[82px] gap-6">
+          {/* FAR LEFT: School Logo & Crest in Soft Card */}
           <Link
             href="/"
             onClick={() => {
@@ -353,12 +318,12 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             className="flex items-center gap-3 shrink-0 group focus:outline-none"
             aria-label="MAFED Academy Home"
           >
-            <div className="w-11 h-12 relative flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-105">
+            <div className="w-11 h-12 rounded-lg border border-slate-100 bg-white p-0.5 shadow-xs flex items-center justify-center shrink-0">
               <Image
                 src="/images/mafed-crest.png"
                 alt="MAFED Academy Crest"
-                width={44}
-                height={48}
+                width={40}
+                height={44}
                 className="object-contain"
                 priority
               />
@@ -376,174 +341,160 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             </div>
           </Link>
 
-          {/* CENTER: Navigation Links with Dynamic Sliding Indicator */}
-          <nav
-            ref={navContainerRef}
-            onMouseLeave={handleNavMouseLeave}
-            className="hidden lg:flex items-center space-x-6 xl:space-x-7 text-[12.5px] font-bold tracking-wider text-slate-700 uppercase whitespace-nowrap relative h-full"
-            aria-label="Main Navigation"
-          >
-            {/* Smooth Dynamic Horizontal Underline Indicator */}
-            <span
-              className="absolute bottom-4 h-[2.5px] bg-[#0C3B2E] rounded-full transition-all duration-300 ease-out pointer-events-none"
-              style={{
-                left: `${indicatorStyle.left}px`,
-                width: `${indicatorStyle.width}px`,
-                opacity: indicatorStyle.opacity,
-              }}
-            />
+          {/* RIGHT: Navigation Links with Dynamic Moving Underline + Search */}
+          <div className="hidden lg:flex items-center space-x-6 xl:space-x-8">
+            <nav
+              ref={navContainerRef}
+              onMouseLeave={handleNavMouseLeave}
+              className="flex items-center space-x-6 xl:space-x-7 text-[12.5px] font-bold tracking-wider text-slate-700 uppercase whitespace-nowrap relative h-[82px]"
+              aria-label="Main Navigation"
+            >
+              {/* Dynamic Sliding Underline Indicator */}
+              <span
+                className="absolute bottom-5 h-[2.5px] bg-[#0C3B2E] rounded-full transition-all duration-300 ease-out pointer-events-none"
+                style={{
+                  left: `${indicatorStyle.left}px`,
+                  width: `${indicatorStyle.width}px`,
+                  opacity: indicatorStyle.opacity,
+                }}
+              />
 
-            {NAV_ITEMS.map((item) => {
-              const isCurrentActive = activeNavId === item.id;
-              const isCurrentHovered = hoveredNavId === item.id;
-              const isHighlighted = isCurrentHovered || (isCurrentActive && !hoveredNavId);
-              const label = currentLang === 'am' ? item.labelAm : item.labelEn;
+              {NAV_ITEMS.map((item) => {
+                const isCurrentActive = activeNavId === item.id;
+                const isCurrentHovered = hoveredNavId === item.id;
+                const isHighlighted = isCurrentHovered || (isCurrentActive && !hoveredNavId);
+                const label = currentLang === 'am' ? item.labelAm : item.labelEn;
 
-              // Items with dropdown
-              if (item.dropdown && item.dropdown.length > 0) {
-                const isDropdownOpen = activeDropdown === item.id;
+                // Items with Dropdown (ACADEMICS, FACILITIES, ANNOUNCEMENTS)
+                if (item.dropdown && item.dropdown.length > 0) {
+                  const isDropdownOpen = activeDropdown === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      ref={(el) => {
+                        if (el) itemRefs.current.set(item.id, el);
+                      }}
+                      onMouseEnter={() => {
+                        handleItemHover(item.id);
+                        setActiveDropdown(item.id);
+                      }}
+                      onMouseLeave={() => {
+                        setActiveDropdown(null);
+                      }}
+                      className="relative flex items-center h-full group"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveNavId(item.id);
+                          updateIndicatorPosition(item.id);
+                        }}
+                        className={`flex items-center gap-1 py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${
+                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                        }`}
+                      >
+                        <span>{label}</span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                            isDropdownOpen
+                              ? 'rotate-180 text-[#0C3B2E]'
+                              : 'text-slate-400 group-hover:text-[#0C3B2E]'
+                          }`}
+                        />
+                      </button>
+
+                      {/* Dropdown Menu */}
+                      {isDropdownOpen && (
+                        <div className="absolute top-[72px] left-0 w-60 bg-white rounded-lg shadow-xl border border-slate-100 py-2 px-1 z-50 normal-case animate-in fade-in slide-in-from-top-1 duration-150">
+                          {item.dropdown.map((sub, sIdx) => {
+                            const subLabel = currentLang === 'am' ? sub.labelAm : sub.labelEn;
+                            return (
+                              <a
+                                key={sIdx}
+                                href={sub.href}
+                                onClick={() => {
+                                  setActiveNavId(item.id);
+                                  setActiveDropdown(null);
+                                }}
+                                className="block px-3 py-2 text-xs font-semibold text-slate-700 hover:text-[#0C3B2E] hover:bg-slate-50 rounded transition-colors"
+                              >
+                                {subLabel}
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
+
+                // Normal Single Links (HOME, ABOUT US, GALLERY, CONTACT)
                 return (
                   <div
                     key={item.id}
                     ref={(el) => {
                       if (el) itemRefs.current.set(item.id, el);
                     }}
-                    onMouseEnter={() => {
-                      handleItemHover(item.id);
-                      setActiveDropdown(item.id);
-                    }}
-                    onMouseLeave={() => {
-                      setActiveDropdown(null);
-                    }}
-                    className="relative flex items-center h-full group"
+                    onMouseEnter={() => handleItemHover(item.id)}
+                    className="flex items-center h-full"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveNavId(item.id);
-                        updateIndicatorPosition(item.id);
-                      }}
-                      className={`flex items-center gap-1 py-1 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${
-                        isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
-                      }`}
-                    >
-                      <span>{label}</span>
-                      <ChevronDown
-                        className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                          isDropdownOpen
-                            ? 'rotate-180 text-[#0C3B2E]'
-                            : 'text-slate-400 group-hover:text-[#0C3B2E]'
+                    {item.href.startsWith('/') ? (
+                      <Link
+                        href={item.href}
+                        onClick={() => {
+                          setActiveNavId(item.id);
+                          updateIndicatorPosition(item.id);
+                        }}
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
+                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
                         }`}
-                      />
-                    </button>
-
-                    {/* Attractive Dropdown Menu */}
-                    {isDropdownOpen && (
-                      <div className="absolute top-[68px] left-0 w-64 bg-white rounded-xl shadow-xl shadow-slate-900/10 border border-slate-100 py-2.5 px-1.5 z-50 normal-case animate-in fade-in slide-in-from-top-2 duration-200">
-                        {item.dropdown.map((sub, sIdx) => {
-                          const subLabel = currentLang === 'am' ? sub.labelAm : sub.labelEn;
-                          return (
-                            <a
-                              key={sIdx}
-                              href={sub.href}
-                              onClick={() => {
-                                setActiveNavId(item.id);
-                                setActiveDropdown(null);
-                              }}
-                              className="flex items-center justify-between px-3.5 py-2 rounded-lg text-xs font-semibold text-slate-700 hover:text-[#0C3B2E] hover:bg-emerald-50/70 transition-all group/sub"
-                            >
-                              <span>{subLabel}</span>
-                              <ArrowRight className="w-3 h-3 text-emerald-600 opacity-0 -translate-x-1 group-hover/sub:opacity-100 group-hover/sub:translate-x-0 transition-all" />
-                            </a>
-                          );
-                        })}
-                      </div>
+                      >
+                        {label}
+                      </Link>
+                    ) : (
+                      <a
+                        href={item.href}
+                        onClick={() => {
+                          setActiveNavId(item.id);
+                          updateIndicatorPosition(item.id);
+                        }}
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
+                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                        }`}
+                      >
+                        {label}
+                      </a>
                     )}
                   </div>
                 );
-              }
+              })}
+            </nav>
 
-              // Normal single links (HOME, ABOUT US, GALLERY, CONTACT)
-              return (
-                <div
-                  key={item.id}
-                  ref={(el) => {
-                    if (el) itemRefs.current.set(item.id, el);
-                  }}
-                  onMouseEnter={() => handleItemHover(item.id)}
-                  className="flex items-center h-full"
-                >
-                  {item.href.startsWith('/') ? (
-                    <Link
-                      href={item.href}
-                      onClick={() => {
-                        setActiveNavId(item.id);
-                        updateIndicatorPosition(item.id);
-                      }}
-                      className={`py-1 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
-                        isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
-                      }`}
-                    >
-                      {label}
-                    </Link>
-                  ) : (
-                    <a
-                      href={item.href}
-                      onClick={() => {
-                        setActiveNavId(item.id);
-                        updateIndicatorPosition(item.id);
-                      }}
-                      className={`py-1 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
-                        isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
-                      }`}
-                    >
-                      {label}
-                    </a>
-                  )}
-                </div>
-              );
-            })}
-          </nav>
-
-          {/* FAR RIGHT: Search Toggle + Modern Eye-Catching Login Button */}
-          <div className="hidden lg:flex items-center space-x-3.5 shrink-0">
-            {/* Search Icon Button */}
+            {/* Search Icon on the Far Right */}
             <button
               type="button"
               onClick={() => setSearchOpen(!searchOpen)}
-              className="w-9 h-9 rounded-full text-slate-600 hover:text-[#0C3B2E] hover:bg-slate-100 flex items-center justify-center transition-all focus:outline-none"
+              className="text-slate-600 hover:text-[#0C3B2E] p-1.5 transition-colors focus:outline-none cursor-pointer"
               aria-label="Search"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4 stroke-[2.2]" />
             </button>
-
-            {/* Modern, Eye-Catching Login Button */}
-            <Link
-              href="/login"
-              className="group relative inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-[#0C3B2E] to-[#15543D] text-white text-xs font-extrabold uppercase tracking-wider shadow-md hover:shadow-lg hover:shadow-emerald-950/20 transition-all duration-300 hover:scale-[1.03] active:scale-[0.98] border border-emerald-800/40 cursor-pointer"
-            >
-              <div className="w-5 h-5 rounded-full bg-[#E5A93C] text-[#0C3B2E] flex items-center justify-center transition-transform duration-300 group-hover:rotate-12">
-                <Lock className="w-2.5 h-2.5 stroke-[2.5]" />
-              </div>
-              <span className="font-sans tracking-widest group-hover:text-amber-200 transition-colors">
-                {currentLang === 'am' ? 'ግባ' : 'LOGIN'}
-              </span>
-            </Link>
           </div>
 
-          {/* Mobile Right Controls: Modern Login Pill & Hamburger Menu */}
+          {/* Mobile Right Controls: Search & Hamburger Menu */}
           <div className="flex lg:hidden items-center space-x-2 shrink-0">
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#0C3B2E] text-white text-xs font-bold uppercase tracking-wider shadow-sm hover:bg-[#07241C] transition-colors"
+            <button
+              type="button"
+              onClick={() => setSearchOpen(!searchOpen)}
+              className="p-2 text-slate-600 hover:text-[#0C3B2E] focus:outline-none"
+              aria-label="Search"
             >
-              <Lock className="w-3 h-3 text-[#E5A93C]" />
-              <span>LOGIN</span>
-            </Link>
+              <Search className="w-5 h-5" />
+            </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-lg text-slate-700 hover:text-[#0C3B2E] hover:bg-slate-100 focus:outline-none transition-colors"
+              className="p-2 text-slate-700 hover:text-[#0C3B2E] focus:outline-none"
               aria-label="Toggle navigation menu"
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -576,14 +527,13 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
 
       {/* 4. RESPONSIVE MOBILE MENU DRAWER */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-slate-200 bg-white px-5 pt-4 pb-6 space-y-4 shadow-2xl animate-in slide-in-from-top-2 duration-200">
-          {/* Navigation Links */}
-          <nav className="flex flex-col space-y-1 font-semibold text-sm text-slate-800">
+        <div className="lg:hidden border-t border-slate-200 bg-white px-5 pt-4 pb-6 space-y-4 shadow-xl">
+          <nav className="flex flex-col space-y-2 font-semibold text-sm text-slate-800">
             {NAV_ITEMS.map((item) => {
               const label = currentLang === 'am' ? item.labelAm : item.labelEn;
               const isSelected = activeNavId === item.id;
               return (
-                <div key={item.id} className="border-b border-slate-100/80 last:border-none">
+                <div key={item.id} className="border-b border-slate-100 pb-2">
                   {item.href.startsWith('/') ? (
                     <Link
                       href={item.href}
@@ -591,10 +541,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-2.5 transition-colors ${
-                        isSelected
-                          ? 'text-[#0C3B2E] font-bold pl-2 border-l-2 border-[#0C3B2E]'
-                          : 'hover:text-[#0C3B2E]'
+                      className={`block py-1.5 transition-colors ${
+                        isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
                       }`}
                     >
                       {label}
@@ -606,24 +554,22 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-2.5 transition-colors uppercase ${
-                        isSelected
-                          ? 'text-[#0C3B2E] font-bold pl-2 border-l-2 border-[#0C3B2E]'
-                          : 'hover:text-[#0C3B2E]'
+                      className={`block py-1.5 transition-colors uppercase ${
+                        isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
                       }`}
                     >
                       {label}
                     </a>
                   )}
 
-                  {/* Sub-items for mobile */}
+                  {/* Mobile Sub-Links */}
                   {item.dropdown && (
-                    <div className="pl-4 pb-2 space-y-1">
-                      {item.dropdown.map((sub, subIdx) => {
+                    <div className="pl-3 pt-1 space-y-1">
+                      {item.dropdown.map((sub, sIdx) => {
                         const subLabel = currentLang === 'am' ? sub.labelAm : sub.labelEn;
                         return (
                           <a
-                            key={subIdx}
+                            key={sIdx}
                             href={sub.href}
                             onClick={() => setMobileMenuOpen(false)}
                             className="block py-1 text-xs text-slate-500 hover:text-[#0C3B2E]"
@@ -639,49 +585,24 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             })}
           </nav>
 
-          {/* Action CTAs in Mobile Menu */}
-          <div className="pt-2 border-t border-slate-100 flex flex-col space-y-2.5">
-            {isAdmissionOpen ? (
-              <Link href="/admissions/apply" onClick={() => setMobileMenuOpen(false)}>
-                <Button variant="gold" className="w-full text-xs font-bold uppercase tracking-wider py-2.5">
-                  Apply for Admission 2025–2026
-                </Button>
-              </Link>
-            ) : (
-              <div className="px-3 py-2 text-center text-xs font-semibold bg-amber-50 border border-amber-200 text-amber-900 rounded-md">
-                ADMISSIONS CLOSED
-              </div>
-            )}
-            <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
-              <Button
-                variant="primary"
-                className="w-full text-xs font-bold uppercase tracking-wider py-2.5 bg-gradient-to-r from-[#0C3B2E] to-[#15543D] text-white"
-              >
-                Login to Portal
-              </Button>
+          {/* Quick Mobile Action Links */}
+          <div className="pt-2 border-t border-slate-100 flex flex-col space-y-2">
+            <Link
+              href="/login"
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded"
+            >
+              Portal Login
             </Link>
-          </div>
-
-          {/* Mobile Quick Contact Card */}
-          <div className="pt-3 border-t border-slate-100 text-xs text-slate-600 space-y-2 bg-slate-50 p-3 rounded-lg">
-            <a
-              href="tel:+251912344908"
-              className="flex items-center gap-2 text-slate-700 hover:text-[#0C3B2E]"
-            >
-              <Phone className="w-3.5 h-3.5 text-[#0C3B2E]" />
-              <span>+251 912 344 908</span>
-            </a>
-            <a
-              href="mailto:info@mafedschool.edu.et"
-              className="flex items-center gap-2 text-slate-700 hover:text-[#0C3B2E]"
-            >
-              <Mail className="w-3.5 h-3.5 text-[#0C3B2E]" />
-              <span>info@mafedschool.edu.et</span>
-            </a>
-            <div className="flex items-center gap-2 text-slate-600">
-              <MapPin className="w-3.5 h-3.5 text-[#0C3B2E] shrink-0" />
-              <span>Bole Sub-City, Addis Ababa, Ethiopia</span>
-            </div>
+            {isAdmissionOpen && (
+              <Link
+                href="/admissions/apply"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#E5A93C] text-[#0C3B2E] rounded"
+              >
+                Apply for Admission
+              </Link>
+            )}
           </div>
         </div>
       )}
