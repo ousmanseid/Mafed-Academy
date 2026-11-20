@@ -2,6 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { ArrowRight } from 'lucide-react';
 
 export const WelcomeSection: React.FC = () => {
@@ -11,17 +12,18 @@ export const WelcomeSection: React.FC = () => {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
           {/* Left Column: Campus Architecture Image with Badge (Exact Stitch Image Asset) */}
           <div className="lg:col-span-6">
-            <div className="relative rounded-2xl overflow-hidden shadow-xl border border-slate-100 group bg-slate-900">
+            <div className="relative rounded-2xl overflow-hidden shadow-xl border border-slate-100 group bg-slate-900 h-[340px] sm:h-[400px] lg:h-[440px]">
               {/* Exact Stitch Uploaded Campus Building Photo */}
-              <div
-                className="h-[340px] sm:h-[400px] lg:h-[420px] w-full bg-cover bg-center transition-transform duration-700 group-hover:scale-105"
-                style={{
-                  backgroundImage: `url('/images/campus-building.jpg')`,
-                }}
-              >
-                {/* Gradient Bottom Overlay */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-              </div>
+              <Image
+                src="/images/campus-building.jpg"
+                alt="Mafed Academy Modern Multi-Story Campus Facility"
+                fill
+                className="object-cover object-center transition-transform duration-700 group-hover:scale-105"
+                sizes="(max-width: 1024px) 100vw, 50vw"
+                priority
+              />
+              {/* Gradient Bottom Overlay */}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent pointer-events-none" />
 
               {/* Bottom Left Infrastructure Badge */}
               <div className="absolute bottom-5 left-5 right-5 text-white z-10 space-y-1">

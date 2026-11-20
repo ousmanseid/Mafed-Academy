@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Image from 'next/image';
 import { Monitor, FlaskConical, BookOpen, ArrowLeftRight, ArrowRight } from 'lucide-react';
 
 export const FacilitiesSection: React.FC = () => {
@@ -59,10 +60,12 @@ export const FacilitiesSection: React.FC = () => {
               >
                 {/* Photo Header with Overlapping Badge */}
                 <div className="relative h-48 sm:h-52 w-full overflow-hidden bg-slate-100 flex-shrink-0">
-                  <img
+                  <Image
                     src={facility.imageUrl}
                     alt={facility.title}
-                    className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                    fill
+                    className="object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                   />
 
                   {/* Dark Green Rounded Square Badge (Exact Stitch Reference) */}

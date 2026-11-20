@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
@@ -12,9 +12,7 @@ import {
   Menu,
   X,
   Lock,
-  Sparkles,
 } from 'lucide-react';
-import { Button } from '../ui/button';
 import { useAdmissionStatus } from '@/lib/admissions';
 
 export interface PublicHeaderProps {
@@ -22,75 +20,276 @@ export interface PublicHeaderProps {
   onLanguageChange?: (lang: 'en' | 'am') => void;
 }
 
+interface DropdownLink {
+  labelEn: string;
+  labelAm: string;
+  href: string;
+}
+
+interface NavItem {
+  id: string;
+  labelEn: string;
+  labelAm: string;
+  href: string;
+  dropdown?: DropdownLink[];
+}
+
+const NAV_ITEMS: NavItem[] = [
+  {
+    id: 'home',
+    labelEn: 'HOME',
+    labelAm: 'ዋና ገጽ',
+    href: '/',
+  },
+  {
+    id: 'about',
+    labelEn: 'ABOUT US',
+    labelAm: 'ስለ እኛ',
+    href: '#about',
+  },
+  {
+    id: 'academics',
+    labelEn: 'ACADEMICS',
+    labelAm: 'አካዳሚክስ',
+    href: '#academics',
+    dropdown: [
+      {
+        labelEn: 'National Curriculum (Grades 9–12)',
+        labelAm: 'ብሔራዊ ስርአተ-ትምህርት (9–12ኛ ክፍል)',
+        href: '#academics',
+      },
+      {
+        labelEn: 'Natural Science STEM Stream',
+        labelAm: 'የተፈጥሮ ሳይንስ ዘርፍ',
+        href: '#academics',
+      },
+      {
+        labelEn: 'Social Science Stream',
+        labelAm: 'የማህበራዊ ሳይንስ ዘርፍ',
+        href: '#academics',
+      },
+    ],
+  },
+  {
+    id: 'facilities',
+    labelEn: 'FACILITIES',
+    labelAm: 'ግብዓቶችና ክፍሎች',
+    href: '#facilities',
+    dropdown: [
+      {
+        labelEn: 'Smart Classrooms',
+        labelAm: 'ስማርት የመማሪያ ክፍሎች',
+        href: '#facilities',
+      },
+      {
+        labelEn: 'Science Laboratories',
+        labelAm: 'የሳይንስ ቤተ-ሙከራዎች',
+        href: '#facilities',
+      },
+      {
+        labelEn: 'Modern Library',
+        labelAm: 'ዘመናዊ ቤተ-መጽሐፍት',
+        href: '#facilities',
+      },
+      {
+        labelEn: 'Safe Transport Fleet',
+        labelAm: 'አስተማማኝ የተማሪዎች ትራንስፖርት',
+        href: '#facilities',
+      },
+    ],
+  },
+  {
+    id: 'announcements',
+    labelEn: 'ANNOUNCEMENTS',
+    labelAm: 'ማስታወቂያዎች',
+    href: '#announcements',
+    dropdown: [
+      {
+        labelEn: 'Official Notices & Bulletins',
+        labelAm: 'ኦፊሴላዊ ማስታወቂያዎች',
+        href: '#announcements',
+      },
+      {
+        labelEn: 'Admissions Announcements',
+        labelAm: 'የምዝገባ ማስታወቂያዎች',
+        href: '#admissions-callout',
+      },
+      {
+        labelEn: 'Academic Calendar & Terms',
+        labelAm: 'የትምህርት ዘመን ካላንደር',
+        href: '#announcements',
+      },
+    ],
+  },
+  {
+    id: 'gallery',
+    labelEn: 'GALLERY',
+    labelAm: 'ፎቶ ጋለሪ',
+    href: '#gallery',
+  },
+  {
+    id: 'contact',
+    labelEn: 'CONTACT',
+    labelAm: 'አድራሻ',
+    href: '#contact',
+  },
+];
+
 export const PublicHeader: React.FC<PublicHeaderProps> = ({
   currentLang = 'en',
   onLanguageChange,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [academicsOpen, setAcademicsOpen] = useState(false);
-  const [facilitiesOpen, setFacilitiesOpen] = useState(false);
-  const [announcementsOpen, setAnnouncementsOpen] = useState(false);
+  const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
+
+  // Active page & hover tracking for the dynamic sliding indicator
+  const [activeNavId, setActiveNavId] = useState<string>('home');
+  const [hoveredNavId, setHoveredNavId] = useState<string | null>(null);
+
+  // Container and item references for smooth underline measurement
+  const navContainerRef = useRef<HTMLElement | null>(null);
+  const itemRefs = useRef<Map<string, HTMLElement>>(new Map());
+
+  const [indicatorStyle, setIndicatorStyle] = useState<{
+    left: number;
+    width: number;
+    opacity: number;
+  }>({
+    left: 0,
+    width: 0,
+    opacity: 0,
+  });
 
   const { isOpen: isAdmissionOpen } = useAdmissionStatus();
 
+  // Position calculation helper for the sliding underline
+  const updateIndicatorPosition = useCallback((targetId: string | null) => {
+    if (!targetId || !navContainerRef.current) return;
+    const navEl = navContainerRef.current;
+    const itemEl = itemRefs.current.get(targetId);
+
+    if (itemEl && navEl) {
+      const navRect = navEl.getBoundingClientRect();
+      const itemRect = itemEl.getBoundingClientRect();
+      setIndicatorStyle({
+        left: itemRect.left - navRect.left,
+        width: itemRect.width,
+        opacity: 1,
+      });
+    }
+  }, []);
+
+  // Update underline on mount, state change, and resize
+  useEffect(() => {
+    const currentTarget = hoveredNavId || activeNavId;
+    updateIndicatorPosition(currentTarget);
+
+    const handleResize = () => {
+      updateIndicatorPosition(hoveredNavId || activeNavId);
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [hoveredNavId, activeNavId, updateIndicatorPosition]);
+
+  // Keep activeNavId in sync if hash changes
+  useEffect(() => {
+    const handleHashChange = () => {
+      const hash = window.location.hash.replace('#', '');
+      if (!hash) {
+        setActiveNavId('home');
+      } else {
+        const found = NAV_ITEMS.find((item) => item.href === `#${hash}`);
+        if (found) {
+          setActiveNavId(found.id);
+        }
+      }
+    };
+
+    handleHashChange();
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, []);
+
+  const handleItemHover = (id: string) => {
+    setHoveredNavId(id);
+    updateIndicatorPosition(id);
+  };
+
+  const handleNavMouseLeave = () => {
+    setHoveredNavId(null);
+    setActiveDropdown(null);
+    updateIndicatorPosition(activeNavId);
+  };
+
   return (
-    <header className="sticky top-0 z-50 w-full bg-white font-sans shadow-sm">
-      {/* 1. TOP UTILITY STRIP (Exact Stitch: #0C3B2E) */}
-      <div className="bg-[#0C3B2E] text-white text-xs py-2 px-4 sm:px-6 lg:px-8 border-b border-white/10 hidden md:block">
+    <header className="sticky top-0 z-50 w-full bg-white font-sans shadow-xs">
+      {/* 1. TOP UTILITY STRIP (Exact Reference: Deep Forest Green #082D22) */}
+      <div className="bg-[#082D22] text-white text-xs py-2 px-4 sm:px-6 lg:px-8 border-b border-emerald-950/40 hidden md:block">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          {/* Contact Details Left: Phone, Email, Location */}
-          <div className="flex items-center space-x-5 text-emerald-100 text-[11px] font-medium tracking-wide">
+          {/* Contact Details Left: Phone, Email, Location with Exact Amber Outline Icons */}
+          <div className="flex items-center space-x-7 text-emerald-100 text-[12px] font-medium tracking-wide">
+            {/* Phone */}
             <a
               href="tel:+251912344908"
-              className="flex items-center gap-1.5 hover:text-[#D99B26] transition-colors"
+              className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
             >
-              <Phone className="w-3.5 h-3.5 text-[#D99B26]" />
-              <span>+251 912 344 908</span>
+              <Phone className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
+              <span className="text-white/95 font-sans font-medium">+251 912 344 908</span>
             </a>
-            <span className="text-emerald-700/60">|</span>
+
+            {/* Email */}
             <a
               href="mailto:info@mafedschool.edu.et"
-              className="flex items-center gap-1.5 hover:text-[#D99B26] transition-colors"
+              className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
             >
-              <Mail className="w-3.5 h-3.5 text-[#D99B26]" />
-              <span>info@mafedschool.edu.et</span>
+              <Mail className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
+              <span className="text-white/95 font-sans font-medium">info@mafedschool.edu.et</span>
             </a>
-            <span className="text-emerald-700/60">|</span>
-            <div className="flex items-center gap-1.5 text-emerald-200">
-              <MapPin className="w-3.5 h-3.5 text-[#D99B26]" />
+
+            {/* Location */}
+            <div className="flex items-center gap-2 text-white/95 font-sans font-medium">
+              <MapPin className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
               <span>Bole Sub-City, Addis Ababa, Ethiopia</span>
             </div>
           </div>
 
           {/* Utility Links Right: Career | News & Events | Login | ADMISSIONS OPEN */}
-          <div className="flex items-center space-x-4 text-[11px] font-medium">
-            <a href="#about" className="text-emerald-200 hover:text-[#D99B26] transition-colors">
+          <div className="flex items-center space-x-4 lg:space-x-5 text-[12px] font-medium">
+            <a
+              href="#about"
+              className="text-white/90 hover:text-[#E5A93C] transition-colors"
+            >
               Career
             </a>
-            <span className="text-emerald-700/60">|</span>
-            <a href="#announcements" className="text-emerald-200 hover:text-[#D99B26] transition-colors">
+            <span className="text-white/30 select-none">|</span>
+            <a
+              href="#announcements"
+              className="text-white/90 hover:text-[#E5A93C] transition-colors"
+            >
               News &amp; Events
             </a>
-            <span className="text-emerald-700/60">|</span>
+            <span className="text-white/30 select-none">|</span>
             <Link
               href="/login"
-              className="text-white hover:text-[#D99B26] font-semibold transition-colors"
+              className="text-white hover:text-[#E5A93C] font-semibold transition-colors"
             >
               Login
             </Link>
 
-            {/* Dynamic Admission CTA Button */}
-            <div className="ml-1">
+            {/* Dynamic Admission CTA Button (Exact Golden Rounded Rectangle) */}
+            <div className="ml-2">
               {isAdmissionOpen ? (
                 <Link
                   href="/admissions/apply"
-                  className="inline-flex items-center bg-[#D99B26] hover:bg-[#c6891e] text-[#0C3B2E] font-extrabold text-[10.5px] uppercase tracking-wider px-3 py-1 rounded shadow-sm transition-colors"
+                  className="inline-flex items-center bg-[#E5A93C] hover:bg-[#d49629] text-[#0C3B2E] font-bold text-[11px] uppercase tracking-wider px-3.5 py-1.5 rounded-sm shadow-xs transition-colors"
                 >
                   <span>ADMISSIONS OPEN</span>
                 </Link>
               ) : (
-                <div className="inline-flex items-center bg-white/10 text-amber-200 border border-amber-300/30 font-semibold text-[10.5px] uppercase tracking-wider px-2.5 py-0.5 rounded cursor-default select-none">
+                <div className="inline-flex items-center bg-white/10 text-amber-200 border border-amber-300/30 font-semibold text-[11px] uppercase tracking-wider px-3 py-1.5 rounded-sm select-none">
+                  <Lock className="w-3 h-3 text-amber-300 mr-1" />
                   <span>ADMISSIONS CLOSED</span>
                 </div>
               )}
@@ -99,27 +298,35 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
         </div>
       </div>
 
-      {/* 2. MAIN NAVBAR - Strictly ONE horizontal row on desktop, never wraps */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-[76px] gap-4 flex-nowrap">
-          {/* Brand Logo (Exact Crest Emblem + MAFED ACADEMY + Subtitle) */}
-          <Link href="/" className="flex items-center gap-3 shrink-0 group">
-            <div className="w-11 h-12 relative flex items-center justify-center shrink-0">
+      {/* 2. MAIN NAVBAR - Pure White (Exact Alignment: Left Logo, Right Nav Links + Search) */}
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex items-center justify-between h-[82px] gap-6">
+          {/* FAR LEFT: School Logo & Crest in Soft Card */}
+          <Link
+            href="/"
+            onClick={() => {
+              setActiveNavId('home');
+              updateIndicatorPosition('home');
+            }}
+            className="flex items-center gap-3 shrink-0 group focus:outline-none"
+            aria-label="MAFED Academy Home"
+          >
+            <div className="w-11 h-12 rounded-lg border border-slate-100 bg-white p-0.5 shadow-xs flex items-center justify-center shrink-0">
               <Image
                 src="/images/mafed-crest.png"
                 alt="MAFED Academy Crest"
-                width={44}
-                height={48}
-                className="object-contain group-hover:scale-105 transition-transform"
+                width={40}
+                height={44}
+                className="object-contain"
                 priority
               />
             </div>
-            <div className="flex flex-col">
-              <span className="text-2xl font-serif font-black tracking-wider text-[#0C3B2E] leading-none">
+            <div className="flex flex-col justify-center">
+              <span className="text-[25px] font-serif font-black tracking-wider text-[#0C3B2E] leading-none">
                 MAFED
               </span>
-              <span className="text-[10px] font-bold uppercase tracking-[0.26em] text-slate-800 leading-tight mt-0.5">
-                A C A D E M Y
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.28em] text-slate-800 leading-tight mt-0.5">
+                ACADEMY
               </span>
               <span className="text-[8px] font-semibold uppercase tracking-[0.16em] text-slate-400 leading-none mt-0.5">
                 ADDIS ABABA • EXCELLENCE &amp; ETHICS
@@ -127,176 +334,156 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             </div>
           </Link>
 
-          {/* Desktop Navigation Links - Single Row Matching Stitch Reference */}
-          <nav className="hidden lg:flex items-center space-x-6 xl:space-x-7 text-[12.5px] font-bold tracking-wider text-slate-700 uppercase whitespace-nowrap">
-            {/* HOME with active emerald underline indicator */}
-            <Link
-              href="/"
-              className="text-[#0C3B2E] border-b-2 border-[#0C3B2E] pb-1 transition-colors"
+          {/* RIGHT: Navigation Links with Dynamic Moving Underline + Search */}
+          <div className="hidden lg:flex items-center space-x-6 xl:space-x-8">
+            <nav
+              ref={navContainerRef}
+              onMouseLeave={handleNavMouseLeave}
+              className="flex items-center space-x-6 xl:space-x-7 text-[12.5px] font-bold tracking-wider text-slate-700 uppercase whitespace-nowrap relative h-[82px]"
+              aria-label="Main Navigation"
             >
-              HOME
-            </Link>
+              {/* Dynamic Sliding Underline Indicator */}
+              <span
+                className="absolute bottom-5 h-[2.5px] bg-[#0C3B2E] rounded-full transition-all duration-300 ease-out pointer-events-none"
+                style={{
+                  left: `${indicatorStyle.left}px`,
+                  width: `${indicatorStyle.width}px`,
+                  opacity: indicatorStyle.opacity,
+                }}
+              />
 
-            <a
-              href="#about"
-              className="hover:text-[#0C3B2E] pb-1 transition-colors"
-            >
-              ABOUT US
-            </a>
+              {NAV_ITEMS.map((item) => {
+                const isCurrentActive = activeNavId === item.id;
+                const isCurrentHovered = hoveredNavId === item.id;
+                const isHighlighted = isCurrentHovered || (isCurrentActive && !hoveredNavId);
+                const label = currentLang === 'am' ? item.labelAm : item.labelEn;
 
-            {/* ACADEMICS dropdown */}
-            <div
-              className="relative py-2"
-              onMouseEnter={() => setAcademicsOpen(true)}
-              onMouseLeave={() => setAcademicsOpen(false)}
-            >
-              <button
-                type="button"
-                className="flex items-center gap-1 hover:text-[#0C3B2E] transition-colors uppercase font-bold"
-              >
-                <span>ACADEMICS</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
-              </button>
-              {academicsOpen && (
-                <div className="absolute top-full left-0 w-60 bg-white rounded-lg shadow-xl border border-slate-100 py-2 z-50 normal-case">
-                  <a
-                    href="#academics"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
-                  >
-                    National Curriculum (Grades 9–12)
-                  </a>
-                  <a
-                    href="#academics"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
-                  >
-                    Natural Science STEM Stream
-                  </a>
-                  <a
-                    href="#academics"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
-                  >
-                    Social Science Stream
-                  </a>
-                </div>
-              )}
-            </div>
+                // Items with Dropdown (ACADEMICS, FACILITIES, ANNOUNCEMENTS)
+                if (item.dropdown && item.dropdown.length > 0) {
+                  const isDropdownOpen = activeDropdown === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      ref={(el) => {
+                        if (el) itemRefs.current.set(item.id, el);
+                      }}
+                      onMouseEnter={() => {
+                        handleItemHover(item.id);
+                        setActiveDropdown(item.id);
+                      }}
+                      onMouseLeave={() => {
+                        setActiveDropdown(null);
+                      }}
+                      className="relative flex items-center h-full group"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveNavId(item.id);
+                          updateIndicatorPosition(item.id);
+                        }}
+                        className={`flex items-center gap-1 py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${
+                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                        }`}
+                      >
+                        <span>{label}</span>
+                        <ChevronDown
+                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                            isDropdownOpen
+                              ? 'rotate-180 text-[#0C3B2E]'
+                              : 'text-slate-400 group-hover:text-[#0C3B2E]'
+                          }`}
+                        />
+                      </button>
 
-            {/* FACILITIES dropdown */}
-            <div
-              className="relative py-2"
-              onMouseEnter={() => setFacilitiesOpen(true)}
-              onMouseLeave={() => setFacilitiesOpen(false)}
-            >
-              <button
-                type="button"
-                className="flex items-center gap-1 hover:text-[#0C3B2E] transition-colors uppercase font-bold"
-              >
-                <span>FACILITIES</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
-              </button>
-              {facilitiesOpen && (
-                <div className="absolute top-full left-0 w-56 bg-white rounded-lg shadow-xl border border-slate-100 py-2 z-50 normal-case">
-                  <a
-                    href="#facilities"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
-                  >
-                    Smart Classrooms
-                  </a>
-                  <a
-                    href="#facilities"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
-                  >
-                    Science Laboratories
-                  </a>
-                  <a
-                    href="#facilities"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
-                  >
-                    Modern Library
-                  </a>
-                  <a
-                    href="#facilities"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
-                  >
-                    Safe Transport Fleet
-                  </a>
-                </div>
-              )}
-            </div>
+                      {/* Dropdown Menu */}
+                      {isDropdownOpen && (
+                        <div className="absolute top-[72px] left-0 w-60 bg-white rounded-lg shadow-xl border border-slate-100 py-2 px-1 z-50 normal-case animate-in fade-in slide-in-from-top-1 duration-150">
+                          {item.dropdown.map((sub, sIdx) => {
+                            const subLabel = currentLang === 'am' ? sub.labelAm : sub.labelEn;
+                            return (
+                              <a
+                                key={sIdx}
+                                href={sub.href}
+                                onClick={() => {
+                                  setActiveNavId(item.id);
+                                  setActiveDropdown(null);
+                                }}
+                                className="block px-3 py-2 text-xs font-semibold text-slate-700 hover:text-[#0C3B2E] hover:bg-slate-50 rounded transition-colors"
+                              >
+                                {subLabel}
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
 
-            {/* ANNOUNCEMENTS dropdown */}
-            <div
-              className="relative py-2"
-              onMouseEnter={() => setAnnouncementsOpen(true)}
-              onMouseLeave={() => setAnnouncementsOpen(false)}
-            >
-              <button
-                type="button"
-                className="flex items-center gap-1 hover:text-[#0C3B2E] transition-colors uppercase font-bold"
-              >
-                <span>ANNOUNCEMENTS</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
-              </button>
-              {announcementsOpen && (
-                <div className="absolute top-full left-0 w-60 bg-white rounded-lg shadow-xl border border-slate-100 py-2 z-50 normal-case">
-                  <a
-                    href="#announcements"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
+                // Normal Single Links (HOME, ABOUT US, GALLERY, CONTACT)
+                return (
+                  <div
+                    key={item.id}
+                    ref={(el) => {
+                      if (el) itemRefs.current.set(item.id, el);
+                    }}
+                    onMouseEnter={() => handleItemHover(item.id)}
+                    className="flex items-center h-full"
                   >
-                    Official Notices &amp; Bulletins
-                  </a>
-                  <a
-                    href="#admissions-callout"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
-                  >
-                    Admissions Announcements
-                  </a>
-                  <a
-                    href="#announcements"
-                    className="block px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E]"
-                  >
-                    Academic Calendar &amp; Terms
-                  </a>
-                </div>
-              )}
-            </div>
+                    {item.href.startsWith('/') ? (
+                      <Link
+                        href={item.href}
+                        onClick={() => {
+                          setActiveNavId(item.id);
+                          updateIndicatorPosition(item.id);
+                        }}
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
+                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                        }`}
+                      >
+                        {label}
+                      </Link>
+                    ) : (
+                      <a
+                        href={item.href}
+                        onClick={() => {
+                          setActiveNavId(item.id);
+                          updateIndicatorPosition(item.id);
+                        }}
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
+                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                        }`}
+                      >
+                        {label}
+                      </a>
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
 
-            <a
-              href="#gallery"
-              className="hover:text-[#0C3B2E] pb-1 transition-colors"
-            >
-              GALLERY
-            </a>
-
-            <a
-              href="#contact"
-              className="hover:text-[#0C3B2E] pb-1 transition-colors"
-            >
-              CONTACT
-            </a>
-
-            {/* Search Icon on the right */}
+            {/* Search Icon on the Far Right */}
             <button
               type="button"
               onClick={() => setSearchOpen(!searchOpen)}
-              className="text-slate-600 hover:text-[#0C3B2E] p-1 transition-colors"
+              className="text-slate-600 hover:text-[#0C3B2E] p-1.5 transition-colors focus:outline-none cursor-pointer"
               aria-label="Search"
             >
-              <Search className="w-4 h-4" />
+              <Search className="w-4 h-4 stroke-[2.2]" />
             </button>
-          </nav>
+          </div>
 
-          {/* Mobile Right Controls: Only ONE Login Button & Hamburger */}
+          {/* Mobile Right Controls: Search & Hamburger Menu */}
           <div className="flex lg:hidden items-center space-x-2 shrink-0">
-            <Link href="/login">
-              <Button
-                variant="primary"
-                size="sm"
-                className="text-xs px-3 py-1.5 font-bold uppercase bg-[#0C3B2E] text-white"
-              >
-                Login
-              </Button>
-            </Link>
+            <button
+              type="button"
+              onClick={() => setSearchOpen(!searchOpen)}
+              className="p-2 text-slate-600 hover:text-[#0C3B2E] focus:outline-none"
+              aria-label="Search"
+            >
+              <Search className="w-5 h-5" />
+            </button>
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -309,21 +496,21 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
         </div>
       </div>
 
-      {/* Search Input Bar Dropdown */}
+      {/* 3. SEARCH DROPDOWN DRAWER */}
       {searchOpen && (
-        <div className="border-t border-slate-100 bg-slate-50 py-3 px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl mx-auto flex items-center gap-2">
-            <Search className="w-4 h-4 text-slate-400" />
+        <div className="border-t border-slate-100 bg-slate-50 py-3.5 px-4 sm:px-6 lg:px-8 animate-in fade-in duration-150">
+          <div className="max-w-2xl mx-auto flex items-center gap-3">
+            <Search className="w-4 h-4 text-emerald-800 shrink-0" />
             <input
               type="text"
               placeholder="Search programs, admissions, faculty, or announcements..."
-              className="w-full bg-transparent border-none text-xs focus:ring-0 focus:outline-none text-slate-800"
+              className="w-full bg-transparent border-none text-xs focus:ring-0 focus:outline-none text-slate-800 placeholder:text-slate-400"
               autoFocus
             />
             <button
               type="button"
               onClick={() => setSearchOpen(false)}
-              className="text-slate-400 hover:text-slate-600 text-xs px-2 py-1"
+              className="text-slate-400 hover:text-slate-700 text-xs font-semibold px-2 py-1 rounded hover:bg-slate-200/60 transition-colors"
             >
               Close
             </button>
@@ -331,78 +518,84 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
         </div>
       )}
 
-      {/* 3. MOBILE MENU (Clean Slide-Down Panel) */}
+      {/* 4. RESPONSIVE MOBILE MENU DRAWER */}
       {mobileMenuOpen && (
         <div className="lg:hidden border-t border-slate-200 bg-white px-5 pt-4 pb-6 space-y-4 shadow-xl">
-          <nav className="flex flex-col space-y-3 font-semibold text-sm text-slate-800">
-            <Link
-              href="/"
-              onClick={() => setMobileMenuOpen(false)}
-              className="text-[#0C3B2E] font-bold py-1 border-b border-slate-100"
-            >
-              HOME
-            </Link>
-            <a
-              href="#about"
-              onClick={() => setMobileMenuOpen(false)}
-              className="hover:text-[#0C3B2E] py-1 border-b border-slate-100 uppercase"
-            >
-              ABOUT US
-            </a>
-            <a
-              href="#academics"
-              onClick={() => setMobileMenuOpen(false)}
-              className="hover:text-[#0C3B2E] py-1 border-b border-slate-100 uppercase"
-            >
-              ACADEMICS
-            </a>
-            <a
-              href="#facilities"
-              onClick={() => setMobileMenuOpen(false)}
-              className="hover:text-[#0C3B2E] py-1 border-b border-slate-100 uppercase"
-            >
-              FACILITIES
-            </a>
-            <a
-              href="#announcements"
-              onClick={() => setMobileMenuOpen(false)}
-              className="hover:text-[#0C3B2E] py-1 border-b border-slate-100 uppercase"
-            >
-              ANNOUNCEMENTS
-            </a>
-            <a
-              href="#gallery"
-              onClick={() => setMobileMenuOpen(false)}
-              className="hover:text-[#0C3B2E] py-1 border-b border-slate-100 uppercase"
-            >
-              GALLERY
-            </a>
-            <a
-              href="#contact"
-              onClick={() => setMobileMenuOpen(false)}
-              className="hover:text-[#0C3B2E] py-1 border-b border-slate-100 uppercase"
-            >
-              CONTACT
-            </a>
+          <nav className="flex flex-col space-y-2 font-semibold text-sm text-slate-800">
+            {NAV_ITEMS.map((item) => {
+              const label = currentLang === 'am' ? item.labelAm : item.labelEn;
+              const isSelected = activeNavId === item.id;
+              return (
+                <div key={item.id} className="border-b border-slate-100 pb-2">
+                  {item.href.startsWith('/') ? (
+                    <Link
+                      href={item.href}
+                      onClick={() => {
+                        setActiveNavId(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`block py-1.5 transition-colors ${
+                        isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
+                      }`}
+                    >
+                      {label}
+                    </Link>
+                  ) : (
+                    <a
+                      href={item.href}
+                      onClick={() => {
+                        setActiveNavId(item.id);
+                        setMobileMenuOpen(false);
+                      }}
+                      className={`block py-1.5 transition-colors uppercase ${
+                        isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
+                      }`}
+                    >
+                      {label}
+                    </a>
+                  )}
+
+                  {/* Mobile Sub-Links */}
+                  {item.dropdown && (
+                    <div className="pl-3 pt-1 space-y-1">
+                      {item.dropdown.map((sub, sIdx) => {
+                        const subLabel = currentLang === 'am' ? sub.labelAm : sub.labelEn;
+                        return (
+                          <a
+                            key={sIdx}
+                            href={sub.href}
+                            onClick={() => setMobileMenuOpen(false)}
+                            className="block py-1 text-xs text-slate-500 hover:text-[#0C3B2E]"
+                          >
+                            • {subLabel}
+                          </a>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </nav>
 
-          <div className="pt-3 border-t border-slate-100 flex flex-col space-y-2.5">
-            {isAdmissionOpen ? (
-              <Link href="/admissions/apply" onClick={() => setMobileMenuOpen(false)}>
-                <Button variant="gold" className="w-full text-xs font-bold uppercase tracking-wider py-2.5">
-                  Apply for Admission 2025–2026
-                </Button>
-              </Link>
-            ) : (
-              <div className="px-3 py-2 text-center text-xs font-semibold bg-amber-50 border border-amber-200 text-amber-900 rounded-md">
-                ADMISSIONS CLOSED
-              </div>
-            )}
-            <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
-              <Button variant="primary" className="w-full text-xs font-bold uppercase tracking-wider py-2.5 bg-[#0C3B2E]">
-                Login to Portal
-              </Button>
+          {/* Quick Mobile Action Links */}
+          <div className="pt-2 border-t border-slate-100 flex flex-col space-y-2">
+            <Link
+              href="/login"
+              onClick={() => setMobileMenuOpen(false)}
+              className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded"
+            >
+              Portal Login
             </Link>
+            {isAdmissionOpen && (
+              <Link
+                href="/admissions/apply"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#E5A93C] text-[#0C3B2E] rounded"
+              >
+                Apply for Admission
+              </Link>
+            )}
           </div>
         </div>
       )}
