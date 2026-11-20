@@ -251,7 +251,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             {/* Location */}
             <div className="flex items-center gap-2 text-white/95 font-sans font-medium">
               <MapPin className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span>Bole Sub-City, Addis Ababa, Ethiopia</span>
+              <span>Bole Bulbula &amp; Saris, Addis Ababa</span>
             </div>
           </div>
 

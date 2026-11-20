@@ -203,28 +203,26 @@ export const PublicFooter: React.FC = () => {
             <h4 className="text-xs font-bold uppercase tracking-[0.2em] text-[#D99B26]">
               Contact Us
             </h4>
-            <div className="space-y-2.5 text-xs text-slate-300">
+            <div className="space-y-3 text-xs text-slate-300">
               <div className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-[#D99B26] shrink-0 mt-0.5" />
-                <span>Gerji Mebrathail, Bole Sub-City, Addis Ababa, Ethiopia</span>
+                <div>
+                  <span className="block font-medium text-white">Bole Bulbula (HQ) &amp; Saris Adey Ababa</span>
+                  <span className="text-[11px] text-slate-400 block">Addis Ababa, Ethiopia</span>
+                  <span className="text-[10px] font-mono text-[#D99B26] block mt-0.5">Plus Code: XQ2R+79X</span>
+                </div>
               </div>
-              <div className="flex items-center gap-2.5">
-                <Phone className="w-4 h-4 text-[#D99B26] shrink-0" />
-                <a href="tel:+251911658920" className="hover:text-white transition-colors">
-                  +251 91 165 8920
-                </a>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Phone className="w-4 h-4 text-[#D99B26] shrink-0" />
-                <a href="tel:+251116298000" className="hover:text-white transition-colors">
-                  +251 11 629 8000
-                </a>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-[#D99B26] shrink-0" />
-                <a href="mailto:info@mafedschool.com" className="hover:text-white transition-colors">
-                  info@mafedschool.com
-                </a>
+              <div className="flex items-start gap-2.5 pt-1">
+                <Mail className="w-4 h-4 text-[#D99B26] shrink-0 mt-0.5" />
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-400 block font-semibold">Primary Contact</span>
+                  <a
+                    href="mailto:info@mafedschool.edu.et"
+                    className="text-white hover:text-[#D99B26] font-semibold transition-colors block"
+                  >
+                    info@mafedschool.edu.et
+                  </a>
+                </div>
               </div>
             </div>
           </div>

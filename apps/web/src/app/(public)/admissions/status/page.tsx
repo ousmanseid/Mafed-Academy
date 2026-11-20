@@ -55,7 +55,7 @@ export default function AdmissionStatusPage() {
         submittedAt: '2026-11-15 14:32:00 EAT',
         currentStage: 'ASSESSMENT_SCHEDULED',
         diagnosticDate: 'Saturday, December 05, 2026 at 9:00 AM',
-        diagnosticVenue: 'MAFED Main Campus, Hall B, Bole Sub-City, Addis Ababa',
+        diagnosticVenue: 'MAFED Bole Bulbula Campus, Hall B, Addis Ababa',
         paymentStatus: 'PAID',
       });
     } else {

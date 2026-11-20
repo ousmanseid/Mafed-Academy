@@ -177,8 +177,8 @@ export const SchoolStatsSection: React.FC = () => {
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-600 flex items-center justify-between">
-              <span>Main Gerji &amp; Bole Campus</span>
-              <span className="font-bold text-[#D99B26]">2 Facilities</span>
+              <span>Bole Bulbula &amp; Saris Adey Ababa</span>
+              <span className="font-bold text-[#D99B26]">2 Campuses</span>
             </div>
           </div>
         </div>
