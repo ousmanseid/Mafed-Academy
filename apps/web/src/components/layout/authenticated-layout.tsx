@@ -34,6 +34,7 @@ import {
   CreditCard,
   FileSpreadsheet,
   BarChart3,
+  AlertTriangle,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -184,6 +185,19 @@ export const TEACHER_NAV_ITEMS: NavItem[] = [
   { label: 'Teacher Profile', href: '/teacher/profile', icon: User },
 ];
 
+export const DEPT_HEAD_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/department-head', icon: LayoutDashboard },
+  { label: 'Mark Moderation Docket', href: '/department-head/moderation', icon: CheckCircle, badge: 'BR-005' },
+  { label: 'Curriculum & Syllabi', href: '/department-head/curriculum', icon: BookOpen },
+  { label: 'Lesson Plan Reviews', href: '/department-head/lesson-reviews', icon: FileSpreadsheet },
+  { label: 'Department Faculty', href: '/department-head/faculty', icon: Users },
+  { label: 'Teaching Timetables', href: '/department-head/timetables', icon: Calendar },
+  { label: 'Assessment Analytics', href: '/department-head/analytics', icon: BarChart3 },
+  { label: 'Academic Discrepancies', href: '/department-head/discrepancies', icon: AlertTriangle },
+  { label: 'Keleme Curriculum Copilot', href: '/department-head/keleme', icon: Sparkles },
+  { label: 'Department Head Profile', href: '/department-head/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -238,6 +252,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isHr = user.actorCode === ActorCode.ACT_06 || user.actorCode === 'ACT-06';
   const isFinance = user.actorCode === ActorCode.ACT_07 || user.actorCode === 'ACT-07';
   const isTeacher = user.actorCode === ActorCode.ACT_08 || user.actorCode === 'ACT-08';
+  const isDeptHead = user.actorCode === ActorCode.ACT_09 || user.actorCode === 'ACT-09';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
@@ -254,6 +269,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? FINANCE_NAV_ITEMS
     : isTeacher
     ? TEACHER_NAV_ITEMS
+    : isDeptHead
+    ? DEPT_HEAD_NAV_ITEMS
     : allowedNavItems;
 
   return (
@@ -318,6 +335,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
                 ? 'Bursar & Finance Directorate'
                 : isTeacher
                 ? 'Faculty & Academic Instruction'
+                : isDeptHead
+                ? 'Academic Department Directorate'
                 : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {
