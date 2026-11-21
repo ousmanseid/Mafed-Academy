@@ -5,6 +5,7 @@
  */
 
 import { PrismaClient } from '@prisma/client';
+import * as argon2 from 'argon2';
 import { CORE_SEED_PERSONAS } from './seed-data/personas.js';
 import {
   SEED_ROLES,
@@ -22,10 +23,16 @@ import {
   SEED_FEE_VERSION,
 } from './seed-data/sample-data.js';
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+  datasources: {
+    db: {
+      url: process.env.DIRECT_URL || process.env.DATABASE_URL,
+    },
+  },
+});
 
-// Deterministic test password hash for 'Mafed2026!Pass' (Argon2id format)
-const DEFAULT_PASSWORD_HASH = '$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ1Njc4OTAxMg$dGVzdGhhc2hmaXh0dXJlZm9ybWFmZWRhY2FkZW15MjAyNg';
+// Verified Argon2id hash for 'Mafed2026!Pass'
+const DEFAULT_PASSWORD_HASH = '$argon2id$v=19$m=65536,t=3,p=4$CoxtOa4iCb3CBU0ENT3PRQ$ytKGvWCpal4lAT4l6AecKfGM8f5rTM/+V7JbPabbwxo';
 
 async function main() {
   console.log('🌱 Starting MAFED Academy SMIS Database Seed...');
@@ -138,28 +145,50 @@ async function main() {
   }
 
   // 3. Personas & User Accounts (ACT-01..ACT-15)
-  console.log('-> Seeding Human Personas and User Accounts...');
+  console.log('-> Seeding Human Personas and User Accounts (15 Independent Actors)...');
   for (const p of CORE_SEED_PERSONAS) {
-    const person = await prisma.person.create({
-      data: {
-        firstName: p.firstName,
-        middleName: p.middleName,
-        lastName: p.lastName,
-        gender: p.gender,
-        dateOfBirth: new Date(p.dateOfBirth),
-        primaryPhone: p.phone,
-        primaryEmail: p.email,
-        addressJson: { city: 'Addis Ababa', subcity: p.addressSubcity },
-      },
+    let person = await prisma.person.findFirst({
+      where: { primaryEmail: p.email },
     });
+    if (!person) {
+      person = await prisma.person.create({
+        data: {
+          firstName: p.firstName,
+          middleName: p.middleName,
+          lastName: p.lastName,
+          gender: p.gender,
+          dateOfBirth: new Date(p.dateOfBirth),
+          primaryPhone: p.phone,
+          primaryEmail: p.email,
+          addressJson: { city: 'Addis Ababa', subcity: p.addressSubcity },
+        },
+      });
+    }
 
-    const user = await prisma.userAccount.create({
-      data: {
+    let passwordHash = DEFAULT_PASSWORD_HASH;
+    if (p.initialPassword) {
+      passwordHash = await argon2.hash(p.initialPassword, {
+        type: argon2.argon2id,
+        memoryCost: 65536,
+        timeCost: 3,
+        parallelism: 4,
+      });
+    }
+
+    const user = await prisma.userAccount.upsert({
+      where: { username: p.username },
+      update: {
+        email: p.email,
+        phone: p.phone,
+        passwordHash,
+        status: 'Active',
+      },
+      create: {
         personId: person.id,
         username: p.username,
         email: p.email,
         phone: p.phone,
-        passwordHash: DEFAULT_PASSWORD_HASH,
+        passwordHash,
         status: 'Active',
       },
     });
@@ -167,12 +196,17 @@ async function main() {
     // Assign Role
     const role = await prisma.role.findUnique({ where: { code: p.roleCode } });
     if (role) {
-      await prisma.userRole.create({
-        data: {
-          userId: user.id,
-          roleId: role.id,
-        },
+      const existingUserRole = await prisma.userRole.findFirst({
+        where: { userId: user.id, roleId: role.id },
       });
+      if (!existingUserRole) {
+        await prisma.userRole.create({
+          data: {
+            userId: user.id,
+            roleId: role.id,
+          },
+        });
+      }
     }
   }
 

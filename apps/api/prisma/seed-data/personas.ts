@@ -16,6 +16,8 @@ export interface SeedPersona {
   addressSubcity: string;
   roleCode: string;
   username: string;
+  initialPassword?: string;
+  dashboardUrl?: string;
 }
 
 export const ETHIOPIAN_FIRST_NAMES_MALE = [
@@ -37,7 +39,7 @@ export const ADDIS_ABABA_SUBCITIES = [
   'Bole', 'Kirkos', 'Yeka', 'Arada', 'Gulele', 'Lideta', 'Nifas Silk-Lafto', 'Kolfe Keranio', 'Akaky Kaliti'
 ];
 
-// 16 Authoritative Human Anchor Personas (ACT-01..ACT-15)
+// 15 Authoritative Human Anchor Personas (ACT-01..ACT-15) with dedicated credentials
 export const CORE_SEED_PERSONAS: SeedPersona[] = [
   {
     code: 'STAFF-001',
@@ -51,6 +53,8 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     addressSubcity: 'Bole',
     roleCode: 'ACT-01',
     username: 'superadmin',
+    initialPassword: 'Mafed@Admin2026!',
+    dashboardUrl: '/admin/super',
   },
   {
     code: 'STAFF-002',
@@ -64,6 +68,8 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     addressSubcity: 'Yeka',
     roleCode: 'ACT-02',
     username: 'admin.almaz',
+    initialPassword: 'Mafed@Almaz2026!',
+    dashboardUrl: '/admin',
   },
   {
     code: 'STAFF-003',
@@ -77,6 +83,8 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     addressSubcity: 'Kirkos',
     roleCode: 'ACT-03',
     username: 'director.girma',
+    initialPassword: 'Mafed@Director2026!',
+    dashboardUrl: '/director',
   },
   {
     code: 'STAFF-004',
@@ -90,6 +98,8 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     addressSubcity: 'Arada',
     roleCode: 'ACT-04',
     username: 'registrar.meseret',
+    initialPassword: 'Mafed@Registrar2026!',
+    dashboardUrl: '/registrar',
   },
   {
     code: 'STAFF-005',
@@ -103,6 +113,8 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     addressSubcity: 'Bole',
     roleCode: 'ACT-05',
     username: 'admissions.biruk',
+    initialPassword: 'Mafed@Admissions2026!',
+    dashboardUrl: '/admissions/portal',
   },
   {
     code: 'STAFF-006',
@@ -116,6 +128,8 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     addressSubcity: 'Yeka',
     roleCode: 'ACT-06',
     username: 'hr.selam',
+    initialPassword: 'Mafed@Hr2026!',
+    dashboardUrl: '/hr',
   },
   {
     code: 'STAFF-007',
@@ -129,6 +143,8 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     addressSubcity: 'Kirkos',
     roleCode: 'ACT-07',
     username: 'accountant.yared',
+    initialPassword: 'Mafed@Finance2026!',
+    dashboardUrl: '/finance',
   },
   {
     code: 'TEACH-001',
@@ -138,10 +154,12 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     gender: 'FEMALE',
     dateOfBirth: '1992-02-14',
     phone: '+251922112233',
-    email: 'hanna.girma@mafed.edu.et',
+    email: 'teacher.hanna@mafed.edu.et',
     addressSubcity: 'Gulele',
     roleCode: 'ACT-08',
     username: 'teacher.hanna',
+    initialPassword: 'Mafed@Teacher2026!',
+    dashboardUrl: '/teacher',
   },
   {
     code: 'TEACH-002',
@@ -151,10 +169,12 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     gender: 'MALE',
     dateOfBirth: '1986-10-10',
     phone: '+251922223344',
-    email: 'samuel.assefa@mafed.edu.et',
+    email: 'depthead.samuel@mafed.edu.et',
     addressSubcity: 'Bole',
-    roleCode: 'ACT-08', // Also Appointed Dept Head (ACT-09)
-    username: 'teacher.samuel',
+    roleCode: 'ACT-09',
+    username: 'depthead.samuel',
+    initialPassword: 'Mafed@DeptHead2026!',
+    dashboardUrl: '/department-head',
   },
   {
     code: 'TEACH-003',
@@ -164,10 +184,12 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     gender: 'FEMALE',
     dateOfBirth: '1989-05-19',
     phone: '+251922334455',
-    email: 'bethlehem.negash@mafed.edu.et',
+    email: 'gradehead.bethlehem@mafed.edu.et',
     addressSubcity: 'Yeka',
-    roleCode: 'ACT-08', // Also Appointed Head of Grade (ACT-10)
-    username: 'teacher.bethlehem',
+    roleCode: 'ACT-10',
+    username: 'gradehead.bethlehem',
+    initialPassword: 'Mafed@GradeHead2026!',
+    dashboardUrl: '/grade-head',
   },
   {
     code: 'STU-001',
@@ -177,10 +199,12 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     gender: 'MALE',
     dateOfBirth: '2009-07-22',
     phone: '+251933112233',
-    email: 'kaleb.fikru@student.mafed.edu.et',
+    email: 'student.kaleb@student.mafed.edu.et',
     addressSubcity: 'Bole',
     roleCode: 'ACT-11',
     username: 'student.kaleb',
+    initialPassword: 'Mafed@Student2026!',
+    dashboardUrl: '/student',
   },
   {
     code: 'PRNT-001',
@@ -190,10 +214,27 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     gender: 'MALE',
     dateOfBirth: '1978-12-04',
     phone: '+251911998877',
-    email: 'fikru.alemu@parent.mafed.edu.et',
+    email: 'parent.fikru@parent.mafed.edu.et',
     addressSubcity: 'Bole',
     roleCode: 'ACT-12',
     username: 'parent.fikru',
+    initialPassword: 'Mafed@Parent2026!',
+    dashboardUrl: '/parent',
+  },
+  {
+    code: 'APPL-001',
+    firstName: 'Robel',
+    middleName: 'Ermias',
+    lastName: 'Desta',
+    gender: 'MALE',
+    dateOfBirth: '2008-11-16',
+    phone: '+251911990011',
+    email: 'applicant.robel@mafed.edu.et',
+    addressSubcity: 'Nifas Silk-Lafto',
+    roleCode: 'ACT-13',
+    username: 'applicant.robel',
+    initialPassword: 'Mafed@Applicant2026!',
+    dashboardUrl: '/applicant',
   },
   {
     code: 'STAFF-008',
@@ -207,6 +248,8 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     addressSubcity: 'Arada',
     roleCode: 'ACT-14',
     username: 'itsupport.henok',
+    initialPassword: 'Mafed@Support2026!',
+    dashboardUrl: '/it-support',
   },
   {
     code: 'BOARD-001',
@@ -220,5 +263,7 @@ export const CORE_SEED_PERSONAS: SeedPersona[] = [
     addressSubcity: 'Kirkos',
     roleCode: 'ACT-15',
     username: 'board.kassahun',
+    initialPassword: 'Mafed@Board2026!',
+    dashboardUrl: '/board',
   },
 ];

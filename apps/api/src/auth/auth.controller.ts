@@ -21,6 +21,25 @@ import { PublicRoute, CurrentSession } from './decorators/auth.decorators.js';
 import { ActorCode, Errors, LoginSchema, type LoginDto } from '@mafed/shared';
 import { SESSION_COOKIE_NAME } from './guards/smis-authz.guard.js';
 
+export const ACTOR_DASHBOARDS: Record<string, string> = {
+  [ActorCode.ACT_01]: '/admin/super',
+  [ActorCode.ACT_02]: '/admin',
+  [ActorCode.ACT_03]: '/director',
+  [ActorCode.ACT_04]: '/registrar',
+  [ActorCode.ACT_05]: '/admissions/portal',
+  [ActorCode.ACT_06]: '/hr',
+  [ActorCode.ACT_07]: '/finance',
+  [ActorCode.ACT_08]: '/teacher',
+  [ActorCode.ACT_09]: '/department-head',
+  [ActorCode.ACT_10]: '/grade-head',
+  [ActorCode.ACT_11]: '/student',
+  [ActorCode.ACT_12]: '/parent',
+  [ActorCode.ACT_13]: '/applicant',
+  [ActorCode.ACT_14]: '/it-support',
+  [ActorCode.ACT_15]: '/board',
+  [ActorCode.ACT_16]: '/auditor',
+};
+
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -49,9 +68,13 @@ export class AuthController {
     user?: {
       id: string;
       username: string;
+      name: string;
+      email: string;
       actorCode: ActorCode;
+      roleTitle: string;
       roles: string[];
       permissions: string[];
+      dashboardUrl: string;
     };
   }> {
     // 1. Zod payload validation
@@ -69,15 +92,24 @@ export class AuthController {
       );
     }
 
-    // 3. Find user in database by username or email
+    // 3. Find user in database by username or email with roles and permissions
     const user = await this.prisma.userAccount.findFirst({
       where: {
         OR: [{ username: identifier }, { person: { email: identifier } }],
       },
       include: {
-        person: {
+        person: true,
+        userRoles: {
           include: {
-            userAccounts: true,
+            role: {
+              include: {
+                rolePermissions: {
+                  include: {
+                    permission: true,
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -105,10 +137,29 @@ export class AuthController {
     // Reset failed login counter on success
     this.rateLimiter.resetFailedLogins(identifier);
 
-    // 5. Check MFA requirement (INT-13, SR-03)
-    const actorCode = user.actorCode as ActorCode;
-    const roles = [actorCode.toString()];
-    const permissions: string[] = []; // Loaded from role permissions
+    // 5. Resolve roles, actorCode, and permissions
+    const userRoles = (user as any).userRoles || [];
+    const primaryRole = userRoles[0]?.role;
+    const actorCode =
+      (primaryRole?.code as ActorCode) ||
+      ((user as any).actorCode as ActorCode) ||
+      ActorCode.ACT_01;
+    const roleTitle = primaryRole?.name || 'Institutional Staff';
+    const roles =
+      userRoles.length > 0
+        ? userRoles.map((ur: any) => ur.role.code)
+        : [actorCode.toString()];
+    const permissions =
+      userRoles.length > 0
+        ? userRoles.flatMap((ur: any) =>
+            ur.role?.rolePermissions ? ur.role.rolePermissions.map((rp: any) => rp.permission.code) : []
+          )
+        : [];
+    const dashboardUrl = ACTOR_DASHBOARDS[actorCode] || '/dashboard';
+    const firstName = user.person?.firstName || '';
+    const lastName = user.person?.lastName || '';
+    const fullName = (firstName || lastName) ? `${firstName} ${lastName}`.trim() : user.username;
+    const userEmail = user.email || user.person?.primaryEmail || `${user.username}@mafed.edu.et`;
 
     if (user.mfaEnabled) {
       // Create partial session requiring MFA verification
@@ -157,9 +208,13 @@ export class AuthController {
       user: {
         id: user.id,
         username: user.username,
+        name: fullName,
+        email: userEmail,
         actorCode,
+        roleTitle,
         roles,
         permissions,
+        dashboardUrl,
       },
     };
   }

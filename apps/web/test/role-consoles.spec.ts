@@ -27,6 +27,7 @@ import ItSupportConsolePage from '../src/app/(authenticated)/it-support/page';
 import SchoolBoardConsolePage from '../src/app/(authenticated)/board/page';
 import AuditorInspectorConsolePage from '../src/app/(authenticated)/auditor/page';
 import DashboardPortalHubPage from '../src/app/(authenticated)/dashboard/page';
+import ApplicantDashboardPage from '../src/app/(authenticated)/applicant/page';
 import LoginPage from '../src/app/(public)/login/page';
 
 // Import modals and subcomponents
@@ -148,6 +149,13 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Statutory Compliance &amp; Constraint Verification');
     });
 
+    it('renders Public Applicant Portal with application tracker and uploads', () => {
+      const html = renderToStaticMarkup(React.createElement(ApplicantDashboardPage));
+      expect(html).toContain('Applicant Dossier: Robel Ermias Desta');
+      expect(html).toContain('APP-2026-0842');
+      expect(html).toContain('Personal &amp; Guardian Demographic Profile');
+    });
+
     it('renders Unified Role Portal Hub and Sign-in page', () => {
       const hubHtml = renderToStaticMarkup(React.createElement(DashboardPortalHubPage));
       expect(hubHtml).toContain('Institutional Role Portals &amp; Workspaces');
@@ -156,7 +164,8 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       const loginHtml = renderToStaticMarkup(React.createElement(LoginPage));
       expect(loginHtml).toContain('MAFED ACADEMY');
       expect(loginHtml).toContain('School Management Information System');
-      expect(loginHtml).toContain('Demonstration Role Switcher');
+      expect(loginHtml).toContain('Sign In to Workspace');
+      expect(loginHtml).not.toContain('Demonstration Role Switcher');
     });
   });
 

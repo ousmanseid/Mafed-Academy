@@ -60,6 +60,7 @@ export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Head of Grade', href: '/grade-head', icon: Users, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_10] },
   { label: 'Student Portal', href: '/student', icon: GraduationCap, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_11] },
   { label: 'Parent Portal', href: '/parent', icon: Users, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_12] },
+  { label: 'Applicant Status & Uploads', href: '/applicant', icon: FileText, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_13] },
   { label: 'IT Support & Health', href: '/it-support', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14] },
   { label: 'School Board Review', href: '/board', icon: FileText, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_15] },
   { label: 'Auditor Inspection', href: '/auditor', icon: Shield, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_16] },
