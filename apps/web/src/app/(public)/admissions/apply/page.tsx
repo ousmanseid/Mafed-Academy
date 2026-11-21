@@ -63,14 +63,63 @@ export default function ApplyPage() {
   };
 
   const handleFinalSubmit = async (payload: CompleteApplicationData) => {
-    const randomSeq = Math.floor(100000 + Math.random() * 900000);
-    const trackingCode = `ADM-2026-${randomSeq}`;
+    // Determine pathway: if previous school name is present and target grade is 10, 11, or 12, or marked as transfer
+    const isTransfer =
+      !!payload.step2.previousSchoolName &&
+      (payload.step2.targetGrade === 'GRADE_10' ||
+        payload.step2.targetGrade === 'GRADE_11' ||
+        payload.step2.targetGrade === 'GRADE_12');
+    const targetGradeLabel = payload.step2.targetGrade.replace('GRADE_', 'Grade ');
 
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    const res = await fetch('/api/v1/admissions/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        pathway: isTransfer ? 'TRANSFER' : 'NEW',
+        studentFullName: payload.step1.studentFullName,
+        gender: payload.step1.gender,
+        dateOfBirth: payload.step1.dateOfBirth,
+        birthCertificateNumber: payload.step1.birthCertificateNumber,
+        residentialAddress: payload.step1.residentialAddress,
+        guardianFullName: payload.step1.guardianFullName,
+        guardianRelationship: payload.step1.guardianRelationship,
+        guardianPhone: payload.step1.guardianPhone,
+        guardianEmail: payload.step1.guardianEmail,
+        guardianNationalId: payload.step1.guardianNationalId,
+        academicYear: payload.step2.academicYear || '2017 E.C. (2026/2027)',
+        targetGrade: targetGradeLabel,
+        streamPreference: payload.step2.streamPreference || 'Foundation Secondary',
+        previousSchoolName: payload.step2.previousSchoolName,
+        previousSchoolRegion: payload.step2.previousSchoolRegion,
+        previousGradeAverage: payload.step2.previousGradeAverage,
+        lastGradeCompleted:
+          payload.step2.targetGrade === 'GRADE_10'
+            ? 'Grade 9'
+            : payload.step2.targetGrade === 'GRADE_11'
+            ? 'Grade 10'
+            : payload.step2.targetGrade === 'GRADE_12'
+            ? 'Grade 11'
+            : undefined,
+        documents: (payload.step3.documents || []).map((doc, idx) => ({
+          id: `doc-${idx + 1}`,
+          name: doc.fileName,
+          documentType: doc.docType,
+          fileUrl: `/uploads/${doc.fileName}`,
+          uploadedAt: doc.uploadedAt || new Date().toISOString(),
+          verified: false,
+        })),
+        paymentRequiredEtb: payload.step4.totalAmountEtb || (isTransfer ? 6250 : 5750),
+      }),
+    });
+
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Failed to submit application');
+    }
 
     return {
       success: true,
-      trackingCode,
+      trackingCode: data.data.applicationNumber,
     };
   };
 

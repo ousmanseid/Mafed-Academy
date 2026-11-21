@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { ActorCode } from '@mafed/shared';
+import { workflowEngine } from '@/lib/server/workflow-engine';
 
 const ACTOR_DASHBOARD_ROUTES: Record<string, string> = {
   [ActorCode.ACT_01]: '/admin/super',
@@ -66,6 +67,14 @@ export async function POST(req: Request) {
           roleTitle: matched.roleTitle,
           dashboardUrl,
         },
+      });
+    }
+
+    // Check dynamic authenticated student master records
+    const dynamicAuth = workflowEngine.authenticate(cleanId, cleanPass);
+    if (dynamicAuth.success && dynamicAuth.user) {
+      return NextResponse.json({
+        user: dynamicAuth.user,
       });
     }
 

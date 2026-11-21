@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Users,
@@ -19,13 +19,60 @@ import {
   Sparkles,
   ExternalLink,
   PlusCircle,
+  Key,
+  RefreshCw,
+  School,
+  Send,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRegistrarStore } from '@/lib/use-registrar-store';
 import { RegistrarStudent } from '@/lib/registrar-data';
+
+interface PendingEnrollmentApp {
+  id: string;
+  applicationNumber: string;
+  pathway: 'NEW' | 'TRANSFER' | 'RETURNING';
+  studentFullName: string;
+  gender: string;
+  dateOfBirth: string;
+  guardianFullName: string;
+  guardianPhone: string;
+  targetGrade: string;
+  streamPreference: string;
+  previousSchoolName?: string;
+  lastGradeCompleted?: string;
+  receiptNumber?: string;
+  paymentMethod?: string;
+  status: string;
+}
+
+interface HistoricalStudent {
+  id: string;
+  studentId: string;
+  fullName: string;
+  currentGrade: string;
+  currentSection: string;
+  currentAcademicYear: string;
+  lifecycleStatus: string;
+  account: { username: string; email: string };
+  enrollmentHistory: any[];
+  paymentHistory: any[];
+}
+
+interface ReturningStudentCaseItem {
+  caseId: string;
+  studentId: string;
+  studentName: string;
+  previousGrade: string;
+  targetGrade: string;
+  targetAcademicYear: string;
+  status: string;
+  paymentReceiptNumber?: string;
+}
 
 export default function RegistrarConsolePage() {
   const {
@@ -39,16 +86,202 @@ export default function RegistrarConsolePage() {
     issueDigitalId,
   } = useRegistrarStore();
 
+  const [activeTab, setActiveTab] = useState<'ROSTER' | 'PENDING_ENROLLMENTS' | 'RETURNING_STUDENTS'>('PENDING_ENROLLMENTS');
   const [searchQuery, setSearchQuery] = useState('');
   const [gradeFilter, setGradeFilter] = useState('ALL');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [selectedStudentForModal, setSelectedStudentForModal] = useState<RegistrarStudent | null>(null);
 
+  // Workflow Queues
+  const [pendingApps, setPendingApps] = useState<PendingEnrollmentApp[]>([]);
+  const [returningCases, setReturningCases] = useState<ReturningStudentCaseItem[]>([]);
+  const [isLoadingWorkflow, setIsLoadingWorkflow] = useState(false);
+
+  // Step 4 Enrollment Modal State
+  const [selectedAppForEnroll, setSelectedAppForEnroll] = useState<PendingEnrollmentApp | null>(null);
+  const [confirmedGrade, setConfirmedGrade] = useState('Grade 9');
+  const [confirmedSection, setConfirmedSection] = useState('Section 9-A');
+  const [confirmedAcademicYear, setConfirmedAcademicYear] = useState('2017 E.C. (2026/2027)');
+  const [isEnrolling, setIsEnrolling] = useState(false);
+  const [enrollmentResult, setEnrollmentResult] = useState<{
+    studentId: string;
+    username: string;
+    temporaryPassword: string;
+    fullName: string;
+    section: string;
+  } | null>(null);
+
+  // Returning Student Search State
+  const [returningSearchQuery, setReturningSearchQuery] = useState('');
+  const [searchedHistoricalStudents, setSearchedHistoricalStudents] = useState<HistoricalStudent[]>([]);
+  const [isSearchingHistory, setIsSearchingHistory] = useState(false);
+  const [selectedHistoricalStudent, setSelectedHistoricalStudent] = useState<HistoricalStudent | null>(null);
+  const [returningTargetGrade, setReturningTargetGrade] = useState('Grade 11');
+  const [isInitiatingRollForward, setIsInitiatingRollForward] = useState(false);
+
+  // Returning Student Confirmation Modal
+  const [selectedReturningCaseForConfirm, setSelectedReturningCaseForConfirm] = useState<ReturningStudentCaseItem | null>(null);
+  const [returningConfirmSection, setReturningConfirmSection] = useState('Section 11-A');
+  const [isConfirmingReturning, setIsConfirmingReturning] = useState(false);
+
+  const fetchWorkflowQueues = async () => {
+    setIsLoadingWorkflow(true);
+    try {
+      const [appRes, retRes] = await Promise.all([
+        fetch('/api/v1/registrar/enrollments'),
+        fetch('/api/v1/students/returning?status=Awaiting%20Registrar%20Confirmation'),
+      ]);
+
+      const appData = await appRes.json();
+      if (appData.success && appData.data) {
+        setPendingApps(appData.data);
+      }
+
+      const retData = await retRes.json();
+      if (retData.success && retData.data) {
+        setReturningCases(retData.data);
+      }
+    } catch (err) {
+      console.error('Failed to load registrar workflow queues:', err);
+    } finally {
+      setIsLoadingWorkflow(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchWorkflowQueues();
+  }, []);
+
+  const handleOpenEnrollModal = (app: PendingEnrollmentApp) => {
+    setSelectedAppForEnroll(app);
+    setConfirmedGrade(app.targetGrade);
+    const gradeNum = app.targetGrade.replace('Grade ', '');
+    setConfirmedSection(`Section ${gradeNum}-A`);
+  };
+
+  const handleConfirmEnrollment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAppForEnroll) return;
+
+    setIsEnrolling(true);
+    try {
+      const res = await fetch('/api/v1/registrar/enrollments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          applicationNumber: selectedAppForEnroll.applicationNumber,
+          registrarName: `${profile.fullName} (ACT-04)`,
+          academicYear: confirmedAcademicYear,
+          confirmedGrade,
+          confirmedSection,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && data.data) {
+        setEnrollmentResult({
+          studentId: data.data.studentMaster.studentId,
+          username: data.data.accountUsername,
+          temporaryPassword: data.data.temporaryPassword,
+          fullName: data.data.studentMaster.fullName,
+          section: data.data.studentMaster.currentSection,
+        });
+        setActionNotice(`Official registration complete for ${selectedAppForEnroll.studentFullName}. Student ID & login account generated!`);
+        setSelectedAppForEnroll(null);
+        await fetchWorkflowQueues();
+      } else {
+        alert(data.error || 'Failed to complete enrollment');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Network error');
+    } finally {
+      setIsEnrolling(false);
+    }
+  };
+
+  const handleSearchReturningStudents = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returningSearchQuery.trim()) return;
+
+    setIsSearchingHistory(true);
+    try {
+      const res = await fetch(`/api/v1/students/returning?q=${encodeURIComponent(returningSearchQuery.trim())}`);
+      const data = await res.json();
+      if (data.success && data.data) {
+        setSearchedHistoricalStudents(data.data);
+      } else {
+        setSearchedHistoricalStudents([]);
+      }
+    } catch (err) {
+      console.error('Failed to search historical students:', err);
+    } finally {
+      setIsSearchingHistory(false);
+    }
+  };
+
+  const handleInitiateRollForward = async () => {
+    if (!selectedHistoricalStudent) return;
+
+    setIsInitiatingRollForward(true);
+    try {
+      const res = await fetch('/api/v1/students/returning', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentId: selectedHistoricalStudent.studentId,
+          targetAcademicYear: '2017 E.C. (2026/2027)',
+          targetGrade: returningTargetGrade,
+          initiatedBy: `${profile.fullName} (ACT-04)`,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setActionNotice(`Re-enrollment initiated for ${selectedHistoricalStudent.fullName}. Transferred to Finance for 1-month tuition payment.`);
+        setSelectedHistoricalStudent(null);
+        await fetchWorkflowQueues();
+      } else {
+        alert(data.error || 'Failed to initiate re-enrollment');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Network error');
+    } finally {
+      setIsInitiatingRollForward(false);
+    }
+  };
+
+  const handleConfirmReturningStudentEnrollment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedReturningCaseForConfirm) return;
+
+    setIsConfirmingReturning(true);
+    try {
+      const res = await fetch(`/api/v1/students/returning/${selectedReturningCaseForConfirm.caseId}/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          registrarName: `${profile.fullName} (ACT-04)`,
+          confirmedSection: returningConfirmSection,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setActionNotice(`Returning student ${data.data.student.fullName} (${data.data.student.studentId}) successfully enrolled for current academic year! Existing credentials preserved.`);
+        setSelectedReturningCaseForConfirm(null);
+        await fetchWorkflowQueues();
+      } else {
+        alert(data.error || 'Failed to confirm returning enrollment');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Network error');
+    } finally {
+      setIsConfirmingReturning(false);
+    }
+  };
+
   const activeStudents = students.filter((s) => s.enrollmentStatus === 'Active');
-  const pendingStudents = students.filter((s) => s.enrollmentStatus === 'Pending');
   const digitalIdCount = students.filter((s) => s.digitalIdIssued).length;
-  const pendingGuardianLinks = guardianRequests.filter((r) => r.status === 'Pending').length;
-  const eligibleApplicants = matriculationApplicants.filter((a) => a.matriculationStatus === 'EligibleForMatriculation').length;
 
   const filteredStudents = students.filter((s) => {
     const matchesSearch =
@@ -77,7 +310,7 @@ export default function RegistrarConsolePage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <GraduationCap className="w-4 h-4" />
-            <span>Academic Records, Enrollment & Student Credentials · ACT-04</span>
+            <span>Academic Records, Enrollment &amp; Student Credentials · ACT-04</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Registrar Official Docket
@@ -89,12 +322,16 @@ export default function RegistrarConsolePage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Link href="/registrar/admissions">
-            <Button className="bg-stitch-primary hover:bg-stitch-primary-800 text-white text-xs font-semibold px-4 py-2 rounded-xl flex items-center gap-1.5 shadow-sm">
-              <PlusCircle className="w-4 h-4" />
-              <span>Matriculate Intake ({eligibleApplicants})</span>
-            </Button>
-          </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={fetchWorkflowQueues}
+            disabled={isLoadingWorkflow}
+            className="text-xs flex items-center gap-1.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingWorkflow ? 'animate-spin' : ''}`} />
+            <span>Refresh Enrollment Queues</span>
+          </Button>
           <Link href="/registrar/transcripts">
             <Button variant="outline" className="border-stitch-border text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5">
               <Award className="w-4 h-4 text-stitch-gold-700" />
@@ -107,118 +344,13 @@ export default function RegistrarConsolePage() {
       {/* Privilege Banner (UP-2) */}
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Official student records, section placements, and graduation transcripts. Tuition receipt generation and fee modifications are restricted to Finance officers."
+        customNotice="Registrar Authority: Official student ID issuance, academic year roll-forward, and institutional credentials minting. Cannot collect fees or approve financial exemptions."
       />
 
-      {/* Pending Action Alerts */}
-      {(pendingStudents.length > 0 || pendingGuardianLinks > 0) && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {pendingStudents.length > 0 && (
-            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between shadow-xs">
-              <div className="flex items-center gap-3">
-                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-                <div>
-                  <strong className="font-bold">{pendingStudents.length} Pending Enrollment Activations (UC-13)</strong>
-                  <div className="text-[11px] text-amber-700">Awaiting official registrar activation for term entry.</div>
-                </div>
-              </div>
-              <Link href="/registrar/students" className="px-3 py-1.5 bg-amber-600 text-white font-bold rounded-lg hover:bg-amber-700 transition-colors">
-                Review Roster
-              </Link>
-            </div>
-          )}
-
-          {pendingGuardianLinks > 0 && (
-            <div className="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-center justify-between shadow-xs">
-              <div className="flex items-center gap-3">
-                <UserCheck className="w-5 h-5 text-blue-600 shrink-0" />
-                <div>
-                  <strong className="font-bold">{pendingGuardianLinks} Guardian Link Verification Requests</strong>
-                  <div className="text-[11px] text-blue-700">Awaiting document inspection to unlock IC-04 portal access.</div>
-                </div>
-              </div>
-              <Link href="/registrar/guardians" className="px-3 py-1.5 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 transition-colors">
-                Inspect Docket
-              </Link>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Registrar KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Link href="/registrar/students" className="block group">
-          <Card className="p-5 bg-white border-stitch-border group-hover:border-stitch-primary transition-all shadow-xs">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Enrollment</span>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-2xl font-extrabold text-slate-900 font-heading">{activeStudents.length}</span>
-              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Verified Active</span>
-            </div>
-            <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-              <span>{sections.length} Sections Active</span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-stitch-primary transition-colors" />
-            </div>
-          </Card>
-        </Link>
-
-        <Link href="/registrar/id-cards" className="block group">
-          <Card className="p-5 bg-white border-stitch-border group-hover:border-stitch-primary transition-all shadow-xs">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Digital ID Cards</span>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-2xl font-extrabold text-slate-900 font-heading">{digitalIdCount}</span>
-              <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">
-                {Math.round((digitalIdCount / students.length) * 100)}%
-              </span>
-            </div>
-            <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-              <span className="flex items-center gap-1">
-                <QrCode className="w-3.5 h-3.5 text-slate-400" />
-                MOD-14 QR Cryptographic Tokens
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-stitch-primary transition-colors" />
-            </div>
-          </Card>
-        </Link>
-
-        <Link href="/registrar/sections" className="block group">
-          <Card className="p-5 bg-white border-stitch-border group-hover:border-stitch-primary transition-all shadow-xs">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Section Capacity</span>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-2xl font-extrabold text-slate-900 font-heading">
-                {sections.reduce((acc, s) => acc + s.enrolledCount, 0)} / {sections.reduce((acc, s) => acc + s.capacityMax, 0)}
-              </span>
-              <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">Balanced</span>
-            </div>
-            <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-              <span className="flex items-center gap-1">
-                <ArrowRightLeft className="w-3.5 h-3.5 text-slate-400" />
-                WF-02 Capacity Balancing
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-stitch-primary transition-colors" />
-            </div>
-          </Card>
-        </Link>
-
-        <Link href="/registrar/transcripts" className="block group">
-          <Card className="p-5 bg-white border-stitch-border group-hover:border-stitch-primary transition-all shadow-xs">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Results Packages</span>
-            <div className="flex items-baseline justify-between mt-2">
-              <span className="text-2xl font-extrabold text-slate-900 font-heading">
-                {marksPackages.filter((p) => p.status === 'Published').length} / {marksPackages.length}
-              </span>
-              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Dual Sealed</span>
-            </div>
-            <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-              <span>UC-27 Immutable Snapshots</span>
-              <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-stitch-primary transition-colors" />
-            </div>
-          </Card>
-        </Link>
-      </div>
-
+      {/* Action Notification */}
       {actionNotice && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between shadow-xs">
-          <span className="flex items-center gap-2">
+          <span className="flex items-center gap-2 font-semibold">
             <CheckCircle className="w-4 h-4 text-emerald-600" />
             {actionNotice}
           </span>
@@ -228,127 +360,795 @@ export default function RegistrarConsolePage() {
         </div>
       )}
 
-      {/* Student Roster Table */}
-      <Card className="p-6 bg-white border-stitch-border shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Users className="w-4 h-4 text-stitch-gold-700" />
-              Official Student Registration Roster (MOD-04)
+      {/* Enrollment Result Card (When credentials are minted) */}
+      {enrollmentResult && (
+        <Card className="p-5 bg-emerald-50 border-emerald-300 border-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm font-heading">
+                <Sparkles className="w-5 h-5 text-emerald-600" />
+                <span>New Student Account Successfully Minted &amp; Activated</span>
+              </div>
+              <p className="text-xs text-emerald-800">
+                Scholar <strong>{enrollmentResult.fullName}</strong> is registered in <strong>{enrollmentResult.section}</strong>.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setEnrollmentResult(null)}
+              className="text-xs self-start sm:self-auto"
+            >
+              Close Credentials Card
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 text-xs">
+            <div className="p-3 bg-white rounded-xl border border-emerald-200">
+              <span className="text-slate-500 block">Permanent Student ID:</span>
+              <span className="font-mono font-bold text-base text-emerald-900 mt-0.5 block">
+                {enrollmentResult.studentId}
+              </span>
+            </div>
+            <div className="p-3 bg-white rounded-xl border border-emerald-200">
+              <span className="text-slate-500 block">Login Username:</span>
+              <span className="font-mono font-bold text-base text-slate-800 mt-0.5 block">
+                {enrollmentResult.username}
+              </span>
+            </div>
+            <div className="p-3 bg-white rounded-xl border border-emerald-200">
+              <span className="text-slate-500 block">Temporary Password:</span>
+              <span className="font-mono font-bold text-base text-amber-900 mt-0.5 block">
+                {enrollmentResult.temporaryPassword}
+              </span>
+            </div>
+          </div>
+          <p className="text-[11px] text-emerald-700 mt-3">
+            Instruction: Provide these credentials to the student or guardian. The student must change their temporary password on first login at <code>/login</code>.
+          </p>
+        </Card>
+      )}
+
+      {/* Workflow Navigation Tabs */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+        <button
+          onClick={() => setActiveTab('PENDING_ENROLLMENTS')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${
+            activeTab === 'PENDING_ENROLLMENTS'
+              ? 'bg-[#0C3B2E] text-white shadow-xs'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <GraduationCap className="w-4 h-4" />
+          <span>Step 4: Pending Matriculations ({pendingApps.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('RETURNING_STUDENTS')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${
+            activeTab === 'RETURNING_STUDENTS'
+              ? 'bg-[#D99B26] text-slate-950 shadow-xs'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <UserCheck className="w-4 h-4" />
+          <span>Student Type 2: Returning Students Desk ({returningCases.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('ROSTER')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 ${
+            activeTab === 'ROSTER'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Official Student Registration Roster (MOD-04)</span>
+        </button>
+      </div>
+
+      {/* TAB 1: PENDING ENROLLMENT QUEUE (Step 4: Type 1 New & Type 3 Transfer) */}
+      {activeTab === 'PENDING_ENROLLMENTS' && (
+        <Card className="p-6 bg-white border-stitch-border">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 font-heading">
+                <FileCheck className="w-4 h-4 text-stitch-gold-700" />
+                Step 4 — Official Registration &amp; Credential Minting Queue
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Students approved by both Admission and Finance officers. Confirm section placement, assign permanent Student ID, and create login account.
+              </p>
+            </div>
+            <Badge variant="neutral" className="bg-sky-50 text-sky-800 border-sky-300 text-xs">
+              {pendingApps.length} Cleared for Registration
+            </Badge>
+          </div>
+
+          <div className="mt-4 overflow-x-auto">
+            {pendingApps.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                No students currently waiting for registrar confirmation. All finance-cleared dossiers have been enrolled.
+              </div>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+                    <th className="py-2.5 px-3">Application No.</th>
+                    <th className="py-2.5 px-3">Student Type</th>
+                    <th className="py-2.5 px-3">Candidate Name</th>
+                    <th className="py-2.5 px-3">Target Grade</th>
+                    <th className="py-2.5 px-3">Finance Receipt</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {pendingApps.map((app) => (
+                    <tr key={app.id} className="hover:bg-slate-50/50 transition-colors">
+                      <td className="py-3 px-3 font-mono font-bold text-stitch-primary">
+                        {app.applicationNumber}
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                            app.pathway === 'TRANSFER'
+                              ? 'bg-purple-50 text-purple-700'
+                              : 'bg-blue-50 text-blue-700'
+                          }`}
+                        >
+                          {app.pathway === 'TRANSFER' ? 'Type 3 Transfer' : 'Type 1 New'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="font-semibold text-slate-900 block">{app.studentFullName}</span>
+                        <span className="text-[10px] text-slate-400">
+                          Guardian: {app.guardianFullName} ({app.guardianPhone})
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 font-semibold text-slate-700">{app.targetGrade}</td>
+                      <td className="py-3 px-3">
+                        <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                          {app.receiptNumber || 'VERIFIED'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 text-[10px] font-bold">
+                          Finance Approved
+                        </span>
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <Button
+                          size="sm"
+                          onClick={() => handleOpenEnrollModal(app)}
+                          className="bg-[#0C3B2E] hover:bg-[#08281F] text-white text-xs font-semibold px-3 py-1 flex items-center gap-1.5 ml-auto"
+                        >
+                          <Key className="w-3.5 h-3.5" />
+                          <span>Register &amp; Mint Account</span>
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {/* TAB 2: RETURNING STUDENTS DESK (Student Type 2: Returning / Previous MAFED Student) */}
+      {activeTab === 'RETURNING_STUDENTS' && (
+        <div className="space-y-6">
+          {/* Strict Rules Guidance Card */}
+          <div className="p-4 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-950 space-y-1">
+            <div className="font-bold text-sm text-amber-900 flex items-center gap-1.5 font-heading">
+              <ShieldCheck className="w-4 h-4 text-amber-700" />
+              <span>Strict Rules for Returning / Previous MAFED Students (Student Type 2)</span>
+            </div>
+            <ul className="list-disc pl-5 space-y-0.5 text-amber-900 text-[11px]">
+              <li><strong>Do NOT create a duplicate student record</strong> or a second student account.</li>
+              <li><strong>Do NOT generate a new student ID</strong> — retrieve and maintain existing ID.</li>
+              <li>Preserve student&apos;s previous academic history, grades, attendance, and payment records.</li>
+              <li>Record the new academic year enrollment separately from previous years.</li>
+              <li>Once 1-month tuition is verified by Finance, confirm grade &amp; section to complete re-enrollment.</li>
+            </ul>
+          </div>
+
+          {/* Section A: Search Previous Student */}
+          <Card className="p-6 bg-white border-stitch-border">
+            <h3 className="text-sm font-bold text-slate-900 font-heading flex items-center gap-2">
+              <Search className="w-4 h-4 text-stitch-gold-700" />
+              Step 1 — Identify &amp; Retrieve Previous Student Record
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Verified matriculated students with section placement and credential state
+              Search by existing Student ID (e.g. STU-2025-0012), full student name, or guardian phone.
             </p>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <form onSubmit={handleSearchReturningStudents} className="flex gap-2 mt-4 max-w-xl">
               <input
                 type="text"
-                placeholder="Search by student ID or name..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:ring-1 focus:ring-stitch-primary focus:outline-none"
+                placeholder="Enter Student ID (e.g. STU-2025-0012) or Name..."
+                value={returningSearchQuery}
+                onChange={(e) => setReturningSearchQuery(e.target.value)}
+                className="flex-1 text-xs p-2.5 rounded-lg border border-slate-300 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
               />
+              <Button type="submit" size="sm" disabled={isSearchingHistory} className="bg-slate-900 text-white text-xs">
+                {isSearchingHistory ? 'Searching...' : 'Retrieve Record'}
+              </Button>
+            </form>
+
+            {searchedHistoricalStudents.length > 0 && (
+              <div className="mt-4 space-y-3">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Retrieved Historical Master Records:
+                </span>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {searchedHistoricalStudents.map((std) => (
+                    <div
+                      key={std.id}
+                      className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                        <div>
+                          <span className="font-mono font-bold text-stitch-primary text-xs block">
+                            {std.studentId}
+                          </span>
+                          <strong className="text-sm text-slate-900">{std.fullName}</strong>
+                        </div>
+                        <Badge variant="active" size="sm">
+                          {std.lifecycleStatus}
+                        </Badge>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div>
+                          <span className="text-slate-400 block">Previous Grade:</span>
+                          <span className="font-semibold text-slate-800">{std.currentGrade} ({std.currentSection})</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Previous Year:</span>
+                          <span className="font-semibold text-slate-800">{std.currentAcademicYear}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Existing Account:</span>
+                          <span className="font-mono font-bold text-slate-700">{std.account.username}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-400 block">Enrolled Terms:</span>
+                          <span className="font-semibold text-slate-800">{std.enrollmentHistory.length} terms</span>
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
+                        <span className="text-[10px] text-emerald-700 font-semibold">
+                          Verified Prior MAFED Student
+                        </span>
+                        <Button
+                          size="sm"
+                          onClick={() => setSelectedHistoricalStudent(std)}
+                          className="bg-[#D99B26] hover:bg-[#b8801d] text-slate-950 font-bold text-xs px-3 py-1"
+                        >
+                          Select for Re-Enrollment
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </Card>
+
+          {/* Section B: Cleared by Finance — Ready for Registrar Re-Enrollment Confirmation */}
+          <Card className="p-6 bg-white border-stitch-border">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 font-heading flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-emerald-600" />
+                  Step 3 — Returning Students Pending Final Confirmation
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  1-Month tuition payment verified by Finance Officer. Assign section to complete re-enrollment for current academic year.
+                </p>
+              </div>
+              <Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-300 text-xs">
+                {returningCases.length} Awaiting Confirmation
+              </Badge>
             </div>
 
-            <select
-              value={gradeFilter}
-              onChange={(e) => setGradeFilter(e.target.value)}
-              className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white text-slate-700 focus:outline-none"
-            >
-              <option value="ALL">All Grades</option>
-              <option value="Grade 8">Grade 8</option>
-              <option value="Grade 9">Grade 9</option>
-              <option value="Grade 10">Grade 10</option>
-              <option value="Grade 11">Grade 11</option>
-              <option value="Grade 12">Grade 12</option>
-            </select>
+            <div className="mt-4 overflow-x-auto">
+              {returningCases.length === 0 ? (
+                <div className="py-6 text-center text-xs text-slate-400">
+                  No returning student cases currently awaiting registrar confirmation.
+                </div>
+              ) : (
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
+                    <tr>
+                      <th className="py-2.5 px-3">Case ID</th>
+                      <th className="py-2.5 px-3">Student ID</th>
+                      <th className="py-2.5 px-3">Scholar Name</th>
+                      <th className="py-2.5 px-3">Target Progression</th>
+                      <th className="py-2.5 px-3">Tuition Receipt</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {returningCases.map((rc) => (
+                      <tr key={rc.caseId} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-3 font-mono font-bold text-stitch-gold-700">{rc.caseId}</td>
+                        <td className="py-3 px-3 font-mono font-bold text-slate-800">{rc.studentId}</td>
+                        <td className="py-3 px-3 font-semibold text-slate-900">{rc.studentName}</td>
+                        <td className="py-3 px-3 text-slate-600">
+                          {rc.previousGrade} &rarr; <strong className="text-slate-900">{rc.targetGrade}</strong>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                            {rc.paymentReceiptNumber || 'PAID'}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3">
+                          <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 text-[10px] font-bold">
+                            Tuition Cleared
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setSelectedReturningCaseForConfirm(rc);
+                              const gNum = rc.targetGrade.replace('Grade ', '');
+                              setReturningConfirmSection(`Section ${gNum}-A`);
+                            }}
+                            className="bg-[#0C3B2E] hover:bg-[#08281F] text-white text-xs font-semibold px-3 py-1"
+                          >
+                            Confirm Re-Enrollment
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 3: MASTER ROSTER */}
+      {activeTab === 'ROSTER' && (
+        <Card className="p-6 bg-white border-stitch-border shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Users className="w-4 h-4 text-stitch-gold-700" />
+                Official Student Registration Roster (MOD-04)
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Verified matriculated students with section placement and credential state
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  placeholder="Search by student ID or name..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:ring-1 focus:ring-stitch-primary focus:outline-none"
+                />
+              </div>
+
+              <select
+                value={gradeFilter}
+                onChange={(e) => setGradeFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white text-slate-700 focus:outline-none"
+              >
+                <option value="ALL">All Grades</option>
+                <option value="Grade 8">Grade 8</option>
+                <option value="Grade 9">Grade 9</option>
+                <option value="Grade 10">Grade 10</option>
+                <option value="Grade 11">Grade 11</option>
+                <option value="Grade 12">Grade 12</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+                  <th className="py-2.5 px-3">Student ID</th>
+                  <th className="py-2.5 px-3">Full Legal Name</th>
+                  <th className="py-2.5 px-3">Grade &amp; Section</th>
+                  <th className="py-2.5 px-3">Academic Stream</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3">ID Card</th>
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredStudents.map((std) => (
+                  <tr key={std.id} className="hover:bg-slate-50/50 transition-colors">
+                    <td className="py-3 px-3 font-mono font-bold text-stitch-primary">
+                      {std.studentCode}
+                    </td>
+                    <td className="py-3 px-3 font-semibold text-slate-800">{std.fullName}</td>
+                    <td className="py-3 px-3">
+                      <span className="font-semibold text-slate-700">{std.grade}</span>
+                      <span className="text-slate-400 font-mono ml-1.5">({std.section})</span>
+                    </td>
+                    <td className="py-3 px-3 text-slate-600">{std.stream}</td>
+                    <td className="py-3 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          std.enrollmentStatus === 'Active'
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border border-amber-200'
+                        }`}
+                      >
+                        {std.enrollmentStatus}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3">
+                      {std.digitalIdIssued ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          Issued
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleIssueIdCard(std.studentCode)}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-stitch-gold-700 hover:underline"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          Generate ID
+                        </button>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-right space-x-1.5">
+                      {std.enrollmentStatus === 'Pending' && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickActivate(std.studentCode)}
+                          className="px-2 py-1 rounded bg-stitch-primary text-white text-[10px] font-bold hover:bg-stitch-primary-800"
+                        >
+                          Activate (UC-13)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStudentForModal(std)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
+                      >
+                        Official Dossier
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* MODAL 1: Confirm Official Registration & Mint Credentials */}
+      {selectedAppForEnroll && (
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <span className="text-xs font-mono font-bold text-stitch-primary">
+                  {selectedAppForEnroll.applicationNumber}
+                </span>
+                <h3 className="text-base font-bold text-slate-900 font-heading">
+                  Step 4 — Confirm Registration &amp; Mint Credentials
+                </h3>
+              </div>
+              <button
+                onClick={() => setSelectedAppForEnroll(null)}
+                className="text-slate-400 hover:text-slate-600 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-emerald-50 p-3.5 rounded-xl border border-emerald-200 text-xs space-y-1">
+              <div>
+                <span className="text-emerald-800">Student:</span>{' '}
+                <strong className="text-emerald-950">{selectedAppForEnroll.studentFullName}</strong> (
+                {selectedAppForEnroll.pathway === 'TRANSFER' ? 'Transfer Student' : 'Brand-New Student'})
+              </div>
+              <div>
+                <span className="text-emerald-800">Finance Clearance:</span>{' '}
+                <span className="font-mono font-bold text-emerald-950">
+                  {selectedAppForEnroll.receiptNumber || 'VERIFIED'}
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmEnrollment} className="space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Academic Year
+                </label>
+                <input
+                  type="text"
+                  value={confirmedAcademicYear}
+                  onChange={(e) => setConfirmedAcademicYear(e.target.value)}
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Confirmed Grade
+                  </label>
+                  <select
+                    value={confirmedGrade}
+                    onChange={(e) => {
+                      setConfirmedGrade(e.target.value);
+                      const gNum = e.target.value.replace('Grade ', '');
+                      setConfirmedSection(`Section ${gNum}-A`);
+                    }}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="Grade 9">Grade 9</option>
+                    <option value="Grade 10">Grade 10</option>
+                    <option value="Grade 11">Grade 11</option>
+                    <option value="Grade 12">Grade 12</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-slate-700 block mb-1">
+                    Assigned Section
+                  </label>
+                  <select
+                    value={confirmedSection}
+                    onChange={(e) => setConfirmedSection(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="Section 9-A">Section 9-A</option>
+                    <option value="Section 9-B">Section 9-B</option>
+                    <option value="Section 10-A">Section 10-A</option>
+                    <option value="Section 10-B">Section 10-B</option>
+                    <option value="Section 11-A">Section 11-A</option>
+                    <option value="Section 11-B">Section 11-B</option>
+                    <option value="Section 12-A">Section 12-A</option>
+                    <option value="Section 12-B">Section 12-B</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
+                <div>✓ Assigns permanent Student ID (format: <code>STU-2026-XXXX</code>)</div>
+                <div>✓ Registers student master record in school database</div>
+                <div>✓ Automatically generates portal login username &amp; secure temporary password</div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedAppForEnroll(null)}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={isEnrolling}
+                  className="text-xs bg-[#0C3B2E] hover:bg-[#08281F] text-white flex items-center gap-1.5"
+                >
+                  <Key className="w-3.5 h-3.5" />
+                  <span>{isEnrolling ? 'Enrolling...' : 'Confirm Registration & Mint Account'}</span>
+                </Button>
+              </div>
+            </form>
           </div>
         </div>
+      )}
 
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                <th className="py-2.5 px-3">Student ID</th>
-                <th className="py-2.5 px-3">Full Legal Name</th>
-                <th className="py-2.5 px-3">Grade & Section</th>
-                <th className="py-2.5 px-3">Academic Stream</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">ID Card</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredStudents.map((std) => (
-                <tr key={std.id} className="hover:bg-slate-50/50 transition-colors">
-                  <td className="py-3 px-3 font-mono font-bold text-stitch-primary">
-                    {std.studentCode}
-                  </td>
-                  <td className="py-3 px-3 font-semibold text-slate-800">{std.fullName}</td>
-                  <td className="py-3 px-3">
-                    <span className="font-semibold text-slate-700">{std.grade}</span>
-                    <span className="text-slate-400 font-mono ml-1.5">({std.section})</span>
-                  </td>
-                  <td className="py-3 px-3 text-slate-600">{std.stream}</td>
-                  <td className="py-3 px-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        std.enrollmentStatus === 'Active'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : std.enrollmentStatus === 'Pending'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                          : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {std.enrollmentStatus}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3">
-                    {std.digitalIdIssued ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        Issued
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => handleIssueIdCard(std.studentCode)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-stitch-gold-700 hover:underline"
-                      >
-                        <QrCode className="w-3.5 h-3.5" />
-                        Generate ID
-                      </button>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 text-right space-x-1.5">
-                    {std.enrollmentStatus === 'Pending' && (
-                      <button
-                        type="button"
-                        onClick={() => handleQuickActivate(std.studentCode)}
-                        className="px-2 py-1 rounded bg-stitch-primary text-white text-[10px] font-bold hover:bg-stitch-primary-800"
-                      >
-                        Activate (UC-13)
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setSelectedStudentForModal(std)}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
-                    >
-                      Official Dossier
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/* MODAL 2: Initiate Returning Student Roll-Forward */}
+      {selectedHistoricalStudent && (
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <span className="text-xs font-mono font-bold text-stitch-gold-700">
+                  {selectedHistoricalStudent.studentId}
+                </span>
+                <h3 className="text-base font-bold text-slate-900 font-heading">
+                  Initiate Current Academic Year Re-Enrollment
+                </h3>
+              </div>
+              <button
+                onClick={() => setSelectedHistoricalStudent(null)}
+                className="text-slate-400 hover:text-slate-600 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-amber-50 p-3.5 rounded-xl border border-amber-200 text-xs space-y-1">
+              <div>
+                <span className="text-slate-600">Student Name:</span>{' '}
+                <strong className="text-slate-900">{selectedHistoricalStudent.fullName}</strong>
+              </div>
+              <div>
+                <span className="text-slate-600">Previous Placement:</span>{' '}
+                <span className="font-semibold text-slate-800">
+                  {selectedHistoricalStudent.currentGrade} ({selectedHistoricalStudent.currentAcademicYear})
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-600">Existing Portal Account:</span>{' '}
+                <span className="font-mono font-bold text-slate-800">
+                  {selectedHistoricalStudent.account.username}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Target Academic Year
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value="2017 E.C. (2026/2027)"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-slate-100 font-semibold"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Advancing Target Grade
+                </label>
+                <select
+                  value={returningTargetGrade}
+                  onChange={(e) => setReturningTargetGrade(e.target.value)}
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
+                >
+                  <option value="Grade 10">Grade 10</option>
+                  <option value="Grade 11">Grade 11</option>
+                  <option value="Grade 12">Grade 12</option>
+                </select>
+              </div>
+
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-900">
+                Notice: Submitting will forward this returning student to the Finance Officer to record the required 1-month tuition payment (ETB 4,500). No duplicate student ID or second account will be created.
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedHistoricalStudent(null)}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  disabled={isInitiatingRollForward}
+                  onClick={handleInitiateRollForward}
+                  className="text-xs bg-[#D99B26] hover:bg-[#b8801d] text-slate-950 font-bold flex items-center gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isInitiatingRollForward ? 'Initiating...' : 'Send to Finance for Tuition'}</span>
+                </Button>
+              </div>
+            </div>
+          </div>
         </div>
-      </Card>
+      )}
 
-      {/* Student Dossier Modal */}
+      {/* MODAL 3: Confirm Returning Student Final Enrollment */}
+      {selectedReturningCaseForConfirm && (
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <span className="text-xs font-mono font-bold text-stitch-gold-700">
+                  {selectedReturningCaseForConfirm.caseId} · {selectedReturningCaseForConfirm.studentId}
+                </span>
+                <h3 className="text-base font-bold text-slate-900 font-heading">
+                  Confirm Current Academic Year Re-Enrollment
+                </h3>
+              </div>
+              <button
+                onClick={() => setSelectedReturningCaseForConfirm(null)}
+                className="text-slate-400 hover:text-slate-600 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-emerald-50 p-3.5 rounded-xl border border-emerald-200 text-xs space-y-1">
+              <div>
+                <span className="text-slate-600">Student:</span>{' '}
+                <strong className="text-slate-900">{selectedReturningCaseForConfirm.studentName}</strong>
+              </div>
+              <div>
+                <span className="text-slate-600">1-Month Tuition Cleared:</span>{' '}
+                <span className="font-mono font-bold text-emerald-800">
+                  {selectedReturningCaseForConfirm.paymentReceiptNumber || 'VERIFIED'}
+                </span>
+              </div>
+              <div>
+                <span className="text-slate-600">Advancing To:</span>{' '}
+                <span className="font-semibold text-slate-900">
+                  {selectedReturningCaseForConfirm.targetGrade} ({selectedReturningCaseForConfirm.targetAcademicYear})
+                </span>
+              </div>
+            </div>
+
+            <form onSubmit={handleConfirmReturningStudentEnrollment} className="space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1">
+                  Assign Section
+                </label>
+                <select
+                  value={returningConfirmSection}
+                  onChange={(e) => setReturningConfirmSection(e.target.value)}
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
+                >
+                  <option value="Section 10-A">Section 10-A</option>
+                  <option value="Section 10-B">Section 10-B</option>
+                  <option value="Section 11-A">Section 11-A</option>
+                  <option value="Section 11-B">Section 11-B</option>
+                  <option value="Section 12-A">Section 12-A</option>
+                  <option value="Section 12-B">Section 12-B</option>
+                </select>
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
+                <div>✓ Retains existing permanent Student ID ({selectedReturningCaseForConfirm.studentId})</div>
+                <div>✓ Preserves existing student login username and credentials</div>
+                <div>✓ Appends new enrollment to historical academic record</div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setSelectedReturningCaseForConfirm(null)}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={isConfirmingReturning}
+                  className="text-xs bg-[#0C3B2E] hover:bg-[#08281F] text-white flex items-center gap-1.5"
+                >
+                  <CheckCircle className="w-3.5 h-3.5" />
+                  <span>{isConfirmingReturning ? 'Enrolling...' : 'Complete Academic Year Re-Enrollment'}</span>
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Dossier Modal */}
       {selectedStudentForModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
@@ -374,20 +1174,12 @@ export default function RegistrarConsolePage() {
 
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Grade & Section</span>
+                <span className="text-slate-400 block text-[10px] uppercase font-bold">Grade &amp; Section</span>
                 <span className="font-semibold text-slate-800">{selectedStudentForModal.grade} • {selectedStudentForModal.section}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                 <span className="text-slate-400 block text-[10px] uppercase font-bold">Academic Stream</span>
                 <span className="font-semibold text-slate-800">{selectedStudentForModal.stream}</span>
-              </div>
-              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Homeroom Supervisor</span>
-                <span className="font-semibold text-slate-800">{selectedStudentForModal.homeroomTeacher}</span>
-              </div>
-              <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Campus Allocation</span>
-                <span className="font-semibold text-slate-800">{selectedStudentForModal.campus}</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100">
                 <span className="text-slate-400 block text-[10px] uppercase font-bold">Term Cumulative GPA</span>
@@ -398,7 +1190,7 @@ export default function RegistrarConsolePage() {
                 <span className="font-bold text-slate-800">{selectedStudentForModal.attendanceRatePct}%</span>
               </div>
               <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-100 col-span-2">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Guardian & Contact</span>
+                <span className="text-slate-400 block text-[10px] uppercase font-bold">Guardian &amp; Contact</span>
                 <span className="font-semibold text-slate-800">
                   {selectedStudentForModal.guardianName} ({selectedStudentForModal.guardianRelationship}) • {selectedStudentForModal.guardianPhone}
                 </span>
@@ -413,11 +1205,6 @@ export default function RegistrarConsolePage() {
               >
                 Close Dossier
               </Button>
-              <Link href="/registrar/transcripts">
-                <Button className="bg-stitch-primary hover:bg-stitch-primary-800 text-white text-xs">
-                  Generate Transcript
-                </Button>
-              </Link>
             </div>
           </div>
         </div>
