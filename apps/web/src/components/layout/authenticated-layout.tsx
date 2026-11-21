@@ -45,6 +45,13 @@ import {
   Activity,
   UserX,
   Globe,
+  LifeBuoy,
+  Monitor,
+  Wifi,
+  KeyRound,
+  Printer,
+  HardDrive,
+  Server,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -247,6 +254,19 @@ export const SUPER_ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Profile', href: '/admin/super/profile', icon: User },
 ];
 
+export const IT_SUPPORT_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/it-support', icon: LayoutDashboard, badge: 'ACT-14' },
+  { label: 'Helpdesk & Incidents', href: '/it-support/tickets', icon: LifeBuoy, badge: 'MOD-15' },
+  { label: 'Campus Workstations', href: '/it-support/workstations', icon: Monitor, badge: '88 Nodes' },
+  { label: 'Network & Connectivity', href: '/it-support/network', icon: Wifi, badge: 'Ethio Fiber' },
+  { label: 'Credential & MFA Resets', href: '/it-support/passwords', icon: KeyRound, badge: 'SC-05' },
+  { label: 'Audio-Visual & Peripherals', href: '/it-support/hardware', icon: Printer },
+  { label: 'Software & Lab Licenses', href: '/it-support/software', icon: HardDrive },
+  { label: 'Infrastructure Telemetry', href: '/it-support/telemetry', icon: Server, badge: 'LAN/UPS' },
+  { label: 'Keleme IT Diagnostics', href: '/it-support/keleme', icon: Sparkles },
+  { label: 'IT Support Profile', href: '/it-support/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -304,6 +324,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isDeptHead = user.actorCode === ActorCode.ACT_09 || user.actorCode === 'ACT-09';
   const isGradeHead = user.actorCode === ActorCode.ACT_10 || user.actorCode === 'ACT-10';
   const isAdmin = user.actorCode === ActorCode.ACT_02 || user.actorCode === 'ACT-02';
+  const isItSupport = user.actorCode === ActorCode.ACT_14 || user.actorCode === 'ACT-14';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
@@ -326,6 +347,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? GRADE_HEAD_NAV_ITEMS
     : isAdmin
     ? ADMIN_NAV_ITEMS
+    : isItSupport
+    ? IT_SUPPORT_NAV_ITEMS
     : allowedNavItems;
 
   return (
