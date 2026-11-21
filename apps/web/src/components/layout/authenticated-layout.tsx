@@ -23,10 +23,28 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
-import { BoundaryOfAuthorityCard } from './boundary-of-authority-card';
 import { ConsoleHeader } from './console-header';
 import { KelemeDrawer } from './keleme-drawer';
 import { Sparkles } from 'lucide-react';
+
+const ACTOR_HOME_ROUTES: Record<string, string> = {
+  [ActorCode.ACT_01]: '/admin/super',
+  [ActorCode.ACT_02]: '/admin',
+  [ActorCode.ACT_03]: '/director',
+  [ActorCode.ACT_04]: '/registrar',
+  [ActorCode.ACT_05]: '/admissions/portal',
+  [ActorCode.ACT_06]: '/hr',
+  [ActorCode.ACT_07]: '/finance',
+  [ActorCode.ACT_08]: '/teacher',
+  [ActorCode.ACT_09]: '/department-head',
+  [ActorCode.ACT_10]: '/grade-head',
+  [ActorCode.ACT_11]: '/student',
+  [ActorCode.ACT_12]: '/parent',
+  [ActorCode.ACT_13]: '/applicant',
+  [ActorCode.ACT_14]: '/it-support',
+  [ActorCode.ACT_15]: '/board',
+  [ActorCode.ACT_16]: '/auditor',
+};
 
 export interface AuthenticatedUser {
   id: string;
@@ -47,7 +65,6 @@ export interface NavItem {
 }
 
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
-  { label: 'Overview Console', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
   { label: 'Director Workspace', href: '/director', icon: FileText, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_03] },
@@ -115,7 +132,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
         <div className="flex flex-col flex-1 overflow-y-auto">
           {/* Brand Header */}
           <div className="p-5 border-b border-stitch-primary-700/80 flex items-center justify-between">
-            <Link href="/dashboard" className="flex items-center gap-3 group">
+            <Link href={ACTOR_HOME_ROUTES[user.actorCode] || '/login'} className="flex items-center gap-3 group">
               <div className="w-10 h-10 rounded-lg bg-[#08261E] border border-white/20 text-[#D99B26] flex items-center justify-center font-serif font-black text-xl shadow-md group-hover:scale-105 transition-transform">
                 M
               </div>
