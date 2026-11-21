@@ -238,7 +238,7 @@ export default function StudentFinancePage() {
                       <Button
                         size="sm"
                         onClick={() => {
-                          setSelectedMonth(o.monthName);
+                          setSelectedMonth(o.monthName || o.periodLabel);
                           setPaymentAmount(o.amountDueEtb - o.amountAllocatedEtb);
                           setPaymentModalOpen(true);
                         }}

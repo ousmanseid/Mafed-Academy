@@ -86,6 +86,19 @@ export const STUDENT_NAV_ITEMS: NavItem[] = [
   { label: 'Keleme Help', href: '/student/keleme', icon: Sparkles },
 ];
 
+export const PARENT_NAV_ITEMS: NavItem[] = [
+  { label: 'Family Dashboard', href: '/parent', icon: LayoutDashboard },
+  { label: 'My Wards & Linking', href: '/parent/children', icon: Users },
+  { label: 'Ward Attendance', href: '/parent/attendance', icon: UserCheck },
+  { label: 'Academic Reports', href: '/parent/results', icon: Award },
+  { label: 'Tuition & Fees', href: '/parent/finance', icon: DollarSign },
+  { label: 'School Circulars', href: '/parent/announcements', icon: Megaphone },
+  { label: 'Alerts & Messages', href: '/parent/notifications', icon: Bell },
+  { label: 'Requests & Inquiries', href: '/parent/requests', icon: MessageSquare },
+  { label: 'Keleme Family Help', href: '/parent/keleme', icon: Sparkles },
+  { label: 'Parent Profile', href: '/parent/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -133,7 +146,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
 
   const allowedNavItems = CONSOLE_NAV_ITEMS.filter(isAllowed);
   const isStudent = user.actorCode === ActorCode.ACT_11 || user.actorCode === 'ACT-11';
-  const navItems = isStudent ? STUDENT_NAV_ITEMS : allowedNavItems;
+  const isParent = user.actorCode === ActorCode.ACT_12 || user.actorCode === 'ACT-12';
+  const navItems = isStudent ? STUDENT_NAV_ITEMS : isParent ? PARENT_NAV_ITEMS : allowedNavItems;
 
   return (
     <div className="min-h-screen bg-stitch-surface flex flex-col md:flex-row">
@@ -181,7 +195,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
           {/* Navigation Links */}
           <nav className="p-3 space-y-1 flex-1">
             <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-stitch-primary-300">
-              {isStudent ? 'Student Learning Portal' : 'Role Workspaces & Consoles'}
+              {isStudent ? 'Student Learning Portal' : isParent ? 'Parent & Guardian Portal' : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {
               const Icon = item.icon;

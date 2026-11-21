@@ -108,7 +108,7 @@ export default function StudentAttendancePage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={() => {
-              if (absentRecords.length > 0) {
+              if (absentRecords.length > 0 && absentRecords[0]) {
                 setSelectedRecordId(absentRecords[0].id);
               }
               setExplanationModalOpen(true);

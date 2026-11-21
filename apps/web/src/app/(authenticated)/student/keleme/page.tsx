@@ -89,13 +89,13 @@ export default function StudentKelemePage() {
       let reply = `Thank you for asking about "${text}". As a MAFED Secondary Scholar, remember to verify deadlines in your Assignments portal and consult your homeroom teacher, Rahel Desta, for personal academic accommodations.`;
 
       if (lower.includes('gpa') || lower.includes('calculate') || lower.includes('grade')) {
-        reply = KNOWLEDGE_RESPONSES.gpa;
+        reply = KNOWLEDGE_RESPONSES.gpa!;
       } else if (lower.includes('attendance') || lower.includes('absent') || lower.includes('threshold') || lower.includes('eligib')) {
-        reply = KNOWLEDGE_RESPONSES.attendance;
+        reply = KNOWLEDGE_RESPONSES.attendance!;
       } else if (lower.includes('late') || lower.includes('deadline') || lower.includes('penalty')) {
-        reply = KNOWLEDGE_RESPONSES.late;
+        reply = KNOWLEDGE_RESPONSES.late!;
       } else if (lower.includes('study') || lower.includes('technique') || lower.includes('physics') || lower.includes('chemistry')) {
-        reply = KNOWLEDGE_RESPONSES.study;
+        reply = KNOWLEDGE_RESPONSES.study!;
       }
 
       const botMsg: ChatMessage = {

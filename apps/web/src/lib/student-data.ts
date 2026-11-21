@@ -109,6 +109,13 @@ export interface ExaminationScheduleItem {
   maxMarks: number;
   instructions: string;
   isPublished: boolean;
+  subjectCode?: string;
+  paperTitle?: string;
+  time?: string;
+  hall?: string;
+  seatNumber?: string;
+  invigilator?: string;
+  allowedAids?: string[];
 }
 
 export interface PublishedResultItem {
@@ -122,7 +129,9 @@ export interface PublishedResultItem {
   finalExamScore: number; // Max 50
   totalScore: number; // Max 100
   letterGrade: string;
+  gradeLetter?: string;
   gpaPoint: number;
+  remarks?: string;
   publishedDate: string;
   status: 'Published' | 'Pending Approval' | 'Under Revision';
 }
@@ -130,10 +139,12 @@ export interface PublishedResultItem {
 export interface MonthlyFeeObligation {
   periodNo: number;
   periodLabel: string; // e.g. "Month 1 (Tikimt)"
+  monthNo?: number;
+  monthName?: string;
   dueDate: string;
   amountDueEtb: number;
   amountAllocatedEtb: number;
-  status: 'Paid' | 'Unpaid' | 'PartiallyPaid' | 'Upcoming';
+  status: 'Paid' | 'Unpaid' | 'PartiallyPaid' | 'Upcoming' | 'PendingVerification' | 'Outstanding';
   receiptNumber?: string;
   paidDate?: string;
 }
@@ -148,6 +159,7 @@ export interface PaymentTransaction {
   submittedAt: string;
   slipFileName?: string;
   receiptNumber?: string;
+  receiptCode?: string;
   verifiedAt?: string;
 }
 
@@ -157,9 +169,14 @@ export interface StudentAnnouncementItem {
   titleAmharic?: string;
   category: 'Academic' | 'Admissions' | 'Examination' | 'Policy' | 'Event';
   publishedAt: string;
+  publishedDate?: string;
+  summary?: string;
   content: string;
   contentAmharic?: string;
   publisherName: string;
+  authorName?: string;
+  authorRole?: string;
+  targetAudience?: string;
   isPinned?: boolean;
   isRead?: boolean;
 }
