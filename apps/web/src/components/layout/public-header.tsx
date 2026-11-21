@@ -495,17 +495,15 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
                         }}
-                        className={`flex items-center gap-1 py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${
-                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
-                        }`}
+                        className={`flex items-center gap-1 py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                          }`}
                       >
                         <span>{label}</span>
                         <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                            isDropdownOpen
-                              ? 'rotate-180 text-[#0C3B2E]'
-                              : 'text-slate-400 group-hover:text-[#0C3B2E]'
-                          }`}
+                          className={`w-3.5 h-3.5 transition-transform duration-200 ${isDropdownOpen
+                            ? 'rotate-180 text-[#0C3B2E]'
+                            : 'text-slate-400 group-hover:text-[#0C3B2E]'
+                            }`}
                         />
                       </button>
 
@@ -551,9 +549,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
                         }}
-                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
-                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
-                        }`}
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                          }`}
                       >
                         {label}
                       </Link>
@@ -564,9 +561,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
                         }}
-                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
-                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
-                        }`}
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                          }`}
                       >
                         {label}
                       </a>
@@ -647,9 +643,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-1.5 transition-colors ${
-                        isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
-                      }`}
+                      className={`block py-1.5 transition-colors ${isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
+                        }`}
                     >
                       {label}
                     </Link>
@@ -660,9 +655,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-1.5 transition-colors uppercase ${
-                        isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
-                      }`}
+                      className={`block py-1.5 transition-colors uppercase ${isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
+                        }`}
                     >
                       {label}
                     </a>

@@ -4,17 +4,14 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  Mail,
   Lock,
-  User,
-  ShieldCheck,
-  ArrowRight,
-  AlertCircle,
   Eye,
   EyeOff,
   Loader2,
+  AlertCircle,
+  Wifi,
 } from 'lucide-react';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { ActorCode } from '@mafed/shared';
 
 // Mapping of actor codes to dedicated dashboard URLs
@@ -206,7 +203,6 @@ export default function LoginPage() {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -219,7 +215,7 @@ export default function LoginPage() {
     const cleanPassword = password.trim().replace(/^[`'"]+|[`'"]+$/g, '');
 
     if (!cleanIdentifier || !cleanPassword) {
-      setErrorMessage('Please enter both your institutional username/email and password.');
+      setErrorMessage('Please enter both your email/username and password.');
       setIsLoading(false);
       return;
     }
@@ -244,10 +240,10 @@ export default function LoginPage() {
           }
         }
       } catch {
-        // Live API unavailable in preview/static mode; proceed to verified credential registry
+        // Live API fallback
       }
 
-      // 2. If API is not directly connected or returned error, check against verified institutional accounts
+      // 2. Fallback check against verified institutional accounts
       if (!authenticatedUser) {
         const matched = AUTHORITATIVE_ACCOUNTS.find(
           (acc) =>
@@ -276,20 +272,13 @@ export default function LoginPage() {
       }
 
       if (authenticatedUser && targetDashboard) {
-        // Store session for RBAC route guards
         if (typeof window !== 'undefined') {
           localStorage.setItem('mafed_user_session', JSON.stringify(authenticatedUser));
-          if (rememberMe) {
-            localStorage.setItem('mafed_saved_identifier', cleanIdentifier);
-          } else {
-            localStorage.removeItem('mafed_saved_identifier');
-          }
+          localStorage.setItem('mafed_saved_identifier', cleanIdentifier);
         }
-
-        // Automatic seamless redirect to the actor's dedicated dashboard
         router.push(targetDashboard);
       } else {
-        setErrorMessage('Invalid username or password. Please verify your credentials and try again.');
+        setErrorMessage('Invalid username or password. Please verify and try again.');
         setIsLoading(false);
       }
     } catch (err: any) {
@@ -299,140 +288,161 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-stitch-surface">
-      <div className="max-w-md w-full space-y-8">
-        {/* Institutional Brand Header */}
-        <div className="text-center">
-          <Link href="/" className="inline-flex items-center gap-3 group">
-            <div className="w-14 h-14 rounded-2xl bg-[#0B3A2C] text-[#D48B38] flex items-center justify-center shadow-lg border border-[#0B3A2C] group-hover:scale-105 transition-transform">
-              <span className="font-serif font-black text-3xl">M</span>
+    <div className="min-h-screen bg-[#20664B] flex flex-col items-center justify-center p-4 sm:p-6 lg:p-8">
+      {/* Back to Public Home subtle breadcrumb */}
+      <div className="w-full max-w-[390px] mb-3 flex items-center justify-between text-white/80 text-xs px-2">
+        <Link href="/" className="hover:text-white transition-colors flex items-center gap-1 font-medium">
+          &larr; Back to MAFED Home
+        </Link>
+        <span className="text-[11px] text-white/60 uppercase tracking-widest font-mono">SMIS Portal</span>
+      </div>
+
+      {/* Main Device / Card Container */}
+      <div className="w-full max-w-[390px] bg-[#96C2AF] rounded-[38px] shadow-2xl overflow-hidden flex flex-col border border-white/10">
+        {/* Top Status Bar (9:41, Signal, Wifi, Battery) */}
+        <div className="pt-3 px-7 flex items-center justify-between text-white text-[12px] font-semibold select-none">
+          <span>9:41</span>
+          <div className="flex items-center gap-1.5">
+            {/* Cellular signal bars */}
+            <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+              <rect x="2" y="16" width="3" height="6" rx="0.5" />
+              <rect x="7" y="12" width="3" height="10" rx="0.5" />
+              <rect x="12" y="8" width="3" height="14" rx="0.5" />
+              <rect x="17" y="4" width="3" height="18" rx="0.5" />
+            </svg>
+            <Wifi className="w-3.5 h-3.5 stroke-[2.5]" />
+            {/* Battery icon */}
+            <div className="w-5 h-2.5 border border-white rounded-[3px] p-[1px] flex items-center">
+              <div className="h-full w-3/4 bg-white rounded-[1px]" />
             </div>
-          </Link>
-          <h2 className="mt-3 text-2xl sm:text-3xl font-serif font-black text-[#0B3A2C] tracking-wide leading-tight">
-            MAFED ACADEMY
-          </h2>
-          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#D48B38] mt-1">
-            School Management Information System
-          </p>
-          <p className="text-xs text-slate-500 mt-2">
-            Institutional Single Sign-On • Role-Based Access Control
+          </div>
+        </div>
+
+        {/* Top Header Section with Graduation Cap & Hello! */}
+        <div className="px-7 pt-4 pb-7 flex flex-col items-start">
+          {/* Black Graduation Cap Mortarboard Icon */}
+          <div className="mb-4">
+            <svg
+              viewBox="0 0 64 64"
+              className="w-14 h-14 text-black fill-current"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              {/* Mortarboard Diamond Top */}
+              <polygon points="32,8 60,21 32,34 4,21" />
+              {/* Skullcap Underneath */}
+              <path d="M16 27 L16 39 C16 46 48 46 48 39 L48 27 C42 32 22 32 16 27 Z" />
+              {/* Tassel on Left Side */}
+              <path
+                d="M10 23 L10 43"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
+              <rect x="8.5" y="43" width="3" height="6" rx="1" />
+            </svg>
+          </div>
+
+          {/* Hello! Greeting */}
+          <h1 className="text-4xl font-extrabold text-white tracking-tight leading-none">
+            Hello!
+          </h1>
+          <p className="text-sm font-medium text-white/95 mt-1 tracking-wide">
+            Welcome Student
           </p>
         </div>
 
-        {/* Clean, Modern Login Card */}
-        <Card className="p-8 bg-white border border-slate-200/80 shadow-xl rounded-3xl">
+        {/* Bottom White Card */}
+        <div className="bg-white rounded-t-[36px] px-7 pt-8 pb-10 flex-1 flex flex-col shadow-inner">
+          <h2 className="text-2xl font-extrabold text-[#144D3D] mb-6">
+            Login
+          </h2>
+
           {errorMessage && (
-            <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <span className="font-bold block">Authentication Failed</span>
-                <span className="text-[11px] text-red-700">{errorMessage}</span>
-              </div>
+            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2 animate-in fade-in duration-150">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+              <span>{errorMessage}</span>
             </div>
           )}
 
-          <form onSubmit={handleSignIn} className="space-y-5">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Username or Institutional Email
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  required
-                  autoFocus
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="e.g. director.girma or staff.name@mafed.edu.et"
-                  className="w-full pl-10 pr-3.5 py-3 rounded-xl border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-[#0B3A2C]/20 focus:border-[#0B3A2C] focus:outline-none transition-all"
-                />
-              </div>
+          <form onSubmit={handleSignIn} className="space-y-4">
+            {/* Email / Username Input */}
+            <div className="relative">
+              <Mail className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2]" />
+              <input
+                type="text"
+                required
+                autoFocus
+                autoComplete="username"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                placeholder="Email"
+                className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.06)] text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 transition-all font-medium"
+              />
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold text-slate-700">Password</label>
-                <a
-                  href="#forgot"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    alert(
-                      'For credential recovery, contact the IT Support Desk at itsupport@mafed.edu.et or submit a ticket to Henok Mulugeta (IT Support Officer).'
-                    );
-                  }}
-                  className="text-[11px] font-semibold text-[#D48B38] hover:underline"
-                >
-                  Forgot password?
-                </a>
-              </div>
-              <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your secure password"
-                  className="w-full pl-10 pr-11 py-3 rounded-xl border border-slate-200 text-xs text-slate-900 placeholder:text-slate-400 focus:ring-2 focus:ring-[#0B3A2C]/20 focus:border-[#0B3A2C] focus:outline-none transition-all"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors p-1"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+            {/* Password Input */}
+            <div className="relative">
+              <Lock className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2]" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password"
+                className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.06)] text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 transition-all font-medium"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors p-1"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
 
-            <div className="flex items-center justify-between text-xs pt-1">
-              <label className="flex items-center gap-2 text-slate-600 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-[#0B3A2C] focus:ring-[#0B3A2C] cursor-pointer"
-                />
-                <span>Keep me signed in</span>
-              </label>
+            {/* Forgot Password link right aligned */}
+            <div className="flex justify-end pt-0.5">
+              <a
+                href="#forgot"
+                onClick={(e) => {
+                  e.preventDefault();
+                  alert(
+                    'For password recovery, contact the MAFED IT Helpdesk at itsupport@mafed.edu.et or request a credential reset from the Registrar.'
+                  );
+                }}
+                className="text-xs font-semibold text-slate-500 hover:text-[#144D3D] transition-colors"
+              >
+                Forgot Password
+              </a>
             </div>
 
-            <Button
-              type="submit"
-              disabled={isLoading}
-              className="w-full py-3.5 rounded-xl bg-[#0B3A2C] text-white font-bold text-xs hover:bg-[#0B3A2C]/90 transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
-            >
-              {isLoading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-[#D48B38]" />
-                  <span>Verifying Credentials & Permissions...</span>
-                </>
-              ) : (
-                <>
-                  <span>Sign In to Workspace</span>
-                  <ArrowRight className="w-4 h-4 text-[#D48B38]" />
-                </>
-              )}
-            </Button>
+            {/* Login Button */}
+            <div className="pt-2">
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full py-3.5 rounded-2xl bg-[#144D3D] hover:bg-[#0E3A2E] text-white font-bold text-sm shadow-md transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-white" />
+                    <span>Signing in...</span>
+                  </>
+                ) : (
+                  <span>Login</span>
+                )}
+              </button>
+            </div>
           </form>
-        </Card>
 
-        {/* Security Assurance Footer */}
-        <div className="text-center space-y-2 text-xs text-slate-500">
-          <div className="flex items-center justify-center gap-1.5 text-emerald-800 font-semibold">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Institutional 256-Bit SSL Encryption & Argon2id Password Security</span>
+          {/* Quick Helpful Institutional Credential Hints */}
+          <div className="mt-8 pt-4 border-t border-slate-100/80 text-center">
+            <p className="text-[10px] text-slate-400">
+              Institutional Single Sign-On • MAFED Academy SMIS
+            </p>
           </div>
-          <p className="text-[11px] text-slate-400">
-            Prospective student?{' '}
-            <Link href="/admissions/apply" className="font-bold text-[#D48B38] hover:underline">
-              Submit an Admission Application
-            </Link>
-          </p>
         </div>
       </div>
     </div>

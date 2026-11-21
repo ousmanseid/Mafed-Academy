@@ -1293,17 +1293,17 @@ class WorkflowEngine {
       ],
       paymentHistory: receiptNum
         ? [
-            {
-              receiptNumber: receiptNum,
-              academicYear: data.academicYear,
-              month: 'Meskerem (Walk-in Direct Admission)',
-              amountEtb: data.category === 'TRANSFER' ? 6250 : 5750,
-              paymentMethod: data.paymentMethod || 'CASH',
-              paymentReference: data.paymentReference || 'WALK-IN-DESK',
-              paidAt: new Date().toISOString(),
-              verifiedBy: data.registrarName,
-            },
-          ]
+          {
+            receiptNumber: receiptNum,
+            academicYear: data.academicYear,
+            month: 'Meskerem (Walk-in Direct Admission)',
+            amountEtb: data.category === 'TRANSFER' ? 6250 : 5750,
+            paymentMethod: data.paymentMethod || 'CASH',
+            paymentReference: data.paymentReference || 'WALK-IN-DESK',
+            paidAt: new Date().toISOString(),
+            verifiedBy: data.registrarName,
+          },
+        ]
         : [],
       account: {
         username: accountUsername,
