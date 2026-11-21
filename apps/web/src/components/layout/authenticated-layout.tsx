@@ -267,6 +267,19 @@ export const IT_SUPPORT_NAV_ITEMS: NavItem[] = [
   { label: 'IT Support Profile', href: '/it-support/profile', icon: User },
 ];
 
+export const BOARD_NAV_ITEMS: NavItem[] = [
+  { label: 'Executive Review', href: '/board', icon: LayoutDashboard, badge: 'ACT-15' },
+  { label: 'Fiduciary & Accounts', href: '/board/fiduciary', icon: DollarSign, badge: 'ETB 14.8M' },
+  { label: 'Academic Benchmarks', href: '/board/academics', icon: Award, badge: '98.6% MoE' },
+  { label: 'Resolutions & Minutes', href: '/board/governance', icon: FileText, badge: 'Quorum 7' },
+  { label: 'Policy Ratification', href: '/board/policies', icon: CheckCircle, badge: 'BR-023' },
+  { label: 'Expulsion Ratification', href: '/board/expulsions', icon: ShieldAlert, badge: 'Statutory' },
+  { label: 'Capital Projects & Capex', href: '/board/strategic', icon: Building, badge: 'Phase 2' },
+  { label: 'Accreditation Standing', href: '/board/accreditation', icon: Shield, badge: 'Level 4' },
+  { label: 'Keleme Board Advisor', href: '/board/keleme', icon: Sparkles },
+  { label: 'Trustee Dossier', href: '/board/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -325,6 +338,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isGradeHead = user.actorCode === ActorCode.ACT_10 || user.actorCode === 'ACT-10';
   const isAdmin = user.actorCode === ActorCode.ACT_02 || user.actorCode === 'ACT-02';
   const isItSupport = user.actorCode === ActorCode.ACT_14 || user.actorCode === 'ACT-14';
+  const isBoard = user.actorCode === ActorCode.ACT_15 || user.actorCode === 'ACT-15';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
@@ -349,6 +363,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? ADMIN_NAV_ITEMS
     : isItSupport
     ? IT_SUPPORT_NAV_ITEMS
+    : isBoard
+    ? BOARD_NAV_ITEMS
     : allowedNavItems;
 
   return (
