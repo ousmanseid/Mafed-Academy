@@ -137,15 +137,6 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
             </button>
           </div>
 
-          {/* Contextual Boundary of Authority Card (UP-2) */}
-          <div className="p-3">
-            <BoundaryOfAuthorityCard
-              actorCode={user.actorCode}
-              roleTitle={user.roleTitle}
-              scope={user.scope}
-            />
-          </div>
-
           {/* Navigation Links */}
           <nav className="p-3 space-y-1 flex-1">
             <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-stitch-primary-300">
