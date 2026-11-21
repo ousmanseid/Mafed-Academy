@@ -127,6 +127,19 @@ export const DIRECTOR_NAV_ITEMS: NavItem[] = [
   { label: 'Executive Profile', href: '/director/profile', icon: User },
 ];
 
+export const ADMISSIONS_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/admissions/portal', icon: LayoutDashboard },
+  { label: 'Campaign Operations', href: '/admissions/campaigns', icon: Calendar },
+  { label: 'Applicant Intake Queue', href: '/admissions/applicants', icon: Users },
+  { label: 'Document Verification', href: '/admissions/documents', icon: FileText },
+  { label: 'Entrance Examinations', href: '/admissions/examinations', icon: Clock },
+  { label: 'Transfer Clearances', href: '/admissions/transfers', icon: GraduationCap },
+  { label: 'Decisions & Offers', href: '/admissions/decisions', icon: Award },
+  { label: 'Applicant Inquiries', href: '/admissions/requests', icon: MessageSquare },
+  { label: 'Keleme Intake Advisor', href: '/admissions/keleme', icon: Sparkles },
+  { label: 'Admissions Profile', href: '/admissions/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -177,6 +190,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isParent = user.actorCode === ActorCode.ACT_12 || user.actorCode === 'ACT-12';
   const isRegistrar = user.actorCode === ActorCode.ACT_04 || user.actorCode === 'ACT-04';
   const isDirector = user.actorCode === ActorCode.ACT_03 || user.actorCode === 'ACT-03';
+  const isAdmissions = user.actorCode === ActorCode.ACT_05 || user.actorCode === 'ACT-05';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
@@ -185,6 +199,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? REGISTRAR_NAV_ITEMS
     : isDirector
     ? DIRECTOR_NAV_ITEMS
+    : isAdmissions
+    ? ADMISSIONS_NAV_ITEMS
     : allowedNavItems;
 
   return (
@@ -241,6 +257,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
                 ? 'Registrar Academic Docket'
                 : isDirector
                 ? 'Executive Director Office'
+                : isAdmissions
+                ? 'Admissions & Intake Directorate'
                 : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {
