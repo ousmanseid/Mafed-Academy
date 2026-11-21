@@ -171,6 +171,19 @@ export const FINANCE_NAV_ITEMS: NavItem[] = [
   { label: 'Accountant Profile', href: '/finance/profile', icon: User },
 ];
 
+export const TEACHER_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/teacher', icon: LayoutDashboard },
+  { label: 'Teaching Timetable', href: '/teacher/timetable', icon: Calendar },
+  { label: 'Period Attendance', href: '/teacher/attendance', icon: Clock, badge: 'BR-010' },
+  { label: 'Classroom Gradebook', href: '/teacher/gradebook', icon: Award, badge: 'BR-004' },
+  { label: 'Assignments & Tasks', href: '/teacher/assignments', icon: BookOpen },
+  { label: 'Submissions Grading', href: '/teacher/submissions', icon: CheckCircle },
+  { label: 'Lesson Plans & Syllabus', href: '/teacher/lessons', icon: FileSpreadsheet },
+  { label: 'Student Pastoral Notes', href: '/teacher/students', icon: Users },
+  { label: 'Keleme Lesson Planner', href: '/teacher/keleme', icon: Sparkles },
+  { label: 'Teacher Profile', href: '/teacher/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -224,6 +237,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isAdmissions = user.actorCode === ActorCode.ACT_05 || user.actorCode === 'ACT-05';
   const isHr = user.actorCode === ActorCode.ACT_06 || user.actorCode === 'ACT-06';
   const isFinance = user.actorCode === ActorCode.ACT_07 || user.actorCode === 'ACT-07';
+  const isTeacher = user.actorCode === ActorCode.ACT_08 || user.actorCode === 'ACT-08';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
@@ -238,6 +252,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? HR_NAV_ITEMS
     : isFinance
     ? FINANCE_NAV_ITEMS
+    : isTeacher
+    ? TEACHER_NAV_ITEMS
     : allowedNavItems;
 
   return (
@@ -300,6 +316,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
                 ? 'Human Resources Directorate'
                 : isFinance
                 ? 'Bursar & Finance Directorate'
+                : isTeacher
+                ? 'Faculty & Academic Instruction'
                 : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {
