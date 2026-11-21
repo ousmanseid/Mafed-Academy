@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import '../styles/globals.css';
+import './globals.css';
 
 export const metadata: Metadata = {
   title: 'MAFED Academy — School Management Information System (SMIS)',

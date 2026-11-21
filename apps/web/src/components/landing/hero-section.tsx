@@ -112,12 +112,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
     setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
   };
 
-  const currentSlide = HERO_SLIDES[activeSlide] ?? HERO_SLIDES[0];
+  const currentSlide = HERO_SLIDES[activeSlide] || HERO_SLIDES[0]!;
 
-  const line1 = currentLang === 'am' ? currentSlide.headlineLine1Am : currentSlide.headlineLine1;
-  const line2 = currentLang === 'am' ? currentSlide.headlineLine2Am : currentSlide.headlineLine2;
-  const accent = currentLang === 'am' ? currentSlide.headlineAccentAm : currentSlide.headlineAccent;
-  const desc = currentLang === 'am' ? currentSlide.descriptionAm : currentSlide.description;
+  const line1 = currentLang === 'am' ? currentSlide?.headlineLine1Am : currentSlide?.headlineLine1;
+  const line2 = currentLang === 'am' ? currentSlide?.headlineLine2Am : currentSlide?.headlineLine2;
+  const accent = currentLang === 'am' ? currentSlide?.headlineAccentAm : currentSlide?.headlineAccent;
+  const desc = currentLang === 'am' ? currentSlide?.descriptionAm : currentSlide?.description;
 
   return (
     <div className="relative w-full bg-[#FDFBF7]">
