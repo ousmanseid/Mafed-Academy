@@ -27,6 +27,7 @@ import {
   Award,
   Megaphone,
   MessageSquare,
+  QrCode,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -99,6 +100,19 @@ export const PARENT_NAV_ITEMS: NavItem[] = [
   { label: 'Parent Profile', href: '/parent/profile', icon: User },
 ];
 
+export const REGISTRAR_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/registrar', icon: LayoutDashboard },
+  { label: 'Student Roster', href: '/registrar/students', icon: Users },
+  { label: 'Section Allocations', href: '/registrar/sections', icon: BookOpen },
+  { label: 'Transcripts & Results', href: '/registrar/transcripts', icon: Award },
+  { label: 'Digital ID Cards', href: '/registrar/id-cards', icon: QrCode },
+  { label: 'Guardian Links', href: '/registrar/guardians', icon: UserCheck },
+  { label: 'Matriculation Intake', href: '/registrar/admissions', icon: GraduationCap },
+  { label: 'Academic Requests', href: '/registrar/requests', icon: MessageSquare },
+  { label: 'Keleme Regulations', href: '/registrar/keleme', icon: Sparkles },
+  { label: 'Registrar Profile', href: '/registrar/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -147,7 +161,14 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const allowedNavItems = CONSOLE_NAV_ITEMS.filter(isAllowed);
   const isStudent = user.actorCode === ActorCode.ACT_11 || user.actorCode === 'ACT-11';
   const isParent = user.actorCode === ActorCode.ACT_12 || user.actorCode === 'ACT-12';
-  const navItems = isStudent ? STUDENT_NAV_ITEMS : isParent ? PARENT_NAV_ITEMS : allowedNavItems;
+  const isRegistrar = user.actorCode === ActorCode.ACT_04 || user.actorCode === 'ACT-04';
+  const navItems = isStudent
+    ? STUDENT_NAV_ITEMS
+    : isParent
+    ? PARENT_NAV_ITEMS
+    : isRegistrar
+    ? REGISTRAR_NAV_ITEMS
+    : allowedNavItems;
 
   return (
     <div className="min-h-screen bg-stitch-surface flex flex-col md:flex-row">
@@ -195,7 +216,13 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
           {/* Navigation Links */}
           <nav className="p-3 space-y-1 flex-1">
             <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-stitch-primary-300">
-              {isStudent ? 'Student Learning Portal' : isParent ? 'Parent & Guardian Portal' : 'Role Workspaces & Consoles'}
+              {isStudent
+                ? 'Student Learning Portal'
+                : isParent
+                ? 'Parent & Guardian Portal'
+                : isRegistrar
+                ? 'Registrar Academic Docket'
+                : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {
               const Icon = item.icon;
