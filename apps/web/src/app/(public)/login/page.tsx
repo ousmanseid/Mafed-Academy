@@ -215,8 +215,8 @@ export default function LoginPage() {
     setIsLoading(true);
     setErrorMessage(null);
 
-    const cleanIdentifier = identifier.trim().toLowerCase();
-    const cleanPassword = password.trim();
+    const cleanIdentifier = identifier.trim().replace(/^[`'"]+|[`'"]+$/g, '').toLowerCase();
+    const cleanPassword = password.trim().replace(/^[`'"]+|[`'"]+$/g, '');
 
     if (!cleanIdentifier || !cleanPassword) {
       setErrorMessage('Please enter both your institutional username/email and password.');

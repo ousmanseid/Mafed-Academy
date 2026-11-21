@@ -42,8 +42,8 @@ const AUTHORITATIVE_ACCOUNTS = [
 export async function POST(req: Request) {
   try {
     const { identifier, password } = await req.json();
-    const cleanId = (identifier || '').trim().toLowerCase();
-    const cleanPass = (password || '').trim();
+    const cleanId = (identifier || '').trim().replace(/^[`'"]+|[`'"]+$/g, '').toLowerCase();
+    const cleanPass = (password || '').trim().replace(/^[`'"]+|[`'"]+$/g, '');
 
     const matched = AUTHORITATIVE_ACCOUNTS.find(
       (a) => a.username.toLowerCase() === cleanId || a.email.toLowerCase() === cleanId
