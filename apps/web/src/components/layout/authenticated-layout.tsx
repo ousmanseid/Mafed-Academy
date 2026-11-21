@@ -29,6 +29,7 @@ import {
   MessageSquare,
   QrCode,
   TrendingUp,
+  Briefcase,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -140,6 +141,19 @@ export const ADMISSIONS_NAV_ITEMS: NavItem[] = [
   { label: 'Admissions Profile', href: '/admissions/profile', icon: User },
 ];
 
+export const HR_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/hr', icon: LayoutDashboard },
+  { label: 'Employee Directory', href: '/hr/employees', icon: Users },
+  { label: 'Job Vacancies', href: '/hr/vacancies', icon: Briefcase },
+  { label: 'Candidate Pipeline', href: '/hr/candidates', icon: UserCheck },
+  { label: 'Employment Contracts', href: '/hr/contracts', icon: FileText },
+  { label: 'Leave Administration', href: '/hr/leaves', icon: Clock },
+  { label: 'Pedagogical Credentials', href: '/hr/credentials', icon: Award },
+  { label: 'Director Hiring Docket', href: '/hr/hiring', icon: Shield },
+  { label: 'Keleme HR Advisor', href: '/hr/keleme', icon: Sparkles },
+  { label: 'HR Officer Profile', href: '/hr/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -191,6 +205,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isRegistrar = user.actorCode === ActorCode.ACT_04 || user.actorCode === 'ACT-04';
   const isDirector = user.actorCode === ActorCode.ACT_03 || user.actorCode === 'ACT-03';
   const isAdmissions = user.actorCode === ActorCode.ACT_05 || user.actorCode === 'ACT-05';
+  const isHr = user.actorCode === ActorCode.ACT_06 || user.actorCode === 'ACT-06';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
@@ -201,6 +216,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? DIRECTOR_NAV_ITEMS
     : isAdmissions
     ? ADMISSIONS_NAV_ITEMS
+    : isHr
+    ? HR_NAV_ITEMS
     : allowedNavItems;
 
   return (
@@ -259,6 +276,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
                 ? 'Executive Director Office'
                 : isAdmissions
                 ? 'Admissions & Intake Directorate'
+                : isHr
+                ? 'Human Resources Directorate'
                 : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {

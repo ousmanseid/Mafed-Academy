@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useHrStore } from '@/lib/use-hr-store';
 import {
   Users,
   Briefcase,
@@ -12,103 +13,34 @@ import {
   Filter,
   Clock,
   Award,
+  ShieldCheck,
+  TrendingUp,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 
-interface StaffRecord {
-  id: string;
-  staffCode: string;
-  fullName: string;
-  department: string;
-  roleTitle: string;
-  employmentType: 'FULL_TIME' | 'CONTRACT' | 'PART_TIME';
-  credentialStatus: 'VERIFIED' | 'PENDING_DOCUMENT';
-}
-
-interface LeaveRequest {
-  id: string;
-  staffName: string;
-  staffCode: string;
-  leaveType: 'ANNUAL' | 'SICK' | 'MATERNITY' | 'EMERGENCY';
-  startDate: string;
-  endDate: string;
-  days: number;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
-}
-
-const INITIAL_STAFF: StaffRecord[] = [
-  {
-    id: 'st-01',
-    staffCode: 'TCH-001',
-    fullName: 'Alemayehu Hailemariam',
-    department: 'Mathematics & STEM',
-    roleTitle: 'Senior Teacher & Dept Head',
-    employmentType: 'FULL_TIME',
-    credentialStatus: 'VERIFIED',
-  },
-  {
-    id: 'st-02',
-    staffCode: 'TCH-002',
-    fullName: 'Rahel Desta',
-    department: 'Natural Sciences (Physics)',
-    roleTitle: 'Assistant Teacher',
-    employmentType: 'FULL_TIME',
-    credentialStatus: 'VERIFIED',
-  },
-  {
-    id: 'st-03',
-    staffCode: 'TCH-003',
-    fullName: 'Kassahun Wolde',
-    department: 'Languages (English)',
-    roleTitle: 'Teacher',
-    employmentType: 'CONTRACT',
-    credentialStatus: 'PENDING_DOCUMENT',
-  },
-];
-
-const INITIAL_LEAVES: LeaveRequest[] = [
-  {
-    id: 'LV-2026-001',
-    staffName: 'Rahel Desta',
-    staffCode: 'TCH-002',
-    leaveType: 'ANNUAL',
-    startDate: '2026-11-25',
-    endDate: '2026-11-27',
-    days: 3,
-    status: 'PENDING',
-  },
-  {
-    id: 'LV-2026-002',
-    staffName: 'Kassahun Wolde',
-    staffCode: 'TCH-003',
-    leaveType: 'EMERGENCY',
-    startDate: '2026-11-21',
-    endDate: '2026-11-22',
-    days: 2,
-    status: 'PENDING',
-  },
-];
-
 export default function HrOfficerConsolePage() {
-  const [staff, setStaff] = useState<StaffRecord[]>(INITIAL_STAFF);
-  const [leaves, setLeaves] = useState<LeaveRequest[]>(INITIAL_LEAVES);
+  const { employees, leaves, metrics, approveLeaveRequest, rejectLeaveRequest } = useHrStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
   const handleLeaveDecision = (leaveId: string, decision: 'APPROVED' | 'REJECTED') => {
-    setLeaves((prev) =>
-      prev.map((l) => (l.id === leaveId ? { ...l, status: decision } : l))
-    );
+    if (decision === 'APPROVED') {
+      approveLeaveRequest(leaveId);
+    } else {
+      rejectLeaveRequest(leaveId, 'Institutional substitute coverage unavailable for requested dates.');
+    }
     setActionFeedback(`Leave request ${leaveId} has been ${decision}. Staff schedule updated.`);
+    setTimeout(() => setActionFeedback(null), 3500);
   };
 
-  const filteredStaff = staff.filter(
+  const filteredStaff = employees.filter(
     (s) =>
       s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.staffCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      s.employeeCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
       s.department.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
@@ -139,48 +71,45 @@ export default function HrOfficerConsolePage() {
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Staff</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">94</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.totalStaffCount}</span>
             <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Active</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            78 Faculty · 16 Operational & Support
+          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
+            <span>Full-time: {metrics.fullTimeCount}</span>
+            <span>Contract: {metrics.contractCount}</span>
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Credentials Verified</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Vacancies</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">96.8%</span>
-            <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">Compliant</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.activeVacanciesCount}</span>
+            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">Recruiting</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
-            <Award className="w-3.5 h-3.5 text-stitch-gold-700" />
-            <span>MoE & Addis Ababa Bureau Verified</span>
+          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
+            WF-05 Pipeline Active
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Pending Leaves</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">
-              {leaves.filter((l) => l.status === 'PENDING').length}
-            </span>
-            <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded">Review</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.pendingLeavesCount}</span>
+            <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded">Action Req</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5 text-slate-400" />
-            <span>WF-07 Faculty Leave Workflow</span>
+          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
+            UC-39 Substitute Review
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Retention Rate</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Faculty Retention</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">97.2%</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.facultyRetentionPct}%</span>
             <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Annual</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Academic Year 2017 E.C.
+            City Benchmark: 88.5%
           </div>
         </Card>
       </div>
@@ -194,85 +123,81 @@ export default function HrOfficerConsolePage() {
         </div>
       )}
 
-      {/* Leave Approval Queue (WF-07) */}
+      {/* Leave Requests Docket (UC-39, WF-07) */}
       <Card className="p-6 bg-white border-stitch-border">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Calendar className="w-4 h-4 text-stitch-gold-700" />
-              Faculty & Staff Leave Requests (WF-07)
+              Faculty & Staff Leave Requests Docket (UC-39, WF-07)
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Review and determine submitted leave applications with coverage confirmation
+              Review, substitute-balance, and approve staff statutory and emergency leaves
             </p>
           </div>
+          <Badge variant="neutral">Pending Approval: {leaves.filter((l) => l.status === 'PENDING').length}</Badge>
         </div>
 
         <div className="mt-4 divide-y divide-slate-100">
-          {leaves.map((l) => (
-            <div key={l.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="font-bold text-slate-900">{l.staffName}</span>
-                  <span className="font-mono text-slate-500 text-[11px]">({l.staffCode})</span>
-                  <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
-                    {l.leaveType}
+          {leaves.map((leave) => (
+            <div key={leave.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-slate-900">{leave.employeeName}</span>
+                  <span className="font-mono text-[11px] text-slate-400">({leave.employeeCode})</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                    {leave.leaveType}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                      leave.status === 'APPROVED'
+                        ? 'bg-emerald-50 text-emerald-800'
+                        : leave.status === 'REJECTED'
+                        ? 'bg-red-50 text-red-800'
+                        : 'bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {leave.status}
                   </span>
                 </div>
-                <div className="text-slate-500 text-[11px] flex items-center gap-2">
-                  <span>
-                    Period: <strong className="text-slate-700">{l.startDate}</strong> to <strong className="text-slate-700">{l.endDate}</strong>
-                  </span>
-                  <span>•</span>
-                  <span>Duration: <strong className="text-slate-700">{l.days} Days</strong></span>
-                </div>
+                <p className="text-[11px] text-slate-500">
+                  {leave.startDate} to {leave.endDate} ({leave.daysCount} days) · Reason: {leave.reason}
+                  {leave.substituteTeacher && ` · Substitute: ${leave.substituteTeacher}`}
+                </p>
               </div>
 
-              {l.status === 'PENDING' ? (
+              {leave.status === 'PENDING' && (
                 <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleLeaveDecision(l.id, 'APPROVED')}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 shadow-2xs"
+                  <Button
+                    onClick={() => handleLeaveDecision(leave.id, 'APPROVED')}
+                    className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-lg px-3 py-1.5"
                   >
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    <span>Approve</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleLeaveDecision(l.id, 'REJECTED')}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-red-200 text-red-700 bg-red-50 text-xs font-bold hover:bg-red-100"
+                    Approve
+                  </Button>
+                  <Button
+                    onClick={() => handleLeaveDecision(leave.id, 'REJECTED')}
+                    variant="outline"
+                    className="text-red-700 border-red-200 hover:bg-red-50 text-xs font-bold rounded-lg px-3 py-1.5"
                   >
-                    <XCircle className="w-3.5 h-3.5" />
-                    <span>Reject</span>
-                  </button>
+                    Reject
+                  </Button>
                 </div>
-              ) : (
-                <span
-                  className={
-                    l.status === 'APPROVED'
-                      ? 'px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold'
-                      : 'px-2 py-0.5 rounded-full bg-red-50 text-red-700 font-bold'
-                  }
-                >
-                  {l.status}
-                </span>
               )}
             </div>
           ))}
         </div>
       </Card>
 
-      {/* Staff Directory Table */}
+      {/* Staff Roster Snapshot */}
       <Card className="p-6 bg-white border-stitch-border">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-3">
           <div>
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Users className="w-4 h-4 text-stitch-gold-700" />
-              Institutional Staff Directory (MOD-06)
+              Faculty & Staff Directory (MOD-11)
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Certified academic instructors, department heads, and administrative personnel
+              Active staff master records, contracts, and pedagogical credentials
             </p>
           </div>
 
@@ -280,53 +205,50 @@ export default function HrOfficerConsolePage() {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search faculty by name or code..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-xs focus:ring-1 focus:ring-stitch-primary focus:outline-none"
+              placeholder="Search faculty..."
+              className="pl-9 pr-4 py-1.5 rounded-lg border border-slate-200 text-xs focus:outline-hidden w-64"
             />
           </div>
         </div>
 
         <div className="mt-4 overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                <th className="py-2.5 px-3">Staff Code</th>
-                <th className="py-2.5 px-3">Full Legal Name</th>
-                <th className="py-2.5 px-3">Department</th>
-                <th className="py-2.5 px-3">Role Designation</th>
-                <th className="py-2.5 px-3">Type</th>
-                <th className="py-2.5 px-3">Credentials</th>
+            <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 uppercase text-[10px] font-bold">
+              <tr>
+                <th className="py-3 px-4">Staff Code</th>
+                <th className="py-3 px-4">Full Name</th>
+                <th className="py-3 px-4">Department & Role</th>
+                <th className="py-3 px-4">Contract</th>
+                <th className="py-3 px-4">Credentials</th>
+                <th className="py-3 px-4">Campus</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredStaff.map((st) => (
-                <tr key={st.id} className="hover:bg-slate-50/50 transition-colors">
-                  <td className="py-3 px-3 font-mono font-bold text-stitch-primary">
-                    {st.staffCode}
+            <tbody className="divide-y divide-slate-100 font-sans">
+              {filteredStaff.map((s) => (
+                <tr key={s.id} className="hover:bg-slate-50/80">
+                  <td className="py-3 px-4 font-mono font-bold text-slate-900">{s.employeeCode}</td>
+                  <td className="py-3 px-4 font-semibold text-slate-800">{s.fullName}</td>
+                  <td className="py-3 px-4 text-slate-600">
+                    <span className="font-medium text-slate-900 block">{s.department}</span>
+                    <span className="text-[11px] text-slate-500">{s.roleTitle}</span>
                   </td>
-                  <td className="py-3 px-3 font-semibold text-slate-800">{st.fullName}</td>
-                  <td className="py-3 px-3 text-slate-600">{st.department}</td>
-                  <td className="py-3 px-3 text-slate-700 font-medium">{st.roleTitle}</td>
-                  <td className="py-3 px-3">
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
-                      {st.employmentType}
+                  <td className="py-3 px-4">
+                    <span className="font-semibold text-slate-700">{s.employmentType}</span>
+                  </td>
+                  <td className="py-3 px-4">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                        s.credentialStatus === 'Verified'
+                          ? 'bg-emerald-50 text-emerald-800'
+                          : 'bg-amber-50 text-amber-800'
+                      }`}
+                    >
+                      {s.credentialStatus}
                     </span>
                   </td>
-                  <td className="py-3 px-3">
-                    {st.credentialStatus === 'VERIFIED' ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        Verified
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600">
-                        <Clock className="w-3.5 h-3.5" />
-                        Pending
-                      </span>
-                    )}
-                  </td>
+                  <td className="py-3 px-4 text-slate-600">{s.campusAllocation}</td>
                 </tr>
               ))}
             </tbody>
