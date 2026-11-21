@@ -104,54 +104,8 @@ export const ACTOR_AUTHORITY_BOUNDARIES: Record<
   },
 };
 
-export const BoundaryOfAuthorityCard: React.FC<BoundaryOfAuthorityCardProps> = ({
-  actorCode,
-  roleTitle,
-  scope,
-  className,
-}) => {
-  const boundaryInfo = ACTOR_AUTHORITY_BOUNDARIES[actorCode] || {
-    boundarySummary: 'Institutional role-based access control enforced under MAFED Academy security policies.',
-    allowedScope: 'Authorized operations matching institutional assignment',
-    restrictedScope: 'Operations outside explicit role authorization are rejected and logged',
-  };
-
-  return (
-    <div
-      className={cn(
-        'p-3.5 rounded-xl bg-stitch-primary-900/80 border border-stitch-primary-700/70 text-white shadow-inner',
-        className
-      )}
-    >
-      <div className="flex items-center gap-2 mb-2">
-        <ShieldCheck className="w-4 h-4 text-stitch-gold shrink-0" />
-        <span className="text-[11px] font-bold uppercase tracking-wider text-stitch-gold">
-          Boundary of Authority
-        </span>
-      </div>
-
-      <div className="text-[11px] text-stitch-primary-100 font-medium leading-relaxed mb-2.5">
-        {boundaryInfo.boundarySummary}
-      </div>
-
-      <div className="space-y-1.5 pt-2 border-t border-stitch-primary-700/60 text-[10px]">
-        <div className="flex items-start gap-1.5 text-stitch-primary-200">
-          <span className="font-semibold text-emerald-400 shrink-0">Permitted:</span>
-          <span className="line-clamp-2">{boundaryInfo.allowedScope}</span>
-        </div>
-        <div className="flex items-start gap-1.5 text-stitch-primary-300">
-          <span className="font-semibold text-amber-300 shrink-0">Boundary:</span>
-          <span className="line-clamp-2">{boundaryInfo.restrictedScope}</span>
-        </div>
-        {scope && (
-          <div className="flex items-center gap-1.5 text-stitch-gold pt-1">
-            <span className="font-semibold">Scope:</span>
-            <span>{scope}</span>
-          </div>
-        )}
-      </div>
-    </div>
-  );
+export const BoundaryOfAuthorityCard: React.FC<BoundaryOfAuthorityCardProps> = () => {
+  return null;
 };
 
 export interface PrivilegeBannerProps {
@@ -160,27 +114,6 @@ export interface PrivilegeBannerProps {
   className?: string;
 }
 
-export const PrivilegeBanner: React.FC<PrivilegeBannerProps> = ({
-  actorCode,
-  customNotice,
-  className,
-}) => {
-  const boundaryInfo = ACTOR_AUTHORITY_BOUNDARIES[actorCode];
-  const notice = customNotice || boundaryInfo?.bannerNotice || boundaryInfo?.boundarySummary;
-
-  if (!notice) return null;
-
-  return (
-    <div
-      className={cn(
-        'bg-[#FDF5E6] border border-[#F5E6CC] rounded-xl px-4 py-3 flex items-center gap-3 text-slate-800 text-xs shadow-xs',
-        className
-      )}
-      role="note"
-      aria-label="Boundary of Authority Banner"
-    >
-      <Info className="w-4 h-4 text-stitch-gold-700 shrink-0" />
-      <span className="font-medium flex-1 leading-relaxed">{notice}</span>
-    </div>
-  );
+export const PrivilegeBanner: React.FC<PrivilegeBannerProps> = () => {
+  return null;
 };

@@ -34,7 +34,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Secondary scholars embodying school spirit, unity, and ambition on the campus grounds.',
     imageUrl: '/images/gallery-step-1.jpg',
-    imagePosition: 'object-[center_12%]',
+    imagePosition: 'object-[center_15%]',
     icon: Users,
   },
   {
@@ -44,7 +44,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Scholars sharing sisterhood, mutual encouragement, and active extracurricular engagement.',
     imageUrl: '/images/gallery-step-2.jpg',
-    imagePosition: 'object-[center_18%]',
+    imagePosition: 'object-[center_20%]',
     icon: Sparkles,
   },
   {
@@ -54,19 +54,21 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Outstanding student champions holding golden first-place trophies and awards in science, mathematics, and regional academic tournaments.',
     imageUrl: '/images/gallery-step-3.jpg',
-    imagePosition: 'object-[center_20%]',
+    imagePosition: 'object-[center_22%]',
     icon: Trophy,
   },
   {
-    category: 'SCHOOL SPIRIT & ENGAGEMENT',
-    title: 'Digital Literacy & Active Assembly Engagement',
+    step: 'Step 04',
+    category: 'SCHOOL SPIRIT & ASSEMBLY',
+    title: 'Vibrant Spirit & Campus Engagement',
     description:
       'Scholars actively engaging with vibrant energy, joy, and collaborative enthusiasm during school assemblies and interactive sessions.',
     imageUrl: '/images/gallery-4.jpg',
-    imagePosition: 'object-[center_15%]',
+    imagePosition: 'object-[center_20%]',
     icon: Sparkles,
   },
   {
+    step: 'Step 05',
     category: 'ACADEMIC HONORS & MERIT',
     title: 'Graduation Certificates & Leaving Convocations',
     description:
@@ -76,12 +78,13 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     icon: GraduationCap,
   },
   {
+    step: 'Step 06',
     category: 'GLOBAL GUIDANCE & ADMISSIONS',
     title: 'Universities from America Briefing at Bole Campus',
     description:
       'Senior scholars attending dedicated counseling and briefings from visiting American university representatives at Bole Campus.',
     imageUrl: '/images/gallery-6.jpg',
-    imagePosition: 'object-[center_20%]',
+    imagePosition: 'object-[center_22%]',
     icon: Compass,
   },
 ];
