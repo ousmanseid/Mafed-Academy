@@ -35,6 +35,10 @@ import {
   FileSpreadsheet,
   BarChart3,
   AlertTriangle,
+  ShieldAlert,
+  TrendingDown,
+  Layers,
+  PhoneCall,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -198,6 +202,19 @@ export const DEPT_HEAD_NAV_ITEMS: NavItem[] = [
   { label: 'Department Head Profile', href: '/department-head/profile', icon: User },
 ];
 
+export const GRADE_HEAD_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/grade-head', icon: LayoutDashboard },
+  { label: 'Disciplinary & Pastoral Cases', href: '/grade-head/cases', icon: ShieldAlert, badge: 'WF-08' },
+  { label: 'Cohort Academic Consensus', href: '/grade-head/academics', icon: CheckCircle, badge: 'BR-005' },
+  { label: 'Academic Probation & At-Risk', href: '/grade-head/probation', icon: TrendingDown, badge: 'GPA < 2.0' },
+  { label: 'Cross-Section Attendance', href: '/grade-head/attendance', icon: Clock, badge: 'BR-010' },
+  { label: 'Section Balancing Roster', href: '/grade-head/sections', icon: Layers },
+  { label: 'House Points & Prefects', href: '/grade-head/houses', icon: Award },
+  { label: 'Parent Conferences Docket', href: '/grade-head/conferences', icon: PhoneCall },
+  { label: 'Keleme Pastoral Advisor', href: '/grade-head/keleme', icon: Sparkles },
+  { label: 'Head of Grade Profile', href: '/grade-head/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -253,6 +270,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isFinance = user.actorCode === ActorCode.ACT_07 || user.actorCode === 'ACT-07';
   const isTeacher = user.actorCode === ActorCode.ACT_08 || user.actorCode === 'ACT-08';
   const isDeptHead = user.actorCode === ActorCode.ACT_09 || user.actorCode === 'ACT-09';
+  const isGradeHead = user.actorCode === ActorCode.ACT_10 || user.actorCode === 'ACT-10';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
@@ -271,6 +289,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? TEACHER_NAV_ITEMS
     : isDeptHead
     ? DEPT_HEAD_NAV_ITEMS
+    : isGradeHead
+    ? GRADE_HEAD_NAV_ITEMS
     : allowedNavItems;
 
   return (
@@ -337,6 +357,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
                 ? 'Faculty & Academic Instruction'
                 : isDeptHead
                 ? 'Academic Department Directorate'
+                : isGradeHead
+                ? 'Cohort Pastoral & Grade Directorate'
                 : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {
