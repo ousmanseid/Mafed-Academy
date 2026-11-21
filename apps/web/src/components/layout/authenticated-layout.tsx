@@ -28,6 +28,7 @@ import {
   Megaphone,
   MessageSquare,
   QrCode,
+  TrendingUp,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -113,6 +114,19 @@ export const REGISTRAR_NAV_ITEMS: NavItem[] = [
   { label: 'Registrar Profile', href: '/registrar/profile', icon: User },
 ];
 
+export const DIRECTOR_NAV_ITEMS: NavItem[] = [
+  { label: 'Executive Overview', href: '/director', icon: LayoutDashboard },
+  { label: 'Executive Appeals', href: '/director/appeals', icon: Shield },
+  { label: 'Leadership Appointments', href: '/director/appointments', icon: UserCheck },
+  { label: 'Institutional Analytics', href: '/director/analytics', icon: TrendingUp },
+  { label: 'Academic & Curriculum', href: '/director/curriculum', icon: BookOpen },
+  { label: 'Faculty Governance', href: '/director/faculty', icon: Users },
+  { label: 'Official Circulars', href: '/director/circulars', icon: Megaphone },
+  { label: 'Strategic Inquiries', href: '/director/requests', icon: MessageSquare },
+  { label: 'Keleme Strategy', href: '/director/keleme', icon: Sparkles },
+  { label: 'Executive Profile', href: '/director/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -162,12 +176,15 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isStudent = user.actorCode === ActorCode.ACT_11 || user.actorCode === 'ACT-11';
   const isParent = user.actorCode === ActorCode.ACT_12 || user.actorCode === 'ACT-12';
   const isRegistrar = user.actorCode === ActorCode.ACT_04 || user.actorCode === 'ACT-04';
+  const isDirector = user.actorCode === ActorCode.ACT_03 || user.actorCode === 'ACT-03';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
     ? PARENT_NAV_ITEMS
     : isRegistrar
     ? REGISTRAR_NAV_ITEMS
+    : isDirector
+    ? DIRECTOR_NAV_ITEMS
     : allowedNavItems;
 
   return (
@@ -222,6 +239,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
                 ? 'Parent & Guardian Portal'
                 : isRegistrar
                 ? 'Registrar Academic Docket'
+                : isDirector
+                ? 'Executive Director Office'
                 : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {
