@@ -39,6 +39,7 @@ import {
   TrendingDown,
   Layers,
   PhoneCall,
+  Building,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -215,6 +216,19 @@ export const GRADE_HEAD_NAV_ITEMS: NavItem[] = [
   { label: 'Head of Grade Profile', href: '/grade-head/profile', icon: User },
 ];
 
+export const ADMIN_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/admin', icon: LayoutDashboard },
+  { label: 'Academic Master Data', href: '/admin/master-data', icon: Layers, badge: 'MOD-02' },
+  { label: 'Academic Calendar & Terms', href: '/admin/calendar', icon: Calendar, badge: '2017 E.C.' },
+  { label: 'Master Timetable Matrix', href: '/admin/timetables', icon: Clock, badge: 'MOD-04' },
+  { label: 'Campus Facilities & Labs', href: '/admin/facilities', icon: Building, badge: '44 Facilities' },
+  { label: 'Section Capacity & Rosters', href: '/admin/sections', icon: Users },
+  { label: 'Announcements & Notices', href: '/admin/announcements', icon: Megaphone, badge: 'MOD-13' },
+  { label: 'Asset & Equipment Issuance', href: '/admin/assets', icon: CheckCircle },
+  { label: 'Keleme Operations Copilot', href: '/admin/keleme', icon: Sparkles },
+  { label: 'Administrator Profile', href: '/admin/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -271,6 +285,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isTeacher = user.actorCode === ActorCode.ACT_08 || user.actorCode === 'ACT-08';
   const isDeptHead = user.actorCode === ActorCode.ACT_09 || user.actorCode === 'ACT-09';
   const isGradeHead = user.actorCode === ActorCode.ACT_10 || user.actorCode === 'ACT-10';
+  const isAdmin = user.actorCode === ActorCode.ACT_02 || user.actorCode === 'ACT-02';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
@@ -291,6 +306,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? DEPT_HEAD_NAV_ITEMS
     : isGradeHead
     ? GRADE_HEAD_NAV_ITEMS
+    : isAdmin
+    ? ADMIN_NAV_ITEMS
     : allowedNavItems;
 
   return (
@@ -359,6 +376,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
                 ? 'Academic Department Directorate'
                 : isGradeHead
                 ? 'Cohort Pastoral & Grade Directorate'
+                : isAdmin
+                ? 'Operations & Facilities Directorate'
                 : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {
