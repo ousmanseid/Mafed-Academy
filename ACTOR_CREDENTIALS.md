@@ -41,6 +41,7 @@ When a **Type 1 (Brand-New)** or **Type 3 (Transfer)** applicant completes Step 
 
 * **Username Convention:** `student.<firstname>` (e.g., `student.dagmawi`, `student.nahom`)
 * **Student ID Convention:** `STU-2026-XXXX` (can also be entered as the login identifier)
+* **Secure Account Activation:** Every newly registered student receives an automated activation email with a unique, cryptographically signed activation link: `http://localhost:3000/activate?token=<token>`. This allows the student to configure their own private password.
 * **Temporary Password Convention:** `Mafed@<CapitalizedFirstName>2026!` (e.g., `Mafed@Dagmawi2026!`, `Mafed@Nahom2026!`)
 * **Universal Fallback Password:** `Mafed@Student2026!` or `Mafed2026!Pass`
 * **Redirect Destination:** [`/student`](file:///d:/Mafed%20Academy%20Management%20System/apps/web/src/app/(authenticated)/student/page.tsx)
