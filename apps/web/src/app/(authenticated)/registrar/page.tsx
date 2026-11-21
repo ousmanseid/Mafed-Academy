@@ -109,7 +109,30 @@ export default function RegistrarConsolePage() {
     temporaryPassword: string;
     fullName: string;
     section: string;
+    activationUrl?: string;
   } | null>(null);
+
+  // Type 3 Transfer Student Multi-Year Academic Records State
+  const [priorYears, setPriorYears] = useState<{
+    academicYear: string;
+    grade: string;
+    schoolName: string;
+    averageScore: number;
+    subjectsSummary: string;
+  }[]>([]);
+
+  // Type 4 Direct Registration by Registrar State
+  const [directRegModalOpen, setDirectRegModalOpen] = useState(false);
+  const [directCategory, setDirectCategory] = useState<'BRAND_NEW' | 'TRANSFER' | 'RETURNING' | 'DIRECT'>('BRAND_NEW');
+  const [directFullName, setDirectFullName] = useState('');
+  const [directGender, setDirectGender] = useState<'MALE' | 'FEMALE'>('MALE');
+  const [directGrade, setDirectGrade] = useState('Grade 9');
+  const [directSection, setDirectSection] = useState('Section 9-A');
+  const [directGuardianName, setDirectGuardianName] = useState('');
+  const [directPhone, setDirectPhone] = useState('+2519');
+  const [directEmail, setDirectEmail] = useState('');
+  const [directPaymentOption, setDirectPaymentOption] = useState<'PAID' | 'EXEMPT' | 'SEND_TO_FINANCE'>('PAID');
+  const [isSubmittingDirectReg, setIsSubmittingDirectReg] = useState(false);
 
   // Returning Student Search State
   const [returningSearchQuery, setReturningSearchQuery] = useState('');
@@ -157,6 +180,34 @@ export default function RegistrarConsolePage() {
     setConfirmedGrade(app.targetGrade);
     const gradeNum = app.targetGrade.replace('Grade ', '');
     setConfirmedSection(`Section ${gradeNum}-A`);
+
+    // If transfer student, pre-populate initial prior academic year
+    if (app.pathway === 'TRANSFER') {
+      setPriorYears([
+        {
+          academicYear: '2016 E.C. (2025/2026)',
+          grade: app.lastGradeCompleted || 'Grade 10',
+          schoolName: app.previousSchoolName || 'Previous Secondary School',
+          averageScore: 91,
+          subjectsSummary: 'Math: 92, English: 90, Physics: 91, Chemistry: 88, Biology: 93',
+        },
+      ]);
+    } else {
+      setPriorYears([]);
+    }
+  };
+
+  const handleAddPriorYear = () => {
+    setPriorYears((prev) => [
+      ...prev,
+      {
+        academicYear: '2015 E.C. (2024/2025)',
+        grade: 'Grade 9',
+        schoolName: selectedAppForEnroll?.previousSchoolName || 'Previous Secondary School',
+        averageScore: 88,
+        subjectsSummary: 'Math: 86, English: 89, General Science: 88, Social Studies: 87',
+      },
+    ]);
   };
 
   const handleConfirmEnrollment = async (e: React.FormEvent) => {
@@ -165,6 +216,20 @@ export default function RegistrarConsolePage() {
 
     setIsEnrolling(true);
     try {
+      const priorAcademicTranscripts = priorYears.map((py) => ({
+        academicYear: py.academicYear,
+        grade: py.grade,
+        schoolName: py.schoolName,
+        averageScore: Number(py.averageScore) || 85,
+        subjects: py.subjectsSummary.split(',').map((s) => {
+          const parts = s.split(':');
+          return {
+            subjectName: (parts[0] || 'Subject').trim(),
+            score: Number((parts[1] || '85').trim()) || 85,
+          };
+        }),
+      }));
+
       const res = await fetch('/api/v1/registrar/enrollments', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -174,6 +239,7 @@ export default function RegistrarConsolePage() {
           academicYear: confirmedAcademicYear,
           confirmedGrade,
           confirmedSection,
+          priorAcademicTranscripts,
         }),
       });
 
@@ -185,6 +251,7 @@ export default function RegistrarConsolePage() {
           temporaryPassword: data.data.temporaryPassword,
           fullName: data.data.studentMaster.fullName,
           section: data.data.studentMaster.currentSection,
+          activationUrl: data.data.activationUrl,
         });
         setActionNotice(`Official registration complete for ${selectedAppForEnroll.studentFullName}. Student ID & login account generated!`);
         setSelectedAppForEnroll(null);
@@ -196,6 +263,58 @@ export default function RegistrarConsolePage() {
       alert(err.message || 'Network error');
     } finally {
       setIsEnrolling(false);
+    }
+  };
+
+  const handleDirectRegisterSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!directFullName || !directPhone || !directEmail) {
+      alert('Please fill in student full name, guardian phone, and email.');
+      return;
+    }
+
+    setIsSubmittingDirectReg(true);
+    try {
+      const res = await fetch('/api/v1/registrar/direct-registration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          category: directCategory,
+          studentFullName: directFullName,
+          gender: directGender,
+          targetGrade: directGrade,
+          targetSection: directSection,
+          guardianFullName: directGuardianName || `${directFullName} Guardian`,
+          guardianPhone: directPhone,
+          guardianEmail: directEmail,
+          paymentOption: directPaymentOption,
+          registrarName: `${profile.fullName} (ACT-04)`,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && data.data) {
+        setEnrollmentResult({
+          studentId: data.data.studentMaster.studentId,
+          username: data.data.accountUsername,
+          temporaryPassword: data.data.temporaryPassword,
+          fullName: data.data.studentMaster.fullName,
+          section: data.data.studentMaster.currentSection,
+          activationUrl: data.data.activationUrl,
+        });
+        setActionNotice(`Direct registration finalized for ${directFullName}! Permanent ID: ${data.data.studentMaster.studentId}`);
+        setDirectRegModalOpen(false);
+        setDirectFullName('');
+        setDirectGuardianName('');
+        setDirectEmail('');
+        await fetchWorkflowQueues();
+      } else {
+        alert(data.error || 'Failed to execute direct registration');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Network error');
+    } finally {
+      setIsSubmittingDirectReg(false);
     }
   };
 
@@ -323,6 +442,14 @@ export default function RegistrarConsolePage() {
 
         <div className="flex items-center gap-2">
           <Button
+            onClick={() => setDirectRegModalOpen(true)}
+            className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-xs"
+          >
+            <PlusCircle className="w-4 h-4 text-stitch-gold" />
+            <span>Register New Student</span>
+          </Button>
+
+          <Button
             variant="outline"
             size="sm"
             onClick={fetchWorkflowQueues}
@@ -402,6 +529,14 @@ export default function RegistrarConsolePage() {
                 {enrollmentResult.temporaryPassword}
               </span>
             </div>
+            {enrollmentResult.activationUrl && (
+              <div className="p-3 bg-white rounded-xl border border-emerald-200 sm:col-span-3">
+                <span className="text-slate-500 block">Secure Account Activation Link (Sent to Email):</span>
+                <span className="font-mono text-xs text-stitch-primary font-bold block break-all mt-0.5">
+                  {enrollmentResult.activationUrl}
+                </span>
+              </div>
+            )}
           </div>
           <p className="text-[11px] text-emerald-700 mt-3">
             Instruction: Provide these credentials to the student or guardian. The student must change their temporary password on first login at <code>/login</code>.
@@ -926,6 +1061,103 @@ export default function RegistrarConsolePage() {
                 </div>
               </div>
 
+              {/* Type 3 Transfer Student: Multi-Year Academic Records Entry */}
+              {selectedAppForEnroll.pathway === 'TRANSFER' && (
+                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <School className="w-4 h-4 text-stitch-primary" />
+                      <span className="text-xs font-bold text-slate-800">
+                        Transfer Multi-Year Academic Records Entry
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddPriorYear}
+                      className="text-[11px] font-bold text-stitch-primary hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>Add Academic Year</span>
+                    </button>
+                  </div>
+
+                  {priorYears.map((py, idx) => (
+                    <div key={idx} className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-2 text-xs">
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label className="text-[10px] text-slate-500 block">Academic Year</label>
+                          <input
+                            type="text"
+                            value={py.academicYear}
+                            onChange={(e) => {
+                              const updated = [...priorYears];
+                              updated[idx]!.academicYear = e.target.value;
+                              setPriorYears(updated);
+                            }}
+                            className="w-full p-1 border rounded text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-500 block">Grade Level</label>
+                          <input
+                            type="text"
+                            value={py.grade}
+                            onChange={(e) => {
+                              const updated = [...priorYears];
+                              updated[idx]!.grade = e.target.value;
+                              setPriorYears(updated);
+                            }}
+                            className="w-full p-1 border rounded text-xs"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-500 block">Average %</label>
+                          <input
+                            type="number"
+                            value={py.averageScore}
+                            onChange={(e) => {
+                              const updated = [...priorYears];
+                              updated[idx]!.averageScore = Number(e.target.value);
+                              setPriorYears(updated);
+                            }}
+                            className="w-full p-1 border rounded text-xs"
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-500 block">Previous School</label>
+                        <input
+                          type="text"
+                          value={py.schoolName}
+                          onChange={(e) => {
+                            const updated = [...priorYears];
+                            updated[idx]!.schoolName = e.target.value;
+                            setPriorYears(updated);
+                          }}
+                          className="w-full p-1 border rounded text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-slate-500 block">Subjects &amp; Marks (e.g. Math: 92, English: 90)</label>
+                        <input
+                          type="text"
+                          value={py.subjectsSummary}
+                          onChange={(e) => {
+                            const updated = [...priorYears];
+                            updated[idx]!.subjectsSummary = e.target.value;
+                            setPriorYears(updated);
+                          }}
+                          className="w-full p-1 border rounded text-xs font-mono text-[11px]"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  <p className="text-[10px] text-slate-500 italic">
+                    All prior academic years will be archived under this student&apos;s single official MAFED student ID.
+                  </p>
+                </div>
+              )}
+
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
                 <div>✓ Assigns permanent Student ID (format: <code>STU-2026-XXXX</code>)</div>
                 <div>✓ Registers student master record in school database</div>
@@ -1207,6 +1439,214 @@ export default function RegistrarConsolePage() {
               </Button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* MODAL 4: Direct Registration by Registrar (Type 4) */}
+      {directRegModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <Card className="max-w-2xl w-full p-6 bg-white border-stitch-border shadow-2xl rounded-2xl space-y-5 animate-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-stitch-primary text-stitch-gold flex items-center justify-center font-bold">
+                  <PlusCircle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-serif font-bold text-slate-900 text-base">
+                    Direct Student Registration Docket
+                  </h3>
+                  <span className="text-[10px] text-slate-500 font-mono">
+                    Workflow Type 4: Immediate Registrar Intake &amp; Account Generation
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDirectRegModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-sm font-bold p-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleDirectRegisterSubmit} className="space-y-4">
+              {/* Category selector */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                  Registration Category
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { id: 'BRAND_NEW', label: '1. Brand-New' },
+                    { id: 'TRANSFER', label: '2. Transfer' },
+                    { id: 'RETURNING', label: '3. Returning' },
+                    { id: 'DIRECT', label: '4. Direct/Admin' },
+                  ].map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setDirectCategory(cat.id as any)}
+                      className={`p-2 rounded-xl text-xs font-bold border transition-colors ${
+                        directCategory === cat.id
+                          ? 'bg-[#0C3B2E] text-white border-[#0C3B2E]'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Student Personal Info */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Student Full Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={directFullName}
+                    onChange={(e) => setDirectFullName(e.target.value)}
+                    placeholder="e.g. Bethlehem Tesfaye Haile"
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Gender *
+                  </label>
+                  <select
+                    value={directGender}
+                    onChange={(e) => setDirectGender(e.target.value as any)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="MALE">Male</option>
+                    <option value="FEMALE">Female</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Placement */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Target Grade *
+                  </label>
+                  <select
+                    value={directGrade}
+                    onChange={(e) => setDirectGrade(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="Grade 9">Grade 9</option>
+                    <option value="Grade 10">Grade 10</option>
+                    <option value="Grade 11">Grade 11</option>
+                    <option value="Grade 12">Grade 12</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Section Allocation *
+                  </label>
+                  <select
+                    value={directSection}
+                    onChange={(e) => setDirectSection(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="Section 9-A">Section 9-A</option>
+                    <option value="Section 9-B">Section 9-B</option>
+                    <option value="Section 10-A">Section 10-A</option>
+                    <option value="Section 10-B">Section 10-B</option>
+                    <option value="Section 11-A">Section 11-A</option>
+                    <option value="Section 11-B">Section 11-B</option>
+                    <option value="Section 12-A">Section 12-A</option>
+                    <option value="Section 12-B">Section 12-B</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Finance Fee Status
+                  </label>
+                  <select
+                    value={directPaymentOption}
+                    onChange={(e) => setDirectPaymentOption(e.target.value as any)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
+                  >
+                    <option value="PAID">Paid at Registrar Desk (Cash/POS)</option>
+                    <option value="SEND_TO_FINANCE">Transfer to Finance Queue</option>
+                    <option value="EXEMPT">Exempt / Scholarship</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Guardian Info */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Guardian Name
+                  </label>
+                  <input
+                    type="text"
+                    value={directGuardianName}
+                    onChange={(e) => setDirectGuardianName(e.target.value)}
+                    placeholder="e.g. Ato Tesfaye Haile"
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Phone Number *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={directPhone}
+                    onChange={(e) => setDirectPhone(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Recipient Email *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={directEmail}
+                    onChange={(e) => setDirectEmail(e.target.value)}
+                    placeholder="parent@example.com"
+                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
+                <div>✓ Assigns unique official Student ID (format: <code>STU-2026-XXXX</code>)</div>
+                <div>✓ Creates unique institutional login username &amp; password</div>
+                <div>✓ Dispatches real account activation email with secure link to create password</div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDirectRegModalOpen(false)}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isSubmittingDirectReg}
+                  className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Key className="w-3.5 h-3.5 text-stitch-gold" />
+                  <span>{isSubmittingDirectReg ? 'Processing Registration...' : 'Complete Registration & Mint Account'}</span>
+                </Button>
+              </div>
+            </form>
+          </Card>
         </div>
       )}
     </div>

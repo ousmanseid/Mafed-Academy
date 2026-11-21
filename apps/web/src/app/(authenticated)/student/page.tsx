@@ -56,6 +56,13 @@ export default function StudentDashboardPage() {
   const [uploadNote, setUploadNote] = useState('');
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
+  // Returning Student Workflow State (Type 2 Reporting)
+  const [reportingModalOpen, setReportingModalOpen] = useState(false);
+  const [reportingAcademicYear, setReportingAcademicYear] = useState('2017 E.C. (2026/2027)');
+  const [reportingTargetGrade, setReportingTargetGrade] = useState('Grade 11');
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
+  const [reportingNotice, setReportingNotice] = useState<string | null>(null);
+
   // Filter today's timetable periods (e.g. Wednesday in semester)
   const currentDay = 'Wednesday';
   const todayClasses = timetable
@@ -79,6 +86,39 @@ export default function StudentDashboardPage() {
       setQuickUploadModalOpen(false);
       setUploadNote('');
     }, 1500);
+  };
+
+  const handleReportForNewAcademicYear = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmittingReport(true);
+    try {
+      const res = await fetch('/api/v1/students/returning', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          studentId: profile.studentIdNumber || 'STU-2025-0012',
+          targetAcademicYear: reportingAcademicYear,
+          targetGrade: reportingTargetGrade,
+          initiatedBy: `${profile.fullName} (Self-Reporting Student ACT-11)`,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setReportingNotice(
+          `Re-enrollment reporting confirmed! Docket ${data.data.caseId} created. Transferred to Registrar and Finance for 1-month tuition payment confirmation.`
+        );
+        setTimeout(() => {
+          setReportingModalOpen(false);
+        }, 2500);
+      } else {
+        alert(data.error || 'Failed to submit reporting docket');
+      }
+    } catch (err: any) {
+      alert(err.message || 'Network error submitting reporting docket');
+    } finally {
+      setIsSubmittingReport(false);
+    }
   };
 
   return (
@@ -114,6 +154,14 @@ export default function StudentDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            onClick={() => setReportingModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-gold text-slate-900 text-xs font-bold hover:bg-[#d49629] transition-colors shadow-xs"
+          >
+            <Sparkles className="w-4 h-4 text-slate-900" />
+            <span>Report for New Academic Year</span>
+          </Button>
+
           <Link
             href="/verify/id-card/MAF-2026-0042"
             target="_blank"
@@ -559,6 +607,126 @@ export default function StudentDashboardPage() {
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
                     Confirm & Submit
+                  </Button>
+                </div>
+              </form>
+            )}
+          </Card>
+        </div>
+      )}
+      {/* Type 2 Returning Student Re-enrollment Reporting Modal */}
+      {reportingModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <Card className="max-w-lg w-full p-6 bg-white border-stitch-border shadow-2xl rounded-2xl space-y-5 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-stitch-gold/20 text-slate-900 flex items-center justify-center font-bold">
+                  <GraduationCap className="w-4 h-4 text-[#D99B26]" />
+                </div>
+                <div>
+                  <h3 className="font-serif font-bold text-slate-900 text-base">
+                    Report for New Academic Year
+                  </h3>
+                  <span className="text-[10px] text-slate-500 font-mono">
+                    Workflow Type 2: Returning MAFED Scholar Re-Enrollment
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReportingModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 text-sm font-bold p-1"
+              >
+                ✕
+              </button>
+            </div>
+
+            {reportingNotice ? (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-center space-y-3">
+                <CheckCircle className="w-10 h-10 text-emerald-600 mx-auto" />
+                <h4 className="font-bold text-sm text-emerald-900">Reporting Docket Submitted!</h4>
+                <p className="text-xs text-emerald-700 leading-relaxed">{reportingNotice}</p>
+              </div>
+            ) : (
+              <form onSubmit={handleReportForNewAcademicYear} className="space-y-4">
+                {/* Verified Historical Profile Retrieval (Preserves exact Student ID & Account) */}
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
+                  <div className="flex justify-between items-center text-slate-700">
+                    <span className="text-slate-500">Student ID (Verified):</span>
+                    <span className="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
+                      {profile.studentIdNumber || 'STU-2025-0012'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-slate-700">
+                    <span className="text-slate-500">Completed Grade / Section:</span>
+                    <span className="font-bold text-slate-900">{profile.grade} ({profile.section})</span>
+                  </div>
+                  <div className="flex justify-between items-center text-slate-700">
+                    <span className="text-slate-500">Academic Standing (GPA):</span>
+                    <span className="font-bold text-emerald-700">{termGpa} (Promoted)</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 border-t border-slate-200 pt-1.5 flex items-center gap-1">
+                    <CheckCircle className="w-3 h-3 text-emerald-600" />
+                    <span>Zero duplicate accounts created. Your student history will be linked.</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Upcoming Academic Year
+                    </label>
+                    <input
+                      type="text"
+                      value={reportingAcademicYear}
+                      onChange={(e) => setReportingAcademicYear(e.target.value)}
+                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-slate-100 font-medium"
+                      readOnly
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                      Advancing Target Grade
+                    </label>
+                    <select
+                      value={reportingTargetGrade}
+                      onChange={(e) => setReportingTargetGrade(e.target.value)}
+                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white font-medium"
+                    >
+                      <option value="Grade 10">Grade 10</option>
+                      <option value="Grade 11">Grade 11 (Natural / Social)</option>
+                      <option value="Grade 12">Grade 12 (Natural / Social)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs">
+                  <p className="font-bold flex items-center gap-1.5 text-amber-950 mb-1">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
+                    Next Steps After Reporting:
+                  </p>
+                  <p className="text-[11px] leading-relaxed">
+                    1. The Registrar confirms eligibility for the requested grade.<br />
+                    2. Finance verifies payment for Month 1 (Meskerem) tuition.<br />
+                    3. Your section allocation will be finalized under your existing ID.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setReportingModalOpen(false)}
+                    className="text-xs"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={isSubmittingReport}
+                    className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
+                  >
+                    {isSubmittingReport ? 'Submitting...' : 'Confirm & Submit Reporting'}
                   </Button>
                 </div>
               </form>

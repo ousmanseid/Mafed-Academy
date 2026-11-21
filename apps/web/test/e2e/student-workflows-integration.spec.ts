@@ -458,5 +458,110 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       expect(actions).toContain('FINANCE_VERIFY_PAYMENT_AND_FORWARD');
       expect(actions).toContain('REGISTRAR_CONFIRM_ENROLLMENT');
     });
+
+    it('Workflow Type 4: executes Direct Registration by the Registrar with immediate account minting and activation link', () => {
+      const directResult = workflowEngine.registrarDirectRegisterStudent({
+        category: 'BRAND_NEW',
+        studentFullName: 'Kalkidan Melaku Haile',
+        gender: 'FEMALE',
+        dateOfBirth: '2010-06-20',
+        guardianFullName: 'Melaku Haile Gebre',
+        guardianPhone: '+251911448822',
+        guardianEmail: 'melaku.haile@gmail.com',
+        academicYear: '2017 E.C. (2026/2027)',
+        targetGrade: 'Grade 9',
+        targetSection: 'Section 9-A',
+        paymentOption: 'PAID',
+        registrarName: 'Meseret Berhanu Kassa (ACT-04)',
+      });
+
+      expect(directResult.studentMaster.studentId).toMatch(/^STU-2026-\d{4}$/);
+      expect(directResult.accountUsername).toBe('student.kalkidan');
+      expect(directResult.activationToken).toBeDefined();
+      expect(directResult.activationUrl).toContain('/activate?token=');
+
+      // Verify the student can activate their account and set their own private password
+      const activationRes = workflowEngine.activateStudentAccount(
+        directResult.activationToken,
+        'SecurePassword2026#Key'
+      );
+
+      expect(activationRes.success).toBe(true);
+      expect(activationRes.username).toBe('student.kalkidan');
+
+      // Verify student can now log in with the new private password
+      const authResult = workflowEngine.authenticate('student.kalkidan', 'SecurePassword2026#Key');
+      expect(authResult.success).toBe(true);
+      expect(authResult.user?.name).toBe('Kalkidan Melaku Haile');
+      expect(authResult.user?.actorCode).toBe(ActorCode.ACT_11);
+    });
+
+    it('Workflow Type 3: stores multi-year prior academic records under one student ID', () => {
+      // 1. Submit transfer app
+      const transferApp = workflowEngine.submitApplication({
+        pathway: 'TRANSFER',
+        studentFullName: 'Marta Getachew Assefa',
+        gender: 'FEMALE',
+        dateOfBirth: '2008-04-10',
+        birthCertificateNumber: 'BC-MAR-01',
+        residentialAddress: 'Addis Ababa',
+        guardianFullName: 'Getachew Assefa',
+        guardianRelationship: 'Father',
+        guardianPhone: '+251911776655',
+        guardianEmail: 'getachew.assefa@gmail.com',
+        academicYear: '2017 E.C. (2026/2027)',
+        targetGrade: 'Grade 11',
+        streamPreference: 'Natural Science STEM',
+        previousSchoolName: 'Cathedral Secondary School',
+        lastGradeCompleted: 'Grade 10',
+        previousGradeAverage: '93.5%',
+        documents: [],
+      });
+
+      // 2. Admission and Finance clearances
+      workflowEngine.admissionApproveAndSendToFinance(transferApp.applicationNumber, 'Biruk Worku Tesfaye');
+      workflowEngine.financeVerifyPaymentAndSendToRegistrar(transferApp.applicationNumber, {
+        officerName: 'Yared Shimelis Fekadu',
+        paymentMethod: 'CBE_BIRR',
+        paymentReference: 'TXN-MAR-001',
+        amountPaidEtb: 6250,
+      });
+
+      // 3. Registrar registers with multiple prior academic years (Grade 9 and Grade 10)
+      const enrollResult = workflowEngine.registrarConfirmEnrollment(transferApp.applicationNumber, {
+        registrarName: 'Meseret Berhanu Kassa',
+        academicYear: '2017 E.C. (2026/2027)',
+        confirmedGrade: 'Grade 11',
+        confirmedSection: 'Section 11-A',
+        priorAcademicTranscripts: [
+          {
+            academicYear: '2016 E.C. (2025/2026)',
+            grade: 'Grade 10',
+            schoolName: 'Cathedral Secondary School',
+            averageScore: 93.5,
+            subjects: [
+              { subjectName: 'Mathematics', score: 95 },
+              { subjectName: 'Physics', score: 94 },
+              { subjectName: 'Chemistry', score: 92 },
+            ],
+          },
+          {
+            academicYear: '2015 E.C. (2024/2025)',
+            grade: 'Grade 9',
+            schoolName: 'Cathedral Secondary School',
+            averageScore: 91.2,
+            subjects: [
+              { subjectName: 'Mathematics', score: 92 },
+              { subjectName: 'General Science', score: 90 },
+            ],
+          },
+        ],
+      });
+
+      expect(enrollResult.studentMaster.priorAcademicTranscripts).toHaveLength(2);
+      expect(enrollResult.studentMaster.priorAcademicTranscripts?.[0]?.grade).toBe('Grade 10');
+      expect(enrollResult.studentMaster.priorAcademicTranscripts?.[1]?.grade).toBe('Grade 9');
+      expect(enrollResult.studentMaster.studentId).toMatch(/^STU-2026-\d{4}$/);
+    });
   });
 });

@@ -30,6 +30,7 @@ export async function POST(req: Request) {
       confirmedGrade,
       confirmedSection,
       officialStudentId,
+      priorAcademicTranscripts,
     } = body;
 
     if (!applicationNumber || !confirmedGrade || !confirmedSection) {
@@ -48,6 +49,7 @@ export async function POST(req: Request) {
       confirmedGrade,
       confirmedSection,
       officialStudentId,
+      priorAcademicTranscripts,
     });
 
     return NextResponse.json({
@@ -58,7 +60,9 @@ export async function POST(req: Request) {
         studentMaster: result.studentMaster,
         accountUsername: result.accountUsername,
         temporaryPassword: result.temporaryPassword,
-        loginInstructions: `Log in at /login with username "${result.accountUsername}" and temporary password "${result.temporaryPassword}".`,
+        activationToken: result.activationToken,
+        activationUrl: result.activationUrl,
+        loginInstructions: `Log in at /login with username "${result.accountUsername}" or activate account at ${result.activationUrl}.`,
       },
     });
   } catch (err: any) {

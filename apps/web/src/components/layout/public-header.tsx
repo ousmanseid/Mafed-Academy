@@ -12,6 +12,7 @@ import {
   Menu,
   X,
   Lock,
+  ArrowRight,
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
 
@@ -143,6 +144,70 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
 
+  // Authenticated User State & Profile Dropdown
+  const [authUser, setAuthUser] = useState<{
+    id: string;
+    name: string;
+    roleTitle: string;
+    actorCode: string;
+    dashboardUrl: string;
+    avatarInitials: string;
+  } | null>(null);
+  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('mafed_user_session');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed?.actorCode) {
+          const initials = (parsed.name || 'User')
+            .split(' ')
+            .map((n: string) => n[0])
+            .join('')
+            .toUpperCase()
+            .slice(0, 2);
+
+          const actorRouteMap: Record<string, string> = {
+            'ACT-01': '/admin/super',
+            'ACT-02': '/admin',
+            'ACT-03': '/director',
+            'ACT-04': '/registrar',
+            'ACT-05': '/admissions/portal',
+            'ACT-06': '/hr',
+            'ACT-07': '/finance',
+            'ACT-08': '/teacher',
+            'ACT-09': '/department-head',
+            'ACT-10': '/grade-head',
+            'ACT-11': '/student',
+            'ACT-12': '/parent',
+            'ACT-13': '/applicant',
+            'ACT-14': '/it-support',
+            'ACT-15': '/board',
+          };
+
+          setAuthUser({
+            id: parsed.id || 'usr-local',
+            name: parsed.name || 'Authenticated User',
+            roleTitle: parsed.roleTitle || 'Authorized Staff',
+            actorCode: parsed.actorCode,
+            dashboardUrl: parsed.dashboardUrl || actorRouteMap[parsed.actorCode] || '/login',
+            avatarInitials: initials,
+          });
+        }
+      }
+    } catch {
+      // No active session
+    }
+  }, []);
+
+  const handleSignOut = () => {
+    localStorage.removeItem('mafed_user_session');
+    setAuthUser(null);
+    setProfileDropdownOpen(false);
+    window.location.href = '/login';
+  };
+
   // Active page & hover tracking for the dynamic sliding indicator
   const [activeNavId, setActiveNavId] = useState<string>('home');
   const [hoveredNavId, setHoveredNavId] = useState<string | null>(null);
@@ -268,12 +333,63 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               News &amp; Events
             </a>
             <span className="text-white/30 select-none">|</span>
-            <Link
-              href="/login"
-              className="text-white hover:text-[#E5A93C] font-semibold transition-colors"
-            >
-              Login
-            </Link>
+            {authUser ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
+                  className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer focus:outline-none border border-white/20"
+                >
+                  <div className="w-5 h-5 rounded-full bg-[#E5A93C] text-[#0C3B2E] font-bold text-[10px] flex items-center justify-center">
+                    {authUser.avatarInitials}
+                  </div>
+                  <span className="text-[11px] font-bold max-w-[120px] truncate">{authUser.name}</span>
+                  <ChevronDown className="w-3 h-3 text-[#E5A93C]" />
+                </button>
+
+                {profileDropdownOpen && (
+                  <div className="absolute right-0 top-8 w-56 bg-white text-slate-800 rounded-xl shadow-2xl border border-slate-100 p-2 z-50 normal-case">
+                    <div className="p-2 border-b border-slate-100">
+                      <p className="font-bold text-xs text-slate-900 truncate">{authUser.name}</p>
+                      <p className="text-[10px] text-slate-500 font-medium">{authUser.roleTitle}</p>
+                    </div>
+                    <div className="py-1">
+                      <Link
+                        href={authUser.dashboardUrl}
+                        onClick={() => setProfileDropdownOpen(false)}
+                        className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E] rounded-lg transition-colors"
+                      >
+                        <span>Workspace Dashboard</span>
+                        <ArrowRight className="w-3 h-3 text-[#E5A93C]" />
+                      </Link>
+                      <Link
+                        href={`${authUser.dashboardUrl}/profile`}
+                        onClick={() => setProfileDropdownOpen(false)}
+                        className="block px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E] rounded-lg transition-colors"
+                      >
+                        My Profile
+                      </Link>
+                    </div>
+                    <div className="pt-1 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="w-full text-left px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                      >
+                        Sign Out
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className="text-white hover:text-[#E5A93C] font-semibold transition-colors"
+              >
+                Login
+              </Link>
+            )}
 
             {/* Dynamic Admission CTA Button (Exact Golden Rounded Rectangle) */}
             <div className="ml-2">
@@ -577,13 +693,32 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
 
           {/* Quick Mobile Action Links */}
           <div className="pt-2 border-t border-slate-100 flex flex-col space-y-2">
-            <Link
-              href="/login"
-              onClick={() => setMobileMenuOpen(false)}
-              className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded"
-            >
-              Portal Login
-            </Link>
+            {authUser ? (
+              <div className="space-y-2">
+                <Link
+                  href={authUser.dashboardUrl}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded block"
+                >
+                  Go to Dashboard ({authUser.name})
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="w-full text-center py-2 text-xs font-bold text-red-600 bg-red-50 rounded block border border-red-200"
+                >
+                  Sign Out
+                </button>
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded"
+              >
+                Portal Login
+              </Link>
+            )}
             {isAdmissionOpen && (
               <Link
                 href="/admissions/apply"

@@ -17,6 +17,7 @@
 import fs from 'fs';
 import path from 'path';
 import { ActorCode } from '@mafed/shared';
+import { emailService } from './email-service';
 
 // Workflow Status Constants
 export type ApplicationPathway = 'NEW' | 'TRANSFER' | 'RETURNING';
@@ -99,6 +100,25 @@ export interface ApplicationRecord {
   enrolledAt?: string;
   accountUsername?: string;
   accountTemporaryPassword?: string;
+  activationToken?: string;
+  activationUrl?: string;
+}
+
+export interface PriorAcademicSubject {
+  subjectName: string;
+  score: number;
+  maxScore?: number;
+}
+
+export interface PriorAcademicTranscript {
+  academicYear: string;
+  grade: string;
+  schoolName: string;
+  subjects: PriorAcademicSubject[];
+  averageScore?: number;
+  rank?: string;
+  reportCardUrl?: string;
+  remarks?: string;
 }
 
 export interface StudentMasterRecord {
@@ -115,6 +135,7 @@ export interface StudentMasterRecord {
   currentAcademicYear: string;
   lifecycleStatus: 'Active' | 'Probation' | 'Withdrawn' | 'Suspended' | 'Graduated';
   pathway: ApplicationPathway;
+  priorAcademicTranscripts?: PriorAcademicTranscript[];
   enrollmentHistory: {
     academicYear: string;
     grade: string;
@@ -138,6 +159,7 @@ export interface StudentMasterRecord {
     email: string;
     status: 'Active' | 'PendingActivation';
     mustChangePassword: boolean;
+    customPassword?: string;
   };
 }
 
@@ -515,6 +537,19 @@ class WorkflowEngine {
       linkHref: '/admissions/portal',
     });
 
+    // Real Email Dispatch to Applicant/Guardian
+    emailService
+      .sendApplicationSubmittedEmail({
+        studentFullName: data.studentFullName,
+        guardianFullName: data.guardianFullName,
+        guardianEmail: data.guardianEmail,
+        applicationNumber: appNum,
+        targetGrade: data.targetGrade,
+        streamPreference: data.streamPreference,
+        pathway: data.pathway,
+      })
+      .catch((err) => console.warn('[WorkflowEngine] Application submitted email error:', err));
+
     this.logAudit({
       actorCode: 'PUBLIC_APPLICANT',
       actorName: data.guardianFullName,
@@ -624,6 +659,17 @@ class WorkflowEngine {
       details: `Corrections requested for ${app.applicationNumber}: ${correctionNotes}`,
     });
 
+    // Real Email Dispatch for Corrections
+    emailService
+      .sendCorrectionRequestedEmail({
+        studentFullName: app.studentFullName,
+        guardianFullName: app.guardianFullName,
+        guardianEmail: app.guardianEmail,
+        applicationNumber: app.applicationNumber,
+        correctionNotes,
+      })
+      .catch((err) => console.warn('[WorkflowEngine] Correction email error:', err));
+
     this.persist();
     return app;
   }
@@ -723,6 +769,20 @@ class WorkflowEngine {
       details: `Verified ETB ${paymentDetails.amountPaidEtb} via ${paymentDetails.paymentMethod} (Ref: ${paymentDetails.paymentReference}). Issued Receipt ${receiptNum}.`,
     });
 
+    // Real Email Dispatch of Payment Receipt
+    emailService
+      .sendPaymentReceiptEmail({
+        recipientName: app.guardianFullName,
+        recipientEmail: app.guardianEmail,
+        studentName: app.studentFullName,
+        receiptNumber: receiptNum,
+        amountEtb: paymentDetails.amountPaidEtb,
+        paymentMethod: paymentDetails.paymentMethod,
+        paymentReference: paymentDetails.paymentReference,
+        purpose: `${app.pathway === 'TRANSFER' ? 'Transfer' : 'New Admission'} Registration & Month 1 Tuition Fee`,
+      })
+      .catch((err) => console.warn('[WorkflowEngine] Payment receipt email error:', err));
+
     this.persist();
     return app;
   }
@@ -770,12 +830,15 @@ class WorkflowEngine {
       confirmedGrade: string;
       confirmedSection: string;
       officialStudentId?: string;
+      priorAcademicTranscripts?: PriorAcademicTranscript[];
     }
   ): {
     application: ApplicationRecord;
     studentMaster: StudentMasterRecord;
     temporaryPassword: string;
     accountUsername: string;
+    activationToken: string;
+    activationUrl: string;
   } {
     const app = this.getApplicationByNumber(applicationNumber);
     if (!app) throw new Error(`Application ${applicationNumber} not found.`);
@@ -796,6 +859,17 @@ class WorkflowEngine {
     const studentEmail = `${cleanFirstName}.${cleanLastName}@student.mafed.edu.et`;
     const temporaryPassword = `Mafed@${cleanFirstName.charAt(0).toUpperCase() + cleanFirstName.slice(1)}2026!`;
 
+    // Generate Secure Account Activation Token & Link (NO plain-text password sent in email)
+    const { token: activationToken, activationUrl } = emailService.generateActivationToken({
+      studentId,
+      username: accountUsername,
+      studentFullName: app.studentFullName,
+      recipientEmail: app.guardianEmail,
+      grade: enrollmentData.confirmedGrade,
+      section: enrollmentData.confirmedSection,
+      academicYear: enrollmentData.academicYear,
+    });
+
     // Final application status
     app.status = app.pathway === 'TRANSFER' ? 'Transfer Student — Registered / Enrolled' : 'Registered / Enrolled';
     app.officialStudentId = studentId;
@@ -804,6 +878,8 @@ class WorkflowEngine {
     app.enrolledAt = new Date().toISOString();
     app.accountUsername = accountUsername;
     app.accountTemporaryPassword = temporaryPassword;
+    app.activationToken = activationToken;
+    app.activationUrl = activationUrl;
 
     // Create Student Master Record
     const studentMaster: StudentMasterRecord = {
@@ -820,6 +896,7 @@ class WorkflowEngine {
       currentAcademicYear: enrollmentData.academicYear,
       lifecycleStatus: 'Active',
       pathway: app.pathway,
+      priorAcademicTranscripts: enrollmentData.priorAcademicTranscripts || [],
       enrollmentHistory: [
         {
           academicYear: enrollmentData.academicYear,
@@ -851,6 +928,22 @@ class WorkflowEngine {
 
     this.state.students.push(studentMaster);
 
+    // Real Email Dispatch of Account Activation Link
+    emailService
+      .sendAccountActivationEmail({
+        studentFullName: app.studentFullName,
+        guardianFullName: app.guardianFullName,
+        recipientEmail: app.guardianEmail,
+        studentId,
+        username: accountUsername,
+        grade: enrollmentData.confirmedGrade,
+        section: enrollmentData.confirmedSection,
+        academicYear: enrollmentData.academicYear,
+        activationUrl,
+        activationToken,
+      })
+      .catch((err) => console.warn('[WorkflowEngine] Activation email dispatch error:', err));
+
     // Notify Student / Parent
     this.sendNotification({
       recipientActor: ActorCode.ACT_11,
@@ -881,6 +974,8 @@ class WorkflowEngine {
       studentMaster,
       temporaryPassword,
       accountUsername,
+      activationToken,
+      activationUrl,
     };
   }
 
@@ -950,6 +1045,18 @@ class WorkflowEngine {
       message: `Student ID ${student.studentId} advancing to ${targetGrade} (${targetAcademicYear}). Pending ETB 4,500.`,
       linkHref: '/finance',
     });
+
+    // Real Email to Returning Student / Guardian
+    emailService
+      .sendReturningReportingSubmittedEmail({
+        studentFullName: student.fullName,
+        studentId: student.studentId,
+        recipientEmail: student.guardianEmail,
+        targetGrade,
+        targetAcademicYear,
+        caseId,
+      })
+      .catch((err) => console.warn('[WorkflowEngine] Returning student reporting email error:', err));
 
     this.logAudit({
       actorCode: ActorCode.ACT_04,
@@ -1021,6 +1128,20 @@ class WorkflowEngine {
       details: `Verified ETB ${paymentDetails.amountPaidEtb} tuition for returning student ${student.fullName}. Issued ${receiptNum}.`,
     });
 
+    // Real Email Receipt for Returning Student Tuition
+    emailService
+      .sendPaymentReceiptEmail({
+        recipientName: student.guardianName,
+        recipientEmail: student.guardianEmail,
+        studentName: student.fullName,
+        receiptNumber: receiptNum,
+        amountEtb: paymentDetails.amountPaidEtb,
+        paymentMethod: paymentDetails.paymentMethod,
+        paymentReference: paymentDetails.paymentReference,
+        purpose: `Returning Student Re-Enrollment 1-Month Tuition (${retCase.targetAcademicYear})`,
+      })
+      .catch((err) => console.warn('[WorkflowEngine] Returning tuition receipt email error:', err));
+
     this.persist();
     return { returningCase: retCase, receiptNumber: receiptNum };
   }
@@ -1091,6 +1212,202 @@ class WorkflowEngine {
   }
 
   // ============================================================================
+  // WORKFLOW 4: DIRECT REGISTRATION BY REGISTRAR
+  // ============================================================================
+
+  public registrarDirectRegisterStudent(data: {
+    category: 'BRAND_NEW' | 'TRANSFER' | 'RETURNING' | 'DIRECT';
+    studentFullName: string;
+    gender: 'MALE' | 'FEMALE';
+    dateOfBirth: string;
+    guardianFullName: string;
+    guardianPhone: string;
+    guardianEmail: string;
+    residentialAddress?: string;
+    academicYear: string;
+    targetGrade: string;
+    targetSection: string;
+    streamPreference?: string;
+    previousSchoolName?: string;
+    priorAcademicTranscripts?: PriorAcademicTranscript[];
+    paymentOption?: 'EXEMPT' | 'PAID' | 'SEND_TO_FINANCE';
+    paymentMethod?: string;
+    paymentReference?: string;
+    registrarName: string;
+  }): {
+    studentMaster: StudentMasterRecord;
+    activationToken: string;
+    activationUrl: string;
+    accountUsername: string;
+    temporaryPassword: string;
+  } {
+    const currentYear = new Date().getFullYear();
+    const studentSeq = String(this.state.students.length + 101).padStart(4, '0');
+    const studentId = `STU-${currentYear}-${studentSeq}`;
+
+    // Clean username & email
+    const cleanFirstName = data.studentFullName.split(' ')[0]!.toLowerCase().replace(/[^a-z]/g, '');
+    const cleanLastName = (data.studentFullName.split(' ')[1] || 'scholar').toLowerCase().replace(/[^a-z]/g, '');
+    const accountUsername = `student.${cleanFirstName}`;
+    const studentEmail = `${cleanFirstName}.${cleanLastName}@student.mafed.edu.et`;
+    const temporaryPassword = `Mafed@${cleanFirstName.charAt(0).toUpperCase() + cleanFirstName.slice(1)}2026!`;
+
+    // Generate Secure Account Activation Token & Link
+    const { token: activationToken, activationUrl } = emailService.generateActivationToken({
+      studentId,
+      username: accountUsername,
+      studentFullName: data.studentFullName,
+      recipientEmail: data.guardianEmail,
+      grade: data.targetGrade,
+      section: data.targetSection,
+      academicYear: data.academicYear,
+    });
+
+    const isPaid = data.paymentOption === 'PAID';
+    const isExempt = data.paymentOption === 'EXEMPT';
+    const receiptNum = isPaid ? `REC-${currentYear}-${Math.floor(10000 + Math.random() * 90000)}` : undefined;
+
+    const studentMaster: StudentMasterRecord = {
+      id: `stu-${Date.now()}`,
+      studentId,
+      fullName: data.studentFullName,
+      gender: data.gender,
+      dateOfBirth: data.dateOfBirth,
+      guardianName: data.guardianFullName,
+      guardianPhone: data.guardianPhone,
+      guardianEmail: data.guardianEmail,
+      currentGrade: data.targetGrade,
+      currentSection: data.targetSection,
+      currentAcademicYear: data.academicYear,
+      lifecycleStatus: 'Active',
+      pathway: data.category === 'TRANSFER' ? 'TRANSFER' : data.category === 'RETURNING' ? 'RETURNING' : 'NEW',
+      priorAcademicTranscripts: data.priorAcademicTranscripts || [],
+      enrollmentHistory: [
+        {
+          academicYear: data.academicYear,
+          grade: data.targetGrade,
+          section: data.targetSection,
+          enrolledAt: new Date().toISOString(),
+          status: 'Active',
+        },
+      ],
+      paymentHistory: receiptNum
+        ? [
+            {
+              receiptNumber: receiptNum,
+              academicYear: data.academicYear,
+              month: 'Meskerem (Walk-in Direct Admission)',
+              amountEtb: data.category === 'TRANSFER' ? 6250 : 5750,
+              paymentMethod: data.paymentMethod || 'CASH',
+              paymentReference: data.paymentReference || 'WALK-IN-DESK',
+              paidAt: new Date().toISOString(),
+              verifiedBy: data.registrarName,
+            },
+          ]
+        : [],
+      account: {
+        username: accountUsername,
+        email: studentEmail,
+        status: 'Active',
+        mustChangePassword: true,
+      },
+    };
+
+    this.state.students.push(studentMaster);
+
+    // If pending finance, notify Finance
+    if (data.paymentOption === 'SEND_TO_FINANCE') {
+      this.sendNotification({
+        recipientActor: ActorCode.ACT_07,
+        title: `Direct Registrar Intake Awaiting Payment: ${data.studentFullName}`,
+        message: `Walk-in registration created by Registrar (${studentId}). Tuition balance pending verification.`,
+        linkHref: '/finance',
+      });
+    }
+
+    // Real Email Dispatch of Account Activation Link
+    emailService
+      .sendAccountActivationEmail({
+        studentFullName: data.studentFullName,
+        guardianFullName: data.guardianFullName,
+        recipientEmail: data.guardianEmail,
+        studentId,
+        username: accountUsername,
+        grade: data.targetGrade,
+        section: data.targetSection,
+        academicYear: data.academicYear,
+        activationUrl,
+        activationToken,
+      })
+      .catch((err) => console.warn('[WorkflowEngine] Direct registration activation email error:', err));
+
+    this.logAudit({
+      actorCode: ActorCode.ACT_04,
+      actorName: data.registrarName,
+      action: 'REGISTRAR_DIRECT_REGISTRATION',
+      entityType: 'Student',
+      entityId: studentId,
+      details: `Registrar executed direct intake for ${data.studentFullName} (Category: ${data.category}) in ${data.targetGrade} (${data.targetSection}).`,
+    });
+
+    this.persist();
+    return {
+      studentMaster,
+      activationToken,
+      activationUrl,
+      accountUsername,
+      temporaryPassword,
+    };
+  }
+
+  // ============================================================================
+  // SECURE ACCOUNT ACTIVATION & PASSWORD CREATION
+  // ============================================================================
+
+  public activateStudentAccount(token: string, newPassword: string): {
+    success: boolean;
+    username: string;
+    studentId: string;
+    studentName: string;
+  } {
+    const verification = emailService.verifyActivationToken(token);
+    if (!verification.valid || !verification.record) {
+      throw new Error(verification.reason || 'Invalid or expired activation link.');
+    }
+
+    const { studentId, username } = verification.record;
+    const student = this.getStudentById(studentId);
+    if (!student) {
+      throw new Error(`Student record ${studentId} not found in database.`);
+    }
+
+    // Set personal password and mark account fully active
+    student.account.status = 'Active';
+    student.account.mustChangePassword = false;
+    student.account.customPassword = newPassword;
+
+    // Invalidate the token
+    emailService.consumeActivationToken(token);
+
+    this.logAudit({
+      actorCode: ActorCode.ACT_11,
+      actorName: student.fullName,
+      action: 'STUDENT_ACCOUNT_ACTIVATED',
+      entityType: 'Student',
+      entityId: studentId,
+      details: `Student activated account via secure activation link and configured personal password.`,
+    });
+
+    this.persist();
+    return {
+      success: true,
+      username,
+      studentId,
+      studentName: student.fullName,
+    };
+  }
+
+  // ============================================================================
   // UNIFIED AUTHENTICATION INTEGRATION
   // ============================================================================
 
@@ -1122,11 +1439,12 @@ class WorkflowEngine {
     );
 
     if (matchedStudent) {
-      // Check for temporary password or universal master test password
+      // Check for custom password, temporary password, or universal master test password
       const cleanFirst = matchedStudent.fullName.split(' ')[0]!.toLowerCase();
       const expectedTempPass = `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
 
       if (
+        (matchedStudent.account.customPassword && cleanPass === matchedStudent.account.customPassword) ||
         cleanPass === expectedTempPass ||
         cleanPass === 'Mafed@Student2026!' ||
         cleanPass === 'Mafed2026!Pass' ||

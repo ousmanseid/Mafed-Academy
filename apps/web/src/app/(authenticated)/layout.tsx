@@ -69,10 +69,10 @@ export default function AuthenticatedRouteLayout({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<AuthenticatedUser>(DEFAULT_USER);
+  const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [isClientLoaded, setIsClientLoaded] = useState(false);
+  const [isAuthResolved, setIsAuthResolved] = useState(false);
 
   // Load session from client storage
   useEffect(() => {
@@ -97,14 +97,38 @@ export default function AuthenticatedRouteLayout({
             scope: parsed.scope || 'Institutional System',
             avatarInitials: initials,
           });
+          setIsAuthResolved(true);
+          return;
         }
       }
+      // If no valid session, redirect to login
+      setIsAuthResolved(true);
+      router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
     } catch {
-      // Fallback to default user
-    } finally {
-      setIsClientLoaded(true);
+      setIsAuthResolved(true);
+      router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
     }
-  }, []);
+  }, [pathname, router]);
+
+  // Loading skeleton while session is verified (prevents ANY flashing of wrong sidebar or old dashboard content)
+  if (!isAuthResolved || !currentUser) {
+    return (
+      <div className="min-h-screen bg-stitch-surface flex flex-col items-center justify-center p-4">
+        <div className="flex flex-col items-center max-w-sm w-full bg-white p-8 rounded-3xl border border-stitch-border shadow-lg text-center space-y-4">
+          <div className="w-16 h-16 rounded-2xl bg-stitch-primary flex items-center justify-center text-stitch-gold font-serif font-black text-2xl shadow-md animate-pulse">
+            M
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-sm font-bold text-slate-800 uppercase tracking-widest font-heading">MAFED ACADEMY</h2>
+            <p className="text-xs text-slate-500">Verifying secure workspace session...</p>
+          </div>
+          <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
+            <div className="bg-stitch-primary h-full w-2/3 animate-pulse" />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Determine if route access is permitted
   const matchedRule = ROUTE_PERMISSIONS.find((rule) =>
