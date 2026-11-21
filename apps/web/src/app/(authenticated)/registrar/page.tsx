@@ -257,7 +257,11 @@ export default function RegistrarConsolePage() {
         setSelectedAppForEnroll(null);
         await fetchWorkflowQueues();
       } else {
-        alert(data.error || 'Failed to complete enrollment');
+        const errMsg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to complete enrollment';
+        alert(errMsg);
       }
     } catch (err: any) {
       alert(err.message || 'Network error');
@@ -309,7 +313,11 @@ export default function RegistrarConsolePage() {
         setDirectEmail('');
         await fetchWorkflowQueues();
       } else {
-        alert(data.error || 'Failed to execute direct registration');
+        const errMsg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to execute direct registration';
+        alert(errMsg);
       }
     } catch (err: any) {
       alert(err.message || 'Network error');
@@ -360,7 +368,11 @@ export default function RegistrarConsolePage() {
         setSelectedHistoricalStudent(null);
         await fetchWorkflowQueues();
       } else {
-        alert(data.error || 'Failed to initiate re-enrollment');
+        const errMsg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to initiate re-enrollment';
+        alert(errMsg);
       }
     } catch (err: any) {
       alert(err.message || 'Network error');
@@ -390,7 +402,11 @@ export default function RegistrarConsolePage() {
         setSelectedReturningCaseForConfirm(null);
         await fetchWorkflowQueues();
       } else {
-        alert(data.error || 'Failed to confirm returning enrollment');
+        const errMsg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to confirm returning enrollment';
+        alert(errMsg);
       }
     } catch (err: any) {
       alert(err.message || 'Network error');

@@ -145,7 +145,11 @@ export default function FinanceOfficerConsolePage() {
         setFinanceNotes('');
         await fetchWorkflowQueues();
       } else {
-        alert(data.error || 'Failed to verify payment');
+        const errMsg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to verify payment';
+        alert(errMsg);
       }
     } catch (err: any) {
       alert(err.message || 'Network error');
@@ -178,7 +182,11 @@ export default function FinanceOfficerConsolePage() {
         setRejectionReason('');
         await fetchWorkflowQueues();
       } else {
-        alert(data.error || 'Failed to reject payment');
+        const errMsg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to reject payment';
+        alert(errMsg);
       }
     } catch (err: any) {
       alert(err.message || 'Network error');
@@ -216,7 +224,11 @@ export default function FinanceOfficerConsolePage() {
         setPaymentRef('');
         await fetchWorkflowQueues();
       } else {
-        alert(data.error || 'Failed to verify returning tuition payment');
+        const errMsg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to verify returning tuition payment';
+        alert(errMsg);
       }
     } catch (err: any) {
       alert(err.message || 'Network error');

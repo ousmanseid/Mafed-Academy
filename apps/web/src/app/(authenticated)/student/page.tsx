@@ -112,7 +112,11 @@ export default function StudentDashboardPage() {
           setReportingModalOpen(false);
         }, 2500);
       } else {
-        alert(data.error || 'Failed to submit reporting docket');
+        const errMsg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to submit reporting docket';
+        alert(errMsg);
       }
     } catch (err: any) {
       alert(err.message || 'Network error submitting reporting docket');

@@ -1,16 +1,18 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
-  Mail,
+  User,
   Lock,
   Eye,
   EyeOff,
   Loader2,
   AlertCircle,
-  Wifi,
+  ShieldCheck,
+  ArrowRight,
 } from 'lucide-react';
 import { ActorCode } from '@mafed/shared';
 
@@ -200,28 +202,46 @@ const AUTHORITATIVE_ACCOUNTS: LocalAccountRecord[] = [
 
 export default function LoginPage() {
   const router = useRouter();
-  const [identifier, setIdentifier] = useState('');
+
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [redirectUrl, setRedirectUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const redirect = params.get('redirect');
+      if (redirect && redirect.startsWith('/')) {
+        setRedirectUrl(redirect);
+      }
+      const savedUser = localStorage.getItem('mafed_saved_identifier');
+      if (savedUser) {
+        setUsername(savedUser);
+      }
+    }
+  }, []);
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
     setErrorMessage(null);
 
-    const cleanIdentifier = identifier.trim().replace(/^[`'"]+|[`'"]+$/g, '').toLowerCase();
-    const cleanPassword = password.trim().replace(/^[`'"]+|[`'"]+$/g, '');
+    // Sanitize user inputs by stripping whitespace and stray backticks/quotes
+    const cleanUsername = username.trim().replace(/^[`'""‘’“”]+|[`'""‘’“”]+$/g, '').toLowerCase();
+    const cleanPassword = password.trim().replace(/^[`'""‘’“”]+|[`'""‘’“”]+$/g, '');
 
-    if (!cleanIdentifier || !cleanPassword) {
-      setErrorMessage('Please enter both your email/username and password.');
+    if (!cleanUsername || !cleanPassword) {
+      setErrorMessage('Please enter both your username and password.');
       setIsLoading(false);
       return;
     }
 
     try {
-      // 1. First attempt live backend API call
+      // 1. Attempt live backend API call
       let authenticatedUser = null;
       let targetDashboard = null;
 
@@ -229,7 +249,7 @@ export default function LoginPage() {
         const response = await fetch('/api/v1/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: cleanIdentifier, password: cleanPassword }),
+          body: JSON.stringify({ identifier: cleanUsername, password: cleanPassword }),
         });
 
         if (response.ok) {
@@ -240,15 +260,15 @@ export default function LoginPage() {
           }
         }
       } catch {
-        // Live API fallback
+        // Fall back gracefully
       }
 
-      // 2. Fallback check against verified institutional accounts
+      // 2. Fallback check against verified authoritative institutional accounts
       if (!authenticatedUser) {
         const matched = AUTHORITATIVE_ACCOUNTS.find(
           (acc) =>
-            acc.username.toLowerCase() === cleanIdentifier ||
-            acc.email.toLowerCase() === cleanIdentifier
+            acc.username.toLowerCase() === cleanUsername ||
+            acc.email.toLowerCase() === cleanUsername
         );
 
         if (
@@ -274,11 +294,15 @@ export default function LoginPage() {
       if (authenticatedUser && targetDashboard) {
         if (typeof window !== 'undefined') {
           localStorage.setItem('mafed_user_session', JSON.stringify(authenticatedUser));
-          localStorage.setItem('mafed_saved_identifier', cleanIdentifier);
+          if (rememberMe) {
+            localStorage.setItem('mafed_saved_identifier', cleanUsername);
+          }
         }
-        router.push(targetDashboard);
+        // Redirect to requested URL or actor's dedicated dashboard
+        const finalUrl = redirectUrl && redirectUrl.startsWith('/') ? redirectUrl : targetDashboard;
+        router.push(finalUrl);
       } else {
-        setErrorMessage('Invalid username or password. Please verify and try again.');
+        setErrorMessage('Invalid username or password. Please verify your credentials and try again.');
         setIsLoading(false);
       }
     } catch (err: any) {
@@ -288,161 +312,170 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#20664B] flex flex-col items-center justify-center p-4 sm:p-6 lg:p-8">
-      {/* Back to Public Home subtle breadcrumb */}
-      <div className="w-full max-w-[390px] mb-3 flex items-center justify-between text-white/80 text-xs px-2">
-        <Link href="/" className="hover:text-white transition-colors flex items-center gap-1 font-medium">
-          &larr; Back to MAFED Home
+    <div className="min-h-screen bg-gradient-to-br from-[#96C2AE] via-[#528C73] to-[#0C3B2E] flex flex-col items-center justify-center p-4 sm:p-6 lg:p-8 relative selection:bg-[#144D3D] selection:text-white">
+      {/* Background ambient decorative blurs */}
+      <div className="absolute top-10 left-10 w-72 h-72 rounded-full bg-white/10 blur-3xl pointer-events-none" />
+      <div className="absolute bottom-10 right-10 w-80 h-80 rounded-full bg-[#0C3B2E]/30 blur-3xl pointer-events-none" />
+
+      {/* Top Breadcrumb Navigation */}
+      <div className="w-full max-w-md mb-4 flex items-center justify-between text-white/90 text-xs px-2 z-10">
+        <Link
+          href="/"
+          className="hover:text-white transition-colors flex items-center gap-1.5 font-bold bg-black/15 hover:bg-black/25 px-3 py-1.5 rounded-full backdrop-blur-xs"
+        >
+          &larr; Back to Website
         </Link>
-        <span className="text-[11px] text-white/60 uppercase tracking-widest font-mono">SMIS Portal</span>
+        <span className="text-[11px] font-semibold text-emerald-100 bg-black/15 px-3 py-1.5 rounded-full">
+          Academic Year 2026
+        </span>
       </div>
 
-      {/* Main Device / Card Container */}
-      <div className="w-full max-w-[390px] bg-[#96C2AF] rounded-[38px] shadow-2xl overflow-hidden flex flex-col border border-white/10">
-        {/* Top Status Bar (9:41, Signal, Wifi, Battery) */}
-        <div className="pt-3 px-7 flex items-center justify-between text-white text-[12px] font-semibold select-none">
-          <span>9:41</span>
-          <div className="flex items-center gap-1.5">
-            {/* Cellular signal bars */}
-            <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
-              <rect x="2" y="16" width="3" height="6" rx="0.5" />
-              <rect x="7" y="12" width="3" height="10" rx="0.5" />
-              <rect x="12" y="8" width="3" height="14" rx="0.5" />
-              <rect x="17" y="4" width="3" height="18" rx="0.5" />
-            </svg>
-            <Wifi className="w-3.5 h-3.5 stroke-[2.5]" />
-            {/* Battery icon */}
-            <div className="w-5 h-2.5 border border-white rounded-[3px] p-[1px] flex items-center">
-              <div className="h-full w-3/4 bg-white rounded-[1px]" />
-            </div>
+      {/* Main Website Login Card */}
+      <div className="w-full max-w-md bg-white rounded-[32px] sm:rounded-[36px] shadow-2xl p-7 sm:p-10 border border-white/40 relative z-10 backdrop-blur-xs">
+        {/* 1. LOGO */}
+        <div className="flex justify-center mb-3">
+          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-b from-white to-slate-50 p-2 shadow-md border border-slate-100 flex items-center justify-center">
+            <Image
+              src="/images/mafed-crest.png"
+              alt="MAFED Academy Official Logo"
+              width={80}
+              height={88}
+              className="object-contain drop-shadow-xs"
+            />
           </div>
         </div>
 
-        {/* Top Header Section with Graduation Cap & Hello! */}
-        <div className="px-7 pt-4 pb-7 flex flex-col items-start">
-          {/* Black Graduation Cap Mortarboard Icon */}
-          <div className="mb-4">
-            <svg
-              viewBox="0 0 64 64"
-              className="w-14 h-14 text-black fill-current"
-              xmlns="http://www.w3.org/2000/svg"
-            >
-              {/* Mortarboard Diamond Top */}
-              <polygon points="32,8 60,21 32,34 4,21" />
-              {/* Skullcap Underneath */}
-              <path d="M16 27 L16 39 C16 46 48 46 48 39 L48 27 C42 32 22 32 16 27 Z" />
-              {/* Tassel on Left Side */}
-              <path
-                d="M10 23 L10 43"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              />
-              <rect x="8.5" y="43" width="3" height="6" rx="1" />
-            </svg>
-          </div>
-
-          {/* Hello! Greeting */}
-          <h1 className="text-4xl font-extrabold text-white tracking-tight leading-none">
-            Hello!
+        {/* 2. MAFED ACADEMY */}
+        <div className="text-center mb-6">
+          <h1 className="text-2xl sm:text-3xl font-black text-[#144D3D] tracking-tight font-heading">
+            MAFED ACADEMY
           </h1>
-          <p className="text-sm font-medium text-white/95 mt-1 tracking-wide">
-            Welcome Student
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest mt-1">
+            School Management Information System
           </p>
+          <div className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-0.5 rounded-full bg-[#96C2AE]/20 text-[#144D3D] text-[11px] font-bold border border-[#96C2AE]/30">
+            <span>Sign In to Workspace</span>
+          </div>
         </div>
 
-        {/* Bottom White Card */}
-        <div className="bg-white rounded-t-[36px] px-7 pt-8 pb-10 flex-1 flex flex-col shadow-inner">
-          <h2 className="text-2xl font-extrabold text-[#144D3D] mb-6">
-            Login
-          </h2>
-
-          {errorMessage && (
-            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2 animate-in fade-in duration-150">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
-              <span>{errorMessage}</span>
+        {/* Error Alert Box */}
+        {errorMessage && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5 shadow-xs animate-in fade-in duration-200">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+            <div>
+              <p className="font-bold text-red-900">Authentication Failed</p>
+              <p className="mt-0.5 leading-relaxed">{errorMessage}</p>
             </div>
-          )}
+          </div>
+        )}
 
-          <form onSubmit={handleSignIn} className="space-y-4">
-            {/* Email / Username Input */}
+        {/* Form: Username and Password */}
+        <form onSubmit={handleSignIn} className="space-y-4">
+          {/* 3. USERNAME */}
+          <div>
+            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 ml-1">
+              Username
+            </label>
             <div className="relative">
-              <Mail className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2]" />
+              <User className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2] pointer-events-none" />
               <input
                 type="text"
                 required
                 autoFocus
                 autoComplete="username"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="Email"
-                className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.06)] text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 transition-all font-medium"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Enter your username"
+                className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all font-medium"
               />
             </div>
+          </div>
 
-            {/* Password Input */}
+          {/* 4. PASSWORD */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5 ml-1">
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Password
+              </label>
+              <a
+                href="#forgot-password"
+                onClick={(e) => {
+                  e.preventDefault();
+                  alert(
+                    'MAFED ACADEMY CREDENTIAL RECOVERY:\n\n• For Student / Parent accounts: Contact the Registrar Office or email registrar@mafed.edu.et.\n• For Staff / Teachers: Contact IT Support at itsupport@mafed.edu.et or call internal ext. 204.\n• Official default verification password is provided upon enrollment.'
+                  );
+                }}
+                className="text-xs font-semibold text-slate-500 hover:text-[#144D3D] transition-colors"
+              >
+                Forgot Password?
+              </a>
+            </div>
             <div className="relative">
-              <Lock className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2]" />
+              <Lock className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2] pointer-events-none" />
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
-                className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-white border border-slate-100 shadow-[0_2px_10px_rgba(0,0,0,0.06)] text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 transition-all font-medium"
+                placeholder="Enter your password"
+                className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all font-medium"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors p-1"
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors p-1"
                 aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
-
-            {/* Forgot Password link right aligned */}
-            <div className="flex justify-end pt-0.5">
-              <a
-                href="#forgot"
-                onClick={(e) => {
-                  e.preventDefault();
-                  alert(
-                    'For password recovery, contact the MAFED IT Helpdesk at itsupport@mafed.edu.et or request a credential reset from the Registrar.'
-                  );
-                }}
-                className="text-xs font-semibold text-slate-500 hover:text-[#144D3D] transition-colors"
-              >
-                Forgot Password
-              </a>
-            </div>
-
-            {/* Login Button */}
-            <div className="pt-2">
-              <button
-                type="submit"
-                disabled={isLoading}
-                className="w-full py-3.5 rounded-2xl bg-[#144D3D] hover:bg-[#0E3A2E] text-white font-bold text-sm shadow-md transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75"
-              >
-                {isLoading ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin text-white" />
-                    <span>Signing in...</span>
-                  </>
-                ) : (
-                  <span>Login</span>
-                )}
-              </button>
-            </div>
-          </form>
-
-          {/* Quick Helpful Institutional Credential Hints */}
-          <div className="mt-8 pt-4 border-t border-slate-100/80 text-center">
-            <p className="text-[10px] text-slate-400">
-              Institutional Single Sign-On • MAFED Academy SMIS
-            </p>
           </div>
+
+          {/* Keep me signed in */}
+          <div className="flex items-center justify-between pt-1">
+            <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-semibold text-slate-600">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="w-4 h-4 rounded text-[#144D3D] focus:ring-[#144D3D] border-slate-300 accent-[#144D3D]"
+              />
+              <span>Keep me signed in</span>
+            </label>
+          </div>
+
+          {/* Login Button (Forest Green Pill) */}
+          <div className="pt-2">
+            <button
+              type="submit"
+              disabled={isLoading}
+              className="w-full py-4 rounded-2xl bg-[#144D3D] hover:bg-[#0C3B2E] text-white font-bold text-sm shadow-md hover:shadow-lg transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed group"
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-white" />
+                  <span>Signing in...</span>
+                </>
+              ) : (
+                <>
+                  <span>Login</span>
+                  <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+
+        {/* Security Footer Notice (Zero social logins, Zero signup) */}
+        <div className="mt-8 pt-5 border-t border-slate-100 text-center space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 bg-slate-50 px-3 py-1 rounded-full border border-slate-100">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <span>256-Bit SSL Encrypted Institutional Session</span>
+          </div>
+          <p className="text-[11px] text-slate-400">
+            MAFED Academy • Bole Bulbula & Saris Campuses • Addis Ababa
+          </p>
         </div>
       </div>
     </div>
