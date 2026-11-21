@@ -20,6 +20,13 @@ import {
   CheckCircle,
   HelpCircle,
   ChevronDown,
+  User,
+  UserCheck,
+  Calendar,
+  Clock,
+  Award,
+  Megaphone,
+  MessageSquare,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -63,6 +70,21 @@ export interface NavItem {
   badge?: string | number;
   allowedActors?: string[];
 }
+
+export const STUDENT_NAV_ITEMS: NavItem[] = [
+  { label: 'Dashboard', href: '/student', icon: LayoutDashboard },
+  { label: 'My Profile', href: '/student/profile', icon: User },
+  { label: 'Timetable', href: '/student/timetable', icon: Calendar },
+  { label: 'Attendance', href: '/student/attendance', icon: UserCheck },
+  { label: 'Assignments', href: '/student/assignments', icon: BookOpen },
+  { label: 'Examinations', href: '/student/examinations', icon: Clock },
+  { label: 'Results', href: '/student/results', icon: Award },
+  { label: 'Fees & Payments', href: '/student/finance', icon: DollarSign },
+  { label: 'Announcements', href: '/student/announcements', icon: Megaphone },
+  { label: 'Notifications', href: '/student/notifications', icon: Bell },
+  { label: 'Requests & Complaints', href: '/student/requests', icon: MessageSquare },
+  { label: 'Keleme Help', href: '/student/keleme', icon: Sparkles },
+];
 
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
@@ -110,6 +132,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   };
 
   const allowedNavItems = CONSOLE_NAV_ITEMS.filter(isAllowed);
+  const isStudent = user.actorCode === ActorCode.ACT_11 || user.actorCode === 'ACT-11';
+  const navItems = isStudent ? STUDENT_NAV_ITEMS : allowedNavItems;
 
   return (
     <div className="min-h-screen bg-stitch-surface flex flex-col md:flex-row">
@@ -157,9 +181,9 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
           {/* Navigation Links */}
           <nav className="p-3 space-y-1 flex-1">
             <div className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-stitch-primary-300">
-              Role Workspaces & Consoles
+              {isStudent ? 'Student Learning Portal' : 'Role Workspaces & Consoles'}
             </div>
-            {allowedNavItems.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
 

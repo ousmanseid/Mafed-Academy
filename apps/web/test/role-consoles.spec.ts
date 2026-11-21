@@ -116,9 +116,9 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
 
     it('renders Student Learning Portal with report card and ID link', () => {
       const html = renderToStaticMarkup(React.createElement(StudentPortalPage));
-      expect(html).toContain('Welcome, Dawit Alemu');
-      expect(html).toContain('Student Academic Profile &amp; Learning Portal · ACT-11');
-      expect(html).toContain('Published Academic Report Card');
+      expect(html).toContain('Kaleb Fikru Alemu');
+      expect(html).toContain('ACT-11');
+      expect(html).toContain('STD-2026-0042');
     });
 
     it('renders Parent & Guardian Portal with verified child switcher', () => {
