@@ -100,10 +100,11 @@ export default function AdmissionStatusPage() {
     setCorrectionSuccess(null);
 
     try {
-      const res = await fetch(`/api/v1/admissions/applications/${result.applicationNumber}/status`, {
+      const res = await fetch('/api/v1/admissions/applications', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          applicationNumber: result.applicationNumber,
           action: 'RESUBMIT',
           updatedData: {
             residentialAddress: correctionText || result.residentialAddress,

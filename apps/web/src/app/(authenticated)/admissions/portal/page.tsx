@@ -88,25 +88,30 @@ export default function AdmissionOfficerConsolePage() {
   const handleApproveSendToFinance = async (app: ApplicationItem) => {
     setIsSubmittingAction(true);
     try {
-      const res = await fetch(`/api/v1/admissions/applications/${app.applicationNumber}/status`, {
+      const res = await fetch('/api/v1/admissions/applications', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          applicationNumber: app.applicationNumber,
           action: 'APPROVE',
           officerName: 'Biruk Worku Tesfaye (ACT-05)',
           notes: 'Prerequisites, identity, and eligibility verified compliant by Admission Officer.',
         }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setActionFeedback(`Application ${app.applicationNumber} approved and dispatched to Finance Officer queue.`);
         setSelectedApp(null);
         await fetchApplications();
       } else {
-        alert(data.error || 'Failed to approve application');
+        const msg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to approve application';
+        setActionFeedback(`Error: ${msg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setActionFeedback(`Network error: ${err.message || 'Unable to complete request'}`);
     } finally {
       setIsSubmittingAction(false);
     }
@@ -116,27 +121,32 @@ export default function AdmissionOfficerConsolePage() {
     if (!selectedApp || !modalReason.trim()) return;
     setIsSubmittingAction(true);
     try {
-      const res = await fetch(`/api/v1/admissions/applications/${selectedApp.applicationNumber}/status`, {
+      const res = await fetch('/api/v1/admissions/applications', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          applicationNumber: selectedApp.applicationNumber,
           action: 'REQUEST_CORRECTION',
           officerName: 'Biruk Worku Tesfaye (ACT-05)',
           correctionNotes: modalReason.trim(),
         }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setActionFeedback(`Corrections requested for ${selectedApp.applicationNumber}. Applicant notified to update documents.`);
         setIsCorrectionModalOpen(false);
         setModalReason('');
         setSelectedApp(null);
         await fetchApplications();
       } else {
-        alert(data.error || 'Failed to request corrections');
+        const msg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to request corrections';
+        setActionFeedback(`Error: ${msg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setActionFeedback(`Network error: ${err.message || 'Unable to complete request'}`);
     } finally {
       setIsSubmittingAction(false);
     }
@@ -146,27 +156,32 @@ export default function AdmissionOfficerConsolePage() {
     if (!selectedApp || !modalReason.trim()) return;
     setIsSubmittingAction(true);
     try {
-      const res = await fetch(`/api/v1/admissions/applications/${selectedApp.applicationNumber}/status`, {
+      const res = await fetch('/api/v1/admissions/applications', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          applicationNumber: selectedApp.applicationNumber,
           action: 'REJECT',
           officerName: 'Biruk Worku Tesfaye (ACT-05)',
           reason: modalReason.trim(),
         }),
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setActionFeedback(`Application ${selectedApp.applicationNumber} rejected with reason: "${modalReason.trim()}".`);
         setIsRejectModalOpen(false);
         setModalReason('');
         setSelectedApp(null);
         await fetchApplications();
       } else {
-        alert(data.error || 'Failed to reject application');
+        const msg =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || data?.message || 'Failed to reject application';
+        setActionFeedback(`Error: ${msg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setActionFeedback(`Network error: ${err.message || 'Unable to complete request'}`);
     } finally {
       setIsSubmittingAction(false);
     }

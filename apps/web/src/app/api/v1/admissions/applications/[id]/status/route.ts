@@ -1,13 +1,11 @@
 import { NextResponse } from 'next/server';
 import { workflowEngine } from '@/lib/server/workflow-engine';
 
-interface RouteContext {
-  params: Promise<{ id: string }>;
-}
-
-export async function PATCH(req: Request, context: RouteContext) {
+export async function PATCH(req: Request, context: any) {
   try {
-    const { id } = await context.params;
+    const resolvedParams = await Promise.resolve(context?.params);
+    const rawId = resolvedParams?.id || '';
+    const id = decodeURIComponent(rawId);
     const body = await req.json();
     const { action, officerName, notes, correctionNotes, reason, updatedData } = body;
 
