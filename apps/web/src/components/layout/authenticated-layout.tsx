@@ -30,6 +30,10 @@ import {
   QrCode,
   TrendingUp,
   Briefcase,
+  Receipt,
+  CreditCard,
+  FileSpreadsheet,
+  BarChart3,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -154,6 +158,19 @@ export const HR_NAV_ITEMS: NavItem[] = [
   { label: 'HR Officer Profile', href: '/hr/profile', icon: User },
 ];
 
+export const FINANCE_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/finance', icon: LayoutDashboard },
+  { label: 'Fee Tariffs & Schedules', href: '/finance/tariffs', icon: FileSpreadsheet, badge: 'BR-023' },
+  { label: 'Student Invoices', href: '/finance/invoices', icon: Receipt },
+  { label: 'Payment Verification', href: '/finance/payments', icon: CreditCard, badge: 'P-6' },
+  { label: 'Official Receipts', href: '/finance/receipts', icon: CheckCircle },
+  { label: 'Refunds & Adjustments', href: '/finance/refunds', icon: DollarSign, badge: 'D-55' },
+  { label: 'Obligation Ledgers', href: '/finance/ledgers', icon: BookOpen },
+  { label: 'Financial Reports', href: '/finance/reports', icon: BarChart3 },
+  { label: 'Keleme Finance Advisor', href: '/finance/keleme', icon: Sparkles },
+  { label: 'Accountant Profile', href: '/finance/profile', icon: User },
+];
+
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin Console', href: '/admin/super', icon: Shield, allowedActors: [ActorCode.ACT_01] },
   { label: 'System Administration', href: '/admin', icon: Settings, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
@@ -206,6 +223,7 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
   const isDirector = user.actorCode === ActorCode.ACT_03 || user.actorCode === 'ACT-03';
   const isAdmissions = user.actorCode === ActorCode.ACT_05 || user.actorCode === 'ACT-05';
   const isHr = user.actorCode === ActorCode.ACT_06 || user.actorCode === 'ACT-06';
+  const isFinance = user.actorCode === ActorCode.ACT_07 || user.actorCode === 'ACT-07';
   const navItems = isStudent
     ? STUDENT_NAV_ITEMS
     : isParent
@@ -218,6 +236,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? ADMISSIONS_NAV_ITEMS
     : isHr
     ? HR_NAV_ITEMS
+    : isFinance
+    ? FINANCE_NAV_ITEMS
     : allowedNavItems;
 
   return (
@@ -278,6 +298,8 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
                 ? 'Admissions & Intake Directorate'
                 : isHr
                 ? 'Human Resources Directorate'
+                : isFinance
+                ? 'Bursar & Finance Directorate'
                 : 'Role Workspaces & Consoles'}
             </div>
             {navItems.map((item) => {
