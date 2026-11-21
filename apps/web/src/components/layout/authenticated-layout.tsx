@@ -40,6 +40,11 @@ import {
   Layers,
   PhoneCall,
   Building,
+  Lock,
+  Database,
+  Activity,
+  UserX,
+  Globe,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
@@ -227,6 +232,19 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Asset & Equipment Issuance', href: '/admin/assets', icon: CheckCircle },
   { label: 'Keleme Operations Copilot', href: '/admin/keleme', icon: Sparkles },
   { label: 'Administrator Profile', href: '/admin/profile', icon: User },
+];
+
+export const SUPER_ADMIN_NAV_ITEMS: NavItem[] = [
+  { label: 'Overview Console', href: '/admin/super', icon: Shield, badge: 'ACT-01' },
+  { label: 'Audit Trail & Forensic Logs', href: '/admin/super/audit', icon: FileText, badge: 'SC-21' },
+  { label: 'RBAC Roles & Permissions', href: '/admin/super/roles', icon: Users, badge: '15 Roles' },
+  { label: 'Security & Cryptographic Keys', href: '/admin/super/security', icon: Lock },
+  { label: 'Database Backups & Disaster', href: '/admin/super/backups', icon: Database, badge: 'Neon PG' },
+  { label: 'Infrastructure Telemetry', href: '/admin/super/telemetry', icon: Activity, badge: '99.98%' },
+  { label: 'Lockouts & Session Controls', href: '/admin/super/sessions', icon: UserX, badge: 'SC-02' },
+  { label: 'API Integrations & Webhooks', href: '/admin/super/integrations', icon: Globe },
+  { label: 'Keleme Security Copilot', href: '/admin/super/keleme', icon: Sparkles },
+  { label: 'Super Admin Profile', href: '/admin/super/profile', icon: User },
 ];
 
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
