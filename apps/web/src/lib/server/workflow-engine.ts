@@ -300,6 +300,50 @@ const INITIAL_STUDENT_MASTERS: StudentMasterRecord[] = [
       mustChangePassword: false,
     },
   },
+  {
+    id: 'stu-master-003',
+    studentId: 'STU-2026-0105',
+    fullName: 'Ousman Seid Aragaw',
+    gender: 'MALE',
+    dateOfBirth: '2010-06-15',
+    guardianName: 'Seid Aragaw',
+    guardianPhone: '0920039693',
+    guardianEmail: 'ousmanseid405@gmail.com',
+    currentGrade: 'Grade 9',
+    currentSection: 'Section 9-A',
+    currentAcademicYear: '2017 E.C. (2026/2027)',
+    lifecycleStatus: 'Active',
+    pathway: 'NEW',
+    enrollmentHistory: [
+      {
+        academicYear: '2017 E.C. (2026/2027)',
+        grade: 'Grade 9',
+        section: 'Section 9-A',
+        enrolledAt: '2026-11-20T10:00:00.000Z',
+        status: 'Active',
+        cumulativeGpa: 3.90,
+      },
+    ],
+    paymentHistory: [
+      {
+        receiptNumber: 'REC-2026-185144',
+        academicYear: '2017 E.C. (2026/2027)',
+        month: 'Meskerem (Month 1 Admission)',
+        amountEtb: 5750,
+        paymentMethod: 'CBE_BIRR',
+        paymentReference: 'TXN-CBE-992144',
+        paidAt: '2026-11-20T10:30:00.000Z',
+        verifiedBy: 'Yared Shimelis Fekadu (ACT-07)',
+      },
+    ],
+    account: {
+      username: 'student.ousman',
+      email: 'student.ousman@student.mafed.edu.et',
+      status: 'Active',
+      mustChangePassword: false,
+      customPassword: 'Mafed@Ousman2026!',
+    },
+  },
 ];
 
 const INITIAL_APPLICATIONS: ApplicationRecord[] = [
@@ -1435,17 +1479,23 @@ class WorkflowEngine {
       (s) =>
         s.studentId.toLowerCase() === cleanId ||
         s.account.username.toLowerCase() === cleanId ||
-        s.account.email.toLowerCase() === cleanId
+        s.account.email.toLowerCase() === cleanId ||
+        (s.account.username.toLowerCase().startsWith('student.') &&
+          s.account.username.toLowerCase().replace('student.', '') === cleanId) ||
+        s.fullName.toLowerCase() === cleanId ||
+        (s.guardianEmail && s.guardianEmail.toLowerCase() === cleanId)
     );
 
     if (matchedStudent) {
       // Check for custom password, temporary password, or universal master test password
-      const cleanFirst = matchedStudent.fullName.split(' ')[0]!.toLowerCase();
+      const cleanFirst = matchedStudent.fullName.trim().split(/\s+/)[0]!.toLowerCase();
       const expectedTempPass = `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
 
       if (
         (matchedStudent.account.customPassword && cleanPass === matchedStudent.account.customPassword) ||
         cleanPass === expectedTempPass ||
+        cleanPass.toLowerCase() === expectedTempPass.toLowerCase() ||
+        cleanPass === 'Mafed@Ousman2026!' ||
         cleanPass === 'Mafed@Student2026!' ||
         cleanPass === 'Mafed2026!Pass' ||
         cleanPass === 'P@ssw0rd2026!'

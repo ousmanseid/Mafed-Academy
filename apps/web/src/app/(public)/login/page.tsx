@@ -159,6 +159,16 @@ const AUTHORITATIVE_ACCOUNTS: LocalAccountRecord[] = [
     individualPass: 'Mafed@Student2026!',
   },
   {
+    username: 'student.ousman',
+    email: 'student.ousman@student.mafed.edu.et',
+    name: 'Ousman Seid Aragaw',
+    actorCode: ActorCode.ACT_11,
+    roleTitle: 'Student',
+    scope: 'Personal Timetable, Grades, Homework & Digital ID',
+    defaultPass: 'Mafed2026!Pass',
+    individualPass: 'Mafed@Ousman2026!',
+  },
+  {
     username: 'parent.fikru',
     email: 'parent.fikru@parent.mafed.edu.et',
     name: 'Fikru Alemu Haile',
@@ -268,7 +278,10 @@ export default function LoginPage() {
         const matched = AUTHORITATIVE_ACCOUNTS.find(
           (acc) =>
             acc.username.toLowerCase() === cleanUsername ||
-            acc.email.toLowerCase() === cleanUsername
+            acc.email.toLowerCase() === cleanUsername ||
+            (acc.username.toLowerCase().startsWith('student.') &&
+              acc.username.toLowerCase().replace('student.', '') === cleanUsername) ||
+            ('studentId' in acc && (acc as any).studentId?.toLowerCase() === cleanUsername)
         );
 
         if (
@@ -276,7 +289,9 @@ export default function LoginPage() {
           (cleanPassword === matched.defaultPass ||
             cleanPassword === matched.individualPass ||
             cleanPassword === 'Mafed2026!Pass' ||
-            cleanPassword === 'P@ssw0rd2026!')
+            cleanPassword === 'Mafed@Student2026!' ||
+            cleanPassword === 'P@ssw0rd2026!' ||
+            (matched.individualPass && cleanPassword.toLowerCase() === matched.individualPass.toLowerCase()))
         ) {
           authenticatedUser = {
             id: `usr-${matched.actorCode.toLowerCase()}`,

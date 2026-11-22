@@ -78,6 +78,44 @@ export function useStudentStore() {
     getStored('requests', INITIAL_SERVICE_REQUESTS)
   );
 
+  // Synchronize profile with active authenticated session if present
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const sessionStr = localStorage.getItem('mafed_user_session');
+      if (sessionStr) {
+        const session = JSON.parse(sessionStr);
+        if (session && (session.actorCode === 'ACT_11' || session.actorCode === 'act_11') && session.name) {
+          const parts = session.name.trim().split(/\s+/);
+          const first = parts[0] || 'Student';
+          const middle = parts.length > 2 ? parts[1] : '';
+          const last = parts.length > 1 ? parts[parts.length - 1] : '';
+          const isOusman = session.username === 'student.ousman' || session.email?.includes('ousman');
+          const studentId = session.studentId || (isOusman ? 'STU-2026-0105' : 'STD-2026-0042');
+
+          setProfileState((prev) => {
+            if (prev.fullName === session.name && prev.studentIdNumber === studentId) return prev;
+            const updated: StudentProfile = {
+              ...prev,
+              fullName: session.name,
+              firstName: first,
+              middleName: middle,
+              lastName: last,
+              email: session.email || prev.email,
+              studentIdNumber: studentId,
+              grade: isOusman ? 'Grade 9' : prev.grade,
+              section: isOusman ? 'Section 9-A' : prev.section,
+            };
+            setStored('profile', updated);
+            return updated;
+          });
+        }
+      }
+    } catch {
+      // Ignored
+    }
+  }, []);
+
   // Sync to localStorage
   const setProfile = useCallback((updater: (prev: StudentProfile) => StudentProfile) => {
     setProfileState((prev) => {

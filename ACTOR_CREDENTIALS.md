@@ -28,6 +28,7 @@ This document contains the authoritative login credentials for all **15 human ac
 | **ACT-09** | Department Head | Samuel Mengistu Wolde | `depthead.samuel` | `depthead.samuel@mafed.edu.et` | `Mafed@DeptHead2026!` | `Mafed2026!Pass` | [`/department-head`](file:///d:/Mafed%20Academy%20Management%20System/apps/web/src/app/(authenticated)/department-head/page.tsx) |
 | **ACT-10** | Head of Grade | Bethlehem Assefa Tefera | `gradehead.bethlehem` | `gradehead.bethlehem@mafed.edu.et` | `Mafed@GradeHead2026!` | `Mafed2026!Pass` | [`/grade-head`](file:///d:/Mafed%20Academy%20Management%20System/apps/web/src/app/(authenticated)/grade-head/page.tsx) |
 | **ACT-11** | Secondary Scholar (Student) | Kaleb Petros Yohannes | `student.kaleb` | `student.kaleb@student.mafed.edu.et` | `Mafed@Student2026!` | `Mafed2026!Pass` | [`/student`](file:///d:/Mafed%20Academy%20Management%20System/apps/web/src/app/(authenticated)/student/page.tsx) |
+| **ACT-11** | Secondary Scholar (Student) | Ousman Seid Aragaw | `student.ousman` | `student.ousman@student.mafed.edu.et` | `Mafed@Ousman2026!` | `Mafed2026!Pass` | [`/student`](file:///d:/Mafed%20Academy%20Management%20System/apps/web/src/app/(authenticated)/student/page.tsx) |
 | **ACT-12** | Parent / Guardian | Ato Fikru Belay Haile | `parent.fikru` | `parent.fikru@parent.mafed.edu.et` | `Mafed@Parent2026!` | `Mafed2026!Pass` | [`/parent`](file:///d:/Mafed%20Academy%20Management%20System/apps/web/src/app/(authenticated)/parent/page.tsx) |
 | **ACT-13** | Public Applicant | Robel Ermias Desta | `applicant.robel` | `applicant.robel@mafed.edu.et` | `Mafed@Applicant2026!` | `Mafed2026!Pass` | [`/applicant`](file:///d:/Mafed%20Academy%20Management%20System/apps/web/src/app/(authenticated)/applicant/page.tsx) |
 | **ACT-14** | IT Support Officer | Henok Mulugeta Desta | `itsupport.henok` | `itsupport@mafed.edu.et` | `Mafed@Support2026!` | `Mafed2026!Pass` | [`/it-support`](file:///d:/Mafed%20Academy%20Management%20System/apps/web/src/app/(authenticated)/it-support/page.tsx) |
@@ -50,6 +51,7 @@ When a **Type 1 (Brand-New)** or **Type 3 (Transfer)** applicant completes Step 
 | Student ID | Full Name | Enrolled Grade & Section | Username | Initial Temporary Password | Fallback Password |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `STU-2025-0012` | Kaleb Petros Yohannes | Grade 11 (Section 11-A) | `student.kaleb` | `Mafed@Student2026!` | `Mafed2026!Pass` |
+| `STU-2026-0105` | Ousman Seid Aragaw | Grade 9 (Section 9-A) | `student.ousman` | `Mafed@Ousman2026!` | `Mafed2026!Pass` |
 | `STU-2025-0018` | Hermela Dawit Mengistu | Grade 11 (Section 11-A) | `student.hermela` | `Mafed@Hermela2026!` | `Mafed2026!Pass` |
 | `STU-2026-0103` | Dagmawi Girma Tadesse | Grade 9 (Section 9-B) | `student.dagmawi` | `Mafed@Dagmawi2026!` | `Mafed2026!Pass` |
 | `STU-2026-0104` | Nahom Berhanu Wolde | Grade 11 (Section 11-B) | `student.nahom` | `Mafed@Nahom2026!` | `Mafed2026!Pass` |
