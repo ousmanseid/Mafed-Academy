@@ -23,6 +23,7 @@ export interface GalleryItem {
   description: string;
   imageUrl: string;
   imagePosition?: string;
+  objectPosition?: string;
   icon?: React.ComponentType<{ className?: string }>;
 }
 
@@ -34,7 +35,8 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Secondary scholars embodying school spirit, unity, and ambition on the campus grounds.',
     imageUrl: '/images/gallery-step-1.jpg',
-    imagePosition: 'object-[center_15%]',
+    imagePosition: 'object-[center_20%]',
+    objectPosition: 'center 20%',
     icon: Users,
   },
   {
@@ -45,6 +47,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
       'Scholars sharing sisterhood, mutual encouragement, and active extracurricular engagement.',
     imageUrl: '/images/gallery-step-2.jpg',
     imagePosition: 'object-[center_20%]',
+    objectPosition: 'center 20%',
     icon: Sparkles,
   },
   {
@@ -55,6 +58,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
       'Outstanding student champions holding golden first-place trophies and awards in science, mathematics, and regional academic tournaments.',
     imageUrl: '/images/gallery-step-3.jpg',
     imagePosition: 'object-[center_22%]',
+    objectPosition: 'center 22%',
     icon: Trophy,
   },
   {
@@ -64,7 +68,8 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     description:
       'Scholars actively engaging with vibrant energy, joy, and collaborative enthusiasm during school assemblies and interactive sessions.',
     imageUrl: '/images/gallery-4.jpg',
-    imagePosition: 'object-[center_20%]',
+    imagePosition: 'object-[center_50%]',
+    objectPosition: 'center 50%',
     icon: Sparkles,
   },
   {
@@ -75,6 +80,7 @@ export const GALLERY_ITEMS: GalleryItem[] = [
       'Secondary school scholars proudly presenting their graduation certificates, academic merit recognitions, and leaving certificates.',
     imageUrl: '/images/gallery-5.jpg',
     imagePosition: 'object-center',
+    objectPosition: 'center center',
     icon: GraduationCap,
   },
 ];
@@ -226,7 +232,7 @@ export const StudentLifeGallery: React.FC = () => {
 
       {/* Main Single Image Slider Container: fills entire container with object-fit: cover, bright, natural, with NO heavy black shade */}
       <div
-        className="relative w-full h-[420px] sm:h-[500px] md:h-[560px] lg:h-[620px] rounded-3xl overflow-hidden shadow-xl bg-slate-100 border border-slate-200/80 group select-none"
+        className="relative w-full h-[460px] sm:h-[540px] md:h-[620px] lg:h-[680px] rounded-3xl overflow-hidden shadow-xl bg-slate-100 border border-slate-200/80 group select-none"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         onTouchStart={handleTouchStart}
@@ -271,9 +277,8 @@ export const StudentLifeGallery: React.FC = () => {
                   unoptimized
                   priority={isActive || index === nextIndex}
                   sizes="(max-width: 768px) 100vw, (max-width: 1280px) 90vw, 1280px"
-                  className={`object-cover ${item.imagePosition || 'object-center'} transition-transform ease-out ${
-                    prefersReducedMotion ? 'duration-0' : 'duration-[2500ms]'
-                  } ${isActive ? 'scale-100' : 'scale-105'}`}
+                  className={`object-cover ${item.imagePosition || 'object-center'} transition-opacity ease-out duration-700`}
+                  style={{ objectPosition: item.objectPosition || undefined }}
                 />
               </div>
 
@@ -287,24 +292,24 @@ export const StudentLifeGallery: React.FC = () => {
               </div>
 
               {/* Image Information & Captions: encapsulated in clean floating glass card - NO heavy black overlay across the image */}
-              <div className="absolute bottom-5 sm:bottom-7 left-4 sm:left-8 z-20 pointer-events-none max-w-xl pr-4">
-                <div className="p-4 sm:p-5 rounded-2xl bg-black/40 backdrop-blur-md border border-white/20 text-white shadow-xl">
-                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
-                    <span className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-[#E5A83B]">
+              <div className="absolute bottom-4 sm:bottom-6 left-4 sm:left-6 z-20 pointer-events-none max-w-sm sm:max-w-md lg:max-w-md pr-2">
+                <div className="p-3.5 sm:p-4 rounded-2xl bg-black/40 backdrop-blur-md border border-white/20 text-white shadow-xl">
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.2em] text-[#E5A83B]">
                       {item.category}
                     </span>
                     {item.step && (
-                      <span className="px-2 py-0.5 rounded-full bg-[#0B3A2C] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white border border-white/20 flex items-center gap-1">
-                        <Sparkles className="w-3 h-3 text-[#E5A83B]" />
+                      <span className="px-2 py-0.5 rounded-full bg-[#0B3A2C] text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-white border border-white/20 flex items-center gap-1">
+                        <Sparkles className="w-2.5 h-2.5 text-[#E5A83B]" />
                         <span>{item.step}</span>
                       </span>
                     )}
                   </div>
 
-                  <h3 className="text-lg sm:text-xl md:text-2xl font-bold text-white tracking-tight leading-snug drop-shadow-xs">
+                  <h3 className="text-base sm:text-lg md:text-xl font-bold text-white tracking-tight leading-snug drop-shadow-xs">
                     {item.title}
                   </h3>
-                  <p className="mt-1 text-xs sm:text-sm text-slate-100 line-clamp-2 font-normal leading-relaxed">
+                  <p className="mt-1 text-xs text-slate-100 line-clamp-2 font-normal leading-relaxed">
                     {item.description}
                   </p>
                 </div>
@@ -390,6 +395,7 @@ export const StudentLifeGallery: React.FC = () => {
                   unoptimized
                   sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
                   className={`object-cover ${item.imagePosition || 'object-center'}`}
+                  style={{ objectPosition: item.objectPosition || undefined }}
                 />
                 {item.step && (
                   <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-[#0B3A2C]/90 text-[9px] font-black uppercase text-white tracking-wider backdrop-blur-xs">
