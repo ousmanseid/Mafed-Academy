@@ -27,6 +27,7 @@ import {
   Check,
   Mail,
   AlertCircle,
+  Trash2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -35,6 +36,7 @@ import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card'
 import { ActorCode } from '@mafed/shared';
 import { useRegistrarStore } from '@/lib/use-registrar-store';
 import { RegistrarStudent } from '@/lib/registrar-data';
+import { getCurriculumSubjectsForGrade, CurriculumSubjectItem } from '@/lib/curriculum-subjects';
 
 interface PendingEnrollmentApp {
   id: string;
@@ -43,8 +45,10 @@ interface PendingEnrollmentApp {
   studentFullName: string;
   gender: string;
   dateOfBirth: string;
+  applicantEmail?: string;
   guardianFullName: string;
   guardianPhone: string;
+  guardianEmail?: string;
   targetGrade: string;
   streamPreference: string;
   previousSchoolName?: string;
@@ -176,14 +180,26 @@ export default function RegistrarConsolePage() {
     }
   };
 
-  // Type 3 Transfer Student Multi-Year Academic Records State
+  // Structured Multi-Year Academic History State
   const [priorYears, setPriorYears] = useState<{
     academicYear: string;
     grade: string;
     schoolName: string;
+    totalMarks?: number;
     averageScore: number;
+    academicResult?: string;
+    promotionStatus?: string;
     subjectsSummary: string;
   }[]>([]);
+  const [grade8ExamNumber, setGrade8ExamNumber] = useState('NAT-2024-8841');
+  const [grade8ExamScore, setGrade8ExamScore] = useState(88.5);
+
+  // Subject-Specific Registration State
+  const [confirmedStream, setConfirmedStream] = useState('Foundation Secondary');
+  const [enrolledSubjectsList, setEnrolledSubjectsList] = useState<CurriculumSubjectItem[]>([]);
+
+  // Registration Confirmation Summary Step
+  const [isConfirmationReviewOpen, setIsConfirmationReviewOpen] = useState(false);
 
   // Type 4 Direct Registration by Registrar State
   const [directRegModalOpen, setDirectRegModalOpen] = useState(false);
@@ -241,19 +257,87 @@ export default function RegistrarConsolePage() {
 
   const handleOpenEnrollModal = (app: PendingEnrollmentApp) => {
     setSelectedAppForEnroll(app);
-    setConfirmedGrade(app.targetGrade);
-    const gradeNum = app.targetGrade.replace('Grade ', '');
+    setConfirmedGrade(app.targetGrade || 'Grade 9');
+    const gradeNum = (app.targetGrade || 'Grade 9').replace('Grade ', '').trim();
     setConfirmedSection(`Section ${gradeNum}-A`);
 
-    // If transfer student, pre-populate initial prior academic year
-    if (app.pathway === 'TRANSFER') {
+    const stream = app.targetGrade?.includes('11') || app.targetGrade?.includes('12')
+      ? app.streamPreference || 'Natural Science STEM'
+      : 'Foundation Secondary';
+    setConfirmedStream(stream);
+
+    setEnrolledSubjectsList(
+      getCurriculumSubjectsForGrade(app.targetGrade || 'Grade 9', stream, confirmedAcademicYear)
+    );
+    setIsConfirmationReviewOpen(false);
+
+    if (gradeNum === '10') {
       setPriorYears([
         {
-          academicYear: '2016 E.C. (2025/2026)',
-          grade: app.lastGradeCompleted || 'Grade 10',
-          schoolName: app.previousSchoolName || 'Previous Secondary School',
-          averageScore: 91,
-          subjectsSummary: 'Math: 92, English: 90, Physics: 91, Chemistry: 88, Biology: 93',
+          academicYear: '2016 E.C. (2024/2025)',
+          grade: 'Grade 9',
+          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
+          totalMarks: 760,
+          averageScore: 89.2,
+          academicResult: 'Very Good',
+          promotionStatus: 'Promoted to Grade 10',
+          subjectsSummary: 'Math: 92, English: 88, Physics: 90, Chemistry: 86, Biology: 90',
+        },
+      ]);
+    } else if (gradeNum === '11') {
+      setPriorYears([
+        {
+          academicYear: '2015 E.C. (2023/2024)',
+          grade: 'Grade 9',
+          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
+          totalMarks: 745,
+          averageScore: 88.0,
+          academicResult: 'Very Good',
+          promotionStatus: 'Promoted to Grade 10',
+          subjectsSummary: 'Math: 90, English: 86, Physics: 88, Chemistry: 85, Biology: 89',
+        },
+        {
+          academicYear: '2016 E.C. (2024/2025)',
+          grade: 'Grade 10',
+          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
+          totalMarks: 765,
+          averageScore: 90.5,
+          academicResult: 'Distinction',
+          promotionStatus: 'Promoted to Grade 11',
+          subjectsSummary: 'Math: 94, English: 90, Physics: 92, Chemistry: 89, Biology: 93',
+        },
+      ]);
+    } else if (gradeNum === '12') {
+      setPriorYears([
+        {
+          academicYear: '2014 E.C. (2022/2023)',
+          grade: 'Grade 9',
+          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
+          totalMarks: 730,
+          averageScore: 86.5,
+          academicResult: 'Very Good',
+          promotionStatus: 'Promoted to Grade 10',
+          subjectsSummary: 'Math: 88, English: 85, Physics: 86, Chemistry: 84, Biology: 87',
+        },
+        {
+          academicYear: '2015 E.C. (2023/2024)',
+          grade: 'Grade 10',
+          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
+          totalMarks: 750,
+          averageScore: 89.0,
+          academicResult: 'Very Good',
+          promotionStatus: 'Promoted to Grade 11',
+          subjectsSummary: 'Math: 91, English: 88, Physics: 90, Chemistry: 87, Biology: 91',
+        },
+        {
+          academicYear: '2016 E.C. (2024/2025)',
+          grade: 'Grade 11',
+          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
+          totalMarks: 780,
+          averageScore: 92.4,
+          academicResult: 'Distinction',
+          promotionStatus: 'Promoted to Grade 12',
+          subjectsSummary: 'Math: 96, English: 92, Physics: 94, Chemistry: 91, Biology: 95',
         },
       ]);
     } else {
@@ -265,13 +349,43 @@ export default function RegistrarConsolePage() {
     setPriorYears((prev) => [
       ...prev,
       {
-        academicYear: '2015 E.C. (2024/2025)',
-        grade: 'Grade 9',
+        academicYear: '2016 E.C. (2024/2025)',
+        grade: 'Grade 10',
         schoolName: selectedAppForEnroll?.previousSchoolName || 'Previous Secondary School',
-        averageScore: 88,
-        subjectsSummary: 'Math: 86, English: 89, General Science: 88, Social Studies: 87',
+        totalMarks: 750,
+        averageScore: 88.5,
+        academicResult: 'Very Good',
+        promotionStatus: 'Promoted to Next Grade',
+        subjectsSummary: 'Math: 90, English: 88, Physics: 89, Chemistry: 86, Biology: 90',
       },
     ]);
+  };
+
+  const handleRemovePriorYear = (index: number) => {
+    setPriorYears((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleGradeChange = (newGrade: string) => {
+    setConfirmedGrade(newGrade);
+    const gNum = newGrade.replace(/[^0-9]/g, '');
+    setConfirmedSection(`Section ${gNum}-A`);
+    const stream =
+      newGrade.includes('11') || newGrade.includes('12')
+        ? confirmedStream === 'Foundation Secondary'
+          ? 'Natural Science STEM'
+          : confirmedStream
+        : 'Foundation Secondary';
+    setConfirmedStream(stream);
+    setEnrolledSubjectsList(
+      getCurriculumSubjectsForGrade(newGrade, stream, confirmedAcademicYear)
+    );
+  };
+
+  const handleStreamChange = (newStream: string) => {
+    setConfirmedStream(newStream);
+    setEnrolledSubjectsList(
+      getCurriculumSubjectsForGrade(confirmedGrade, newStream, confirmedAcademicYear)
+    );
   };
 
   const handleConfirmEnrollment = async (e: React.FormEvent) => {
@@ -280,19 +394,42 @@ export default function RegistrarConsolePage() {
 
     setIsEnrolling(true);
     try {
-      const priorAcademicTranscripts = priorYears.map((py) => ({
-        academicYear: py.academicYear,
-        grade: py.grade,
-        schoolName: py.schoolName,
-        averageScore: Number(py.averageScore) || 85,
-        subjects: py.subjectsSummary.split(',').map((s) => {
-          const parts = s.split(':');
-          return {
-            subjectName: (parts[0] || 'Subject').trim(),
-            score: Number((parts[1] || '85').trim()) || 85,
-          };
-        }),
-      }));
+      const priorTranscripts = [
+        // Always record Grade 8 Ministry Result transcript
+        {
+          academicYear: '2016 E.C. (2024)',
+          grade: 'Grade 8',
+          schoolName:
+            selectedAppForEnroll.previousSchoolName || 'Ministry Examination Center',
+          averageScore: Number(grade8ExamScore) || 88.5,
+          totalMarks: Math.round((Number(grade8ExamScore) || 88.5) * 7),
+          academicResult: 'Ministry Certified',
+          promotionStatus: 'Passed National Ministry Exam',
+          subjects: [
+            {
+              subjectName: 'National Examination Result',
+              score: Number(grade8ExamScore) || 88.5,
+              remarks: `Ministry Certificate Reg No: ${grade8ExamNumber || 'NAT-2024-8841'}`,
+            },
+          ],
+        },
+        ...priorYears.map((py) => ({
+          academicYear: py.academicYear,
+          grade: py.grade,
+          schoolName: py.schoolName,
+          averageScore: Number(py.averageScore) || 85,
+          totalMarks: Number(py.totalMarks) || Math.round((Number(py.averageScore) || 85) * 7),
+          academicResult: py.academicResult || 'Promoted',
+          promotionStatus: py.promotionStatus || 'Promoted to Next Grade',
+          subjects: py.subjectsSummary.split(',').map((s) => {
+            const parts = s.split(':');
+            return {
+              subjectName: (parts[0] || 'Subject').trim(),
+              score: Number((parts[1] || '85').trim()) || 85,
+            };
+          }),
+        })),
+      ];
 
       const res = await fetch('/api/v1/registrar/enrollments', {
         method: 'POST',
@@ -303,7 +440,8 @@ export default function RegistrarConsolePage() {
           academicYear: confirmedAcademicYear,
           confirmedGrade,
           confirmedSection,
-          priorAcademicTranscripts,
+          priorAcademicTranscripts: priorTranscripts,
+          enrolledSubjects: enrolledSubjectsList,
         }),
       });
 
@@ -323,8 +461,11 @@ export default function RegistrarConsolePage() {
           emailStatus: data.data.emailStatus || 'FAILED',
           emailError: data.data.emailError,
         });
-        setActionNotice(`Official registration complete for ${selectedAppForEnroll.studentFullName}. Student ID & login account generated!`);
+        setActionNotice(
+          `Official registration complete for ${selectedAppForEnroll.studentFullName}. Permanent Student ID: ${data.data.studentMaster.studentId} minted and real account created!`
+        );
         setSelectedAppForEnroll(null);
+        setIsConfirmationReviewOpen(false);
         await fetchWorkflowQueues();
       } else {
         const errMsg =
@@ -1158,217 +1299,594 @@ export default function RegistrarConsolePage() {
 
       {/* MODAL 1: Confirm Official Registration & Mint Credentials */}
       {selectedAppForEnroll && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <div>
-                <span className="text-xs font-mono font-bold text-stitch-primary">
-                  {selectedAppForEnroll.applicationNumber}
-                </span>
-                <h3 className="text-base font-bold text-slate-900 font-heading">
-                  Step 4 — Confirm Registration &amp; Mint Credentials
-                </h3>
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden animate-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/70 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-stitch-primary/10 text-stitch-primary flex items-center justify-center font-bold">
+                  <GraduationCap className="w-5 h-5 text-stitch-primary" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono font-bold text-stitch-primary bg-stitch-primary/10 px-2 py-0.5 rounded">
+                      {selectedAppForEnroll.applicationNumber}
+                    </span>
+                    <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                      {isConfirmationReviewOpen ? 'Stage 2: Executive Confirmation Summary' : 'Stage 1: Registration Dossier & Curriculum'}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900 font-heading">
+                    {isConfirmationReviewOpen
+                      ? 'Review Registration Summary & Mint Account'
+                      : 'Step 4 — Student Registration & Academic History Dossier'}
+                  </h3>
+                </div>
               </div>
               <button
-                onClick={() => setSelectedAppForEnroll(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
+                type="button"
+                onClick={() => {
+                  setSelectedAppForEnroll(null);
+                  setIsConfirmationReviewOpen(false);
+                }}
+                className="text-slate-400 hover:text-slate-700 font-bold p-1.5 rounded-lg hover:bg-slate-100 text-sm"
               >
                 ✕
               </button>
             </div>
 
-            <div className="bg-emerald-50 p-3.5 rounded-xl border border-emerald-200 text-xs space-y-1">
-              <div>
-                <span className="text-emerald-800">Student:</span>{' '}
-                <strong className="text-emerald-950">{selectedAppForEnroll.studentFullName}</strong> (
-                {selectedAppForEnroll.pathway === 'TRANSFER' ? 'Transfer Student' : 'Brand-New Student'})
-              </div>
-              <div>
-                <span className="text-emerald-800">Finance Clearance:</span>{' '}
-                <span className="font-mono font-bold text-emerald-950">
-                  {selectedAppForEnroll.receiptNumber || 'VERIFIED'}
-                </span>
-              </div>
-            </div>
-
-            <form onSubmit={handleConfirmEnrollment} className="space-y-4">
-              <div>
-                <label className="text-xs font-semibold text-slate-700 block mb-1">
-                  Academic Year
-                </label>
-                <input
-                  type="text"
-                  value={confirmedAcademicYear}
-                  onChange={(e) => setConfirmedAcademicYear(e.target.value)}
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Confirmed Grade
-                  </label>
-                  <select
-                    value={confirmedGrade}
-                    onChange={(e) => {
-                      setConfirmedGrade(e.target.value);
-                      const gNum = e.target.value.replace('Grade ', '');
-                      setConfirmedSection(`Section ${gNum}-A`);
-                    }}
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
-                  >
-                    <option value="Grade 9">Grade 9</option>
-                    <option value="Grade 10">Grade 10</option>
-                    <option value="Grade 11">Grade 11</option>
-                    <option value="Grade 12">Grade 12</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Assigned Section
-                  </label>
-                  <select
-                    value={confirmedSection}
-                    onChange={(e) => setConfirmedSection(e.target.value)}
-                    className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white"
-                  >
-                    <option value="Section 9-A">Section 9-A</option>
-                    <option value="Section 9-B">Section 9-B</option>
-                    <option value="Section 10-A">Section 10-A</option>
-                    <option value="Section 10-B">Section 10-B</option>
-                    <option value="Section 11-A">Section 11-A</option>
-                    <option value="Section 11-B">Section 11-B</option>
-                    <option value="Section 12-A">Section 12-A</option>
-                    <option value="Section 12-B">Section 12-B</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Type 3 Transfer Student: Multi-Year Academic Records Entry */}
-              {selectedAppForEnroll.pathway === 'TRANSFER' && (
-                <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <School className="w-4 h-4 text-stitch-primary" />
-                      <span className="text-xs font-bold text-slate-800">
-                        Transfer Multi-Year Academic Records Entry
-                      </span>
+            {/* Modal Body */}
+            <form onSubmit={handleConfirmEnrollment} className="flex flex-col flex-1 overflow-hidden">
+              <div className="p-6 overflow-y-auto space-y-6 flex-1 text-xs">
+                {!isConfirmationReviewOpen ? (
+                  /* STAGE 1: Registration Dossier, Placement, Academic History & Subjects */
+                  <>
+                    {/* Pre-filled Personal Information & Finance Clearance */}
+                    <div className="p-4 bg-slate-50/80 rounded-xl border border-slate-200 space-y-3">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                        <div className="flex items-center gap-2">
+                          <UserCheck className="w-4 h-4 text-stitch-primary" />
+                          <span className="font-bold text-slate-900">Student Identity &amp; Financial Clearance</span>
+                        </div>
+                        <span className="px-2 py-0.5 bg-emerald-50 text-emerald-800 font-bold rounded text-[10px] border border-emerald-200">
+                          {selectedAppForEnroll.pathway === 'TRANSFER' ? 'Transfer Student' : 'Brand-New Student'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">Full Legal Name</span>
+                          <span className="font-bold text-slate-900 text-sm">{selectedAppForEnroll.studentFullName}</span>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">Gender &amp; Date of Birth</span>
+                          <span className="font-medium text-slate-800">
+                            {selectedAppForEnroll.gender || 'Not specified'} · {selectedAppForEnroll.dateOfBirth || '2010-04-15'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">Applicant Email</span>
+                          <span className="font-medium text-slate-800 font-mono text-[11px]">
+                            {selectedAppForEnroll.applicantEmail || 'applicant@mafed.edu.et'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">Guardian Contact</span>
+                          <span className="font-medium text-slate-800">
+                            {selectedAppForEnroll.guardianFullName || 'Parent / Guardian'} ({selectedAppForEnroll.guardianPhone || '+251911234567'})
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">Previous School</span>
+                          <span className="font-medium text-slate-800">
+                            {selectedAppForEnroll.previousSchoolName || 'Addis Ababa Secondary School'}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[11px] text-slate-500 block">Finance Receipt Verification</span>
+                          <span className="inline-flex items-center gap-1 font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                            <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                            {selectedAppForEnroll.receiptNumber || 'RCP-2026-001'} (CLEARED)
+                          </span>
+                        </div>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleAddPriorYear}
-                      className="text-[11px] font-bold text-stitch-primary hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <PlusCircle className="w-3.5 h-3.5" />
-                      <span>Add Academic Year</span>
-                    </button>
+
+                    {/* Grade, Section, Stream & Academic Year Placement */}
+                    <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-3">
+                      <div className="flex items-center gap-2 border-b border-slate-100 pb-2">
+                        <School className="w-4 h-4 text-stitch-gold-700" />
+                        <span className="font-bold text-slate-900">Academic Placement &amp; Stream</span>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                            Academic Year
+                          </label>
+                          <input
+                            type="text"
+                            value={confirmedAcademicYear}
+                            onChange={(e) => setConfirmedAcademicYear(e.target.value)}
+                            className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                            Confirmed Grade
+                          </label>
+                          <select
+                            value={confirmedGrade}
+                            onChange={(e) => handleGradeChange(e.target.value)}
+                            className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white"
+                          >
+                            <option value="Grade 9">Grade 9</option>
+                            <option value="Grade 10">Grade 10</option>
+                            <option value="Grade 11">Grade 11</option>
+                            <option value="Grade 12">Grade 12</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                            Assigned Section
+                          </label>
+                          <select
+                            value={confirmedSection}
+                            onChange={(e) => setConfirmedSection(e.target.value)}
+                            className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white"
+                          >
+                            <option value="Section 9-A">Section 9-A</option>
+                            <option value="Section 9-B">Section 9-B</option>
+                            <option value="Section 10-A">Section 10-A</option>
+                            <option value="Section 10-B">Section 10-B</option>
+                            <option value="Section 11-A">Section 11-A</option>
+                            <option value="Section 11-B">Section 11-B</option>
+                            <option value="Section 12-A">Section 12-A</option>
+                            <option value="Section 12-B">Section 12-B</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-semibold text-slate-700 block mb-1">
+                            Academic Stream
+                          </label>
+                          {confirmedGrade.includes('11') || confirmedGrade.includes('12') ? (
+                            <select
+                              value={confirmedStream}
+                              onChange={(e) => handleStreamChange(e.target.value)}
+                              className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white"
+                            >
+                              <option value="Natural Science STEM">Natural Science STEM</option>
+                              <option value="Social Science">Social Science</option>
+                            </select>
+                          ) : (
+                            <div className="p-2 bg-slate-100 rounded-lg text-slate-600 font-medium text-[11px] truncate">
+                              Foundation Secondary
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Structured Prior Academic History (Grade 8 Ministry Result + Multi-Year Transcripts) */}
+                    <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-4">
+                      <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                        <div className="flex items-center gap-2">
+                          <Award className="w-4 h-4 text-stitch-gold-700" />
+                          <span className="font-bold text-slate-900">Structured Academic History (Ministry &amp; Transcripts)</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleAddPriorYear}
+                          className="text-[11px] font-bold text-stitch-primary hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          <span>Add Prior Transcript Year</span>
+                        </button>
+                      </div>
+
+                      {/* Grade 8 National Examination Result Card */}
+                      <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-slate-900 flex items-center gap-1.5 text-xs">
+                            <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                            Grade 8 Ministry Examination Result (National Standard)
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 text-[10px] font-bold border border-emerald-200">
+                            Verified Pass
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <div>
+                            <label className="text-[10px] text-slate-500 block">Ministry Registration No.</label>
+                            <input
+                              type="text"
+                              value={grade8ExamNumber}
+                              onChange={(e) => setGrade8ExamNumber(e.target.value)}
+                              className="w-full p-1.5 border border-slate-300 rounded text-xs font-mono"
+                              placeholder="e.g. NAT-2024-8841"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-500 block">Exam Score / Average %</label>
+                            <input
+                              type="number"
+                              value={grade8ExamScore}
+                              onChange={(e) => setGrade8ExamScore(Number(e.target.value))}
+                              className="w-full p-1.5 border border-slate-300 rounded text-xs"
+                              placeholder="e.g. 88.5"
+                            />
+                          </div>
+                          <div>
+                            <label className="text-[10px] text-slate-500 block">National Certificate Status</label>
+                            <div className="p-1.5 bg-slate-50 border border-slate-200 rounded text-xs text-slate-700 font-medium">
+                              Certified for High School Entry
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Prior Academic Transcripts (Grades 9, 10, 11) */}
+                      {priorYears.length > 0 && (
+                        <div className="space-y-3">
+                          <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                            Prior High School Grade Transcripts ({priorYears.length})
+                          </div>
+                          {priorYears.map((py, idx) => (
+                            <div key={idx} className="p-3 bg-white rounded-lg border border-slate-200 space-y-2 relative">
+                              <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+                                <span className="font-bold text-slate-800 text-xs">
+                                  {py.grade} Transcript ({py.academicYear})
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemovePriorYear(idx)}
+                                  className="text-red-500 hover:text-red-700 text-[11px] flex items-center gap-1 font-semibold"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Remove</span>
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+                                <div>
+                                  <label className="text-[10px] text-slate-500 block">Academic Year</label>
+                                  <input
+                                    type="text"
+                                    value={py.academicYear}
+                                    onChange={(e) => {
+                                      const updated = [...priorYears];
+                                      updated[idx]!.academicYear = e.target.value;
+                                      setPriorYears(updated);
+                                    }}
+                                    className="w-full p-1.5 border border-slate-300 rounded text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-slate-500 block">Grade Level</label>
+                                  <input
+                                    type="text"
+                                    value={py.grade}
+                                    onChange={(e) => {
+                                      const updated = [...priorYears];
+                                      updated[idx]!.grade = e.target.value;
+                                      setPriorYears(updated);
+                                    }}
+                                    className="w-full p-1.5 border border-slate-300 rounded text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-slate-500 block">Average %</label>
+                                  <input
+                                    type="number"
+                                    value={py.averageScore}
+                                    onChange={(e) => {
+                                      const updated = [...priorYears];
+                                      updated[idx]!.averageScore = Number(e.target.value);
+                                      setPriorYears(updated);
+                                    }}
+                                    className="w-full p-1.5 border border-slate-300 rounded text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-slate-500 block">Promotion Status</label>
+                                  <input
+                                    type="text"
+                                    value={py.promotionStatus || 'Promoted'}
+                                    onChange={(e) => {
+                                      const updated = [...priorYears];
+                                      updated[idx]!.promotionStatus = e.target.value;
+                                      setPriorYears(updated);
+                                    }}
+                                    className="w-full p-1.5 border border-slate-300 rounded text-xs"
+                                  />
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                <div>
+                                  <label className="text-[10px] text-slate-500 block">Previous School</label>
+                                  <input
+                                    type="text"
+                                    value={py.schoolName}
+                                    onChange={(e) => {
+                                      const updated = [...priorYears];
+                                      updated[idx]!.schoolName = e.target.value;
+                                      setPriorYears(updated);
+                                    }}
+                                    className="w-full p-1.5 border border-slate-300 rounded text-xs"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-slate-500 block">Academic Standing / Result</label>
+                                  <input
+                                    type="text"
+                                    value={py.academicResult || 'Distinction'}
+                                    onChange={(e) => {
+                                      const updated = [...priorYears];
+                                      updated[idx]!.academicResult = e.target.value;
+                                      setPriorYears(updated);
+                                    }}
+                                    className="w-full p-1.5 border border-slate-300 rounded text-xs"
+                                  />
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="text-[10px] text-slate-500 block">Subjects &amp; Marks Summary</label>
+                                <input
+                                  type="text"
+                                  value={py.subjectsSummary}
+                                  onChange={(e) => {
+                                    const updated = [...priorYears];
+                                    updated[idx]!.subjectsSummary = e.target.value;
+                                    setPriorYears(updated);
+                                  }}
+                                  className="w-full p-1.5 border border-slate-300 rounded text-xs font-mono text-[11px]"
+                                  placeholder="e.g. Math: 92, English: 90, Physics: 94"
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Subject-Specific Registration Table according to Grade and Stream */}
+                    <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-3">
+                      <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                        <div className="flex items-center gap-2">
+                          <BookOpen className="w-4 h-4 text-stitch-primary" />
+                          <span className="font-bold text-slate-900">
+                            Curriculum Subject Registration · {confirmedGrade} ({confirmedStream})
+                          </span>
+                        </div>
+                        <span className="text-xs font-bold text-stitch-primary bg-stitch-primary/10 px-2 py-0.5 rounded">
+                          {enrolledSubjectsList.length} Courses · {enrolledSubjectsList.reduce((acc, s) => acc + (s.periodsPerWeek || 0), 0)} Periods/Week
+                        </span>
+                      </div>
+
+                      <div className="overflow-x-auto rounded-lg border border-slate-200">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-50 text-[11px] font-bold text-slate-600 border-b border-slate-200">
+                            <tr>
+                              <th className="p-2.5">Code</th>
+                              <th className="p-2.5">Subject Name</th>
+                              <th className="p-2.5">Category</th>
+                              <th className="p-2.5 text-center">Periods / Wk</th>
+                              <th className="p-2.5 text-center">Credits</th>
+                              <th className="p-2.5 text-center">Enrollment Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {enrolledSubjectsList.map((subj) => (
+                              <tr key={subj.subjectCode} className="hover:bg-slate-50/60">
+                                <td className="p-2.5 font-mono font-bold text-slate-700">{subj.subjectCode}</td>
+                                <td className="p-2.5 font-semibold text-slate-900">{subj.subjectName}</td>
+                                <td className="p-2.5">
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                      subj.category === 'CORE'
+                                        ? 'bg-blue-50 text-blue-700 border border-blue-200'
+                                        : 'bg-amber-50 text-amber-700 border border-amber-200'
+                                    }`}
+                                  >
+                                    {subj.category}
+                                  </span>
+                                </td>
+                                <td className="p-2.5 text-center font-bold text-slate-700">{subj.periodsPerWeek}</td>
+                                <td className="p-2.5 text-center text-slate-600">{subj.creditHours}</td>
+                                <td className="p-2.5 text-center">
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                                    <Check className="w-3 h-3 text-emerald-600" />
+                                    Enrolled
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  /* STAGE 2: Executive Registration Confirmation Summary */
+                  <div className="space-y-5 animate-in fade-in duration-150">
+                    <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-1">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle className="w-5 h-5 text-emerald-600" />
+                        <h4 className="text-sm font-bold text-emerald-950 font-heading">
+                          Registration Confirmation Summary
+                        </h4>
+                      </div>
+                      <p className="text-xs text-emerald-800">
+                        Please review the verified student dossier, curriculum placement, and prior academic records below.
+                        Submitting will mint the official student ID and create a live authentication account.
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {/* Personal & Placement Summary */}
+                      <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                        <h5 className="font-bold text-slate-900 text-xs border-b border-slate-200 pb-2 flex items-center gap-1.5">
+                          <UserCheck className="w-4 h-4 text-stitch-primary" />
+                          Student Dossier &amp; Placement
+                        </h5>
+                        <div className="space-y-1.5 text-xs">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Student Name:</span>
+                            <span className="font-bold text-slate-900">{selectedAppForEnroll.studentFullName}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Gender / DOB:</span>
+                            <span className="text-slate-800">{selectedAppForEnroll.gender || 'Not specified'} · {selectedAppForEnroll.dateOfBirth || '2010-04-15'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Recipient Email:</span>
+                            <span className="font-mono text-slate-800">{selectedAppForEnroll.applicantEmail || 'applicant@mafed.edu.et'}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Confirmed Placement:</span>
+                            <span className="font-bold text-stitch-primary">
+                              {confirmedGrade} ({confirmedSection})
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Academic Stream:</span>
+                            <span className="font-semibold text-slate-800">{confirmedStream}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Academic Year:</span>
+                            <span className="text-slate-800">{confirmedAcademicYear}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Financial & Academic Record Clearance */}
+                      <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+                        <h5 className="font-bold text-slate-900 text-xs border-b border-slate-200 pb-2 flex items-center gap-1.5">
+                          <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                          Clearance &amp; Verification Checks
+                        </h5>
+                        <div className="space-y-1.5 text-xs">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Finance Clearance:</span>
+                            <span className="font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                              {selectedAppForEnroll.receiptNumber || 'VERIFIED-CLEARED'}
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Grade 8 National Exam:</span>
+                            <span className="font-mono font-bold text-slate-800">
+                              #{grade8ExamNumber} ({grade8ExamScore}%)
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Prior Transcripts:</span>
+                            <span className="font-semibold text-slate-800">
+                              {priorYears.length} Academic Year(s) Registered
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Curriculum Load:</span>
+                            <span className="font-bold text-stitch-primary">
+                              {enrolledSubjectsList.length} Subjects ({enrolledSubjectsList.reduce((acc, s) => acc + (s.periodsPerWeek || 0), 0)} Periods/Wk)
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Official Student ID Format:</span>
+                            <span className="font-mono font-bold text-slate-900">STU-2026-XXXX (Auto-Minted)</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Registered Subjects Summary Chips */}
+                    <div className="p-4 bg-white rounded-xl border border-slate-200 space-y-2">
+                      <div className="text-xs font-bold text-slate-800 flex items-center justify-between">
+                        <span>Enrolled Subjects Roster ({enrolledSubjectsList.length} courses)</span>
+                        <span className="text-[11px] font-normal text-slate-500">Standard Ministry Curriculum</span>
+                      </div>
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {enrolledSubjectsList.map((s) => (
+                          <div
+                            key={s.subjectCode}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs flex items-center gap-1.5"
+                          >
+                            <span className="font-mono font-bold text-stitch-primary">{s.subjectCode}</span>
+                            <span className="font-medium text-slate-800">{s.subjectName}</span>
+                            <span className="text-[10px] text-slate-400 font-mono">({s.periodsPerWeek}p/w)</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Action Provisions Checklist */}
+                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
+                      <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Mints permanent Student ID (format: <code>STU-2026-XXXX</code>) in master database</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Creates genuine authentication account with unique username &amp; temporary password</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-emerald-800 font-medium">
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Dispatches official welcome email with login credentials to student email</span>
+                      </div>
+                    </div>
                   </div>
-
-                  {priorYears.map((py, idx) => (
-                    <div key={idx} className="p-2.5 bg-white rounded-lg border border-slate-200 space-y-2 text-xs">
-                      <div className="grid grid-cols-3 gap-2">
-                        <div>
-                          <label className="text-[10px] text-slate-500 block">Academic Year</label>
-                          <input
-                            type="text"
-                            value={py.academicYear}
-                            onChange={(e) => {
-                              const updated = [...priorYears];
-                              updated[idx]!.academicYear = e.target.value;
-                              setPriorYears(updated);
-                            }}
-                            className="w-full p-1 border rounded text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-slate-500 block">Grade Level</label>
-                          <input
-                            type="text"
-                            value={py.grade}
-                            onChange={(e) => {
-                              const updated = [...priorYears];
-                              updated[idx]!.grade = e.target.value;
-                              setPriorYears(updated);
-                            }}
-                            className="w-full p-1 border rounded text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[10px] text-slate-500 block">Average %</label>
-                          <input
-                            type="number"
-                            value={py.averageScore}
-                            onChange={(e) => {
-                              const updated = [...priorYears];
-                              updated[idx]!.averageScore = Number(e.target.value);
-                              setPriorYears(updated);
-                            }}
-                            className="w-full p-1 border rounded text-xs"
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-500 block">Previous School</label>
-                        <input
-                          type="text"
-                          value={py.schoolName}
-                          onChange={(e) => {
-                            const updated = [...priorYears];
-                            updated[idx]!.schoolName = e.target.value;
-                            setPriorYears(updated);
-                          }}
-                          className="w-full p-1 border rounded text-xs"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] text-slate-500 block">Subjects &amp; Marks (e.g. Math: 92, English: 90)</label>
-                        <input
-                          type="text"
-                          value={py.subjectsSummary}
-                          onChange={(e) => {
-                            const updated = [...priorYears];
-                            updated[idx]!.subjectsSummary = e.target.value;
-                            setPriorYears(updated);
-                          }}
-                          className="w-full p-1 border rounded text-xs font-mono text-[11px]"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                  <p className="text-[10px] text-slate-500 italic">
-                    All prior academic years will be archived under this student&apos;s single official MAFED student ID.
-                  </p>
-                </div>
-              )}
-
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-600 space-y-1">
-                <div>✓ Assigns permanent Student ID (format: <code>STU-2026-XXXX</code>)</div>
-                <div>✓ Registers student master record in school database</div>
-                <div>✓ Automatically generates portal login username &amp; secure temporary password</div>
+                )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSelectedAppForEnroll(null)}
-                  className="text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  disabled={isEnrolling}
-                  className="text-xs bg-[#0C3B2E] hover:bg-[#08281F] text-white flex items-center gap-1.5"
-                >
-                  <Key className="w-3.5 h-3.5" />
-                  <span>{isEnrolling ? 'Enrolling...' : 'Confirm Registration & Mint Account'}</span>
-                </Button>
+              {/* Modal Footer */}
+              <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between shrink-0">
+                {!isConfirmationReviewOpen ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSelectedAppForEnroll(null)}
+                      className="text-xs"
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => setIsConfirmationReviewOpen(true)}
+                      className="text-xs bg-[#0C3B2E] hover:bg-[#08281F] text-white flex items-center gap-1.5"
+                    >
+                      <span>Review Registration Summary</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIsConfirmationReviewOpen(false)}
+                      className="text-xs"
+                    >
+                      ← Back to Edit
+                    </Button>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="sm"
+                      disabled={isEnrolling}
+                      className="text-xs bg-[#0C3B2E] hover:bg-[#08281F] text-white flex items-center gap-1.5"
+                    >
+                      <Key className="w-3.5 h-3.5" />
+                      <span>{isEnrolling ? 'Enrolling & Minting...' : 'Confirm Registration & Mint Account'}</span>
+                    </Button>
+                  </>
+                )}
               </div>
             </form>
           </div>

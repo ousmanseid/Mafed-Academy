@@ -7,6 +7,11 @@ import { ActorCode } from '@mafed/shared';
 
 describe('Ousman Seid Student Authentication & Profile Integrity', () => {
   it('approves ADM-2026-185144 in admissions and sends to finance queue without errors', async () => {
+    const existing = workflowEngine.getApplicationByNumber('ADM-2026-185144');
+    if (existing) {
+      existing.status = 'Submitted';
+    }
+
     const req = new Request('http://localhost:3000/api/v1/admissions/applications', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

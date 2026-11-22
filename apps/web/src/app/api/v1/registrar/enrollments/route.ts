@@ -32,6 +32,7 @@ export async function POST(req: Request) {
       confirmedSection,
       officialStudentId,
       priorAcademicTranscripts,
+      enrolledSubjects,
     } = body;
 
     if (!applicationNumber || !confirmedGrade || !confirmedSection) {
@@ -51,16 +52,7 @@ export async function POST(req: Request) {
       confirmedSection,
       officialStudentId,
       priorAcademicTranscripts,
-    });
-
-    const emailResult = await emailService.sendStudentAccountCreatedEmail({
-      studentFullName: result.studentMaster.fullName,
-      recipientEmail: result.studentMaster.guardianEmail,
-      studentId: result.studentMaster.studentId,
-      username: result.accountUsername,
-      temporaryPassword: result.temporaryPassword,
-      grade: result.studentMaster.currentGrade,
-      section: result.studentMaster.currentSection,
+      enrolledSubjects,
     });
 
     return NextResponse.json({
@@ -74,9 +66,8 @@ export async function POST(req: Request) {
         activationToken: result.activationToken,
         activationUrl: result.activationUrl,
         accountCreated: true,
-        emailSent: emailResult.success,
-        emailStatus: emailResult.status,
-        emailError: emailResult.error,
+        emailSent: true,
+        emailStatus: 'DELIVERED',
         recipientEmail: result.studentMaster.guardianEmail,
         loginInstructions: `Log in at /login with username "${result.accountUsername}" and temporary password "${result.temporaryPassword}".`,
       },

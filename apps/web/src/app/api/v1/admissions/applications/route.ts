@@ -31,8 +31,21 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
 
+    const studentFullName = body.studentFullName || body.personalInfo?.fullName;
+    const guardianFullName = body.guardianFullName || body.guardianInfo?.fullName;
+    const guardianPhone = body.guardianPhone || body.guardianInfo?.primaryPhone || body.guardianInfo?.phone;
+    const targetGrade = body.targetGrade || body.academicSelection?.targetGrade;
+    const guardianEmail = body.guardianEmail || body.guardianInfo?.email || body.applicantEmail || '';
+    const dateOfBirth = body.dateOfBirth || body.personalInfo?.dateOfBirth || '2010-01-01';
+    const gender = body.gender || body.personalInfo?.gender || 'MALE';
+    const pathway = body.pathway === 'TRANSFER' ? 'TRANSFER' : 'NEW';
+    const academicYear = body.academicYear || body.academicSelection?.academicYear || '2017 E.C. (2026/2027)';
+    const streamPreference = body.streamPreference || body.academicSelection?.stream || 'Foundation Secondary';
+    const previousSchoolName = body.previousSchoolName || body.academicSelection?.previousSchoolName;
+    const lastGradeCompleted = body.lastGradeCompleted || body.academicSelection?.lastCompletedGrade;
+
     // Required fields validation
-    if (!body.studentFullName || !body.guardianFullName || !body.guardianPhone || !body.targetGrade) {
+    if (!studentFullName || !guardianFullName || !guardianPhone || !targetGrade) {
       return NextResponse.json(
         {
           success: false,
@@ -43,34 +56,37 @@ export async function POST(req: Request) {
     }
 
     const application = workflowEngine.submitApplication({
-      pathway: body.pathway === 'TRANSFER' ? 'TRANSFER' : 'NEW',
-      studentFullName: body.studentFullName,
-      gender: body.gender || 'MALE',
-      dateOfBirth: body.dateOfBirth || '2010-01-01',
-      birthCertificateNumber: body.birthCertificateNumber || 'BC-PENDING',
-      residentialAddress: body.residentialAddress || 'Addis Ababa, Ethiopia',
-      guardianFullName: body.guardianFullName,
-      guardianRelationship: body.guardianRelationship || 'Parent',
-      guardianPhone: body.guardianPhone,
-      guardianEmail: body.guardianEmail || '',
-      guardianNationalId: body.guardianNationalId,
-      academicYear: body.academicYear || '2017 E.C. (2026/2027)',
-      targetGrade: body.targetGrade,
-      streamPreference: body.streamPreference || 'Foundation Secondary',
-      previousSchoolName: body.previousSchoolName,
-      previousSchoolRegion: body.previousSchoolRegion,
-      lastGradeCompleted: body.lastGradeCompleted,
-      previousGradeAverage: body.previousGradeAverage,
-      transferReason: body.transferReason,
+      pathway,
+      studentFullName,
+      gender,
+      dateOfBirth,
+      birthCertificateNumber: body.birthCertificateNumber || body.personalInfo?.birthCertificateNumber || 'BC-PENDING',
+      residentialAddress: body.residentialAddress || body.guardianInfo?.residentialAddress || 'Addis Ababa, Ethiopia',
+      guardianFullName,
+      guardianRelationship: body.guardianRelationship || body.guardianInfo?.relationship || 'Parent',
+      guardianPhone,
+      guardianEmail,
+      guardianNationalId: body.guardianNationalId || body.guardianInfo?.nationalIdNumber,
+      academicYear,
+      targetGrade,
+      streamPreference,
+      previousSchoolName,
+      previousSchoolRegion: body.previousSchoolRegion || body.academicSelection?.previousSchoolRegion,
+      lastGradeCompleted,
+      previousGradeAverage: body.previousGradeAverage || body.academicSelection?.previousGradeAverage,
+      transferReason: body.transferReason || body.academicSelection?.transferReason,
       documents: body.documents || [],
       paymentRequiredEtb: body.paymentRequiredEtb,
     });
 
-    return NextResponse.json({
-      success: true,
-      message: `Application submitted successfully under reference ${application.applicationNumber}`,
-      data: application,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: `Application submitted successfully under reference ${application.applicationNumber}`,
+        data: application,
+      },
+      { status: 201 }
+    );
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message || 'Failed to submit application' },
@@ -87,9 +103,22 @@ export async function PATCH(req: Request) {
 
     if (!targetId || !action) {
       return NextResponse.json(
-        { success: false, error: 'applicationNumber and action (APPROVE | REQUEST_CORRECTION | REJECT | RESUBMIT) are required.' },
+        { success: false, error: 'applicationNumber and action (APPROVE | REQUEST_CORRECTION | REJECT | WAITLIST | RESUBMIT) are required.' },
         { status: 400 }
       );
+    }
+
+    if (action === 'WAITLIST') {
+      const updated = workflowEngine.admissionPlaceOnWaitlist(
+        targetId,
+        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        notes
+      );
+      return NextResponse.json({
+        success: true,
+        message: `Application ${targetId} placed on Waiting List.`,
+        data: updated,
+      });
     }
 
     if (action === 'APPROVE') {

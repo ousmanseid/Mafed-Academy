@@ -127,6 +127,8 @@ export async function GET(req: NextRequest) {
       success: true,
       data: {
         profile,
+        priorAcademicTranscripts: student.priorAcademicTranscripts || [],
+        enrolledSubjects: student.enrolledSubjects || [],
         timetable: INITIAL_TIMETABLE,
         attendance: INITIAL_ATTENDANCE_RECORDS,
         assignments: INITIAL_ASSIGNMENTS,

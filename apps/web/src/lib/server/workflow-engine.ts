@@ -26,6 +26,7 @@ export type ApplicationWorkflowStatus =
   | 'Submitted'
   | 'Under Admission Review'
   | 'Correction Requested'
+  | 'Waitlisted'
   | 'Approved by Admission — Awaiting Finance'
   | 'Admission Rejected'
   | 'Finance Approved — Awaiting Registration'
@@ -108,6 +109,7 @@ export interface PriorAcademicSubject {
   subjectName: string;
   score: number;
   maxScore?: number;
+  remarks?: string;
 }
 
 export interface PriorAcademicTranscript {
@@ -115,10 +117,74 @@ export interface PriorAcademicTranscript {
   grade: string;
   schoolName: string;
   subjects: PriorAcademicSubject[];
+  totalMarks?: number;
   averageScore?: number;
   rank?: string;
+  academicResult?: string;
+  promotionStatus?: string;
   reportCardUrl?: string;
   remarks?: string;
+}
+
+export interface EnrolledSubjectRecord {
+  subjectName: string;
+  subjectCode: string;
+  teacherName?: string;
+  creditHours: number;
+  periodsPerWeek?: number;
+  academicYear: string;
+  grade: string;
+  stream?: string;
+  status: 'Enrolled' | 'Completed' | 'Dropped';
+}
+
+export function getDefaultCurriculumSubjects(
+  grade: string,
+  stream?: string,
+  academicYear: string = '2017 E.C. (2026/2027)'
+): EnrolledSubjectRecord[] {
+  const gNum = grade.replace(/[^0-9]/g, '') || '9';
+  const isNatural = (stream || '').toLowerCase().includes('natural');
+  const isSocial = (stream || '').toLowerCase().includes('social');
+
+  if (gNum === '9' || gNum === '10') {
+    return [
+      { subjectName: 'English Language', subjectCode: `ENG-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Alemayehu Tadesse' },
+      { subjectName: 'Amharic Literature', subjectCode: `AMH-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Selamawit Kebede' },
+      { subjectName: 'Mathematics', subjectCode: `MAT-${gNum}01`, creditHours: 4, periodsPerWeek: 6, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Dawit Mengistu' },
+      { subjectName: 'Physics', subjectCode: `PHY-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Yared Getachew' },
+      { subjectName: 'Chemistry', subjectCode: `CHM-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Tigist Haile' },
+      { subjectName: 'Biology', subjectCode: `BIO-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Hanna Solomon' },
+      { subjectName: 'Geography', subjectCode: `GEO-${gNum}01`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Bizuayehu Mulu' },
+      { subjectName: 'History', subjectCode: `HIS-${gNum}01`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Tamirat Desta' },
+      { subjectName: 'Civics & Ethical Education', subjectCode: `CIV-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Berhanu Kassa' },
+      { subjectName: 'Information Technology (ICT)', subjectCode: `ICT-${gNum}01`, creditHours: 2, periodsPerWeek: 3, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Kaleb Petros' },
+    ];
+  }
+
+  if (isSocial) {
+    return [
+      { subjectName: 'English Language', subjectCode: `ENG-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Alemayehu Tadesse' },
+      { subjectName: 'Social Mathematics', subjectCode: `MAT-SOC-${gNum}`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Dawit Mengistu' },
+      { subjectName: 'Economics', subjectCode: `ECN-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Ermias Belay' },
+      { subjectName: 'Geography', subjectCode: `GEO-${gNum}01`, creditHours: 4, periodsPerWeek: 4, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Bizuayehu Mulu' },
+      { subjectName: 'History', subjectCode: `HIS-${gNum}01`, creditHours: 4, periodsPerWeek: 4, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Tamirat Desta' },
+      { subjectName: 'General Business', subjectCode: `BUS-${gNum}01`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Mulugeta Assefa' },
+      { subjectName: 'Civics & Ethics', subjectCode: `CIV-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Berhanu Kassa' },
+      { subjectName: 'Information Technology', subjectCode: `ICT-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Kaleb Petros' },
+    ];
+  }
+
+  // Default: Natural Science STEM Stream
+  return [
+    { subjectName: 'English Language', subjectCode: `ENG-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Alemayehu Tadesse' },
+    { subjectName: 'Advanced Mathematics (Natural)', subjectCode: `MAT-NAT-${gNum}`, creditHours: 5, periodsPerWeek: 6, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Dawit Mengistu' },
+    { subjectName: 'Physics (STEM)', subjectCode: `PHY-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Yared Getachew' },
+    { subjectName: 'Chemistry (STEM)', subjectCode: `CHM-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Tigist Haile' },
+    { subjectName: 'Biology (STEM)', subjectCode: `BIO-${gNum}01`, creditHours: 4, periodsPerWeek: 4, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Hanna Solomon' },
+    { subjectName: 'Technical Drawing / ICT', subjectCode: `TD-ICT-${gNum}`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Kaleb Petros' },
+    { subjectName: 'Civics & Ethics', subjectCode: `CIV-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Berhanu Kassa' },
+  ];
 }
 
 export interface StudentMasterRecord {
@@ -136,6 +202,7 @@ export interface StudentMasterRecord {
   lifecycleStatus: 'Active' | 'Probation' | 'Withdrawn' | 'Suspended' | 'Graduated';
   pathway: ApplicationPathway;
   priorAcademicTranscripts?: PriorAcademicTranscript[];
+  enrolledSubjects?: EnrolledSubjectRecord[];
   enrollmentHistory: {
     academicYear: string;
     grade: string;
@@ -722,8 +789,8 @@ class WorkflowEngine {
     const app = this.getApplicationByNumber(applicationNumber);
     if (!app) throw new Error(`Application ${applicationNumber} not found.`);
 
-    if (app.status !== 'Submitted' && app.status !== 'Under Admission Review' && app.status !== 'Correction Requested') {
-      throw new Error(`Cannot approve application in status '${app.status}'. Must be Submitted, Under Review, or Corrected.`);
+    if (app.status !== 'Submitted' && app.status !== 'Under Admission Review' && app.status !== 'Correction Requested' && app.status !== 'Waitlisted') {
+      throw new Error(`Cannot approve application in status '${app.status}'. Must be Submitted, Under Review, Waitlisted, or Corrected.`);
     }
 
     app.status = 'Approved by Admission — Awaiting Finance';
@@ -747,6 +814,60 @@ class WorkflowEngine {
       entityId: app.applicationNumber,
       details: `Approved candidate ${app.studentFullName} and forwarded to Finance queue.`,
     });
+
+    if (app.guardianEmail) {
+      emailService
+        .sendAdmissionDecisionEmail({
+          studentFullName: app.studentFullName,
+          guardianFullName: app.guardianFullName,
+          guardianEmail: app.guardianEmail,
+          applicationNumber: app.applicationNumber,
+          decision: 'APPROVED',
+          targetGrade: app.targetGrade,
+          notes,
+        })
+        .catch((err) => console.warn('[WorkflowEngine] Admission approval decision email error:', err));
+    }
+
+    this.persist();
+    return app;
+  }
+
+  public admissionPlaceOnWaitlist(
+    applicationNumber: string,
+    officerName: string,
+    notes?: string
+  ): ApplicationRecord {
+    const app = this.getApplicationByNumber(applicationNumber);
+    if (!app) throw new Error(`Application ${applicationNumber} not found.`);
+
+    app.status = 'Waitlisted';
+    app.admissionReviewedBy = officerName || 'Biruk Worku Tesfaye (ACT-05)';
+    app.admissionReviewedAt = new Date().toISOString();
+    app.admissionNotes = notes || 'Applicant placed on Official Admissions Waitlist.';
+
+    this.logAudit({
+      actorCode: ActorCode.ACT_05,
+      actorName: officerName || 'Biruk Worku Tesfaye',
+      action: 'ADMISSION_PLACE_ON_WAITLIST',
+      entityType: 'Application',
+      entityId: app.applicationNumber,
+      details: `Application ${app.applicationNumber} placed on Waitlist. Notes: ${notes || 'None'}`,
+    });
+
+    if (app.guardianEmail) {
+      emailService
+        .sendAdmissionDecisionEmail({
+          studentFullName: app.studentFullName,
+          guardianFullName: app.guardianFullName,
+          guardianEmail: app.guardianEmail,
+          applicationNumber: app.applicationNumber,
+          decision: 'WAITLISTED',
+          targetGrade: app.targetGrade,
+          notes,
+        })
+        .catch((err) => console.warn('[WorkflowEngine] Waitlist decision email error:', err));
+    }
 
     this.persist();
     return app;
@@ -811,6 +932,20 @@ class WorkflowEngine {
       details: `Application rejected: ${reason}`,
     });
 
+    if (app.guardianEmail) {
+      emailService
+        .sendAdmissionDecisionEmail({
+          studentFullName: app.studentFullName,
+          guardianFullName: app.guardianFullName,
+          guardianEmail: app.guardianEmail,
+          applicationNumber: app.applicationNumber,
+          decision: 'REJECTED',
+          targetGrade: app.targetGrade,
+          notes: reason,
+        })
+        .catch((err) => console.warn('[WorkflowEngine] Rejection decision email error:', err));
+    }
+
     this.persist();
     return app;
   }
@@ -822,7 +957,17 @@ class WorkflowEngine {
     const app = this.getApplicationByNumber(applicationNumber);
     if (!app) throw new Error(`Application ${applicationNumber} not found.`);
 
-    Object.assign(app, data);
+    if (app.status !== 'Correction Requested') {
+      throw new Error(`Documents and application can only be modified when the Admission Office has requested corrections (Current status: ${app.status}).`);
+    }
+
+    if (data.documents && Array.isArray(data.documents)) {
+      app.documents = data.documents;
+    }
+    if (data.residentialAddress) app.residentialAddress = data.residentialAddress;
+    if (data.guardianPhone) app.guardianPhone = data.guardianPhone;
+    if (data.guardianEmail) app.guardianEmail = data.guardianEmail;
+
     app.status = 'Submitted'; // Re-submit for review
     app.submittedAt = new Date().toISOString();
 
@@ -832,6 +977,15 @@ class WorkflowEngine {
       title: `Corrections Resubmitted: ${app.applicationNumber}`,
       message: `${app.studentFullName} has updated documents/details.`,
       linkHref: '/admissions/portal',
+    });
+
+    this.logAudit({
+      actorCode: ActorCode.ACT_11,
+      actorName: app.studentFullName,
+      action: 'APPLICANT_RESUBMIT_CORRECTIONS',
+      entityType: 'Application',
+      entityId: app.applicationNumber,
+      details: `Applicant resubmitted corrections with ${app.documents?.length || 0} document(s).`,
     });
 
     this.persist();
@@ -967,6 +1121,7 @@ class WorkflowEngine {
       confirmedSection: string;
       officialStudentId?: string;
       priorAcademicTranscripts?: PriorAcademicTranscript[];
+      enrolledSubjects?: EnrolledSubjectRecord[];
     }
   ): {
     application: ApplicationRecord;
@@ -1050,6 +1205,14 @@ class WorkflowEngine {
       lifecycleStatus: 'Active',
       pathway: app.pathway,
       priorAcademicTranscripts: enrollmentData.priorAcademicTranscripts || [],
+      enrolledSubjects:
+        enrollmentData.enrolledSubjects && enrollmentData.enrolledSubjects.length > 0
+          ? enrollmentData.enrolledSubjects
+          : getDefaultCurriculumSubjects(
+              enrollmentData.confirmedGrade,
+              app.streamPreference,
+              enrollmentData.academicYear
+            ),
       enrollmentHistory: [
         {
           academicYear: enrollmentData.academicYear,
@@ -1456,6 +1619,11 @@ class WorkflowEngine {
       lifecycleStatus: 'Active',
       pathway: data.category === 'TRANSFER' ? 'TRANSFER' : data.category === 'RETURNING' ? 'RETURNING' : 'NEW',
       priorAcademicTranscripts: data.priorAcademicTranscripts || [],
+      enrolledSubjects: getDefaultCurriculumSubjects(
+        data.targetGrade,
+        data.streamPreference,
+        data.academicYear
+      ),
       enrollmentHistory: [
         {
           academicYear: data.academicYear,

@@ -43,6 +43,8 @@ export function clearAllStudentState(): void {
       'announcements',
       'notifications',
       'requests',
+      'prior_academic_transcripts',
+      'enrolled_subjects',
       'active_student_identifier',
     ];
     keysToRemove.forEach((key) => {
@@ -102,6 +104,12 @@ export function useStudentStore() {
   const [requests, setRequestsState] = useState<ServiceRequestItem[]>(() =>
     getStored('requests', INITIAL_SERVICE_REQUESTS)
   );
+  const [priorAcademicTranscripts, setPriorAcademicTranscriptsState] = useState<any[]>(() =>
+    getStored('prior_academic_transcripts', [])
+  );
+  const [enrolledSubjects, setEnrolledSubjectsState] = useState<any[]>(() =>
+    getStored('enrolled_subjects', [])
+  );
   const [isLoading, setIsLoading] = useState(false);
 
   // Authenticated Student Session & Live Database Data Synchronization
@@ -153,6 +161,14 @@ export function useStudentStore() {
             if (data.payments) {
               setPaymentsState(data.payments);
               setStored('payments', data.payments);
+            }
+            if (data.priorAcademicTranscripts) {
+              setPriorAcademicTranscriptsState(data.priorAcademicTranscripts);
+              setStored('prior_academic_transcripts', data.priorAcademicTranscripts);
+            }
+            if (data.enrolledSubjects) {
+              setEnrolledSubjectsState(data.enrolledSubjects);
+              setStored('enrolled_subjects', data.enrolledSubjects);
             }
           } else if (session.name) {
             // Graceful offline fallback using authenticated session token
@@ -552,6 +568,8 @@ export function useStudentStore() {
     announcements,
     notifications,
     requests,
+    priorAcademicTranscripts,
+    enrolledSubjects,
     // Actions
     updateContactInfo,
     submitAbsenceExplanation,

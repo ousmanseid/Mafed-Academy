@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   FileText,
   Clock,
   CheckCircle2,
   AlertCircle,
-  Upload,
+  UploadCloud,
   Calendar,
   CreditCard,
   Building,
@@ -17,159 +17,373 @@ import {
   Eye,
   ShieldCheck,
   Send,
+  RefreshCw,
+  Trash2,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  X,
+  FileCode,
+  ShieldAlert,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
 
-interface ApplicationDoc {
+interface RealApplicationRecord {
   id: string;
-  name: string;
-  type: string;
-  status: 'VERIFIED' | 'PENDING_REVIEW' | 'REQUIRES_REUPLOAD';
-  uploadedAt: string;
-  feedback?: string;
+  applicationNumber: string;
+  pathway: 'NEW' | 'TRANSFER' | 'RETURNING';
+  studentFullName: string;
+  gender: string;
+  dateOfBirth: string;
+  residentialAddress?: string;
+  guardianFullName: string;
+  guardianPhone: string;
+  guardianEmail: string;
+  targetGrade: string;
+  streamPreference: string;
+  academicYear: string;
+  previousSchoolName?: string;
+  documents: {
+    id: string;
+    name: string;
+    documentType: string;
+    fileUrl: string;
+    uploadedAt: string;
+    verified: boolean;
+  }[];
+  status: string;
+  submittedAt: string;
+  paymentRequiredEtb: number;
+  admissionNotes?: string;
+  correctionRequestedNotes?: string;
+  paymentVerifiedAt?: string;
+  enrolledAt?: string;
+  officialStudentId?: string;
+  accountUsername?: string;
 }
 
 export default function ApplicantDashboardPage() {
-  const [selectedTab, setSelectedTab] = useState<'overview' | 'documents' | 'schedule'>('overview');
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [targetDoc, setTargetDoc] = useState('');
-  const [uploadSuccess, setUploadSuccess] = useState(false);
+  const [selectedTab, setSelectedTab] = useState<'overview' | 'documents' | 'history'>('overview');
+  const [application, setApplication] = useState<RealApplicationRecord | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
-  const [documents, setDocuments] = useState<ApplicationDoc[]>([
-    {
-      id: 'doc-1',
-      name: 'Grade 8 Regional Ministry Certificate (Original)',
-      type: 'PDF',
-      status: 'VERIFIED',
-      uploadedAt: '2026-10-15',
-    },
-    {
-      id: 'doc-2',
-      name: 'Previous School Transcript (Grades 7 & 8)',
-      type: 'PDF',
-      status: 'VERIFIED',
-      uploadedAt: '2026-10-15',
-    },
-    {
-      id: 'doc-3',
-      name: 'Official Birth Certificate / Kebele ID',
-      type: 'IMAGE',
-      status: 'VERIFIED',
-      uploadedAt: '2026-10-16',
-    },
-    {
-      id: 'doc-4',
-      name: 'Immunization & Health Clearance Form',
-      type: 'PDF',
-      status: 'PENDING_REVIEW',
-      uploadedAt: '2026-11-10',
-      feedback: 'Awaiting Admissions health triage verification.',
-    },
-  ]);
+  // Correction Replacement Upload State
+  const [replacementDocType, setReplacementDocType] = useState<string>('Grade 8 Ministry Result');
+  const [replacementFile, setReplacementFile] = useState<File | null>(null);
+  const [isSubmittingReplacement, setIsSubmittingReplacement] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleSimulateUpload = (e: React.FormEvent) => {
-    e.preventDefault();
-    setUploadSuccess(true);
-    setTimeout(() => {
-      setUploadModalOpen(false);
-      setUploadSuccess(false);
-    }, 1200);
+  // Document Preview Modal State
+  const [previewDoc, setPreviewDoc] = useState<{
+    name: string;
+    type: string;
+    url: string;
+  } | null>(null);
+  const [previewZoom, setPreviewZoom] = useState(1);
+
+  const fetchApplicationData = async () => {
+    setIsLoading(true);
+    setErrorMessage(null);
+
+    try {
+      let queryRef = '';
+      if (typeof window !== 'undefined') {
+        const urlParams = new URLSearchParams(window.location.search);
+        queryRef = urlParams.get('ref') || urlParams.get('id') || '';
+
+        if (!queryRef) {
+          const savedStr = localStorage.getItem('mafed_submitted_application');
+          if (savedStr) {
+            try {
+              const saved = JSON.parse(savedStr);
+              queryRef = saved.applicationNumber || '';
+            } catch {
+              // Ignored
+            }
+          }
+        }
+      }
+
+      const res = await fetch(
+        queryRef
+          ? `/api/v1/admissions/applications?search=${encodeURIComponent(queryRef)}`
+          : '/api/v1/admissions/applications'
+      );
+      const data = await res.json();
+
+      if (data.success && data.data && data.data.length > 0) {
+        const target = queryRef
+          ? data.data.find(
+              (a: any) => a.applicationNumber.toUpperCase() === queryRef.toUpperCase()
+            ) || data.data[0]
+          : data.data[0];
+        setApplication(target);
+      } else {
+        setErrorMessage('No active application dossier found. Please verify your reference number.');
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'Failed to load application');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
+  useEffect(() => {
+    fetchApplicationData();
+  }, []);
+
+  const handleReplacementUploadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!application || !replacementFile) return;
+
+    setIsSubmittingReplacement(true);
+    setFeedbackNotice(null);
+
+    try {
+      // Read file to data URL
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const fileDataUrl = typeof reader.result === 'string' ? reader.result : '';
+
+        const updatedDocuments = [
+          ...application.documents.filter((d) => d.documentType !== replacementDocType),
+          {
+            id: `doc-replace-${Date.now()}`,
+            name: replacementFile.name,
+            documentType: replacementDocType,
+            fileUrl: fileDataUrl || `/uploads/${encodeURIComponent(replacementFile.name)}`,
+            uploadedAt: new Date().toISOString(),
+            verified: false,
+          },
+        ];
+
+        const res = await fetch('/api/v1/admissions/applications', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            applicationNumber: application.applicationNumber,
+            action: 'RESUBMIT',
+            updatedData: {
+              documents: updatedDocuments,
+            },
+          }),
+        });
+
+        const data = await res.json();
+        if (res.ok && data.success) {
+          setFeedbackNotice(
+            `Replacement document "${replacementFile.name}" successfully resubmitted to the Admission Committee!`
+          );
+          setReplacementFile(null);
+          await fetchApplicationData();
+        } else {
+          setFeedbackNotice(`Error: ${data.error || 'Failed to submit updated document.'}`);
+        }
+        setIsSubmittingReplacement(false);
+      };
+
+      reader.readAsDataURL(replacementFile);
+    } catch (err: any) {
+      setFeedbackNotice(`Upload error: ${err.message}`);
+      setIsSubmittingReplacement(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="p-12 text-center space-y-4">
+        <RefreshCw className="w-8 h-8 text-[#0C3B2E] animate-spin mx-auto" />
+        <p className="text-sm text-slate-600 font-medium">
+          Loading official applicant dossier from MAFED Admissions repository...
+        </p>
+      </div>
+    );
+  }
+
+  if (!application) {
+    return (
+      <div className="max-w-xl mx-auto my-12 p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-4 shadow-md">
+        <AlertCircle className="w-12 h-12 text-amber-600 mx-auto" />
+        <h2 className="text-xl font-bold font-serif text-slate-900">
+          No Application Docket Found
+        </h2>
+        <p className="text-xs text-slate-600 leading-relaxed">
+          {errorMessage ||
+            'We could not find an active admission application linked to this session. Please submit an application or enter your tracking reference.'}
+        </p>
+        <div className="pt-2 flex justify-center gap-3">
+          <Link
+            href="/admissions/apply"
+            className="px-5 py-2.5 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold shadow-xs hover:bg-[#07241C]"
+          >
+            Apply for Admission
+          </Link>
+          <Link
+            href="/admissions/status"
+            className="px-5 py-2.5 rounded-xl border border-slate-300 text-slate-700 text-xs font-bold hover:bg-slate-50"
+          >
+            Track by Application Number
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const isCorrectionRequested = application.status === 'Correction Requested';
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 max-w-6xl mx-auto pb-12">
+      {/* Feedback Banner */}
+      {feedbackNotice && (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs sm:text-sm font-semibold flex items-center gap-3">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+          <span>{feedbackNotice}</span>
+        </div>
+      )}
+
       {/* Hero / Docket Header */}
       <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-200/80 shadow-xs relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-stitch-gold/5 rounded-full blur-3xl pointer-events-none" />
-
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div>
             <div className="flex items-center gap-2 mb-2">
               <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                Application Active • 2026/2027 Cycle
+                Admission Docket · 2026/2027 Cycle
               </span>
-              <span className="text-xs font-mono font-bold text-slate-500">
-                REF: APP-2026-0842
+              <span className="text-xs font-mono font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md">
+                REF: {application.applicationNumber}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-serif font-black text-[#0B3A2C]">
-              Applicant Dossier: Robel Ermias Desta
+            <h1 className="text-2xl sm:text-3xl font-serif font-black text-[#0C3B2E]">
+              Applicant Dossier: {application.studentFullName}
             </h1>
-            <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-              Target Program: <span className="font-semibold text-slate-900">Grade 9 Secondary Scholar</span> • Bole Campus • Status: <span className="text-emerald-700 font-bold">Document Stage Approved / Assessment Slated</span>
+            <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl leading-relaxed">
+              Target Program:{' '}
+              <strong className="text-slate-900">
+                {application.targetGrade} ({application.streamPreference})
+              </strong>{' '}
+              · Status:{' '}
+              <span
+                className={`font-bold ${
+                  isCorrectionRequested
+                    ? 'text-amber-700'
+                    : application.status.includes('Approved') ||
+                      application.status.includes('Registered')
+                    ? 'text-emerald-700'
+                    : 'text-slate-800'
+                }`}
+              >
+                {application.status}
+              </span>
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2 sm:gap-3">
-            <Button
-              onClick={() => {
-                setTargetDoc('Supplemental Certificate');
-                setUploadModalOpen(true);
-              }}
-              className="bg-[#0B3A2C] text-white hover:bg-[#0B3A2C]/90 rounded-xl px-4 py-2.5 text-xs font-bold flex items-center gap-2 shadow-xs cursor-pointer"
-            >
-              <Upload className="w-4 h-4 text-[#D48B38]" />
-              Upload Supplemental Document
-            </Button>
+          <div className="flex flex-wrap gap-2.5 sm:gap-3 shrink-0">
             <Link
-              href="/admissions/status"
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
+              href={`/admissions/status?id=${application.applicationNumber}`}
+              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Eye className="w-4 h-4 text-slate-500" />
               Public Tracking Link
             </Link>
           </div>
         </div>
-
-        {/* Milestone Steps Timeline */}
-        <div className="mt-8 pt-6 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-100 flex items-start gap-3">
-            <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 font-bold text-xs">
-              ✓
-            </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Step 1</p>
-              <p className="text-xs font-bold text-slate-900">Application Submitted</p>
-              <span className="text-[11px] text-slate-500">Oct 15, 2026 • Verified</span>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-100 flex items-start gap-3">
-            <div className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 font-bold text-xs">
-              ✓
-            </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">Step 2</p>
-              <p className="text-xs font-bold text-slate-900">Dossier Triage</p>
-              <span className="text-[11px] text-slate-500">Ministry Marks Verified</span>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-[#0B3A2C]/5 border border-[#0B3A2C]/20 flex items-start gap-3 ring-2 ring-[#0B3A2C]/10">
-            <div className="w-7 h-7 rounded-lg bg-[#0B3A2C] text-[#D48B38] flex items-center justify-center shrink-0 font-bold text-xs">
-              3
-            </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#D48B38]">Step 3 • CURRENT</p>
-              <p className="text-xs font-bold text-slate-900">Entrance Assessment</p>
-              <span className="text-[11px] text-slate-600 font-semibold">Slated for Sat, Nov 28</span>
-            </div>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-100 flex items-start gap-3 opacity-70">
-            <div className="w-7 h-7 rounded-lg bg-slate-200 text-slate-500 flex items-center justify-center shrink-0 font-bold text-xs">
-              4
-            </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Step 4</p>
-              <p className="text-xs font-bold text-slate-700">Official Enrollment</p>
-              <span className="text-[11px] text-slate-400">Registrar ID Minting</span>
-            </div>
-          </div>
-        </div>
       </div>
+
+      {/* CORRECTION REQUEST NOTICE & REPLACEMENT FORM (ONLY when status is 'Correction Requested') */}
+      {isCorrectionRequested && (
+        <div className="bg-amber-50 rounded-2xl border-2 border-amber-300 p-6 space-y-4 shadow-sm animate-in fade-in">
+          <div className="flex items-start gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <div>
+              <span className="text-[11px] font-black uppercase tracking-wider text-amber-900 bg-amber-200/80 px-2.5 py-0.5 rounded">
+                Action Required by Admissions Committee
+              </span>
+              <h3 className="text-base font-bold text-amber-950 font-serif mt-1">
+                Document Correction Requested
+              </h3>
+              <p className="text-xs text-amber-900 leading-relaxed mt-1 font-medium bg-white/70 p-3 rounded-lg border border-amber-200">
+                <strong>Admission Officer Notes:</strong>{' '}
+                {application.correctionRequestedNotes ||
+                  'Please provide a clearer scan or certified copy of the required academic credentials.'}
+              </p>
+            </div>
+          </div>
+
+          {/* Replacement Uploader */}
+          <form
+            onSubmit={handleReplacementUploadSubmit}
+            className="pt-3 border-t border-amber-200/80 flex flex-col sm:flex-row items-center gap-3"
+          >
+            <div className="w-full sm:w-auto">
+              <label className="text-[11px] font-bold text-amber-950 block mb-1">
+                Select Document to Replace:
+              </label>
+              <select
+                value={replacementDocType}
+                onChange={(e) => setReplacementDocType(e.target.value)}
+                className="w-full sm:w-auto text-xs p-2.5 rounded-lg border border-amber-300 bg-white font-medium"
+              >
+                <option value="Grade 8 Ministry Result">Grade 8 Ministry Result</option>
+                <option value="Grade 9 Academic Transcript">Grade 9 Academic Transcript</option>
+                <option value="Grade 10 Academic Transcript">Grade 10 Academic Transcript</option>
+                <option value="Grade 11 Academic Transcript">Grade 11 Academic Transcript</option>
+                <option value="Academic Transcript">Academic Transcript</option>
+                <option value="Transfer Clearance">Transfer Clearance</option>
+                <option value="Birth Certificate">Birth Certificate</option>
+              </select>
+            </div>
+
+            <div className="w-full sm:flex-1">
+              <label className="text-[11px] font-bold text-amber-950 block mb-1">
+                Choose Replacement File:
+              </label>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                onChange={(e) => {
+                  if (e.target.files?.[0]) setReplacementFile(e.target.files[0]);
+                }}
+                className="w-full text-xs p-2 rounded-lg border border-amber-300 bg-white cursor-pointer"
+              />
+            </div>
+
+            <div className="w-full sm:w-auto self-end">
+              <Button
+                type="submit"
+                disabled={!replacementFile || isSubmittingReplacement}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xs cursor-pointer"
+              >
+                <UploadCloud className="w-4 h-4" />
+                {isSubmittingReplacement ? 'Uploading...' : 'Resubmit Document'}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Live 7-Stage Progress Tracker */}
+      <ApplicationProgressTracker
+        applicationNumber={application.applicationNumber}
+        studentFullName={application.studentFullName}
+        targetGrade={application.targetGrade}
+        submittedAt={application.submittedAt}
+        status={application.status}
+        admissionNotes={application.admissionNotes}
+        correctionRequestedNotes={application.correctionRequestedNotes}
+        paymentVerifiedAt={application.paymentVerifiedAt}
+        enrolledAt={application.enrolledAt}
+        officialStudentId={application.officialStudentId}
+        accountUsername={application.accountUsername}
+      />
 
       {/* Tabs */}
       <div className="flex border-b border-slate-200 text-xs font-bold">
@@ -177,31 +391,21 @@ export default function ApplicantDashboardPage() {
           onClick={() => setSelectedTab('overview')}
           className={`pb-3 px-4 border-b-2 transition-all cursor-pointer ${
             selectedTab === 'overview'
-              ? 'border-[#0B3A2C] text-[#0B3A2C]'
+              ? 'border-[#0C3B2E] text-[#0C3B2E]'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          Applicant Details & Fee Record
+          Applicant Details &amp; Fee Docket
         </button>
         <button
           onClick={() => setSelectedTab('documents')}
           className={`pb-3 px-4 border-b-2 transition-all cursor-pointer ${
             selectedTab === 'documents'
-              ? 'border-[#0B3A2C] text-[#0B3A2C]'
+              ? 'border-[#0C3B2E] text-[#0C3B2E]'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
-          Submitted Credentials ({documents.length})
-        </button>
-        <button
-          onClick={() => setSelectedTab('schedule')}
-          className={`pb-3 px-4 border-b-2 transition-all cursor-pointer ${
-            selectedTab === 'schedule'
-              ? 'border-[#0B3A2C] text-[#0B3A2C]'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Assessment Venue & Schedule
+          Submitted Credentials ({application.documents.length})
         </button>
       </div>
 
@@ -209,250 +413,316 @@ export default function ApplicantDashboardPage() {
       {selectedTab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="lg:col-span-2 p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-6">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <User className="w-4 h-4 text-[#D48B38]" />
-              Personal & Guardian Demographic Profile
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
+              <User className="w-4 h-4 text-[#D99B26]" />
+              Personal &amp; Guardian Information
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="text-slate-500 block mb-1">Full Legal Name</span>
-                <span className="font-bold text-slate-900 text-sm">Robel Ermias Desta</span>
+                <span className="text-slate-500 block mb-0.5">Full Legal Name</span>
+                <span className="font-bold text-slate-900 text-sm">
+                  {application.studentFullName}
+                </span>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="text-slate-500 block mb-1">Date of Birth / Gender</span>
-                <span className="font-bold text-slate-900 text-sm">16 Nov 2008 • Male</span>
+                <span className="text-slate-500 block mb-0.5">Gender &amp; DOB</span>
+                <span className="font-bold text-slate-900 text-sm">
+                  {application.gender} · {application.dateOfBirth}
+                </span>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="text-slate-500 block mb-1">Residential Subcity</span>
-                <span className="font-bold text-slate-900 text-sm">Nifas Silk-Lafto, Addis Ababa</span>
+                <span className="text-slate-500 block mb-0.5">Parent / Guardian</span>
+                <span className="font-bold text-slate-900 text-sm">
+                  {application.guardianFullName}
+                </span>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="text-slate-500 block mb-1">Primary Contact Phone</span>
-                <span className="font-bold text-slate-900 text-sm">+251 911 990011</span>
+                <span className="text-slate-500 block mb-0.5">Contact Phone &amp; Email</span>
+                <span className="font-bold text-slate-900 text-sm">
+                  {application.guardianPhone}
+                </span>
+                <span className="text-slate-600 block text-[11px]">
+                  {application.guardianEmail}
+                </span>
               </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="text-slate-500 block mb-1">Primary Contact Email</span>
-                <span className="font-bold text-slate-900 text-sm">applicant.robel@mafed.edu.et</span>
-              </div>
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
-                <span className="text-slate-500 block mb-1">Registered Guardian</span>
-                <span className="font-bold text-slate-900 text-sm">Ermias Desta (Father) • +251 911 223388</span>
-              </div>
-            </div>
-
-            <div className="pt-4 border-t border-slate-100">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
-                Assigned Admissions Officer
-              </h3>
-              <div className="flex items-center justify-between p-3.5 rounded-xl bg-[#0B3A2C]/5 border border-[#0B3A2C]/10">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#0B3A2C] text-[#D48B38] font-bold flex items-center justify-center text-xs">
-                    BW
-                  </div>
-                  <div>
-                    <span className="block font-bold text-slate-900 text-xs">Biruk Worku Tesfaye</span>
-                    <span className="text-[11px] text-slate-500">Senior Admissions Officer (ACT-05)</span>
-                  </div>
-                </div>
-                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-                  Dossier Endorsed
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 sm:col-span-2">
+                <span className="text-slate-500 block mb-0.5">Residential Address</span>
+                <span className="font-bold text-slate-900 text-sm">
+                  {application.residentialAddress || 'Addis Ababa, Ethiopia'}
                 </span>
               </div>
             </div>
+
+            {application.previousSchoolName && (
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-1 text-xs">
+                <span className="text-slate-500 uppercase tracking-wider font-bold text-[10px]">
+                  Prior Academic Background
+                </span>
+                <p className="font-semibold text-slate-800">
+                  Previous School: {application.previousSchoolName}
+                </p>
+              </div>
+            )}
           </Card>
 
           {/* Fee & Payment Card */}
           <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-5">
-            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-emerald-600" />
-              Application Fee Ledger
-            </h2>
-            <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 block mb-1">
-                Fee Status: CLEARED
+            <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
+              <CreditCard className="w-4 h-4 text-[#D99B26]" />
+              Fee Clearance Docket
+            </h3>
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <span className="text-slate-500 text-xs block">Required Admission Payment:</span>
+              <span className="text-2xl font-black text-slate-900">
+                {application.paymentRequiredEtb.toLocaleString()} ETB
               </span>
-              <div className="flex items-baseline justify-between">
-                <span className="text-2xl font-black text-emerald-950 font-serif">500.00 ETB</span>
-                <span className="text-xs font-bold text-emerald-700">Paid in Full</span>
-              </div>
-              <div className="mt-3 pt-3 border-t border-emerald-200/50 text-[11px] text-emerald-900 space-y-1">
-                <p>• Method: Telebirr / CBE Mobile</p>
-                <p>• Receipt No: RCT-2026-0419</p>
-                <p>• Verified by Finance: ACT-07 Yared Molla</p>
-              </div>
+              <span className="text-[11px] text-slate-500 block">
+                Includes registration processing and Month 1 tuition deposit.
+              </span>
             </div>
 
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-100 text-xs space-y-2">
-              <span className="font-bold text-slate-800 block">Upcoming Tuition Schedule:</span>
-              <p className="text-slate-600">
-                Upon official admission acceptance, Term 1 registration and tuition vouchers will be generated automatically.
-              </p>
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500">Finance Status:</span>
+                <span className="font-bold text-slate-900">
+                  {application.status.includes('Finance Approved') ||
+                  application.status.includes('Registered')
+                    ? 'Verified & Paid'
+                    : 'Pending Clearance'}
+                </span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500">Academic Year:</span>
+                <span className="font-bold text-slate-900">{application.academicYear}</span>
+              </div>
             </div>
           </Card>
         </div>
       )}
 
-      {/* Tab 2: Documents */}
+      {/* Tab 2: Submitted Documents */}
       {selectedTab === 'documents' && (
-        <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs">
-          <div className="flex items-center justify-between mb-4">
+        <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <h2 className="text-base font-bold text-slate-900">Application Document Checklist</h2>
-              <p className="text-xs text-slate-500">Institutional validation per Admissions Policy AD-04</p>
+              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
+                <FileText className="w-4 h-4 text-[#D99B26]" />
+                Attached Academic Credentials
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {isCorrectionRequested
+                  ? 'Correction is requested on one or more credentials below. Use the form above to replace requested files.'
+                  : 'Document modifications are locked while your application is under review by the Admissions Committee.'}
+              </p>
             </div>
-            <Button
-              onClick={() => {
-                setTargetDoc('Additional Document');
-                setUploadModalOpen(true);
-              }}
-              className="bg-[#0B3A2C] text-white hover:bg-[#0B3A2C]/90 text-xs font-bold py-2 px-3.5 rounded-xl cursor-pointer"
-            >
-              Upload Additional File
-            </Button>
           </div>
 
-          <div className="divide-y divide-slate-100">
-            {documents.map((doc) => (
-              <div key={doc.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-start gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-                    <FileText className="w-4 h-4 text-[#D48B38]" />
+          <div className="space-y-3">
+            {application.documents.length === 0 ? (
+              <p className="text-xs text-slate-400 italic">No files attached to this dossier.</p>
+            ) : (
+              application.documents.map((doc) => (
+                <div
+                  key={doc.id}
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-lg bg-[#0C3B2E]/10 text-[#0C3B2E] flex items-center justify-center shrink-0">
+                      <FileCheck2 className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="font-bold text-slate-900 truncate block text-sm">
+                        {doc.name}
+                      </span>
+                      <div className="flex items-center gap-2 text-slate-500 text-[11px] mt-0.5">
+                        <span className="font-semibold text-slate-700">{doc.documentType}</span>
+                        <span>·</span>
+                        <span>Uploaded {new Date(doc.uploadedAt).toLocaleDateString()}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900">{doc.name}</p>
-                    <p className="text-[11px] text-slate-500">
-                      Uploaded on {doc.uploadedAt} • Format: {doc.type}
-                    </p>
-                    {doc.feedback && (
-                      <p className="text-[11px] text-amber-700 font-medium mt-0.5">
-                        Note: {doc.feedback}
-                      </p>
+
+                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPreviewDoc({
+                          name: doc.name,
+                          type: doc.documentType,
+                          url: doc.fileUrl,
+                        });
+                        setPreviewZoom(1);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 font-bold flex items-center gap-1 cursor-pointer text-xs"
+                    >
+                      <Eye className="w-3.5 h-3.5 text-slate-500" />
+                      Preview
+                    </button>
+
+                    {doc.fileUrl && (
+                      <a
+                        href={doc.fileUrl}
+                        download={doc.name}
+                        className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] font-bold flex items-center gap-1 cursor-pointer text-xs"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Download
+                      </a>
                     )}
                   </div>
                 </div>
+              ))
+            )}
+          </div>
+        </Card>
+      )}
 
-                <div className="flex items-center gap-3">
-                  {doc.status === 'VERIFIED' ? (
-                    <span className="px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] font-bold flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      Verified
-                    </span>
-                  ) : (
-                    <span className="px-2.5 py-1 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold flex items-center gap-1">
-                      <Clock className="w-3.5 h-3.5 text-amber-600" />
-                      In Review
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => alert(`Simulated document view for: ${doc.name}`)}
-                    className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-semibold cursor-pointer"
-                    title="View file"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                  </button>
+      {/* DOCUMENT PREVIEW MODAL */}
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-[#0C3B2E]" />
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 truncate max-w-md">
+                    {previewDoc.name}
+                  </h4>
+                  <span className="text-[10px] text-slate-500 font-mono">{previewDoc.type}</span>
                 </div>
               </div>
-            ))}
-          </div>
-        </Card>
-      )}
 
-      {/* Tab 3: Assessment Schedule */}
-      {selectedTab === 'schedule' && (
-        <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-6">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#0B3A2C] text-[#D48B38] flex items-center justify-center">
-              <Calendar className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Entrance Assessment Docket</h2>
-              <p className="text-xs text-slate-500">Standardized placement evaluation for Grade 9 candidates</p>
-            </div>
-          </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => Math.max(0.5, z - 0.2))}
+                  className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  title="Zoom Out"
+                >
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-mono font-semibold text-slate-600 px-1">
+                  {Math.round(previewZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => Math.min(2.5, z + 0.2))}
+                  className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  title="Zoom In"
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom(1)}
+                  className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  title="Reset Zoom"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-              <span className="text-slate-500 block">Assessment Date & Time</span>
-              <p className="font-bold text-slate-900 text-sm">Saturday, Nov 28, 2026</p>
-              <p className="text-slate-600">09:00 AM – 11:30 AM (EAT)</p>
-            </div>
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-              <span className="text-slate-500 block">Campus Hall & Room</span>
-              <p className="font-bold text-slate-900 text-sm">Bole Main Campus</p>
-              <p className="text-slate-600">Academic Wing B, Room 204</p>
-            </div>
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-              <span className="text-slate-500 block">Subjects Covered</span>
-              <p className="font-bold text-slate-900 text-sm">Math, English & Science</p>
-              <p className="text-slate-600">Calculator & writing instruments required</p>
-            </div>
-          </div>
+                {previewDoc.url && (
+                  <a
+                    href={previewDoc.url}
+                    download={previewDoc.name}
+                    className="p-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] flex items-center gap-1 text-xs font-bold px-2.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download
+                  </a>
+                )}
 
-          <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200 text-xs text-amber-900 space-y-1.5">
-            <p className="font-bold flex items-center gap-1.5">
-              <AlertCircle className="w-4 h-4 text-amber-600" />
-              Candidate Admission Slip Instructions
-            </p>
-            <p>
-              Please arrive 30 minutes before exam commencement. Present this digital applicant pass or your original Grade 8 admission card at the Bole campus reception desk.
-            </p>
-          </div>
-        </Card>
-      )}
-
-      {/* Upload Modal Dialog */}
-      {uploadModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <Card className="max-w-md w-full p-6 bg-white rounded-3xl border border-slate-200 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-slate-900">Upload Applicant Document</h3>
-              <button
-                type="button"
-                onClick={() => setUploadModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
-              >
-                ✕
-              </button>
-            </div>
-            <p className="text-xs text-slate-600">
-              Target requirement: <span className="font-bold text-slate-900">{targetDoc}</span>
-            </p>
-
-            <form onSubmit={handleSimulateUpload} className="space-y-4">
-              <div className="p-6 border-2 border-dashed border-slate-300 rounded-2xl text-center hover:border-[#0B3A2C] transition-colors cursor-pointer bg-slate-50">
-                <Upload className="w-8 h-8 text-slate-400 mx-auto mb-2" />
-                <p className="text-xs font-bold text-slate-700">Click or drag file here to upload</p>
-                <p className="text-[11px] text-slate-500 mt-1">PDF, JPG, PNG (Max 10 MB)</p>
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer ml-2"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
+            </div>
 
-              {uploadSuccess && (
-                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  Document uploaded successfully to admissions docket!
+            <div className="flex-1 p-6 overflow-auto bg-slate-100 flex items-center justify-center min-h-[380px]">
+              {/\.(jpg|jpeg|png)$/i.test(previewDoc.name) ? (
+                <div
+                  style={{ transform: `scale(${previewZoom})`, transition: 'transform 0.15s ease' }}
+                  className="origin-center max-w-full"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewDoc.url}
+                    alt={previewDoc.name}
+                    className="max-h-[500px] object-contain rounded-lg shadow-md border bg-white"
+                  />
+                </div>
+              ) : /\.pdf$/i.test(previewDoc.name) ? (
+                <div
+                  style={{
+                    transform: `scale(${previewZoom})`,
+                    width: '100%',
+                    height: '520px',
+                    transition: 'transform 0.15s ease',
+                  }}
+                  className="origin-top"
+                >
+                  <iframe
+                    src={previewDoc.url}
+                    title={previewDoc.name}
+                    className="w-full h-full rounded-lg border bg-white shadow-md"
+                  />
+                </div>
+              ) : (
+                <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-4 max-w-md shadow-lg">
+                  <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center mx-auto border border-blue-200">
+                    <FileCode className="w-8 h-8" />
+                  </div>
+                  <div>
+                    <h5 className="font-bold text-slate-900 text-base">{previewDoc.name}</h5>
+                    <p className="text-xs text-slate-500 mt-1 font-mono">
+                      Microsoft Word Document (.doc / .docx)
+                    </p>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Word document preview is supported via direct download for local Microsoft
+                    Word or Office inspection.
+                  </p>
+                  {previewDoc.url && (
+                    <a
+                      href={previewDoc.url}
+                      download={previewDoc.name}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold shadow-xs hover:bg-[#07241C]"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download Word Document
+                    </a>
+                  )}
                 </div>
               )}
-
-              <div className="flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setUploadModalOpen(false)}
-                  className="rounded-xl text-xs font-bold"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  className="bg-[#0B3A2C] text-white hover:bg-[#0B3A2C]/90 rounded-xl text-xs font-bold"
-                >
-                  Confirm Upload
-                </Button>
-              </div>
-            </form>
-          </Card>
+            </div>
+          </div>
         </div>
       )}
     </div>
+  );
+}
+
+function FileCheck2(props: React.SVGProps<SVGSVGElement>) {
+  return (
+    <svg
+      {...props}
+      xmlns="http://www.w3.org/2000/svg"
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 22h14a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v4" />
+      <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+      <path d="m3 15 2 2 4-4" />
+    </svg>
   );
 }

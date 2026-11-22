@@ -12,7 +12,13 @@ import {
   ArrowLeft,
   ArrowRight,
   Shield,
-  HelpCircle,
+  Eye,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+  Download,
+  FileCode,
+  X,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
 import { Button } from '../ui/button';
@@ -20,6 +26,9 @@ import { Badge } from '../ui/badge';
 
 export type AllowedDocType =
   | 'GRADE_8_MINISTRY_RESULT'
+  | 'GRADE_9_TRANSCRIPT'
+  | 'GRADE_10_TRANSCRIPT'
+  | 'GRADE_11_TRANSCRIPT'
   | 'ACADEMIC_TRANSCRIPT'
   | 'TRANSFER_LETTER'
   | 'BIRTH_CERTIFICATE';
@@ -44,9 +53,106 @@ export interface Step4DocumentUploadProps {
   onBack: () => void;
 }
 
+export interface RequiredDocSlot {
+  docType: AllowedDocType;
+  title: string;
+  description: string;
+  isRequired: boolean;
+  gradeBadge: string;
+}
+
+export function getRequiredDocSlotsForGrade(targetGrade: string = 'GRADE_9'): RequiredDocSlot[] {
+  const g = targetGrade.toUpperCase().replace(/[^0-9]/g, '') || '9';
+  const slots: RequiredDocSlot[] = [];
+
+  // Grade 8 Ministry Result is required for ALL grades (9, 10, 11, 12)
+  slots.push({
+    docType: 'GRADE_8_MINISTRY_RESULT',
+    title: 'Grade 8 Ministry Examination Result / Certificate',
+    description: 'Official regional Ministry of Education Grade 8 certificate or verified mark sheet.',
+    isRequired: true,
+    gradeBadge: 'Grades 9–12 Mandatory',
+  });
+
+  if (g === '10') {
+    slots.push({
+      docType: 'GRADE_9_TRANSCRIPT',
+      title: 'Grade 9 Academic Transcript',
+      description: 'Official academic transcript or report card demonstrating Grade 9 completion.',
+      isRequired: true,
+      gradeBadge: 'Grade 10 Mandatory',
+    });
+  } else if (g === '11') {
+    slots.push({
+      docType: 'GRADE_9_TRANSCRIPT',
+      title: 'Grade 9 Academic Transcript',
+      description: 'Official transcript showing complete Grade 9 subject marks and average.',
+      isRequired: true,
+      gradeBadge: 'Grade 11 Mandatory',
+    });
+    slots.push({
+      docType: 'GRADE_10_TRANSCRIPT',
+      title: 'Grade 10 Academic Transcript',
+      description: 'Official transcript showing complete Grade 10 subject marks and promotion.',
+      isRequired: true,
+      gradeBadge: 'Grade 11 Mandatory',
+    });
+  } else if (g === '12') {
+    slots.push({
+      docType: 'GRADE_9_TRANSCRIPT',
+      title: 'Grade 9 Academic Transcript',
+      description: 'Official transcript showing complete Grade 9 subject marks.',
+      isRequired: true,
+      gradeBadge: 'Grade 12 Mandatory',
+    });
+    slots.push({
+      docType: 'GRADE_10_TRANSCRIPT',
+      title: 'Grade 10 Academic Transcript',
+      description: 'Official transcript showing complete Grade 10 subject marks.',
+      isRequired: true,
+      gradeBadge: 'Grade 12 Mandatory',
+    });
+    slots.push({
+      docType: 'GRADE_11_TRANSCRIPT',
+      title: 'Grade 11 Academic Transcript',
+      description: 'Official transcript showing Grade 11 STEM / Social Sciences subjects and scores.',
+      isRequired: true,
+      gradeBadge: 'Grade 12 Mandatory',
+    });
+  }
+
+  // Supporting optional documents (NO mandatory passport!)
+  slots.push({
+    docType: 'BIRTH_CERTIFICATE',
+    title: 'Birth Certificate / Kebele ID',
+    description: 'Ethiopian birth certificate, national ID, or family book registration copy.',
+    isRequired: false,
+    gradeBadge: 'Optional Supporting Document',
+  });
+
+  if (g !== '9') {
+    slots.push({
+      docType: 'TRANSFER_LETTER',
+      title: 'Previous School Transfer Clearance Letter',
+      description: 'Official release clearance or conduct certificate from prior accredited school.',
+      isRequired: false,
+      gradeBadge: 'Optional Supporting Document',
+    });
+  }
+
+  return slots;
+}
+
 const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB limit
-const ALLOWED_MIME_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/jpg'];
-const ALLOWED_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png'];
+const ALLOWED_MIME_TYPES = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/jpg',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+];
+const ALLOWED_EXTENSIONS = ['.pdf', '.jpg', '.jpeg', '.png', '.doc', '.docx'];
 
 export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
   initialData,
@@ -56,12 +162,16 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
 }) => {
   const [docs, setDocs] = useState<UploadedDoc[]>(initialData?.documents || []);
   const [error, setError] = useState<string | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
+  const [activeSlotForUpload, setActiveSlotForUpload] = useState<AllowedDocType | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const transferInputRef = useRef<HTMLInputElement | null>(null);
-  const birthInputRef = useRef<HTMLInputElement | null>(null);
 
-  const isTransfer = targetGrade === 'GRADE_10' || targetGrade === 'GRADE_11' || targetGrade === 'GRADE_12';
+  // Document Preview Modal State
+  const [previewDoc, setPreviewDoc] = useState<UploadedDoc | null>(null);
+  const [previewZoom, setPreviewZoom] = useState(1);
+
+  const slots = getRequiredDocSlotsForGrade(targetGrade);
+  const requiredSlots = slots.filter((s) => s.isRequired);
+  const optionalSlots = slots.filter((s) => !s.isRequired);
 
   const formatFileSize = (bytes: number): string => {
     if (bytes < 1024) return `${bytes} B`;
@@ -69,22 +179,22 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   };
 
+  const getDoc = (type: AllowedDocType) => docs.find((d) => d.docType === type);
+
   const processFile = (file: File, type: AllowedDocType) => {
     setError(null);
 
-    // Format validation
     const fileExtension = '.' + file.name.split('.').pop()?.toLowerCase();
     const isValidType =
       ALLOWED_MIME_TYPES.includes(file.type) || ALLOWED_EXTENSIONS.includes(fileExtension);
 
     if (!isValidType) {
       setError(
-        `File "${file.name}" has an invalid format. Only PDF, JPG, and PNG documents are accepted.`
+        `File "${file.name}" has an unsupported format. Supported formats: PDF (.pdf), Microsoft Word (.doc, .docx), and Images (.jpg, .jpeg, .png).`
       );
       return;
     }
 
-    // Size validation
     if (file.size > MAX_FILE_SIZE_BYTES) {
       setError(
         `File "${file.name}" (${formatFileSize(file.size)}) exceeds the maximum allowed size of 10 MB.`
@@ -92,7 +202,6 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
       return;
     }
 
-    // Read file data URL for preview and submission
     const reader = new FileReader();
     reader.onload = () => {
       const newDoc: UploadedDoc = {
@@ -114,28 +223,11 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
     setError(null);
   };
 
-  const getDoc = (type: AllowedDocType) => docs.find((d) => d.docType === type);
-  const hasDoc = (type: AllowedDocType) => docs.some((d) => d.docType === type);
-
-  // Drag and drop handlers
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-  };
-
-  const handleDrop = (e: React.DragEvent, type: AllowedDocType) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      processFile(e.dataTransfer.files[0], type);
+  const triggerUploadForSlot = (type: AllowedDocType) => {
+    setActiveSlotForUpload(type);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
     }
   };
 
@@ -143,13 +235,24 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
     e.preventDefault();
     setError(null);
 
-    // The Grade 8 Ministry Result is the strictly required academic document
-    const hasMinistryResult =
-      hasDoc('GRADE_8_MINISTRY_RESULT') || hasDoc('ACADEMIC_TRANSCRIPT');
+    // Validate that ALL required slots for this grade are uploaded
+    const missingSlots: string[] = [];
+    for (const slot of requiredSlots) {
+      const hasUploaded = docs.some(
+        (d) =>
+          d.docType === slot.docType ||
+          (slot.docType === 'GRADE_8_MINISTRY_RESULT' && d.docType === 'ACADEMIC_TRANSCRIPT')
+      );
+      if (!hasUploaded) {
+        missingSlots.push(slot.title);
+      }
+    }
 
-    if (!hasMinistryResult) {
+    if (missingSlots.length > 0) {
       setError(
-        'The Grade 8 Ministry Examination Result is required before your application can be submitted. Please upload your result document.'
+        `Please upload all mandatory documents before proceeding. Missing: ${missingSlots.join(
+          ', '
+        )}.`
       );
       return;
     }
@@ -157,12 +260,154 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
     onNext({ documents: docs });
   };
 
-  const ministryDoc = getDoc('GRADE_8_MINISTRY_RESULT') || getDoc('ACADEMIC_TRANSCRIPT');
-  const transferDoc = getDoc('TRANSFER_LETTER');
-  const birthDoc = getDoc('BIRTH_CERTIFICATE');
+  const renderSlotCard = (slot: RequiredDocSlot) => {
+    const uploaded = getDoc(slot.docType);
+    const isImage =
+      uploaded?.mimeType.startsWith('image/') ||
+      /\.(jpg|jpeg|png)$/i.test(uploaded?.fileName || '');
+    const isPdf =
+      uploaded?.mimeType === 'application/pdf' || /\.pdf$/i.test(uploaded?.fileName || '');
+    const isWord =
+      uploaded?.mimeType.includes('word') || /\.(doc|docx)$/i.test(uploaded?.fileName || '');
+
+    return (
+      <div
+        key={slot.docType}
+        className={`p-4 sm:p-5 rounded-2xl border transition-all ${
+          uploaded
+            ? 'bg-emerald-50/70 border-emerald-400/60 shadow-xs'
+            : slot.isRequired
+            ? 'bg-amber-50/40 border-amber-300 hover:border-[#0C3B2E]'
+            : 'bg-white border-slate-200 hover:border-slate-300'
+        }`}
+      >
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-bold text-slate-900 font-serif">
+                {slot.title}
+              </span>
+              <span
+                className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                  slot.isRequired
+                    ? 'bg-red-100 text-red-800 border border-red-200'
+                    : 'bg-slate-100 text-slate-600 border border-slate-200'
+                }`}
+              >
+                {slot.isRequired ? 'Mandatory Required' : 'Optional'}
+              </span>
+              <span className="text-[10px] font-semibold text-slate-500 font-mono">
+                {slot.gradeBadge}
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+              {slot.description}
+            </p>
+          </div>
+
+          <div className="shrink-0 self-start">
+            <span className="text-[11px] text-slate-400 font-mono">
+              PDF, Word (.doc, .docx), Images • ≤10 MB
+            </span>
+          </div>
+        </div>
+
+        {/* Uploaded View */}
+        {uploaded ? (
+          <div className="mt-4 p-3.5 bg-white rounded-xl border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                {isWord ? <FileCode className="w-5 h-5" /> : <FileCheck className="w-5 h-5" />}
+              </div>
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-slate-900 truncate block">
+                  {uploaded.fileName}
+                </span>
+                <span className="text-[11px] text-emerald-700 font-medium">
+                  {formatFileSize(uploaded.fileSize)} · Attached {new Date(uploaded.uploadedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+              {/* Preview Button */}
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewDoc(uploaded);
+                  setPreviewZoom(1);
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5 text-slate-500" />
+                Preview
+              </button>
+
+              {/* Replace Button */}
+              <button
+                type="button"
+                onClick={() => triggerUploadForSlot(slot.docType)}
+                className="px-3 py-1.5 rounded-lg border border-emerald-300 hover:bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                Replace
+              </button>
+
+              {/* Remove Button */}
+              <button
+                type="button"
+                onClick={() => handleRemove(slot.docType)}
+                className="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded-lg cursor-pointer"
+                title="Remove attachment"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* Empty / Upload Trigger */
+          <div
+            onClick={() => triggerUploadForSlot(slot.docType)}
+            className="mt-3.5 border-2 border-dashed border-slate-300 hover:border-[#0C3B2E] rounded-xl p-4 text-center cursor-pointer bg-slate-50/60 hover:bg-white transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3 text-left">
+              <div className="w-9 h-9 rounded-lg bg-[#0C3B2E]/10 text-[#0C3B2E] flex items-center justify-center shrink-0">
+                <UploadCloud className="w-5 h-5" />
+              </div>
+              <div>
+                <span className="text-xs font-bold text-[#0C3B2E] block">
+                  Click to select {slot.title}
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Select PDF scan, Word document (.doc, .docx), or photo from your device
+                </span>
+              </div>
+            </div>
+
+            <span className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold self-end sm:self-auto shrink-0 shadow-xs">
+              Upload File
+            </span>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <form onSubmit={handleSubmit}>
+      {/* Hidden Global File Input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        className="hidden"
+        accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+        onChange={(e) => {
+          if (e.target.files?.[0] && activeSlotForUpload) {
+            processFile(e.target.files[0], activeSlotForUpload);
+          }
+        }}
+      />
+
       <Card className="border border-slate-200/80 shadow-md">
         <CardHeader className="border-b border-slate-100 bg-[#FDFBF7]/60 pb-5">
           <div className="flex items-center justify-between">
@@ -176,11 +421,16 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             </div>
             <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C3B2E]/5 border border-[#0C3B2E]/15 text-[#0C3B2E] text-xs font-semibold">
               <Shield className="w-4 h-4 text-[#0C3B2E]" />
-              <span>Ministry Verification</span>
+              <span>Grade Requirement Verification</span>
             </div>
           </div>
           <CardDescription className="text-slate-500 text-xs sm:text-sm mt-1">
-            Upload the student's official Grade 8 Ministry examination result. No passport photograph is required.
+            Academic document requirements automatically tailored for{' '}
+            <strong className="text-slate-800">
+              {targetGrade.replace('GRADE_', 'Grade ')}
+            </strong>
+            . Supported: PDF, Word (.doc, .docx), and Images (.jpg, .png) up to 10 MB. No passport
+            required.
           </CardDescription>
         </CardHeader>
 
@@ -190,243 +440,60 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             <div className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3 text-red-700 text-sm animate-in fade-in duration-200">
               <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <span className="font-bold block">Document Requirement Notice</span>
+                <span className="font-bold block">Mandatory Document Notice</span>
                 <span className="text-xs sm:text-sm leading-relaxed">{error}</span>
               </div>
             </div>
           )}
 
-          {/* Privacy & Verification Note */}
-          <div className="p-3.5 bg-[#0C3B2E]/5 rounded-xl border border-[#0C3B2E]/15 flex items-center gap-3 text-xs text-[#0C3B2E]">
-            <CheckCircle2 className="w-4 h-4 text-[#D99B26] shrink-0" />
-            <span>
-              Uploaded documents are securely stored in our confidential archive and verified directly by the MAFED Admissions Committee.
+          {/* Privacy & Grade Context Banner */}
+          <div className="p-3.5 bg-[#0C3B2E]/5 rounded-xl border border-[#0C3B2E]/15 flex items-center justify-between text-xs text-[#0C3B2E]">
+            <div className="flex items-center gap-2.5">
+              <CheckCircle2 className="w-4 h-4 text-[#D99B26] shrink-0" />
+              <span>
+                Upload requirements adjusted for{' '}
+                <strong>{targetGrade.replace('GRADE_', 'Grade ')}</strong> admission docket. All
+                transcripts are reviewed by Admissions prior to Finance clearance.
+              </span>
+            </div>
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0C3B2E] bg-white px-2.5 py-1 rounded-md border border-[#0C3B2E]/20">
+              {docs.length} of {requiredSlots.length} Mandatory Uploaded
             </span>
           </div>
 
-          {/* SECTION 1: MANDATORY GRADE 8 MINISTRY EXAMINATION RESULT (PRIMARY FOCUS) */}
-          <div className="space-y-3">
+          {/* SECTION 1: MANDATORY GRADE-DEPENDENT REQUIREMENTS */}
+          <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-[#0C3B2E] uppercase tracking-wider">
-                  1. Grade 8 Ministry Examination Result
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-black uppercase tracking-wider">
-                  Mandatory Required
-                </span>
-              </div>
-              <span className="text-xs text-slate-400">PDF, JPG, PNG • Max 10 MB</span>
-            </div>
-
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Upload the official regional Ministry of Education Grade 8 certificate, ministry card, or verified mark sheet demonstrating middle school completion.
-            </p>
-
-            {/* If Already Uploaded */}
-            {ministryDoc ? (
-              <div className="p-4 sm:p-5 rounded-2xl bg-emerald-50/70 border-2 border-emerald-500/40 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-start sm:items-center gap-3 min-w-0">
-                  <div className="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
-                    <FileCheck className="w-6 h-6" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-bold text-emerald-950 truncate">
-                        {ministryDoc.fileName}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md bg-emerald-200/60 text-emerald-800 text-[10px] font-bold uppercase">
-                        {ministryDoc.fileName.split('.').pop()?.toUpperCase() || 'DOCUMENT'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-3 text-xs text-emerald-700 mt-1">
-                      <span>{formatFileSize(ministryDoc.fileSize)}</span>
-                      <span>•</span>
-                      <span>Attached on {new Date(ministryDoc.uploadedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      <span>•</span>
-                      <span className="font-semibold text-emerald-800 flex items-center gap-1">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Ready for Review
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-                  {/* Replace Button */}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => fileInputRef.current?.click()}
-                    leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
-                    className="border-emerald-300 text-emerald-800 hover:bg-emerald-100/60 text-xs"
-                  >
-                    Replace
-                  </Button>
-
-                  {/* Remove Button */}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => handleRemove(ministryDoc.docType)}
-                    leftIcon={<Trash2 className="w-3.5 h-3.5 text-red-500" />}
-                    className="text-red-600 hover:bg-red-50 text-xs"
-                  >
-                    Remove
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              /* Drag and Drop Upload Card */
-              <div
-                onDragOver={handleDragOver}
-                onDragLeave={handleDragLeave}
-                onDrop={(e) => handleDrop(e, 'GRADE_8_MINISTRY_RESULT')}
-                onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-2xl p-6 sm:p-8 text-center cursor-pointer transition-all ${
-                  isDragging
-                    ? 'border-[#D99B26] bg-[#D99B26]/10 scale-[1.01]'
-                    : 'border-slate-300 hover:border-[#0C3B2E] bg-slate-50/60 hover:bg-white'
-                }`}
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="hidden"
-                  accept=".pdf,.jpg,.jpeg,.png"
-                  onChange={(e) => {
-                    if (e.target.files?.[0]) {
-                      processFile(e.target.files[0], 'GRADE_8_MINISTRY_RESULT');
-                    }
-                  }}
-                />
-
-                <div className="w-14 h-14 rounded-2xl bg-[#0C3B2E]/5 text-[#0C3B2E] flex items-center justify-center mx-auto mb-3 shadow-xs">
-                  <UploadCloud className="w-7 h-7 text-[#0C3B2E]" />
-                </div>
-
-                <h4 className="text-base font-bold text-[#0C3B2E]">
-                  Click to Browse or Drag &amp; Drop Grade 8 Ministry Result
-                </h4>
-                <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto leading-relaxed">
-                  Upload PDF scan or high-resolution photo of official Grade 8 Ministry card. Accepted: PDF, JPG, PNG up to 10 MB.
-                </p>
-
-                <div className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0C3B2E] text-white text-xs font-semibold shadow-xs hover:bg-[#07241C] transition-colors">
-                  <UploadCloud className="w-4 h-4" />
-                  <span>Choose Grade 8 Result Document</span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* SECTION 2: OPTIONAL ACADEMIC DOCUMENTS (FOR TRANSFERS OR SUPPLEMENTAL PROOF) */}
-          <div className="pt-4 border-t border-slate-100 space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                2. Supplementary Records (Optional)
+              <span className="text-xs font-bold text-[#0C3B2E] uppercase tracking-wider">
+                1. Mandatory Academic Documents for {targetGrade.replace('GRADE_', 'Grade ')}
               </span>
-              <span className="text-[11px] text-slate-400">Not required for initial submission</span>
+              <span className="text-xs text-red-600 font-bold">
+                All {requiredSlots.length} documents required
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Optional Slot A: Transfer Letter / Prior Transcript */}
-              <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#0C3B2E]">
-                      Transfer Certificate / Prior Transcripts
-                    </span>
-                    <Badge variant={transferDoc ? 'active' : 'neutral'} size="sm">
-                      {transferDoc ? 'Attached' : 'Optional'}
-                    </Badge>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                    Official transfer clearance or semester report cards (recommended for Grades 10–12 transfer applicants).
-                  </p>
-                </div>
-
-                {transferDoc ? (
-                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700 truncate max-w-[180px]">
-                      {transferDoc.fileName}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemove('TRANSFER_LETTER')}
-                      className="text-red-500 hover:text-red-700 p-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <label className="border border-dashed border-slate-300 hover:border-[#0C3B2E] rounded-lg p-3 text-center cursor-pointer block bg-slate-50/50 hover:bg-white transition-colors">
-                    <input
-                      ref={transferInputRef}
-                      type="file"
-                      className="hidden"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={(e) => {
-                        if (e.target.files?.[0]) {
-                          processFile(e.target.files[0], 'TRANSFER_LETTER');
-                        }
-                      }}
-                    />
-                    <span className="text-xs font-semibold text-[#0C3B2E] block">Upload Transfer File (Optional)</span>
-                    <span className="text-[10px] text-slate-400 block">PDF or JPG Max 10 MB</span>
-                  </label>
-                )}
-              </div>
-
-              {/* Optional Slot B: Birth Certificate / Kebele ID */}
-              <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-2.5 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#0C3B2E]">
-                      Birth Certificate / Kebele Document
-                    </span>
-                    <Badge variant={birthDoc ? 'active' : 'neutral'} size="sm">
-                      {birthDoc ? 'Attached' : 'Optional'}
-                    </Badge>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
-                    Proof of legal age or Ethiopian citizenship certificate.
-                  </p>
-                </div>
-
-                {birthDoc ? (
-                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
-                    <span className="font-semibold text-slate-700 truncate max-w-[180px]">
-                      {birthDoc.fileName}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleRemove('BIRTH_CERTIFICATE')}
-                      className="text-red-500 hover:text-red-700 p-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <label className="border border-dashed border-slate-300 hover:border-[#0C3B2E] rounded-lg p-3 text-center cursor-pointer block bg-slate-50/50 hover:bg-white transition-colors">
-                    <input
-                      ref={birthInputRef}
-                      type="file"
-                      className="hidden"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={(e) => {
-                        if (e.target.files?.[0]) {
-                          processFile(e.target.files[0], 'BIRTH_CERTIFICATE');
-                        }
-                      }}
-                    />
-                    <span className="text-xs font-semibold text-[#0C3B2E] block">Upload Certificate (Optional)</span>
-                    <span className="text-[10px] text-slate-400 block">PDF or JPG Max 10 MB</span>
-                  </label>
-                )}
-              </div>
+            <div className="space-y-3.5">
+              {requiredSlots.map((slot) => renderSlotCard(slot))}
             </div>
           </div>
+
+          {/* SECTION 2: OPTIONAL SUPPORTING DOCUMENTS */}
+          {optionalSlots.length > 0 && (
+            <div className="pt-4 border-t border-slate-100 space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                  2. Supplementary Records (Optional)
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  Optional supporting documentation
+                </span>
+              </div>
+
+              <div className="space-y-3.5">
+                {optionalSlots.map((slot) => renderSlotCard(slot))}
+              </div>
+            </div>
+          )}
         </CardContent>
 
         <CardFooter className="flex items-center justify-between p-6 bg-slate-50/60 border-t border-slate-100">
@@ -446,12 +513,149 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             variant="primary"
             size="md"
             rightIcon={<ArrowRight className="w-4 h-4 ml-1" />}
-            className="px-7 py-3 bg-[#0C3B2E] hover:bg-[#07241C] text-white shadow-sm font-semibold rounded-xl"
+            className="px-7 py-3 bg-[#0C3B2E] hover:bg-[#07241C] text-white shadow-sm font-semibold rounded-xl cursor-pointer"
           >
             Continue to Step 5: Review &amp; Submit
           </Button>
         </CardFooter>
       </Card>
+
+      {/* DOCUMENT PREVIEW MODAL */}
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-[#0C3B2E]" />
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 truncate max-w-md">
+                    {previewDoc.fileName}
+                  </h4>
+                  <span className="text-[10px] text-slate-500 font-mono">
+                    {previewDoc.docType} · {formatFileSize(previewDoc.fileSize)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {/* Zoom Controls */}
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => Math.max(0.5, z - 0.2))}
+                  className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  title="Zoom Out"
+                >
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                <span className="text-xs font-mono font-semibold text-slate-600 px-1">
+                  {Math.round(previewZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => Math.min(2.5, z + 0.2))}
+                  className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  title="Zoom In"
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom(1)}
+                  className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                  title="Reset Zoom"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+
+                {/* Download Button */}
+                {previewDoc.fileDataUrl && (
+                  <a
+                    href={previewDoc.fileDataUrl}
+                    download={previewDoc.fileName}
+                    className="p-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] flex items-center gap-1 text-xs font-bold px-2.5"
+                    title="Download Original"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Download
+                  </a>
+                )}
+
+                {/* Close Button */}
+                <button
+                  type="button"
+                  onClick={() => setPreviewDoc(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer ml-2"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body / Viewer */}
+            <div className="flex-1 p-6 overflow-auto bg-slate-100 flex items-center justify-center min-h-[380px]">
+              {previewDoc.mimeType.startsWith('image/') ||
+              /\.(jpg|jpeg|png)$/i.test(previewDoc.fileName) ? (
+                <div
+                  style={{ transform: `scale(${previewZoom})`, transition: 'transform 0.15s ease' }}
+                  className="origin-center max-w-full"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={previewDoc.fileDataUrl || '/uploads/' + previewDoc.fileName}
+                    alt={previewDoc.fileName}
+                    className="max-h-[500px] object-contain rounded-lg shadow-md border bg-white"
+                  />
+                </div>
+              ) : previewDoc.mimeType === 'application/pdf' ||
+                /\.pdf$/i.test(previewDoc.fileName) ? (
+                <div
+                  style={{
+                    transform: `scale(${previewZoom})`,
+                    width: '100%',
+                    height: '520px',
+                    transition: 'transform 0.15s ease',
+                  }}
+                  className="origin-top"
+                >
+                  <iframe
+                    src={previewDoc.fileDataUrl || '/uploads/' + previewDoc.fileName}
+                    title={previewDoc.fileName}
+                    className="w-full h-full rounded-lg border bg-white shadow-md"
+                  />
+                </div>
+              ) : (
+                /* Word Document (.doc / .docx) preview card */
+                <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-4 max-w-md shadow-lg">
+                  <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center mx-auto border border-blue-200">
+                    <FileCode className="w-8 h-8" />
+                  </div>
+                  <div>
+                    <h5 className="font-bold text-slate-900 text-base">{previewDoc.fileName}</h5>
+                    <p className="text-xs text-slate-500 mt-1 font-mono">
+                      Microsoft Word Document ({formatFileSize(previewDoc.fileSize)})
+                    </p>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Word documents are safely stored in the MAFED admission repository. You can
+                    download the original file to view full formatting in Microsoft Word.
+                  </p>
+                  {previewDoc.fileDataUrl && (
+                    <a
+                      href={previewDoc.fileDataUrl}
+                      download={previewDoc.fileName}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold shadow-xs hover:bg-[#07241C]"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download Word Document
+                    </a>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 };
