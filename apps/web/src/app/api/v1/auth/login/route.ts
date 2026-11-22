@@ -32,8 +32,8 @@ const AUTHORITATIVE_ACCOUNTS = [
   { username: 'teacher.hanna', email: 'teacher.hanna@mafed.edu.et', name: 'Hanna Solomon Gebre', actorCode: ActorCode.ACT_08, roleTitle: 'Secondary Teacher', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Teacher2026!' },
   { username: 'depthead.samuel', email: 'depthead.samuel@mafed.edu.et', name: 'Samuel Mengistu Wolde', actorCode: ActorCode.ACT_09, roleTitle: 'Department Head', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@DeptHead2026!' },
   { username: 'gradehead.bethlehem', email: 'gradehead.bethlehem@mafed.edu.et', name: 'Bethlehem Assefa Tefera', actorCode: ActorCode.ACT_10, roleTitle: 'Head of Grade', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@GradeHead2026!' },
-  { username: 'student.kaleb', email: 'student.kaleb@student.mafed.edu.et', name: 'Kaleb Petros Yohannes', actorCode: ActorCode.ACT_11, roleTitle: 'Secondary Scholar', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Student2026!' },
-  { username: 'student.ousman', email: 'student.ousman@student.mafed.edu.et', name: 'Ousman Seid Aragaw', actorCode: ActorCode.ACT_11, roleTitle: 'Secondary Scholar', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Ousman2026!', altEmail: 'ousmanseid405@gmail.com', studentId: 'STU-2026-0105' },
+  { username: 'student.kaleb', email: 'student.kaleb@student.mafed.edu.et', name: 'Kaleb Petros Yohannes', actorCode: ActorCode.ACT_11, roleTitle: 'Secondary Scholar', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Student2026!', studentId: 'STU-2025-0012' },
+  { username: 'student.ousman', email: 'student.ousman@student.mafed.edu.et', name: 'Ousman Seid Aragaw', actorCode: ActorCode.ACT_11, roleTitle: 'Secondary Scholar', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Ousman2026!', studentId: 'STU-2026-0105' },
   { username: 'parent.fikru', email: 'parent.fikru@parent.mafed.edu.et', name: 'Ato Fikru Belay Haile', actorCode: ActorCode.ACT_12, roleTitle: 'Parent / Guardian', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Parent2026!' },
   { username: 'applicant.robel', email: 'applicant.robel@mafed.edu.et', name: 'Robel Ermias Desta', actorCode: ActorCode.ACT_13, roleTitle: 'Public Applicant', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Applicant2026!' },
   { username: 'itsupport.henok', email: 'itsupport@mafed.edu.et', name: 'Henok Mulugeta Desta', actorCode: ActorCode.ACT_14, roleTitle: 'IT Support Officer', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Support2026!' },
@@ -46,15 +46,30 @@ export async function POST(req: Request) {
     const cleanId = (identifier || '').trim().replace(/^[`'"]+|[`'"]+$/g, '').toLowerCase();
     const cleanPass = (password || '').trim().replace(/^[`'"]+|[`'"]+$/g, '');
 
-    const matched = AUTHORITATIVE_ACCOUNTS.find(
-      (a) =>
+    // 1. Check dynamic authenticated student master records FIRST
+    // Ensures Registrar-minted student credentials always map to the exact authentic student
+    const dynamicAuth = workflowEngine.authenticate(cleanId, cleanPass);
+    if (dynamicAuth.success && dynamicAuth.user) {
+      return NextResponse.json({
+        user: dynamicAuth.user,
+      });
+    }
+
+    // 2. Authoritative system accounts (Admin, Director, Registrar, Finance, etc.)
+    const matched = AUTHORITATIVE_ACCOUNTS.find((a) => {
+      // For student actor accounts in authoritative list, require strict exact match to avoid collisions
+      if (a.actorCode === ActorCode.ACT_11) {
+        return (
+          a.username.toLowerCase() === cleanId ||
+          a.email.toLowerCase() === cleanId ||
+          ('studentId' in a && (a as any).studentId?.toLowerCase() === cleanId)
+        );
+      }
+      return (
         a.username.toLowerCase() === cleanId ||
-        a.email.toLowerCase() === cleanId ||
-        ('altEmail' in a && (a as any).altEmail?.toLowerCase() === cleanId) ||
-        ('studentId' in a && (a as any).studentId?.toLowerCase() === cleanId) ||
-        (a.username.toLowerCase().startsWith('student.') &&
-          a.username.toLowerCase().replace('student.', '') === cleanId)
-    );
+        a.email.toLowerCase() === cleanId
+      );
+    });
 
     if (
       matched &&
@@ -77,14 +92,6 @@ export async function POST(req: Request) {
           dashboardUrl,
           studentId: (matched as any).studentId,
         },
-      });
-    }
-
-    // Check dynamic authenticated student master records
-    const dynamicAuth = workflowEngine.authenticate(cleanId, cleanPass);
-    if (dynamicAuth.success && dynamicAuth.user) {
-      return NextResponse.json({
-        user: dynamicAuth.user,
       });
     }
 

@@ -74,18 +74,88 @@ function setStored<T>(key: string, value: T): void {
   }
 }
 
+function getInitialProfile(): StudentProfile {
+  if (typeof window === 'undefined') return INITIAL_STUDENT_PROFILE;
+  try {
+    const sessionStr = localStorage.getItem('mafed_user_session');
+    if (sessionStr) {
+      const session = JSON.parse(sessionStr);
+      if (session && (session.actorCode === 'ACT_11' || session.actorCode === 'act_11')) {
+        const stored = localStorage.getItem(STORAGE_KEY_PREFIX + 'profile');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (
+            parsed &&
+            ((session.studentId && parsed.studentIdNumber === session.studentId) ||
+              (session.username && parsed.email?.includes(session.username)) ||
+              (session.name && parsed.fullName === session.name))
+          ) {
+            return parsed;
+          }
+        }
+        const name = session.name || 'Student';
+        const parts = name.trim().split(/\s+/);
+        const firstName = parts[0] || 'Student';
+        const middleName = parts.length > 2 ? parts[1] : '';
+        const lastName = parts.length > 1 ? parts[parts.length - 1] : '';
+        const studentId = session.studentId || '';
+        const cleanSeq = studentId.replace(/[^0-9]/g, '').slice(-4) || '0000';
+        const grade = session.grade || 'Grade 10';
+        const section = session.section || 'Section 10-A';
+        const stream =
+          grade.includes('11') || grade.includes('12')
+            ? 'Natural Science STEM Stream'
+            : 'Foundation Secondary Stream';
+
+        return {
+          id: session.id || 'stu-session',
+          studentIdNumber: studentId,
+          cardSerial: `MAF-2026-${cleanSeq}`,
+          qrTokenHash: `MAF-2026-SECURE-${studentId || 'SCHOLAR'}`,
+          fullName: name,
+          firstName,
+          middleName,
+          lastName,
+          gender: 'MALE',
+          dateOfBirth: '2008-01-01',
+          email: session.email || `${session.username || 'student'}@student.mafed.edu.et`,
+          phone: '+251911000000',
+          addressSubcity: 'Bole Sub-City',
+          addressCity: 'Addis Ababa',
+          grade,
+          section,
+          stream,
+          academicYear: session.academicYear || '2026/2027 (2017 E.C.)',
+          term: 'Semester I',
+          enrollmentStatus: 'Active',
+          campus: 'Bole Bulbula Campus (HQ)',
+          homeroomTeacher: 'Hanna Solomon Gebre',
+          homeroomTeacherEmail: 'teacher.hanna@mafed.edu.et',
+          guardianName: 'Guardian',
+          guardianPhone: '+251911000000',
+          guardianEmail: session.email || '',
+          guardianRelation: 'Guardian / Parent',
+        };
+      }
+    }
+  } catch {}
+  return INITIAL_STUDENT_PROFILE;
+}
+
 export function useStudentStore() {
-  const [profile, setProfileState] = useState<StudentProfile>(() =>
-    getStored('profile', INITIAL_STUDENT_PROFILE)
+  const [profile, setProfileState] = useState<StudentProfile>(getInitialProfile);
+  const [timetable, setTimetableState] = useState<TimetablePeriod[]>(() =>
+    getStored('timetable', INITIAL_TIMETABLE)
   );
-  const [timetable] = useState<TimetablePeriod[]>(INITIAL_TIMETABLE);
   const [attendance, setAttendanceState] = useState<AttendanceRecordItem[]>(() =>
     getStored('attendance', INITIAL_ATTENDANCE_RECORDS)
   );
   const [assignments, setAssignmentsState] = useState<AssignmentItem[]>(() =>
     getStored('assignments', INITIAL_ASSIGNMENTS)
   );
-  const [examinations] = useState<ExaminationScheduleItem[]>(INITIAL_EXAMINATIONS);
+  const [examinations, setExaminationsState] = useState<ExaminationScheduleItem[]>(() =>
+    getStored('examinations', INITIAL_EXAMINATIONS)
+  );
   const [results, setResultsState] = useState<PublishedResultItem[]>(() =>
     getStored('results', INITIAL_PUBLISHED_RESULTS)
   );
@@ -111,6 +181,7 @@ export function useStudentStore() {
     getStored('enrolled_subjects', [])
   );
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoaded, setIsLoaded] = useState(false);
 
   // Authenticated Student Session & Live Database Data Synchronization
   useEffect(() => {
@@ -133,7 +204,14 @@ export function useStudentStore() {
 
       // Fetch authentic, live student database record
       setIsLoading(true);
-      fetch(`/api/v1/students/me?identifier=${encodeURIComponent(activeIdentifier)}`)
+      fetch(`/api/v1/students/me?identifier=${encodeURIComponent(activeIdentifier)}`, {
+        headers: {
+          'x-user-id': session.id || '',
+          'x-user-username': session.username || '',
+          'x-user-actor': session.actorCode || 'ACT_11',
+          'x-student-id': session.studentId || '',
+        },
+      })
         .then((res) => res.json())
         .then((json) => {
           if (json.success && json.data) {
@@ -142,6 +220,10 @@ export function useStudentStore() {
               setProfileState(data.profile);
               setStored('profile', data.profile);
             }
+            if (data.timetable) {
+              setTimetableState(data.timetable);
+              setStored('timetable', data.timetable);
+            }
             if (data.attendance) {
               setAttendanceState(data.attendance);
               setStored('attendance', data.attendance);
@@ -149,6 +231,10 @@ export function useStudentStore() {
             if (data.assignments) {
               setAssignmentsState(data.assignments);
               setStored('assignments', data.assignments);
+            }
+            if (data.examinations) {
+              setExaminationsState(data.examinations);
+              setStored('examinations', data.examinations);
             }
             if (data.results) {
               setResultsState(data.results);
@@ -170,6 +256,7 @@ export function useStudentStore() {
               setEnrolledSubjectsState(data.enrolledSubjects);
               setStored('enrolled_subjects', data.enrolledSubjects);
             }
+            setIsLoaded(true);
           } else if (session.name) {
             // Graceful offline fallback using authenticated session token
             const parts = session.name.trim().split(/\s+/);
@@ -191,6 +278,7 @@ export function useStudentStore() {
               setStored('profile', updated);
               return updated;
             });
+            setIsLoaded(true);
           }
         })
         .catch((err) => {
@@ -557,6 +645,7 @@ export function useStudentStore() {
 
   return {
     isLoading,
+    isLoaded,
     profile,
     timetable,
     attendance,

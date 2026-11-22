@@ -276,14 +276,18 @@ export default function LoginPage() {
 
       // 2. Fallback check against verified authoritative institutional accounts
       if (!authenticatedUser) {
-        const matched = AUTHORITATIVE_ACCOUNTS.find(
-          (acc) =>
+        const matched = AUTHORITATIVE_ACCOUNTS.find((acc) => {
+          if (acc.actorCode === ActorCode.ACT_11) {
+            return (
+              acc.username.toLowerCase() === cleanUsername ||
+              acc.email.toLowerCase() === cleanUsername
+            );
+          }
+          return (
             acc.username.toLowerCase() === cleanUsername ||
-            acc.email.toLowerCase() === cleanUsername ||
-            (acc.username.toLowerCase().startsWith('student.') &&
-              acc.username.toLowerCase().replace('student.', '') === cleanUsername) ||
-            ('studentId' in acc && (acc as any).studentId?.toLowerCase() === cleanUsername)
-        );
+            acc.email.toLowerCase() === cleanUsername
+          );
+        });
 
         if (
           matched &&

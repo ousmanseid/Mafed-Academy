@@ -408,7 +408,7 @@ export default function StudentProfilePage() {
               <div className="pt-2 flex items-center justify-between">
                 <span className="text-[10px] text-white/70 font-mono">Serial: {profile.cardSerial}</span>
                 <Link
-                  href="/verify/id-card/MAF-2026-0042"
+                  href={`/verify/id-card/${profile.cardSerial || profile.studentIdNumber}`}
                   target="_blank"
                   className="px-2.5 py-1 rounded bg-white text-slate-900 text-[10px] font-bold hover:bg-slate-100 transition-colors flex items-center gap-1"
                 >

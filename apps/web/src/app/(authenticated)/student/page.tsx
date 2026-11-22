@@ -107,7 +107,7 @@ export default function StudentDashboardPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          studentId: profile.studentIdNumber || 'STU-2025-0012',
+          studentId: profile.studentIdNumber,
           targetAcademicYear: reportingAcademicYear,
           targetGrade: reportingTargetGrade,
           initiatedBy: `${profile.fullName} (Self-Reporting Student ACT-11)`,
@@ -838,7 +838,7 @@ export default function StudentDashboardPage() {
                   <div className="flex justify-between items-center text-slate-700">
                     <span className="text-slate-500">Student ID (Verified):</span>
                     <span className="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
-                      {profile.studentIdNumber || 'STU-2025-0012'}
+                      {profile.studentIdNumber}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-slate-700">

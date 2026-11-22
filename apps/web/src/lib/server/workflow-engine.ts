@@ -1753,17 +1753,36 @@ class WorkflowEngine {
 
   public getStudentByIdentifier(identifier: string): StudentMasterRecord | undefined {
     const cleanId = (identifier || '').trim().toLowerCase();
-    return this.state.students.find(
+    if (!cleanId) return undefined;
+
+    // 1. Strict primary lookup by UNIQUE student credentials (studentId, exact username, student official email, id)
+    const exactMatch = this.state.students.find(
       (s) =>
         s.studentId.toLowerCase() === cleanId ||
         s.account.username.toLowerCase() === cleanId ||
         s.account.email.toLowerCase() === cleanId ||
-        s.id.toLowerCase() === cleanId ||
-        (s.account.username.toLowerCase().startsWith('student.') &&
-          s.account.username.toLowerCase().replace('student.', '') === cleanId) ||
-        s.fullName.trim().toLowerCase() === cleanId ||
-        (s.guardianEmail && s.guardianEmail.trim().toLowerCase() === cleanId)
+        s.id.toLowerCase() === cleanId
     );
+    if (exactMatch) return exactMatch;
+
+    // 2. Strict prefix match for username (e.g. entering "anwar" when username is "student.anwar")
+    const usernamePrefixMatch = this.state.students.find(
+      (s) =>
+        s.account.username.toLowerCase().startsWith('student.') &&
+        s.account.username.toLowerCase().replace('student.', '') === cleanId
+    );
+    if (usernamePrefixMatch) return usernamePrefixMatch;
+
+    // 3. Exact full name match ONLY as last resort if uniquely matches
+    const nameMatches = this.state.students.filter(
+      (s) => s.fullName.trim().toLowerCase() === cleanId
+    );
+    if (nameMatches.length === 1) {
+      return nameMatches[0];
+    }
+
+    // Explicitly reject matching single student by guardian email (guardian email can be shared across siblings)
+    return undefined;
   }
 
   public async resendStudentCredentials(identifier: string): Promise<{
@@ -1832,6 +1851,9 @@ class WorkflowEngine {
       studentId?: string;
       name: string;
       email: string;
+      grade?: string;
+      section?: string;
+      academicYear?: string;
       actorCode: string;
       roleTitle: string;
       dashboardUrl: string;
@@ -1843,31 +1865,21 @@ class WorkflowEngine {
     const cleanPass = (passwordAttempt || '').trim();
 
     // 1. Check if it matches a newly registered or existing student in StudentMasterRecord
-    const matchedStudent = this.state.students.find(
-      (s) =>
-        s.studentId.toLowerCase() === cleanId ||
-        s.account.username.toLowerCase() === cleanId ||
-        s.account.email.toLowerCase() === cleanId ||
-        (s.account.username.toLowerCase().startsWith('student.') &&
-          s.account.username.toLowerCase().replace('student.', '') === cleanId) ||
-        s.fullName.toLowerCase() === cleanId ||
-        (s.guardianEmail && s.guardianEmail.toLowerCase() === cleanId)
-    );
+    const matchedStudent = this.getStudentByIdentifier(cleanId);
 
     if (matchedStudent) {
-      // Check for custom password, temporary password, or universal master test password
+      // Check for student's custom password, temporary password, or universal development master password
       const cleanFirst = matchedStudent.fullName.trim().split(/\s+/)[0]!.toLowerCase();
       const expectedTempPass = `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
 
-      if (
+      const isPasswordValid =
         (matchedStudent.account.customPassword && cleanPass === matchedStudent.account.customPassword) ||
         cleanPass === expectedTempPass ||
         cleanPass.toLowerCase() === expectedTempPass.toLowerCase() ||
-        cleanPass === 'Mafed@Ousman2026!' ||
-        cleanPass === 'Mafed@Student2026!' ||
         cleanPass === 'Mafed2026!Pass' ||
-        cleanPass === 'P@ssw0rd2026!'
-      ) {
+        cleanPass === 'P@ssw0rd2026!';
+
+      if (isPasswordValid) {
         return {
           success: true,
           user: {
@@ -1876,6 +1888,9 @@ class WorkflowEngine {
             studentId: matchedStudent.studentId,
             name: matchedStudent.fullName,
             email: matchedStudent.account.email,
+            grade: matchedStudent.currentGrade,
+            section: matchedStudent.currentSection,
+            academicYear: matchedStudent.currentAcademicYear,
             actorCode: ActorCode.ACT_11,
             roleTitle: 'Secondary Scholar',
             dashboardUrl: '/student',

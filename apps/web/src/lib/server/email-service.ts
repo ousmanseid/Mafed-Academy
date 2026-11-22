@@ -228,11 +228,12 @@ class EmailService {
               val = val.slice(1, -1);
             }
             if (val) {
-              if (key === 'SMTP_USER') user = val;
-              if (key === 'SMTP_PASS') pass = val.replace(/\s+/g, '');
+              const isPlaceholder = val.includes('xxxx') || val.startsWith('your-') || val.startsWith('<');
+              if (key === 'SMTP_USER' && !isPlaceholder) user = val;
+              if (key === 'SMTP_PASS' && !isPlaceholder) pass = val.replace(/\s+/g, '');
               if (key === 'SMTP_HOST') host = val;
               if (key === 'SMTP_PORT') port = Number(val);
-              if (key === 'SMTP_FROM_EMAIL') from = val;
+              if (key === 'SMTP_FROM_EMAIL' && !isPlaceholder) from = val;
             }
           }
         } catch {}
