@@ -5,11 +5,11 @@ import { ApplicantWizard, WIZARD_STEPS } from '../src/components/admission/appli
 describe('C222 - Stitch Applicant Registration Wizard Layout', () => {
   it('defines all 5 mandatory registration steps (WF-01)', () => {
     expect(WIZARD_STEPS).toHaveLength(5);
-    expect(WIZARD_STEPS[0].title).toContain('Guardian & Student');
-    expect(WIZARD_STEPS[1].title).toContain('Stream & Grade');
-    expect(WIZARD_STEPS[2].title).toContain('Document Uploads');
-    expect(WIZARD_STEPS[3].title).toContain('Admission Fee');
-    expect(WIZARD_STEPS[4].title).toContain('Submission & Confirmation');
+    expect(WIZARD_STEPS[0].title).toContain('Student');
+    expect(WIZARD_STEPS[1].title).toContain('Parent / Guardian');
+    expect(WIZARD_STEPS[2].title).toContain('Academic');
+    expect(WIZARD_STEPS[3].title).toContain('Document');
+    expect(WIZARD_STEPS[4].title).toContain('Review');
   });
 
   it('renders ApplicantWizard with currentStep = 1', () => {

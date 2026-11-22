@@ -16,7 +16,7 @@ describe('C232 - Phase 8 Public Web & Applicant Registration E2E Suite (WF-01, A
   it('E2E-2: validates 5-step registration wizard structure and required fields (WF-01)', () => {
     expect(WIZARD_STEPS).toHaveLength(5);
     const stepIds = WIZARD_STEPS.map((s) => s.id);
-    expect(stepIds).toEqual(['personal', 'academic', 'documents', 'payment', 'review']);
+    expect(stepIds).toEqual(['student', 'guardian', 'academic', 'documents', 'review']);
 
     const apply = React.createElement(ApplyPage);
     expect(apply.type).toBe(ApplyPage);
