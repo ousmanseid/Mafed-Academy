@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { workflowEngine } from '@/lib/server/workflow-engine';
+import { emailService } from '@/lib/server/email-service';
 
 export async function GET() {
   try {
@@ -52,6 +53,16 @@ export async function POST(req: Request) {
       priorAcademicTranscripts,
     });
 
+    const emailResult = await emailService.sendStudentAccountCreatedEmail({
+      studentFullName: result.studentMaster.fullName,
+      recipientEmail: result.studentMaster.guardianEmail,
+      studentId: result.studentMaster.studentId,
+      username: result.accountUsername,
+      temporaryPassword: result.temporaryPassword,
+      grade: result.studentMaster.currentGrade,
+      section: result.studentMaster.currentSection,
+    });
+
     return NextResponse.json({
       success: true,
       message: `Student officially enrolled with ID ${result.studentMaster.studentId}. Login credentials created: ${result.accountUsername}`,
@@ -62,7 +73,12 @@ export async function POST(req: Request) {
         temporaryPassword: result.temporaryPassword,
         activationToken: result.activationToken,
         activationUrl: result.activationUrl,
-        loginInstructions: `Log in at /login with username "${result.accountUsername}" or activate account at ${result.activationUrl}.`,
+        accountCreated: true,
+        emailSent: emailResult.success,
+        emailStatus: emailResult.status,
+        emailError: emailResult.error,
+        recipientEmail: result.studentMaster.guardianEmail,
+        loginInstructions: `Log in at /login with username "${result.accountUsername}" and temporary password "${result.temporaryPassword}".`,
       },
     });
   } catch (err: any) {

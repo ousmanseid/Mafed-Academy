@@ -31,6 +31,7 @@ import { useStudentStore } from '@/lib/use-student-store';
 
 export default function StudentDashboardPage() {
   const {
+    isLoading,
     profile,
     timetable,
     attendance,
@@ -116,10 +117,10 @@ export default function StudentDashboardPage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to submit reporting docket';
-        alert(errMsg);
+        setReportingNotice(`Error: ${errMsg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error submitting reporting docket');
+      setReportingNotice(`Error: ${err.message || 'Network error submitting reporting docket'}`);
     } finally {
       setIsSubmittingReport(false);
     }
@@ -131,8 +132,8 @@ export default function StudentDashboardPage() {
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div className="flex items-start gap-4">
           <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-stitch-primary to-stitch-primary-800 text-stitch-gold flex items-center justify-center font-bold text-xl shadow-inner font-heading shrink-0">
-            {profile.firstName[0]}
-            {profile.lastName[0]}
+            {profile.firstName?.[0] || profile.fullName?.[0] || 'S'}
+            {profile.lastName?.[0] || profile.middleName?.[0] || ''}
           </div>
           <div>
             <div className="flex items-center gap-2 text-[11px] font-bold text-stitch-gold-700 uppercase tracking-wider mb-0.5">

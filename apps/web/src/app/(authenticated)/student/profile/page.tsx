@@ -100,8 +100,8 @@ export default function StudentProfilePage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-stitch-primary to-stitch-primary-800 text-stitch-gold flex items-center justify-center font-bold text-xl font-heading shadow-inner">
-            {profile.firstName[0]}
-            {profile.lastName[0]}
+            {profile.firstName?.[0] || profile.fullName?.[0] || 'S'}
+            {profile.lastName?.[0] || profile.middleName?.[0] || ''}
           </div>
           <div>
             <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">

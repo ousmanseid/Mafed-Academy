@@ -117,7 +117,7 @@ export default function FinanceOfficerConsolePage() {
     if (!selectedAdmissionApp) return;
 
     if (!paymentRef.trim()) {
-      alert('Payment transaction reference is required.');
+      setFeedback('Payment transaction reference is required.');
       return;
     }
 
@@ -149,10 +149,10 @@ export default function FinanceOfficerConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to verify payment';
-        alert(errMsg);
+        setFeedback(`Error: ${errMsg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setFeedback(`Error: ${err.message || 'Network error'}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -186,10 +186,10 @@ export default function FinanceOfficerConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to reject payment';
-        alert(errMsg);
+        setFeedback(`Error: ${errMsg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setFeedback(`Error: ${err.message || 'Network error'}`);
     } finally {
       setIsSubmitting(false);
     }
@@ -200,7 +200,7 @@ export default function FinanceOfficerConsolePage() {
     if (!selectedReturningCase) return;
 
     if (!paymentRef.trim()) {
-      alert('Payment transaction reference is required.');
+      setFeedback('Payment transaction reference is required.');
       return;
     }
 
@@ -228,10 +228,10 @@ export default function FinanceOfficerConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to verify returning tuition payment';
-        alert(errMsg);
+        setFeedback(`Error: ${errMsg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setFeedback(`Error: ${err.message || 'Network error'}`);
     } finally {
       setIsSubmitting(false);
     }

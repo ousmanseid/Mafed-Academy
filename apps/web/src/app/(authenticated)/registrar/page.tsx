@@ -23,6 +23,10 @@ import {
   RefreshCw,
   School,
   Send,
+  Copy,
+  Check,
+  Mail,
+  AlertCircle,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -108,9 +112,69 @@ export default function RegistrarConsolePage() {
     username: string;
     temporaryPassword: string;
     fullName: string;
+    grade?: string;
     section: string;
+    recipientEmail: string;
     activationUrl?: string;
+    accountCreated: boolean;
+    emailSent: boolean;
+    emailStatus: 'DELIVERED' | 'FAILED' | 'QUEUED';
+    emailError?: string;
   } | null>(null);
+
+  const [copiedUsername, setCopiedUsername] = useState(false);
+  const [copiedPassword, setCopiedPassword] = useState(false);
+  const [isResendingCredentials, setIsResendingCredentials] = useState(false);
+
+  const handleCopyUsername = () => {
+    if (!enrollmentResult?.username) return;
+    navigator.clipboard.writeText(enrollmentResult.username);
+    setCopiedUsername(true);
+    setTimeout(() => setCopiedUsername(false), 2000);
+  };
+
+  const handleCopyPassword = () => {
+    if (!enrollmentResult?.temporaryPassword) return;
+    navigator.clipboard.writeText(enrollmentResult.temporaryPassword);
+    setCopiedPassword(true);
+    setTimeout(() => setCopiedPassword(false), 2000);
+  };
+
+  const handleResendCredentials = async () => {
+    if (!enrollmentResult) return;
+    setIsResendingCredentials(true);
+    try {
+      const res = await fetch('/api/v1/registrar/resend-credentials', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: enrollmentResult.studentId || enrollmentResult.username }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setEnrollmentResult((prev) =>
+          prev
+            ? {
+                ...prev,
+                emailSent: data.data.emailSent,
+                emailStatus: data.data.emailStatus,
+                emailError: data.data.emailError,
+              }
+            : null
+        );
+        setActionNotice(
+          data.data.emailSent
+            ? `Credentials successfully sent to ${data.data.recipientEmail}!`
+            : `Credentials logged (Email status: ${data.data.emailStatus}${data.data.emailError ? ` - ${data.data.emailError}` : ''})`
+        );
+      } else {
+        setActionNotice(`Failed to resend credentials: ${data.error || 'Server error'}`);
+      }
+    } catch (err: any) {
+      setActionNotice(`Network error: ${err.message}`);
+    } finally {
+      setIsResendingCredentials(false);
+    }
+  };
 
   // Type 3 Transfer Student Multi-Year Academic Records State
   const [priorYears, setPriorYears] = useState<{
@@ -250,8 +314,14 @@ export default function RegistrarConsolePage() {
           username: data.data.accountUsername,
           temporaryPassword: data.data.temporaryPassword,
           fullName: data.data.studentMaster.fullName,
+          grade: data.data.studentMaster.currentGrade,
           section: data.data.studentMaster.currentSection,
+          recipientEmail: data.data.recipientEmail || data.data.studentMaster.guardianEmail,
           activationUrl: data.data.activationUrl,
+          accountCreated: data.data.accountCreated ?? true,
+          emailSent: data.data.emailSent ?? false,
+          emailStatus: data.data.emailStatus || 'FAILED',
+          emailError: data.data.emailError,
         });
         setActionNotice(`Official registration complete for ${selectedAppForEnroll.studentFullName}. Student ID & login account generated!`);
         setSelectedAppForEnroll(null);
@@ -261,10 +331,10 @@ export default function RegistrarConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to complete enrollment';
-        alert(errMsg);
+        setActionNotice(`Error: ${errMsg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setActionNotice(`Error: ${err.message || 'Network error'}`);
     } finally {
       setIsEnrolling(false);
     }
@@ -273,7 +343,7 @@ export default function RegistrarConsolePage() {
   const handleDirectRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!directFullName || !directPhone || !directEmail) {
-      alert('Please fill in student full name, guardian phone, and email.');
+      setActionNotice('Error: Please fill in student full name, guardian phone, and email.');
       return;
     }
 
@@ -303,8 +373,14 @@ export default function RegistrarConsolePage() {
           username: data.data.accountUsername,
           temporaryPassword: data.data.temporaryPassword,
           fullName: data.data.studentMaster.fullName,
+          grade: data.data.studentMaster.currentGrade,
           section: data.data.studentMaster.currentSection,
+          recipientEmail: data.data.recipientEmail || data.data.studentMaster.guardianEmail,
           activationUrl: data.data.activationUrl,
+          accountCreated: data.data.accountCreated ?? true,
+          emailSent: data.data.emailSent ?? false,
+          emailStatus: data.data.emailStatus || 'FAILED',
+          emailError: data.data.emailError,
         });
         setActionNotice(`Direct registration finalized for ${directFullName}! Permanent ID: ${data.data.studentMaster.studentId}`);
         setDirectRegModalOpen(false);
@@ -317,10 +393,10 @@ export default function RegistrarConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to execute direct registration';
-        alert(errMsg);
+        setActionNotice(`Error: ${errMsg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setActionNotice(`Error: ${err.message || 'Network error'}`);
     } finally {
       setIsSubmittingDirectReg(false);
     }
@@ -372,10 +448,10 @@ export default function RegistrarConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to initiate re-enrollment';
-        alert(errMsg);
+        setActionNotice(`Error: ${errMsg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setActionNotice(`Error: ${err.message || 'Network error'}`);
     } finally {
       setIsInitiatingRollForward(false);
     }
@@ -406,10 +482,10 @@ export default function RegistrarConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to confirm returning enrollment';
-        alert(errMsg);
+        setActionNotice(`Error: ${errMsg}`);
       }
     } catch (err: any) {
-      alert(err.message || 'Network error');
+      setActionNotice(`Error: ${err.message || 'Network error'}`);
     } finally {
       setIsConfirmingReturning(false);
     }
@@ -505,58 +581,151 @@ export default function RegistrarConsolePage() {
 
       {/* Enrollment Result Card (When credentials are minted) */}
       {enrollmentResult && (
-        <Card className="p-5 bg-emerald-50 border-emerald-300 border-2">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm font-heading">
-                <Sparkles className="w-5 h-5 text-emerald-600" />
-                <span>New Student Account Successfully Minted &amp; Activated</span>
+        <Card className="p-6 bg-emerald-50/70 border-emerald-300 border-2 shadow-sm rounded-2xl">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-emerald-200/80 pb-4">
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1.5 text-emerald-950 font-extrabold text-base font-heading">
+                  <Sparkles className="w-5 h-5 text-emerald-600" />
+                  <span>Student Registration &amp; Account Confirmation</span>
+                </div>
+                {enrollmentResult.accountCreated && (
+                  <Badge variant="verified" className="bg-emerald-600 text-white font-bold text-[10px] px-2 py-0.5">
+                    <CheckCircle className="w-3 h-3 mr-1 inline" /> Account Created
+                  </Badge>
+                )}
+                {enrollmentResult.emailSent ? (
+                  <Badge variant="verified" className="bg-emerald-700 text-white font-bold text-[10px] px-2 py-0.5">
+                    <Mail className="w-3 h-3 mr-1 inline" /> Email Sent
+                  </Badge>
+                ) : (
+                  <Badge variant="warning" className="bg-amber-600 text-white font-bold text-[10px] px-2 py-0.5">
+                    <AlertTriangle className="w-3 h-3 mr-1 inline" /> Email Failed
+                  </Badge>
+                )}
               </div>
-              <p className="text-xs text-emerald-800">
-                Scholar <strong>{enrollmentResult.fullName}</strong> is registered in <strong>{enrollmentResult.section}</strong>.
+              <p className="text-xs text-emerald-900">
+                Official enrollment confirmed for <strong>{enrollmentResult.fullName}</strong> in{' '}
+                <strong>{enrollmentResult.grade ? `${enrollmentResult.grade} ` : ''}({enrollmentResult.section})</strong>.
               </p>
             </div>
             <Button
               size="sm"
               variant="outline"
               onClick={() => setEnrollmentResult(null)}
-              className="text-xs self-start sm:self-auto"
+              className="text-xs self-start sm:self-auto border-emerald-300 text-emerald-900 hover:bg-emerald-100"
             >
-              Close Credentials Card
+              Close Confirmation
             </Button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 text-xs">
-            <div className="p-3 bg-white rounded-xl border border-emerald-200">
-              <span className="text-slate-500 block">Permanent Student ID:</span>
-              <span className="font-mono font-bold text-base text-emerald-900 mt-0.5 block">
+          {/* Core Credentials Display Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4 text-xs">
+            <div className="p-3.5 bg-white rounded-xl border border-emerald-200 shadow-2xs">
+              <span className="text-slate-500 block font-medium">Student Name:</span>
+              <span className="font-bold text-sm text-slate-900 mt-0.5 block truncate">
+                {enrollmentResult.fullName}
+              </span>
+            </div>
+            <div className="p-3.5 bg-white rounded-xl border border-emerald-200 shadow-2xs">
+              <span className="text-slate-500 block font-medium">Permanent Student ID:</span>
+              <span className="font-mono font-bold text-sm text-emerald-900 mt-0.5 block">
                 {enrollmentResult.studentId}
               </span>
             </div>
-            <div className="p-3 bg-white rounded-xl border border-emerald-200">
-              <span className="text-slate-500 block">Login Username:</span>
-              <span className="font-mono font-bold text-base text-slate-800 mt-0.5 block">
+            <div className="p-3.5 bg-white rounded-xl border border-emerald-200 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-medium">Login Username:</span>
+                <button
+                  type="button"
+                  onClick={handleCopyUsername}
+                  className="text-[11px] text-stitch-primary hover:text-stitch-primary-800 font-bold flex items-center gap-1"
+                  title="Copy Username"
+                >
+                  {copiedUsername ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedUsername ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              <span className="font-mono font-bold text-sm text-slate-800 mt-0.5 block truncate">
                 {enrollmentResult.username}
               </span>
             </div>
-            <div className="p-3 bg-white rounded-xl border border-emerald-200">
-              <span className="text-slate-500 block">Temporary Password:</span>
-              <span className="font-mono font-bold text-base text-amber-900 mt-0.5 block">
+            <div className="p-3.5 bg-white rounded-xl border border-emerald-200 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500 font-medium">Temporary Password:</span>
+                <button
+                  type="button"
+                  onClick={handleCopyPassword}
+                  className="text-[11px] text-amber-800 hover:text-amber-900 font-bold flex items-center gap-1"
+                  title="Copy Temporary Password"
+                >
+                  {copiedPassword ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                  <span>{copiedPassword ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              <span className="font-mono font-bold text-sm text-amber-900 mt-0.5 block truncate">
                 {enrollmentResult.temporaryPassword}
               </span>
             </div>
-            {enrollmentResult.activationUrl && (
-              <div className="p-3 bg-white rounded-xl border border-emerald-200 sm:col-span-3">
-                <span className="text-slate-500 block">Secure Account Activation Link (Sent to Email):</span>
-                <span className="font-mono text-xs text-stitch-primary font-bold block break-all mt-0.5">
-                  {enrollmentResult.activationUrl}
-                </span>
+            <div className="p-3.5 bg-white rounded-xl border border-emerald-200 shadow-2xs sm:col-span-2">
+              <span className="text-slate-500 block font-medium">Registered Email Address:</span>
+              <span className="font-mono text-xs text-slate-800 font-semibold mt-0.5 block truncate">
+                {enrollmentResult.recipientEmail}
+              </span>
+            </div>
+            <div className="p-3.5 bg-white rounded-xl border border-emerald-200 shadow-2xs sm:col-span-2">
+              <span className="text-slate-500 block font-medium">Email Delivery Status:</span>
+              <div className="flex items-center gap-2 mt-1">
+                {enrollmentResult.emailSent ? (
+                  <span className="text-xs font-bold text-emerald-800 flex items-center gap-1.5">
+                    <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                    Delivered via SMTP transport to {enrollmentResult.recipientEmail}
+                  </span>
+                ) : (
+                  <span className="text-xs font-bold text-amber-800 flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                    {enrollmentResult.emailError || 'Logged to outbox queue (SMTP credentials pending in .env)'}
+                  </span>
+                )}
               </div>
-            )}
+            </div>
           </div>
-          <p className="text-[11px] text-emerald-700 mt-3">
-            Instruction: Provide these credentials to the student or guardian. The student must change their temporary password on first login at <code>/login</code>.
-          </p>
+
+          {/* Action Row */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3 border-t border-emerald-200/80">
+            <p className="text-[11px] text-emerald-800">
+              Provide these credentials to the student or guardian. The student can immediately log in at <code>/login</code> and must update their password on first login.
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleCopyUsername}
+                className="text-xs bg-white text-slate-800 hover:bg-slate-100 flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copiedUsername ? 'Username Copied!' : 'Copy Username'}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleCopyPassword}
+                className="text-xs bg-white text-slate-800 hover:bg-slate-100 flex items-center gap-1.5"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>{copiedPassword ? 'Password Copied!' : 'Copy Temporary Password'}</span>
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleResendCredentials}
+                disabled={isResendingCredentials}
+                className="text-xs bg-[#0C3B2E] text-white hover:bg-[#08261E] flex items-center gap-1.5"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                <span>{isResendingCredentials ? 'Dispatching...' : 'Resend Login Credentials'}</span>
+              </Button>
+            </div>
+          </div>
         </Card>
       )}
 

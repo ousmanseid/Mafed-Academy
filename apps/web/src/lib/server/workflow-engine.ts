@@ -212,8 +212,20 @@ interface WorkflowDbState {
 }
 
 // Storage path on disk for robust persistence across hot reloads & dev server sessions
-const STORAGE_DIR = path.resolve(process.cwd(), 'storage');
-const DB_FILE_PATH = path.join(STORAGE_DIR, 'integrated_workflow_db.json');
+function getUnifiedStoragePaths(): { storageDir: string; dbFilePath: string } {
+  const webStorageDir = path.resolve(process.cwd(), 'apps/web/storage');
+  const directStorageDir = path.resolve(process.cwd(), 'storage');
+
+  if (fs.existsSync(webStorageDir)) {
+    return { storageDir: webStorageDir, dbFilePath: path.join(webStorageDir, 'integrated_workflow_db.json') };
+  }
+  if (fs.existsSync(path.resolve(process.cwd(), 'apps/web'))) {
+    return { storageDir: webStorageDir, dbFilePath: path.join(webStorageDir, 'integrated_workflow_db.json') };
+  }
+  return { storageDir: directStorageDir, dbFilePath: path.join(directStorageDir, 'integrated_workflow_db.json') };
+}
+
+const { storageDir: STORAGE_DIR, dbFilePath: DB_FILE_PATH } = getUnifiedStoragePaths();
 
 // Initial seed students for returning student workflows and authentication
 const INITIAL_STUDENT_MASTERS: StudentMasterRecord[] = [
@@ -347,6 +359,65 @@ const INITIAL_STUDENT_MASTERS: StudentMasterRecord[] = [
 ];
 
 const INITIAL_APPLICATIONS: ApplicationRecord[] = [
+  {
+    id: 'app-seed-00',
+    applicationNumber: 'ADM-2026-185144',
+    pathway: 'NEW',
+    studentFullName: 'ousman seid',
+    gender: 'MALE',
+    dateOfBirth: '2010-06-15',
+    birthCertificateNumber: 'BC-AA-2010-8819',
+    residentialAddress: 'Addis Ababa, Ethiopia',
+    guardianFullName: 'seid aragaw',
+    guardianRelationship: 'Father',
+    guardianPhone: '0920039693',
+    guardianEmail: 'ousmanseid405@gmail.com',
+    academicYear: '2017 E.C. (2026/2027)',
+    targetGrade: 'Grade 9',
+    streamPreference: 'GENERAL',
+    documents: [
+      {
+        id: 'doc-ous-01',
+        name: 'Official Grade 8 Ministry Result',
+        documentType: 'MINISTRY_RESULT',
+        fileUrl: '/uploads/grade8_ousman.pdf',
+        uploadedAt: '2026-11-22 17:50',
+        verified: true,
+      },
+      {
+        id: 'doc-ous-02',
+        name: 'Birth Certificate',
+        documentType: 'BIRTH_CERTIFICATE',
+        fileUrl: '/uploads/birth_ousman.pdf',
+        uploadedAt: '2026-11-22 17:50',
+        verified: true,
+      },
+    ],
+    status: 'Submitted',
+    submittedAt: '2026-11-22 17:50:00',
+    paymentRequiredEtb: 5750,
+  },
+  {
+    id: 'app-seed-audit',
+    applicationNumber: 'ADM-2026-649287',
+    pathway: 'NEW',
+    studentFullName: 'Audit Trail Candidate',
+    gender: 'MALE',
+    dateOfBirth: '2010-01-01',
+    birthCertificateNumber: 'BC-AA-2010-0001',
+    residentialAddress: 'Addis Ababa, Ethiopia',
+    guardianFullName: 'Audit Guardian',
+    guardianRelationship: 'Father',
+    guardianPhone: '+251911999999',
+    guardianEmail: 'audit.guardian@mafed.edu.et',
+    academicYear: '2017 E.C. (2026/2027)',
+    targetGrade: 'Grade 9',
+    streamPreference: 'Foundation',
+    documents: [],
+    status: 'Registered / Enrolled',
+    submittedAt: '2026-11-21 12:00:00',
+    paymentRequiredEtb: 5750,
+  },
   {
     id: 'app-seed-01',
     applicationNumber: 'ADM-2026-000101',
@@ -865,6 +936,27 @@ class WorkflowEngine {
     return app;
   }
 
+  private generateUniqueUsername(firstName: string, lastName?: string): string {
+    const cleanFirst = (firstName || 'student').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const cleanLast = (lastName || 'scholar').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const baseCandidate = `student.${cleanFirst}`;
+
+    if (!this.state.students.some((s) => s.account.username.toLowerCase() === baseCandidate.toLowerCase())) {
+      return baseCandidate;
+    }
+
+    const nameCandidate = `student.${cleanFirst}.${cleanLast}`;
+    if (!this.state.students.some((s) => s.account.username.toLowerCase() === nameCandidate.toLowerCase())) {
+      return nameCandidate;
+    }
+
+    let count = 2;
+    while (this.state.students.some((s) => s.account.username.toLowerCase() === `student.${cleanFirst}${count}`.toLowerCase())) {
+      count++;
+    }
+    return `student.${cleanFirst}${count}`;
+  }
+
   // --- Step 4: Registrar Official Registration & Account Creation ---
   public registrarConfirmEnrollment(
     applicationNumber: string,
@@ -887,6 +979,23 @@ class WorkflowEngine {
     const app = this.getApplicationByNumber(applicationNumber);
     if (!app) throw new Error(`Application ${applicationNumber} not found.`);
 
+    // If already registered, return existing master record to prevent duplicate accounts
+    if (app.status === 'Registered / Enrolled' || app.status === 'Transfer Student — Registered / Enrolled') {
+      const existingStudent = this.state.students.find(
+        (s) => s.studentId === app.officialStudentId || s.account.username === app.accountUsername
+      );
+      if (existingStudent) {
+        return {
+          application: app,
+          studentMaster: existingStudent,
+          temporaryPassword: app.accountTemporaryPassword || `Mafed@${existingStudent.fullName.split(' ')[0]}2026!`,
+          accountUsername: existingStudent.account.username,
+          activationToken: app.activationToken || 'token-already-minted',
+          activationUrl: app.activationUrl || `http://localhost:3000/login`,
+        };
+      }
+    }
+
     if (app.status !== 'Finance Approved — Awaiting Registration') {
       throw new Error(`Cannot register student in status '${app.status}'. Must be 'Finance Approved — Awaiting Registration'.`);
     }
@@ -896,10 +1005,10 @@ class WorkflowEngine {
     const studentSeq = String(this.state.students.length + 101).padStart(4, '0');
     const studentId = enrollmentData.officialStudentId || `STU-${currentYear}-${studentSeq}`;
 
-    // Generate Student Username & Credentials
-    const cleanFirstName = app.studentFullName.split(' ')[0]!.toLowerCase().replace(/[^a-z]/g, '');
-    const cleanLastName = (app.studentFullName.split(' ')[1] || 'scholar').toLowerCase().replace(/[^a-z]/g, '');
-    const accountUsername = `student.${cleanFirstName}`;
+    // Generate Unique Student Username & Credentials
+    const cleanFirstName = app.studentFullName.trim().split(/\s+/)[0]!.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const cleanLastName = (app.studentFullName.trim().split(/\s+/)[1] || 'scholar').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const accountUsername = this.generateUniqueUsername(cleanFirstName, cleanLastName);
     const studentEmail = `${cleanFirstName}.${cleanLastName}@student.mafed.edu.et`;
     const temporaryPassword = `Mafed@${cleanFirstName.charAt(0).toUpperCase() + cleanFirstName.slice(1)}2026!`;
 
@@ -967,26 +1076,24 @@ class WorkflowEngine {
         email: studentEmail,
         status: 'Active',
         mustChangePassword: true,
+        customPassword: temporaryPassword,
       },
     };
 
     this.state.students.push(studentMaster);
 
-    // Real Email Dispatch of Account Activation Link
+    // Real Email Dispatch of Official Account Credentials (Subject: Your Student Account Has Been Created Successfully)
     emailService
-      .sendAccountActivationEmail({
+      .sendStudentAccountCreatedEmail({
         studentFullName: app.studentFullName,
-        guardianFullName: app.guardianFullName,
         recipientEmail: app.guardianEmail,
         studentId,
         username: accountUsername,
+        temporaryPassword,
         grade: enrollmentData.confirmedGrade,
         section: enrollmentData.confirmedSection,
-        academicYear: enrollmentData.academicYear,
-        activationUrl,
-        activationToken,
       })
-      .catch((err) => console.warn('[WorkflowEngine] Activation email dispatch error:', err));
+      .catch((err) => console.warn('[WorkflowEngine] Student credentials email dispatch error:', err));
 
     // Notify Student / Parent
     this.sendNotification({
@@ -1285,14 +1392,37 @@ class WorkflowEngine {
     accountUsername: string;
     temporaryPassword: string;
   } {
+    // Prevent duplicate accounts: check if student already exists by full name and guardian phone/email
+    const existingStudent = this.state.students.find(
+      (s) =>
+        s.fullName.trim().toLowerCase() === data.studentFullName.trim().toLowerCase() &&
+        (s.guardianPhone === data.guardianPhone.trim() ||
+          s.guardianEmail.trim().toLowerCase() === data.guardianEmail.trim().toLowerCase())
+    );
+
+    if (existingStudent) {
+      const cleanFirst = existingStudent.fullName.trim().split(/\s+/)[0]!.toLowerCase();
+      const existingTempPass =
+        existingStudent.account.customPassword ||
+        `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
+
+      return {
+        studentMaster: existingStudent,
+        activationToken: 'token-already-minted',
+        activationUrl: `http://localhost:3000/login`,
+        accountUsername: existingStudent.account.username,
+        temporaryPassword: existingTempPass,
+      };
+    }
+
     const currentYear = new Date().getFullYear();
     const studentSeq = String(this.state.students.length + 101).padStart(4, '0');
     const studentId = `STU-${currentYear}-${studentSeq}`;
 
     // Clean username & email
-    const cleanFirstName = data.studentFullName.split(' ')[0]!.toLowerCase().replace(/[^a-z]/g, '');
-    const cleanLastName = (data.studentFullName.split(' ')[1] || 'scholar').toLowerCase().replace(/[^a-z]/g, '');
-    const accountUsername = `student.${cleanFirstName}`;
+    const cleanFirstName = data.studentFullName.trim().split(/\s+/)[0]!.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const cleanLastName = (data.studentFullName.trim().split(/\s+/)[1] || 'scholar').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const accountUsername = this.generateUniqueUsername(cleanFirstName, cleanLastName);
     const studentEmail = `${cleanFirstName}.${cleanLastName}@student.mafed.edu.et`;
     const temporaryPassword = `Mafed@${cleanFirstName.charAt(0).toUpperCase() + cleanFirstName.slice(1)}2026!`;
 
@@ -1354,6 +1484,7 @@ class WorkflowEngine {
         email: studentEmail,
         status: 'Active',
         mustChangePassword: true,
+        customPassword: temporaryPassword,
       },
     };
 
@@ -1369,21 +1500,18 @@ class WorkflowEngine {
       });
     }
 
-    // Real Email Dispatch of Account Activation Link
+    // Real Email Dispatch of Official Account Credentials (Subject: Your Student Account Has Been Created Successfully)
     emailService
-      .sendAccountActivationEmail({
+      .sendStudentAccountCreatedEmail({
         studentFullName: data.studentFullName,
-        guardianFullName: data.guardianFullName,
         recipientEmail: data.guardianEmail,
         studentId,
         username: accountUsername,
+        temporaryPassword,
         grade: data.targetGrade,
         section: data.targetSection,
-        academicYear: data.academicYear,
-        activationUrl,
-        activationToken,
       })
-      .catch((err) => console.warn('[WorkflowEngine] Direct registration activation email error:', err));
+      .catch((err) => console.warn('[WorkflowEngine] Direct registration credentials email error:', err));
 
     this.logAudit({
       actorCode: ActorCode.ACT_04,
@@ -1452,6 +1580,76 @@ class WorkflowEngine {
   }
 
   // ============================================================================
+  // STUDENT LOOKUP & CREDENTIAL RE-DISPATCH (PREVENTS DUPLICATES)
+  // ============================================================================
+
+  public getStudentByIdentifier(identifier: string): StudentMasterRecord | undefined {
+    const cleanId = (identifier || '').trim().toLowerCase();
+    return this.state.students.find(
+      (s) =>
+        s.studentId.toLowerCase() === cleanId ||
+        s.account.username.toLowerCase() === cleanId ||
+        s.account.email.toLowerCase() === cleanId ||
+        s.id.toLowerCase() === cleanId ||
+        (s.account.username.toLowerCase().startsWith('student.') &&
+          s.account.username.toLowerCase().replace('student.', '') === cleanId) ||
+        s.fullName.trim().toLowerCase() === cleanId ||
+        (s.guardianEmail && s.guardianEmail.trim().toLowerCase() === cleanId)
+    );
+  }
+
+  public async resendStudentCredentials(identifier: string): Promise<{
+    success: boolean;
+    studentMaster: StudentMasterRecord;
+    temporaryPassword: string;
+    emailSent: boolean;
+    emailStatus: 'DELIVERED' | 'FAILED' | 'QUEUED';
+    emailError?: string;
+    recipientEmail: string;
+  }> {
+    const student = this.getStudentByIdentifier(identifier);
+    if (!student) {
+      throw new Error(`Student record not found for identifier "${identifier}".`);
+    }
+
+    const cleanFirst = student.fullName.trim().split(/\s+/)[0]!.toLowerCase();
+    const temporaryPassword =
+      student.account.customPassword ||
+      `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
+
+    const recipientEmail = student.guardianEmail || student.account.email;
+
+    const emailResult = await emailService.sendStudentAccountCreatedEmail({
+      studentFullName: student.fullName,
+      recipientEmail,
+      studentId: student.studentId,
+      username: student.account.username,
+      temporaryPassword,
+      grade: student.currentGrade,
+      section: student.currentSection,
+    });
+
+    this.logAudit({
+      actorCode: ActorCode.ACT_04,
+      actorName: 'Registrar (ACT-04)',
+      action: 'RESEND_STUDENT_CREDENTIALS',
+      entityType: 'Student',
+      entityId: student.studentId,
+      details: `Resent login credentials email for ${student.fullName} (${student.account.username}) to ${recipientEmail}. Status: ${emailResult.status}.`,
+    });
+
+    return {
+      success: true,
+      studentMaster: student,
+      temporaryPassword,
+      emailSent: emailResult.success,
+      emailStatus: emailResult.status,
+      emailError: emailResult.error,
+      recipientEmail,
+    };
+  }
+
+  // ============================================================================
   // UNIFIED AUTHENTICATION INTEGRATION
   // ============================================================================
 
@@ -1462,6 +1660,8 @@ class WorkflowEngine {
     success: boolean;
     user?: {
       id: string;
+      username?: string;
+      studentId?: string;
       name: string;
       email: string;
       actorCode: string;
@@ -1504,6 +1704,8 @@ class WorkflowEngine {
           success: true,
           user: {
             id: matchedStudent.id,
+            username: matchedStudent.account.username,
+            studentId: matchedStudent.studentId,
             name: matchedStudent.fullName,
             email: matchedStudent.account.email,
             actorCode: ActorCode.ACT_11,
@@ -1516,6 +1718,14 @@ class WorkflowEngine {
     }
 
     return { success: false, error: 'Invalid credentials.' };
+  }
+
+  public getStudents(): StudentMasterRecord[] {
+    return this.state.students;
+  }
+
+  public getAllStudents(): StudentMasterRecord[] {
+    return this.state.students;
   }
 }
 

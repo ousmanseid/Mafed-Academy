@@ -15,6 +15,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
+import { clearAllStudentState } from '@/lib/use-student-store';
 
 export interface PublicHeaderProps {
   currentLang?: 'en' | 'am';
@@ -202,7 +203,11 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
   }, []);
 
   const handleSignOut = () => {
-    localStorage.removeItem('mafed_user_session');
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('mafed_user_session');
+      localStorage.removeItem('mafed_saved_identifier');
+      clearAllStudentState();
+    }
     setAuthUser(null);
     setProfileDropdownOpen(false);
     window.location.href = '/login';

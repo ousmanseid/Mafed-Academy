@@ -19,6 +19,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import nodemailer from 'nodemailer';
 
 export interface OutboundEmailLog {
   id: string;
@@ -33,6 +34,7 @@ export interface OutboundEmailLog {
   sentAt: string;
   status: 'DELIVERED' | 'FAILED' | 'QUEUED';
   provider: 'SMTP' | 'SYSTEM_TRANSPORT' | 'FILE_OUTBOX';
+  error?: string;
   metadata?: Record<string, any>;
 }
 
@@ -188,7 +190,8 @@ class EmailService {
   }
 
   /**
-   * Dispatches and logs an institutional email.
+   * Dispatches and logs an institutional email using Nodemailer SMTP when configured,
+   * or records to persistent outbound queue with explicit failure status if unconfigured.
    */
   public async sendEmail(params: {
     to: string;
@@ -200,10 +203,61 @@ class EmailService {
     activationToken?: string;
     activationUrl?: string;
     metadata?: Record<string, any>;
-  }): Promise<OutboundEmailLog> {
+  }): Promise<OutboundEmailLog & { success: boolean }> {
+    const cleanTo = (params.to || '').trim();
+    const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanTo);
+
+    let status: 'DELIVERED' | 'FAILED' | 'QUEUED' = 'DELIVERED';
+    let provider: 'SMTP' | 'SYSTEM_TRANSPORT' | 'FILE_OUTBOX' = 'SYSTEM_TRANSPORT';
+    let errorMessage: string | undefined = undefined;
+
+    if (!isValidEmail) {
+      status = 'FAILED';
+      errorMessage = `Invalid recipient email address: "${cleanTo}"`;
+    } else {
+      const smtpUser = process.env.SMTP_USER?.trim();
+      const smtpPass = process.env.SMTP_PASS?.trim();
+      const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.mailtrap.io';
+      const smtpPort = Number(process.env.SMTP_PORT) || 2525;
+      const fromEmail = process.env.SMTP_FROM_EMAIL?.trim() || 'notifications@mafed.edu.et';
+
+      if (smtpUser && smtpPass) {
+        try {
+          const transporter = nodemailer.createTransport({
+            host: smtpHost,
+            port: smtpPort,
+            auth: {
+              user: smtpUser,
+              pass: smtpPass,
+            },
+          });
+
+          await transporter.sendMail({
+            from: `"MAFED Academy" <${fromEmail}>`,
+            to: cleanTo,
+            subject: params.subject,
+            text: params.plainTextPreview,
+            html: params.htmlContent,
+          });
+
+          status = 'DELIVERED';
+          provider = 'SMTP';
+        } catch (err: any) {
+          status = 'FAILED';
+          provider = 'SMTP';
+          errorMessage = `SMTP transmission error: ${err.message || 'Connection failed'}`;
+        }
+      } else {
+        // SMTP credentials not configured in environment
+        status = 'FAILED';
+        provider = 'FILE_OUTBOX';
+        errorMessage = 'SMTP credentials not configured in environment (missing SMTP_USER/SMTP_PASS in .env). Email logged to outbound queue.';
+      }
+    }
+
     const emailLog: OutboundEmailLog = {
       id: `eml-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      recipientEmail: params.to,
+      recipientEmail: cleanTo,
       recipientName: params.toName,
       subject: params.subject,
       templateType: params.templateType,
@@ -212,18 +266,109 @@ class EmailService {
       activationToken: params.activationToken,
       activationUrl: params.activationUrl,
       sentAt: new Date().toISOString(),
-      status: 'DELIVERED',
-      provider: 'SYSTEM_TRANSPORT',
+      status,
+      provider,
+      error: errorMessage,
       metadata: params.metadata,
     };
 
     this.emails.unshift(emailLog);
     this.persist();
 
-    // Console output for immediate developer transparency
-    console.log(`[Institutional Email Dispatched] To: ${params.to} | Subject: "${params.subject}" | ID: ${emailLog.id}`);
+    // Developer transparency
+    console.log(`[Institutional Email ${status}] To: ${cleanTo} | Subject: "${params.subject}" | Provider: ${provider}${errorMessage ? ` | Error: ${errorMessage}` : ''}`);
 
-    return emailLog;
+    return { ...emailLog, success: status === 'DELIVERED' };
+  }
+
+  /**
+   * Official Student Registration Credentials Notification (Exact User-Specified Template)
+   */
+  public async sendStudentAccountCreatedEmail(data: {
+    studentFullName: string;
+    recipientEmail: string;
+    studentId: string;
+    username: string;
+    temporaryPassword: string;
+    grade?: string;
+    section?: string;
+    loginUrl?: string;
+  }): Promise<OutboundEmailLog & { success: boolean }> {
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || process.env.WEB_BASE_URL || 'http://localhost:3000';
+    const loginWebsite = data.loginUrl || `${baseUrl}/login`;
+
+    const plainText = `Subject: Your Student Account Has Been Created Successfully
+
+Dear ${data.studentFullName},
+
+Your registration at our school has been completed successfully.
+
+Your student login credentials are provided below:
+
+- Student Name: ${data.studentFullName}
+- Username: ${data.username}
+- Temporary Password: ${data.temporaryPassword}
+- Login Website: ${loginWebsite}
+
+Please log in using these credentials and change your temporary password after your first login.
+
+Welcome to our school!
+
+Administration Office`;
+
+    const htmlContent = `
+<!DOCTYPE html>
+<html>
+<body style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b;">
+  <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
+    <div style="background-color: #0C3B2E; padding: 32px 24px; text-align: center; color: white;">
+      <h1 style="margin: 0; font-size: 24px; font-family: Georgia, serif; letter-spacing: 1px;">MAFED ACADEMY</h1>
+      <p style="margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #E5A93C;">Administration Office · Registration Confirmation</p>
+    </div>
+    <div style="padding: 32px 28px;">
+      <h2 style="font-size: 20px; color: #0C3B2E; margin-top: 0;">Your Student Account Has Been Created Successfully</h2>
+      <p>Dear <strong>${data.studentFullName}</strong>,</p>
+      <p>Your registration at our school has been completed successfully.</p>
+      <p>Your student login credentials are provided below:</p>
+      
+      <div style="background: #f0fdf4; border: 1px solid #bbf7d0; padding: 20px; border-radius: 12px; margin: 24px 0;">
+        <div style="margin-bottom: 10px;"><strong>Student Name:</strong> ${data.studentFullName}</div>
+        <div style="margin-bottom: 10px;"><strong>Student ID:</strong> <span style="font-family: monospace; font-size: 15px; color: #15803d; font-weight: bold; background: #dcfce7; padding: 2px 8px; border-radius: 4px;">${data.studentId}</span></div>
+        <div style="margin-bottom: 10px;"><strong>Username:</strong> <span style="font-family: monospace; font-size: 15px; color: #0f172a; font-weight: bold;">${data.username}</span></div>
+        <div style="margin-bottom: 10px;"><strong>Temporary Password:</strong> <span style="font-family: monospace; font-size: 15px; color: #b45309; font-weight: bold; background: #fef3c7; padding: 2px 8px; border-radius: 4px;">${data.temporaryPassword}</span></div>
+        ${data.grade ? `<div style="margin-bottom: 10px;"><strong>Assigned Class:</strong> ${data.grade} ${data.section ? `(${data.section})` : ''}</div>` : ''}
+        <div><strong>Login Website:</strong> <a href="${loginWebsite}" style="color: #0C3B2E; font-weight: bold;">${loginWebsite}</a></div>
+      </div>
+
+      <p>Please log in using these credentials and change your temporary password after your first login.</p>
+
+      <div style="text-align: center; margin: 32px 0;">
+        <a href="${loginWebsite}" style="background-color: #0C3B2E; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">
+          Sign In to Student Workspace &rarr;
+        </a>
+      </div>
+
+      <p style="margin-top: 24px;">Welcome to our school!</p>
+      <p style="font-weight: bold; color: #0C3B2E; margin-bottom: 0;">Administration Office</p>
+
+      <p style="font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
+        MAFED Academy · Bole Bulbula &amp; Saris Campuses, Addis Ababa, Ethiopia · support@mafed.edu.et
+      </p>
+    </div>
+  </div>
+</body>
+</html>
+`;
+
+    return this.sendEmail({
+      to: data.recipientEmail,
+      toName: data.studentFullName,
+      subject: 'Your Student Account Has Been Created Successfully',
+      templateType: 'STUDENT_ACCOUNT_CREATED',
+      plainTextPreview: plainText,
+      htmlContent,
+      metadata: { studentId: data.studentId, username: data.username },
+    });
   }
 
   // ==========================================================================
@@ -552,6 +697,10 @@ class EmailService {
   public getOutboundEmails(recipientEmail?: string): OutboundEmailLog[] {
     if (!recipientEmail) return this.emails;
     return this.emails.filter((e) => e.recipientEmail.toLowerCase() === recipientEmail.toLowerCase());
+  }
+
+  public getEmailLogs(recipientEmail?: string): OutboundEmailLog[] {
+    return this.getOutboundEmails(recipientEmail);
   }
 }
 

@@ -55,6 +55,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { ActorCode } from '@mafed/shared';
+import { clearAllStudentState } from '@/lib/use-student-store';
 import { ConsoleHeader } from './console-header';
 import { KelemeDrawer } from './keleme-drawer';
 import { Sparkles } from 'lucide-react';
@@ -367,6 +368,15 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
     ? BOARD_NAV_ITEMS
     : allowedNavItems;
 
+  const handleSignOut = () => {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('mafed_user_session');
+      localStorage.removeItem('mafed_saved_identifier');
+      clearAllStudentState();
+      window.location.href = '/login';
+    }
+  };
+
   return (
     <div className="min-h-screen bg-stitch-surface flex flex-col md:flex-row">
       {/* Mobile Sidebar Overlay */}
@@ -484,13 +494,14 @@ export const AuthenticatedLayout: React.FC<AuthenticatedLayoutProps> = ({
               <span className="block text-[10px] text-stitch-primary-200 truncate">{user.roleTitle}</span>
             </div>
           </div>
-          <Link
-            href="/login"
+          <button
+            type="button"
+            onClick={handleSignOut}
             className="p-2 rounded-lg text-stitch-primary-200 hover:text-red-400 hover:bg-stitch-primary-800 transition-colors"
-            title="Sign Out"
+            title="Sign Out Workspace"
           >
             <LogOut className="w-4 h-4" />
-          </Link>
+          </button>
         </div>
       </aside>
 

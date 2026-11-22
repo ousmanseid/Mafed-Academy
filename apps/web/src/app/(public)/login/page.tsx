@@ -15,6 +15,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { ActorCode } from '@mafed/shared';
+import { clearAllStudentState } from '@/lib/use-student-store';
 
 // Mapping of actor codes to dedicated dashboard URLs
 const ACTOR_DASHBOARD_ROUTES: Record<string, string> = {
@@ -308,6 +309,8 @@ export default function LoginPage() {
 
       if (authenticatedUser && targetDashboard) {
         if (typeof window !== 'undefined') {
+          // Clear any stale cached data from previous student sessions
+          clearAllStudentState();
           localStorage.setItem('mafed_user_session', JSON.stringify(authenticatedUser));
           if (rememberMe) {
             localStorage.setItem('mafed_saved_identifier', cleanUsername);
