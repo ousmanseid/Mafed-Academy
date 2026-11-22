@@ -189,6 +189,65 @@ class EmailService {
     return true;
   }
 
+  private getSmtpConfig(): {
+    smtpHost: string;
+    smtpPort: number;
+    smtpUser?: string;
+    smtpPass?: string;
+    fromEmail: string;
+  } {
+    let user = process.env.SMTP_USER?.trim();
+    let pass = process.env.SMTP_PASS?.trim();
+    let host = process.env.SMTP_HOST?.trim();
+    let port = process.env.SMTP_PORT ? Number(process.env.SMTP_PORT) : undefined;
+    let from = process.env.SMTP_FROM_EMAIL?.trim();
+
+    // Dynamically check .env files on disk so edits apply immediately without requiring dev server restart
+    const candidateEnvPaths = [
+      path.resolve(process.cwd(), '.env'),
+      path.resolve(process.cwd(), '.env.local'),
+      path.resolve(process.cwd(), 'apps/web/.env'),
+      path.resolve(process.cwd(), 'apps/web/.env.local'),
+      path.resolve(process.cwd(), '../../.env'),
+      path.resolve(process.cwd(), '../../.env.local'),
+    ];
+
+    for (const envPath of candidateEnvPaths) {
+      if (fs.existsSync(envPath)) {
+        try {
+          const content = fs.readFileSync(envPath, 'utf-8');
+          const lines = content.split(/\r?\n/);
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith('#')) continue;
+            const eqIdx = trimmed.indexOf('=');
+            if (eqIdx <= 0) continue;
+            const key = trimmed.slice(0, eqIdx).trim();
+            let val = trimmed.slice(eqIdx + 1).trim();
+            if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+              val = val.slice(1, -1);
+            }
+            if (val) {
+              if (key === 'SMTP_USER') user = val;
+              if (key === 'SMTP_PASS') pass = val.replace(/\s+/g, '');
+              if (key === 'SMTP_HOST') host = val;
+              if (key === 'SMTP_PORT') port = Number(val);
+              if (key === 'SMTP_FROM_EMAIL') from = val;
+            }
+          }
+        } catch {}
+      }
+    }
+
+    return {
+      smtpHost: host || 'smtp.mailtrap.io',
+      smtpPort: port || 2525,
+      smtpUser: user || undefined,
+      smtpPass: pass || undefined,
+      fromEmail: from || 'notifications@mafed.edu.et',
+    };
+  }
+
   /**
    * Dispatches and logs an institutional email using Nodemailer SMTP when configured,
    * or records to persistent outbound queue with explicit failure status if unconfigured.
@@ -215,17 +274,15 @@ class EmailService {
       status = 'FAILED';
       errorMessage = `Invalid recipient email address: "${cleanTo}"`;
     } else {
-      const smtpUser = process.env.SMTP_USER?.trim();
-      const smtpPass = process.env.SMTP_PASS?.trim();
-      const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.mailtrap.io';
-      const smtpPort = Number(process.env.SMTP_PORT) || 2525;
-      const fromEmail = process.env.SMTP_FROM_EMAIL?.trim() || 'notifications@mafed.edu.et';
+      const { smtpUser, smtpPass, smtpHost, smtpPort, fromEmail } = this.getSmtpConfig();
 
-      if (smtpUser && smtpPass) {
+      if (smtpUser && smtpPass && smtpPass !== 'xxxx-xxxx-xxxx-xxxx') {
         try {
+          const isSecure = smtpPort === 465;
           const transporter = nodemailer.createTransport({
             host: smtpHost,
             port: smtpPort,
+            secure: isSecure,
             auth: {
               user: smtpUser,
               pass: smtpPass,
@@ -251,7 +308,11 @@ class EmailService {
         // SMTP credentials not configured in environment
         status = 'FAILED';
         provider = 'FILE_OUTBOX';
-        errorMessage = 'SMTP credentials not configured in environment (missing SMTP_USER/SMTP_PASS in .env). Email logged to outbound queue.';
+        if (smtpPass === 'xxxx-xxxx-xxxx-xxxx') {
+          errorMessage = 'SMTP placeholder password (xxxx-xxxx-xxxx-xxxx) detected in .env. Please replace it with your genuine 16-character Google App Password.';
+        } else {
+          errorMessage = 'SMTP credentials not configured in environment (missing SMTP_USER/SMTP_PASS in .env). Email logged to outbound queue.';
+        }
       }
     }
 
