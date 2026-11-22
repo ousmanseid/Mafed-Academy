@@ -24,8 +24,8 @@ describe('Student Life Single-Image Automatic Slider & Showcase', () => {
     expect(React.isValidElement(el)).toBe(true);
   });
 
-  it('contains exactly 6 carefully selected school gallery items with all metadata', () => {
-    expect(GALLERY_ITEMS.length).toBe(6);
+  it('contains exactly 5 carefully selected school gallery items with all metadata', () => {
+    expect(GALLERY_ITEMS.length).toBe(5);
     GALLERY_ITEMS.forEach((item) => {
       expect(item.imageUrl).toBeTruthy();
       expect(item.title).toBeTruthy();

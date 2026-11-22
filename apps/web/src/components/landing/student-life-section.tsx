@@ -77,16 +77,6 @@ export const GALLERY_ITEMS: GalleryItem[] = [
     imagePosition: 'object-center',
     icon: GraduationCap,
   },
-  {
-    step: 'Step 06',
-    category: 'GLOBAL GUIDANCE & ADMISSIONS',
-    title: 'Universities from America Briefing at Bole Campus',
-    description:
-      'Senior scholars attending dedicated counseling and briefings from visiting American university representatives at Bole Campus.',
-    imageUrl: '/images/gallery-6.jpg',
-    imagePosition: 'object-[center_22%]',
-    icon: Compass,
-  },
 ];
 
 const SLIDE_INTERVAL_MS = 2500; // Exactly 2.5 seconds automatic transition
@@ -278,6 +268,7 @@ export const StudentLifeGallery: React.FC = () => {
                   src={item.imageUrl}
                   alt={item.title}
                   fill
+                  unoptimized
                   priority={isActive || index === nextIndex}
                   sizes="(max-width: 768px) 100vw, (max-width: 1280px) 90vw, 1280px"
                   className={`object-cover ${item.imagePosition || 'object-center'} transition-transform ease-out ${
@@ -285,9 +276,6 @@ export const StudentLifeGallery: React.FC = () => {
                   } ${isActive ? 'scale-100' : 'scale-105'}`}
                 />
               </div>
-
-              {/* Subtle, localized bottom gradient strictly behind the text (Top 70%+ is 100% bright, natural, and shade-free) */}
-              <div className="absolute inset-x-0 bottom-0 h-40 sm:h-48 bg-gradient-to-t from-black/80 via-black/30 to-transparent pointer-events-none" />
 
               {/* Subtle Top-Right Counter Pill */}
               <div className="absolute top-5 right-5 sm:top-6 sm:right-6 z-20 pointer-events-none">
@@ -298,26 +286,28 @@ export const StudentLifeGallery: React.FC = () => {
                 </div>
               </div>
 
-              {/* Image Information & Captions: high readability against subtle bottom gradient */}
-              <div className="absolute bottom-6 sm:bottom-8 left-5 sm:left-10 right-5 sm:right-28 z-20 pointer-events-none text-white">
-                <div className="flex flex-wrap items-center gap-2 mb-2">
-                  <span className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.22em] text-[#E5A83B] bg-black/45 px-2.5 py-0.5 rounded-md backdrop-blur-xs border border-white/10">
-                    {item.category}
-                  </span>
-                  {item.step && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#0B3A2C]/90 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white shadow-xs border border-white/20 flex items-center gap-1 backdrop-blur-xs">
-                      <Sparkles className="w-3 h-3 text-[#E5A83B]" />
-                      <span>{item.step}</span>
+              {/* Image Information & Captions: encapsulated in clean floating glass card - NO heavy black overlay across the image */}
+              <div className="absolute bottom-5 sm:bottom-7 left-4 sm:left-8 z-20 pointer-events-none max-w-xl pr-4">
+                <div className="p-4 sm:p-5 rounded-2xl bg-black/40 backdrop-blur-md border border-white/20 text-white shadow-xl">
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                    <span className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-[#E5A83B]">
+                      {item.category}
                     </span>
-                  )}
-                </div>
+                    {item.step && (
+                      <span className="px-2 py-0.5 rounded-full bg-[#0B3A2C] text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-white border border-white/20 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3 text-[#E5A83B]" />
+                        <span>{item.step}</span>
+                      </span>
+                    )}
+                  </div>
 
-                <h3 className="text-xl sm:text-2xl md:text-3xl font-bold text-white tracking-tight leading-snug drop-shadow-md max-w-3xl">
-                  {item.title}
-                </h3>
-                <p className="mt-1 text-xs sm:text-sm md:text-base text-slate-100 line-clamp-2 max-w-2xl font-normal leading-relaxed drop-shadow-sm">
-                  {item.description}
-                </p>
+                  <h3 className="text-lg sm:text-xl md:text-2xl font-bold text-white tracking-tight leading-snug drop-shadow-xs">
+                    {item.title}
+                  </h3>
+                  <p className="mt-1 text-xs sm:text-sm text-slate-100 line-clamp-2 font-normal leading-relaxed">
+                    {item.description}
+                  </p>
+                </div>
               </div>
             </div>
           );
@@ -375,8 +365,8 @@ export const StudentLifeGallery: React.FC = () => {
         )}
       </div>
 
-      {/* Structured 6-Item Interactive Showcase Row */}
-      <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+      {/* Structured 5-Item Interactive Showcase Row */}
+      <div className="mt-6 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         {GALLERY_ITEMS.map((item, thumbIndex) => {
           const isSelected = thumbIndex === currentIndex;
 
@@ -397,7 +387,8 @@ export const StudentLifeGallery: React.FC = () => {
                   src={item.imageUrl}
                   alt={item.title}
                   fill
-                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 16vw"
+                  unoptimized
+                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 20vw"
                   className={`object-cover ${item.imagePosition || 'object-center'}`}
                 />
                 {item.step && (
@@ -478,6 +469,7 @@ export const StudentLifeGallery: React.FC = () => {
                 src={currentItem.imageUrl}
                 alt={currentItem.title}
                 fill
+                unoptimized
                 className="object-contain"
                 sizes="(max-width: 1280px) 100vw, 1280px"
                 priority
