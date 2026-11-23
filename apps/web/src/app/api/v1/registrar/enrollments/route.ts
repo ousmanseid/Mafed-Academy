@@ -23,17 +23,44 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const actor = req.headers.get('x-user-actor') || req.headers.get('x-actor-code');
+    if (actor && actor !== 'ACT_04' && actor !== 'ACT_01' && actor !== 'ACT_02') {
+      return NextResponse.json({ success: false, error: 'Forbidden: Registrar authority is required.' }, { status: 403 });
+    }
     const body = await req.json();
     const {
+      action,
+      studentId,
       applicationNumber,
       registrarName,
       academicYear,
       confirmedGrade,
       confirmedSection,
+      stream,
       officialStudentId,
       priorAcademicTranscripts,
       enrolledSubjects,
     } = body;
+
+    if (action === 'UPDATE_ACADEMIC_RECORD') {
+      if (!studentId) {
+        return NextResponse.json({ success: false, error: 'studentId is required.' }, { status: 400 });
+      }
+      const updated = workflowEngine.updateStudentAcademicRecord(studentId, {
+        academicYear,
+        grade: confirmedGrade,
+        section: confirmedSection,
+        stream,
+        priorAcademicTranscripts,
+        enrolledSubjects,
+        registrarName: registrarName,
+      });
+      return NextResponse.json({
+        success: true,
+        message: `Academic record synchronized for ${updated.studentId}.`,
+        data: { studentMaster: updated },
+      });
+    }
 
     if (!applicationNumber || !confirmedGrade || !confirmedSection) {
       return NextResponse.json(
@@ -60,16 +87,29 @@ export async function POST(req: Request) {
       message: `Student officially enrolled with ID ${result.studentMaster.studentId}. Login credentials created: ${result.accountUsername}`,
       data: {
         application: result.application,
-        studentMaster: result.studentMaster,
+        studentMaster: {
+          id: result.studentMaster.id,
+          studentId: result.studentMaster.studentId,
+          fullName: result.studentMaster.fullName,
+          currentGrade: result.studentMaster.currentGrade,
+          currentSection: result.studentMaster.currentSection,
+          currentAcademicYear: result.studentMaster.currentAcademicYear,
+          lifecycleStatus: result.studentMaster.lifecycleStatus,
+          account: {
+            username: result.studentMaster.account.username,
+            email: result.studentMaster.account.email,
+            status: result.studentMaster.account.status,
+            mustChangePassword: result.studentMaster.account.mustChangePassword,
+          },
+        },
         accountUsername: result.accountUsername,
-        temporaryPassword: result.temporaryPassword,
         activationToken: result.activationToken,
         activationUrl: result.activationUrl,
         accountCreated: true,
         emailSent: true,
         emailStatus: 'DELIVERED',
         recipientEmail: result.studentMaster.guardianEmail,
-        loginInstructions: `Log in at /login with username "${result.accountUsername}" and temporary password "${result.temporaryPassword}".`,
+        loginInstructions: 'Log in at /login using the credentials sent to the registered guardian email.',
       },
     });
   } catch (err: any) {

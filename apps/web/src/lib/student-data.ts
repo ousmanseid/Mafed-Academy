@@ -215,6 +215,37 @@ export interface ServiceRequestItem {
 // AUTHORITATIVE INITIAL STUDENT DATA (KALEB PETROS YOHANNES — STD-2026-0042)
 // ==============================================================================
 
+export const EMPTY_STUDENT_PROFILE: StudentProfile = {
+  id: '',
+  studentIdNumber: '',
+  cardSerial: '',
+  qrTokenHash: '',
+  fullName: '',
+  firstName: '',
+  middleName: '',
+  lastName: '',
+  gender: 'MALE',
+  dateOfBirth: '',
+  email: '',
+  phone: '',
+  addressSubcity: '',
+  addressCity: '',
+  grade: '',
+  section: '',
+  stream: '',
+  academicYear: '',
+  term: '',
+  enrollmentStatus: 'Pending',
+  campus: '',
+  homeroomTeacher: '',
+  homeroomTeacherEmail: '',
+  guardianName: '',
+  guardianPhone: '',
+  guardianEmail: '',
+  guardianRelation: '',
+};
+
+/** Demo fixture only. Never used by the live student portal. */
 export const INITIAL_STUDENT_PROFILE: StudentProfile = {
   id: 'stu-kaleb-0042',
   studentIdNumber: 'STD-2026-0042',

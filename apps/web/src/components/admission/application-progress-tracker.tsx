@@ -89,28 +89,33 @@ export function computeTrackerStages(props: {
     date: submittedAt ? new Date(submittedAt).toLocaleDateString() : undefined,
   };
 
-  // Stage 2: Documents Under Review
+  // Stage 2: Admission Under Review
   let stage2Status: TrackerStageStatus = 'Pending';
   let stage2Notes: string | undefined = undefined;
   if (isCorrection) {
     stage2Status = 'Action Required';
     stage2Notes = correctionRequestedNotes || 'Correction required by Admissions Office.';
-  } else if (isApprovedByAdmission || isWaitlisted || isRejected) {
+  } else if (status === 'Admission Rejected') {
+    stage2Status = 'Rejected';
+    stage2Notes = admissionNotes || 'Application rejected by Admissions.';
+  } else if (isApprovedByAdmission || isFinanceApproved || isEnrolled) {
     stage2Status = 'Completed';
-  } else if (status === 'Submitted' || status === 'Under Admission Review') {
+    stage2Notes = 'Ministry marks and documents verified.';
+  } else {
     stage2Status = 'In Progress';
+    stage2Notes = 'Admissions Committee screening credentials.';
   }
 
   const stage2: TrackerStage = {
     step: 2,
     id: 'stage-2',
-    name: 'Documents Under Review',
+    name: 'Admission Under Review',
     description: 'Academic transcripts and ministry results verified by Admissions Officer.',
     status: stage2Status,
     notes: stage2Notes,
   };
 
-  // Stage 3: Admission Decision
+  // Stage 3: Admission Approved
   let stage3Status: TrackerStageStatus = 'Pending';
   let stage3Notes: string | undefined = undefined;
   if (status === 'Admission Rejected') {
@@ -119,18 +124,16 @@ export function computeTrackerStages(props: {
   } else if (isWaitlisted) {
     stage3Status = 'In Progress';
     stage3Notes = 'Candidate placed on Official Admissions Waitlist.';
-  } else if (isApprovedByAdmission) {
+  } else if (isApprovedByAdmission || isFinanceApproved || isEnrolled) {
     stage3Status = 'Completed';
     stage3Notes = admissionNotes || 'Official admission approved by Admission Committee.';
-  } else if (stage2Status === 'In Progress') {
-    stage3Status = 'In Progress';
   }
 
   const stage3: TrackerStage = {
     step: 3,
     id: 'stage-3',
-    name: 'Admission Decision',
-    description: 'Official committee review and admission eligibility determination.',
+    name: 'Admission Approved',
+    description: 'Official committee review and admission eligibility determination approved.',
     status: stage3Status,
     notes: stage3Notes,
   };
@@ -141,12 +144,12 @@ export function computeTrackerStages(props: {
   if (status === 'Finance Rejected') {
     stage4Status = 'Rejected';
     stage4Notes = 'Payment reference rejected by Finance Office.';
-  } else if (isFinanceApproved) {
+  } else if (isFinanceApproved || isEnrolled) {
     stage4Status = 'Completed';
-    stage4Notes = 'Application fee & admission payment verified by Finance.';
+    stage4Notes = 'Transaction slip and payment reference verified.';
   } else if (status === 'Approved by Admission — Awaiting Finance') {
-    stage4Status = 'Action Required';
-    stage4Notes = 'Awaiting payment verification by Finance Office.';
+    stage4Status = 'In Progress';
+    stage4Notes = 'Finance Office auditing transaction proof.';
   }
 
   const stage4: TrackerStage = {
@@ -159,42 +162,43 @@ export function computeTrackerStages(props: {
     notes: stage4Notes,
   };
 
-  // Stage 5: Registrar Registration
+  // Stage 5: Payment Approved
   let stage5Status: TrackerStageStatus = 'Pending';
   let stage5Notes: string | undefined = undefined;
-  if (isEnrolled) {
+  if (status === 'Finance Rejected') {
+    stage5Status = 'Rejected';
+    stage5Notes = 'Payment approval denied.';
+  } else if (isFinanceApproved || isEnrolled) {
     stage5Status = 'Completed';
-    stage5Notes = `Enrolled in permanent student register. Official ID: ${officialStudentId || 'Minted'}`;
-  } else if (status === 'Finance Approved — Awaiting Registration') {
-    stage5Status = 'In Progress';
-    stage5Notes = 'Awaiting final docket seal and section assignment by Registrar.';
+    stage5Notes = 'Official receipt generated. Fee clearance confirmed.';
   }
 
   const stage5: TrackerStage = {
     step: 5,
     id: 'stage-5',
-    name: 'Registrar Registration',
-    description: 'Official matriculation, section assignment, and permanent register entry.',
+    name: 'Payment Approved',
+    description: 'Official finance clearance issued and passed to Registrar docket.',
     status: stage5Status,
-    date: enrolledAt ? new Date(enrolledAt).toLocaleDateString() : undefined,
+    date: paymentVerifiedAt ? new Date(paymentVerifiedAt).toLocaleDateString() : undefined,
     notes: stage5Notes,
   };
 
-  // Stage 6: Student Account Created
+  // Stage 6: Registrar Processing
   let stage6Status: TrackerStageStatus = 'Pending';
   let stage6Notes: string | undefined = undefined;
-  if (isEnrolled && accountUsername) {
+  if (isEnrolled) {
     stage6Status = 'Completed';
-    stage6Notes = `Account minted: @${accountUsername}. Login credentials dispatched via email.`;
-  } else if (isEnrolled) {
+    stage6Notes = 'Matriculation docket processed by Chief Registrar.';
+  } else if (status === 'Finance Approved — Awaiting Registration') {
     stage6Status = 'In Progress';
+    stage6Notes = 'Registrar assigning cohort section, courses, and digital student ID.';
   }
 
   const stage6: TrackerStage = {
     step: 6,
     id: 'stage-6',
-    name: 'Student Account Created',
-    description: 'Generation of institutional credentials, digital ID, and portal access.',
+    name: 'Registrar Processing',
+    description: 'Official matriculation, section assignment, and permanent register entry.',
     status: stage6Status,
     notes: stage6Notes,
   };
@@ -204,19 +208,40 @@ export function computeTrackerStages(props: {
   let stage7Notes: string | undefined = undefined;
   if (isEnrolled) {
     stage7Status = 'Completed';
-    stage7Notes = 'Full admission workflow finalized. Student ready for classes!';
+    stage7Notes = `Official enrollment finalized. Student ID: ${officialStudentId || 'Assigned'}`;
   }
 
   const stage7: TrackerStage = {
     step: 7,
     id: 'stage-7',
     name: 'Registration Completed',
-    description: 'Welcome to MAFED Academy! Scholar onboarding and classroom induction ready.',
+    description: 'Student permanently enrolled in the MAFED Academy academic registry.',
     status: stage7Status,
+    date: enrolledAt ? new Date(enrolledAt).toLocaleDateString() : undefined,
     notes: stage7Notes,
   };
 
-  return [stage1, stage2, stage3, stage4, stage5, stage6, stage7];
+  // Stage 8: Student Account Activated
+  let stage8Status: TrackerStageStatus = 'Pending';
+  let stage8Notes: string | undefined = undefined;
+  if (isEnrolled && accountUsername) {
+    stage8Status = 'Completed';
+    stage8Notes = `Account minted: @${accountUsername}. Login credentials dispatched via email.`;
+  } else if (isEnrolled) {
+    stage8Status = 'In Progress';
+    stage8Notes = 'Credentials minting in progress.';
+  }
+
+  const stage8: TrackerStage = {
+    step: 8,
+    id: 'stage-8',
+    name: 'Student Account Activated',
+    description: 'Student portal access activated and institutional credentials dispatched.',
+    status: stage8Status,
+    notes: stage8Notes,
+  };
+
+  return [stage1, stage2, stage3, stage4, stage5, stage6, stage7, stage8];
 }
 
 export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProps> = (props) => {

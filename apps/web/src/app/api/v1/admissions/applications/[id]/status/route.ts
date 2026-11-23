@@ -1,6 +1,23 @@
 import { NextResponse } from 'next/server';
 import { workflowEngine } from '@/lib/server/workflow-engine';
 
+export async function GET(req: Request, context: any) {
+  try {
+    const resolvedParams = await Promise.resolve(context?.params);
+    const id = decodeURIComponent(resolvedParams?.id || '');
+    if (!id) {
+      return NextResponse.json({ success: false, error: 'application reference is required' }, { status: 400 });
+    }
+    const timeline = workflowEngine.getApplicationTimeline(id);
+    return NextResponse.json({ success: true, data: timeline });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err.message || 'Application not found' },
+      { status: err.message?.includes('not found') ? 404 : 500 }
+    );
+  }
+}
+
 export async function PATCH(req: Request, context: any) {
   try {
     const resolvedParams = await Promise.resolve(context?.params);

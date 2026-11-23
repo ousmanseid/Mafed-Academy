@@ -39,6 +39,8 @@ interface AdmissionFinanceItem {
   guardianPhone: string;
   targetGrade: string;
   paymentRequiredEtb: number;
+  paymentMethod?: string;
+  paymentReference?: string;
   submittedAt: string;
   status: string;
 }
@@ -390,7 +392,8 @@ export default function FinanceOfficerConsolePage() {
                         size="sm"
                         onClick={() => {
                           setSelectedAdmissionApp(app);
-                          setPaymentRef(`TXN-CBE-${Math.floor(100000 + Math.random() * 900000)}`);
+                          setPaymentRef(app.paymentReference || `TXN-CBE-${Math.floor(100000 + Math.random() * 900000)}`);
+                          if (app.paymentMethod) setPaymentMethod(app.paymentMethod as any);
                         }}
                         className="bg-[#0C3B2E] hover:bg-[#08281F] text-white text-xs font-semibold px-3 py-1"
                       >
@@ -515,6 +518,14 @@ export default function FinanceOfficerConsolePage() {
                   {selectedAdmissionApp.paymentRequiredEtb.toLocaleString()} ETB
                 </span>
               </div>
+              {selectedAdmissionApp.paymentReference && (
+                <div className="pt-2 border-t border-slate-200 flex items-center justify-between font-mono">
+                  <span className="text-slate-600 font-sans">Applicant Ref:</span>
+                  <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
+                    {selectedAdmissionApp.paymentReference} ({selectedAdmissionApp.paymentMethod || 'CBE_BIRR'})
+                  </span>
+                </div>
+              )}
             </div>
 
             {!isRejecting ? (

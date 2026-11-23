@@ -7,11 +7,17 @@ export async function GET(req: Request) {
     const status = searchParams.get('status') || undefined;
     const pathway = searchParams.get('pathway') || undefined;
     const search = searchParams.get('search') || undefined;
+    const reference = searchParams.get('reference') || searchParams.get('applicationNumber') || undefined;
+    const track = searchParams.get('track');
+    if (track && reference) {
+      const timeline = workflowEngine.getApplicationTimeline(reference);
+      return NextResponse.json({ success: true, data: timeline });
+    }
 
     const applications = workflowEngine.getApplications({
       status,
       pathway,
-      search,
+      search: search || reference,
     });
 
     return NextResponse.json({
@@ -43,6 +49,7 @@ export async function POST(req: Request) {
     const streamPreference = body.streamPreference || body.academicSelection?.stream || 'Foundation Secondary';
     const previousSchoolName = body.previousSchoolName || body.academicSelection?.previousSchoolName;
     const lastGradeCompleted = body.lastGradeCompleted || body.academicSelection?.lastCompletedGrade;
+    const subjectMarks = body.subjectMarks || body.academicSelection?.subjectMarks || body.personalInfo?.subjectMarks;
 
     // Required fields validation
     if (!studentFullName || !guardianFullName || !guardianPhone || !targetGrade) {
@@ -75,7 +82,18 @@ export async function POST(req: Request) {
       lastGradeCompleted,
       previousGradeAverage: body.previousGradeAverage || body.academicSelection?.previousGradeAverage,
       transferReason: body.transferReason || body.academicSelection?.transferReason,
+      subjectMarks: Array.isArray(subjectMarks)
+        ? subjectMarks.map((mark: any) => ({
+            subjectName: String(mark.subjectName || mark.name || ''),
+            marks: Number(mark.marks ?? mark.score ?? 0),
+            maxMarks: mark.maxMarks ? Number(mark.maxMarks) : undefined,
+            rank: mark.rank === undefined || mark.rank === null ? undefined : Number(mark.rank),
+            semester: mark.semester === 'Semester 2' ? 'Semester 2' as const : 'Semester 1' as const,
+          })).filter((mark: any) => mark.subjectName)
+        : undefined,
       documents: body.documents || [],
+      paymentMethod: body.paymentMethod,
+      paymentReference: body.paymentReference,
       paymentRequiredEtb: body.paymentRequiredEtb,
     });
 
@@ -97,6 +115,10 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
+    const actor = req.headers.get('x-user-actor') || req.headers.get('x-actor-code');
+    if (actor && actor !== 'ACT_05' && actor !== 'ACT_01' && actor !== 'ACT_02') {
+      return NextResponse.json({ success: false, error: 'Forbidden: Admission authority is required.' }, { status: 403 });
+    }
     const body = await req.json();
     const { applicationNumber, id, action, officerName, notes, correctionNotes, reason, updatedData } = body;
     const targetId = applicationNumber || id;
@@ -117,6 +139,20 @@ export async function PATCH(req: Request) {
       return NextResponse.json({
         success: true,
         message: `Application ${targetId} placed on Waiting List.`,
+        data: updated,
+      });
+    }
+
+    if (action === 'VERIFY_MARKS') {
+      const updated = workflowEngine.admissionVerifyApplicationMarks(
+        targetId,
+        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        body.verified !== false,
+        notes
+      );
+      return NextResponse.json({
+        success: true,
+        message: `Manually entered marks reviewed for application ${targetId}.`,
         data: updated,
       });
     }

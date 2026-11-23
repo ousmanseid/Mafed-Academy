@@ -185,9 +185,9 @@ export const PublicFooter: React.FC = () => {
                 </a>
               </li>
               <li>
-                <a href="#gallery" className="hover:text-white transition-colors">
+                <Link href="/gallery" className="hover:text-white transition-colors">
                   Photo Gallery
-                </a>
+                </Link>
               </li>
               <li>
                 <a href="#about" className="hover:text-white transition-colors">

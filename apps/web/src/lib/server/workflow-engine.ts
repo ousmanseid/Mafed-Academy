@@ -16,8 +16,25 @@
 
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { ActorCode } from '@mafed/shared';
 import { emailService } from './email-service';
+
+export function hashStudentPassword(plain: string): string {
+  return crypto.createHash('sha256').update(`mafed-student:${plain}`).digest('hex');
+}
+
+export function studentPasswordMatches(
+  attempt: string,
+  account: { customPassword?: string; passwordHash?: string },
+  expectedTemporaryPassword?: string
+): boolean {
+  if (!attempt) return false;
+  if (account.passwordHash && hashStudentPassword(attempt) === account.passwordHash) return true;
+  if (account.customPassword && attempt === account.customPassword) return true;
+  if (expectedTemporaryPassword && attempt === expectedTemporaryPassword) return true;
+  return false;
+}
 
 // Workflow Status Constants
 export type ApplicationPathway = 'NEW' | 'TRANSFER' | 'RETURNING';
@@ -76,6 +93,17 @@ export interface ApplicationRecord {
   lastGradeCompleted?: string;
   previousGradeAverage?: string;
   transferReason?: string;
+  // Marks are entered manually by the applicant and independently reviewed by Admissions.
+  subjectMarks?: {
+    subjectName: string;
+    marks: number;
+    maxMarks?: number;
+    rank?: number;
+    semester?: 'Semester 1' | 'Semester 2';
+  }[];
+  marksVerifiedBy?: string;
+  marksVerifiedAt?: string;
+  marksVerificationNotes?: string;
   // Documents
   documents: WorkflowDocument[];
   // Workflow State
@@ -109,6 +137,8 @@ export interface PriorAcademicSubject {
   subjectName: string;
   score: number;
   maxScore?: number;
+  rank?: string | number;
+  semester?: 'Semester 1' | 'Semester 2';
   remarks?: string;
 }
 
@@ -116,6 +146,7 @@ export interface PriorAcademicTranscript {
   academicYear: string;
   grade: string;
   schoolName: string;
+  semester?: 'Semester 1' | 'Semester 2' | 'Annual';
   subjects: PriorAcademicSubject[];
   totalMarks?: number;
   averageScore?: number;
@@ -124,6 +155,20 @@ export interface PriorAcademicTranscript {
   promotionStatus?: string;
   reportCardUrl?: string;
   remarks?: string;
+  semester1?: {
+    subjects: PriorAcademicSubject[];
+    totalMarks?: number;
+    averageScore?: number;
+    rank?: string;
+  };
+  semester2?: {
+    subjects: PriorAcademicSubject[];
+    totalMarks?: number;
+    averageScore?: number;
+    rank?: string;
+  };
+  annualAverage?: number;
+  annualRank?: string;
 }
 
 export interface EnrolledSubjectRecord {
@@ -199,8 +244,11 @@ export interface StudentMasterRecord {
   currentGrade: string;
   currentSection: string;
   currentAcademicYear: string;
-  lifecycleStatus: 'Active' | 'Probation' | 'Withdrawn' | 'Suspended' | 'Graduated';
+  lifecycleStatus: 'Active' | 'Probation' | 'Withdrawn' | 'Suspended' | 'Graduated' | 'Returning' | 'Pending Registration';
   pathway: ApplicationPathway;
+  registrationMethod?: 'APPLICATION_WORKFLOW' | 'DIRECT_REGISTRAR' | 'RETURNING_REACTIVATION';
+  registeredBy?: string;
+  registeredAt?: string;
   priorAcademicTranscripts?: PriorAcademicTranscript[];
   enrolledSubjects?: EnrolledSubjectRecord[];
   enrollmentHistory: {
@@ -227,6 +275,7 @@ export interface StudentMasterRecord {
     status: 'Active' | 'PendingActivation';
     mustChangePassword: boolean;
     customPassword?: string;
+    passwordHash?: string;
   };
 }
 
@@ -421,6 +470,7 @@ const INITIAL_STUDENT_MASTERS: StudentMasterRecord[] = [
       status: 'Active',
       mustChangePassword: false,
       customPassword: 'Mafed@Ousman2026!',
+      passwordHash: hashStudentPassword('Mafed@Ousman2026!'),
     },
   },
 ];
@@ -575,6 +625,39 @@ class WorkflowEngine {
     this.state = this.loadState();
   }
 
+  private withHashedStudentPassword(student: StudentMasterRecord): StudentMasterRecord {
+    if (!student.account) return student;
+    if (!student.account.passwordHash && student.account.customPassword) {
+      student.account.passwordHash = hashStudentPassword(student.account.customPassword);
+      delete student.account.customPassword;
+    }
+    return student;
+  }
+
+  private setStudentPassword(student: StudentMasterRecord, plainPassword: string) {
+    student.account.passwordHash = hashStudentPassword(plainPassword);
+  }
+
+  private publicApplication(app: ApplicationRecord): ApplicationRecord {
+    const { accountTemporaryPassword, activationToken, ...safe } = app;
+    return { ...safe, accountTemporaryPassword: undefined, activationToken: undefined };
+  }
+
+  private publicStudent(student: StudentMasterRecord): StudentMasterRecord {
+    const safeAccount = { ...student.account };
+    delete safeAccount.customPassword;
+    delete safeAccount.passwordHash;
+    return {
+      ...student,
+      account: safeAccount,
+    };
+  }
+
+  public getPublicStudent(studentId: string): StudentMasterRecord | undefined {
+    const student = this.getStudentById(studentId) || this.getStudentByIdentifier(studentId);
+    return student ? this.publicStudent(student) : undefined;
+  }
+
   private loadState(): WorkflowDbState {
     try {
       if (!fs.existsSync(STORAGE_DIR)) {
@@ -584,9 +667,12 @@ class WorkflowEngine {
       if (fs.existsSync(DB_FILE_PATH)) {
         const raw = fs.readFileSync(DB_FILE_PATH, 'utf-8');
         const parsed = JSON.parse(raw);
+        const students = (Array.isArray(parsed.students) ? parsed.students : []).map((student: StudentMasterRecord) =>
+          this.withHashedStudentPassword(student)
+        );
         return {
-          applications: parsed.applications || INITIAL_APPLICATIONS,
-          students: parsed.students || INITIAL_STUDENT_MASTERS,
+          applications: Array.isArray(parsed.applications) ? parsed.applications : [],
+          students,
           returningCases: parsed.returningCases || [],
           notifications: parsed.notifications || [],
           auditLogs: parsed.auditLogs || [],
@@ -597,8 +683,8 @@ class WorkflowEngine {
     }
 
     return {
-      applications: INITIAL_APPLICATIONS,
-      students: INITIAL_STUDENT_MASTERS,
+      applications: [],
+      students: [],
       returningCases: [],
       notifications: [
         {
@@ -695,6 +781,16 @@ class WorkflowEngine {
       paymentRequiredEtb?: number;
     }
   ): ApplicationRecord {
+    const duplicateActive = this.state.applications.find(
+      (a) =>
+        a.studentFullName.trim().toLowerCase() === data.studentFullName.trim().toLowerCase() &&
+        a.guardianPhone.trim() === data.guardianPhone.trim() &&
+        !['Admission Rejected', 'Finance Rejected', 'Registered / Enrolled', 'Transfer Student — Registered / Enrolled'].includes(a.status)
+    );
+    if (duplicateActive) {
+      throw new Error(`An active application already exists for ${data.studentFullName}: ${duplicateActive.applicationNumber}`);
+    }
+
     const randomSeq = Math.floor(100000 + Math.random() * 900000);
     const appNum = `ADM-2026-${randomSeq}`;
     const fee = data.pathway === 'TRANSFER' ? 6250 : 5750;
@@ -771,13 +867,65 @@ class WorkflowEngine {
       );
     }
 
-    return result;
+    return result.map((app) => this.publicApplication(app));
   }
 
   public getApplicationByNumber(appNum: string): ApplicationRecord | undefined {
     return this.state.applications.find(
       (a) => a.applicationNumber.toUpperCase() === appNum.toUpperCase()
     );
+  }
+
+  public getApplicationTimeline(applicationNumber: string): {
+    application: ApplicationRecord;
+    stages: Array<{ name: string; status: 'Completed' | 'Current' | 'Pending' | 'Rejected'; date?: string; notes?: string }>;
+  } {
+    const application = this.getApplicationByNumber(applicationNumber);
+    if (!application) throw new Error(`Application ${applicationNumber} not found.`);
+
+    const completed = (date?: string) => ({ status: 'Completed' as const, date });
+    const current = (date?: string) => ({ status: 'Current' as const, date });
+    const stages: Array<{ name: string; status: 'Completed' | 'Current' | 'Pending' | 'Rejected'; date?: string; notes?: string }> = [];
+    const rejectedAdmission = application.status === 'Admission Rejected';
+    const rejectedFinance = application.status === 'Finance Rejected';
+    const financeDone = ['Finance Approved — Awaiting Registration', 'Registered / Enrolled', 'Transfer Student — Registered / Enrolled'].includes(application.status);
+    const registered = ['Registered / Enrolled', 'Transfer Student — Registered / Enrolled'].includes(application.status);
+    const admissionDone = ['Approved by Admission — Awaiting Finance', 'Finance Approved — Awaiting Registration', 'Registered / Enrolled', 'Transfer Student — Registered / Enrolled'].includes(application.status);
+
+    stages.push({ name: 'Application Submitted', ...completed(application.submittedAt) });
+    stages.push(rejectedAdmission
+      ? { name: 'Admission Under Review', status: 'Rejected', date: application.admissionReviewedAt, notes: application.admissionNotes }
+      : { name: 'Admission Under Review', ... (admissionDone ? completed(application.admissionReviewedAt) : current()) });
+    stages.push(admissionDone
+      ? { name: 'Admission Approved', ...completed(application.admissionReviewedAt) }
+      : rejectedAdmission
+        ? { name: 'Admission Approved', status: 'Rejected', notes: application.admissionNotes }
+        : { name: 'Admission Approved', status: 'Pending' });
+    stages.push(rejectedFinance
+      ? { name: 'Payment Verification', status: 'Rejected', date: application.paymentVerifiedAt, notes: application.financeNotes }
+      : financeDone
+        ? { name: 'Payment Verification', ...completed(application.paymentVerifiedAt) }
+        : admissionDone
+          ? { name: 'Payment Verification', ...current(application.submittedAt) }
+          : { name: 'Payment Verification', status: 'Pending' });
+    stages.push(rejectedFinance
+      ? { name: 'Payment Approved', status: 'Rejected', notes: application.financeNotes }
+      : financeDone
+        ? { name: 'Payment Approved', ...completed(application.paymentVerifiedAt) }
+        : { name: 'Payment Approved', status: 'Pending' });
+    stages.push(registered
+      ? { name: 'Registrar Processing', ...completed(application.enrolledAt) }
+      : financeDone
+        ? { name: 'Registrar Processing', ...current() }
+        : { name: 'Registrar Processing', status: 'Pending' });
+    stages.push(registered
+      ? { name: 'Registration Completed', ...completed(application.enrolledAt) }
+      : { name: 'Registration Completed', status: 'Pending' });
+    stages.push(registered
+      ? { name: 'Student Account Activated', ...completed(application.enrolledAt), notes: application.accountUsername }
+      : { name: 'Student Account Activated', status: 'Pending' });
+
+    return { application: this.publicApplication(application), stages };
   }
 
   // --- Step 2: Admission Officer Actions ---
@@ -988,6 +1136,35 @@ class WorkflowEngine {
       details: `Applicant resubmitted corrections with ${app.documents?.length || 0} document(s).`,
     });
 
+    this.persist();
+    return app;
+  }
+
+  public admissionVerifyApplicationMarks(
+    applicationNumber: string,
+    officerName: string,
+    verified: boolean,
+    notes?: string
+  ): ApplicationRecord {
+    const app = this.getApplicationByNumber(applicationNumber);
+    if (!app) throw new Error(`Application ${applicationNumber} not found.`);
+    if (!app.subjectMarks || app.subjectMarks.length === 0) {
+      throw new Error(`No manually entered subject marks are available for ${applicationNumber}.`);
+    }
+    app.marksVerifiedBy = officerName;
+    app.marksVerifiedAt = new Date().toISOString();
+    app.marksVerificationNotes = notes || (verified ? 'Manually entered marks verified against the official document.' : 'Marks could not be verified.');
+    app.documents.forEach((document) => {
+      document.verified = verified;
+    });
+    this.logAudit({
+      actorCode: ActorCode.ACT_05,
+      actorName: officerName,
+      action: verified ? 'ADMISSION_VERIFY_MANUAL_MARKS' : 'ADMISSION_REJECT_MARKS',
+      entityType: 'Application',
+      entityId: app.applicationNumber,
+      details: app.marksVerificationNotes,
+    });
     this.persist();
     return app;
   }
@@ -1239,7 +1416,7 @@ class WorkflowEngine {
         email: studentEmail,
         status: 'Active',
         mustChangePassword: true,
-        customPassword: temporaryPassword,
+        passwordHash: hashStudentPassword(temporaryPassword),
       },
     };
 
@@ -1530,7 +1707,7 @@ class WorkflowEngine {
   // ============================================================================
 
   public registrarDirectRegisterStudent(data: {
-    category: 'BRAND_NEW' | 'TRANSFER' | 'RETURNING' | 'DIRECT';
+    category: 'BRAND_NEW' | 'TRANSFER' | 'RETURNING' | 'WITHDRAWN' | 'DIRECT';
     studentFullName: string;
     gender: 'MALE' | 'FEMALE';
     dateOfBirth: string;
@@ -1559,15 +1736,40 @@ class WorkflowEngine {
     const existingStudent = this.state.students.find(
       (s) =>
         s.fullName.trim().toLowerCase() === data.studentFullName.trim().toLowerCase() &&
-        (s.guardianPhone === data.guardianPhone.trim() ||
-          s.guardianEmail.trim().toLowerCase() === data.guardianEmail.trim().toLowerCase())
+        s.guardianPhone.trim() === data.guardianPhone.trim() &&
+        s.guardianEmail.trim().toLowerCase() === data.guardianEmail.trim().toLowerCase()
     );
 
     if (existingStudent) {
+      if (data.category === 'RETURNING' || data.category === 'WITHDRAWN') {
+        existingStudent.lifecycleStatus = 'Returning';
+        existingStudent.currentGrade = data.targetGrade;
+        existingStudent.currentSection = data.targetSection;
+        existingStudent.currentAcademicYear = data.academicYear;
+        existingStudent.account.status = 'Active';
+        if (data.priorAcademicTranscripts) {
+          existingStudent.priorAcademicTranscripts = [
+            ...(existingStudent.priorAcademicTranscripts || []),
+            ...data.priorAcademicTranscripts.filter(
+              (incoming) => !(existingStudent.priorAcademicTranscripts || []).some(
+                (existing) =>
+                  existing.academicYear === incoming.academicYear &&
+                  existing.grade === incoming.grade
+              )
+            ),
+          ];
+        }
+        existingStudent.enrollmentHistory.unshift({
+          academicYear: data.academicYear,
+          grade: data.targetGrade,
+          section: data.targetSection,
+          enrolledAt: new Date().toISOString(),
+          status: 'Active',
+        });
+        this.persist();
+      }
       const cleanFirst = existingStudent.fullName.trim().split(/\s+/)[0]!.toLowerCase();
-      const existingTempPass =
-        existingStudent.account.customPassword ||
-        `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
+      const existingTempPass = `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
 
       return {
         studentMaster: existingStudent,
@@ -1652,7 +1854,7 @@ class WorkflowEngine {
         email: studentEmail,
         status: 'Active',
         mustChangePassword: true,
-        customPassword: temporaryPassword,
+        passwordHash: hashStudentPassword(temporaryPassword),
       },
     };
 
@@ -1724,7 +1926,8 @@ class WorkflowEngine {
     // Set personal password and mark account fully active
     student.account.status = 'Active';
     student.account.mustChangePassword = false;
-    student.account.customPassword = newPassword;
+    student.account.passwordHash = hashStudentPassword(newPassword);
+    delete student.account.customPassword;
 
     // Invalidate the token
     emailService.consumeActivationToken(token);
@@ -1800,9 +2003,7 @@ class WorkflowEngine {
     }
 
     const cleanFirst = student.fullName.trim().split(/\s+/)[0]!.toLowerCase();
-    const temporaryPassword =
-      student.account.customPassword ||
-      `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
+    const temporaryPassword = `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
 
     const recipientEmail = student.guardianEmail || student.account.email;
 
@@ -1868,16 +2069,18 @@ class WorkflowEngine {
     const matchedStudent = this.getStudentByIdentifier(cleanId);
 
     if (matchedStudent) {
-      // Check for student's custom password, temporary password, or universal development master password
+      if (matchedStudent.lifecycleStatus === 'Withdrawn' || matchedStudent.lifecycleStatus === 'Suspended') {
+        return { success: false, error: 'Student account is not active.' };
+      }
+      // Check only the hashed personal password or the issued temporary password.
       const cleanFirst = matchedStudent.fullName.trim().split(/\s+/)[0]!.toLowerCase();
       const expectedTempPass = `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
 
-      const isPasswordValid =
-        (matchedStudent.account.customPassword && cleanPass === matchedStudent.account.customPassword) ||
-        cleanPass === expectedTempPass ||
-        cleanPass.toLowerCase() === expectedTempPass.toLowerCase() ||
-        cleanPass === 'Mafed2026!Pass' ||
-        cleanPass === 'P@ssw0rd2026!';
+      const isPasswordValid = studentPasswordMatches(
+        cleanPass,
+        matchedStudent.account,
+        expectedTempPass
+      );
 
       if (isPasswordValid) {
         return {
@@ -1909,6 +2112,114 @@ class WorkflowEngine {
 
   public getAllStudents(): StudentMasterRecord[] {
     return this.state.students;
+  }
+
+  public updateStudentAcademicRecord(
+    studentId: string,
+    updates: {
+      academicYear?: string;
+      grade?: string;
+      section?: string;
+      stream?: string;
+      enrolledSubjects?: EnrolledSubjectRecord[];
+      priorAcademicTranscripts?: PriorAcademicTranscript[];
+      lifecycleStatus?: StudentMasterRecord['lifecycleStatus'];
+      registrarName?: string;
+      addSubjectMarks?: boolean;
+    }
+  ): StudentMasterRecord {
+    const student = this.getStudentById(studentId) || this.getStudentByIdentifier(studentId);
+    if (!student) throw new Error(`Student ${studentId} not found.`);
+
+    if (updates.academicYear) student.currentAcademicYear = updates.academicYear;
+    if (updates.grade) student.currentGrade = updates.grade;
+    if (updates.section) student.currentSection = updates.section;
+    if (updates.enrolledSubjects) student.enrolledSubjects = updates.enrolledSubjects;
+    if (updates.priorAcademicTranscripts) student.priorAcademicTranscripts = updates.priorAcademicTranscripts;
+    if (updates.lifecycleStatus) student.lifecycleStatus = updates.lifecycleStatus;
+    if (updates.stream && student.enrolledSubjects) {
+      student.enrolledSubjects = student.enrolledSubjects.map((subject) => ({ ...subject, stream: updates.stream }));
+    }
+
+    if (updates.academicYear && updates.grade && updates.section) {
+      const existing = student.enrollmentHistory.find(
+        (entry) => entry.academicYear === updates.academicYear && entry.grade === updates.grade
+      );
+      if (existing) {
+        existing.section = updates.section;
+        existing.status = 'Active';
+      } else {
+        student.enrollmentHistory.unshift({
+          academicYear: updates.academicYear,
+          grade: updates.grade,
+          section: updates.section,
+          enrolledAt: new Date().toISOString(),
+          status: 'Active',
+        });
+      }
+    }
+
+    this.logAudit({
+      actorCode: ActorCode.ACT_04,
+      actorName: updates.registrarName || 'Registrar (ACT-04)',
+      action: 'REGISTRAR_UPDATE_ACADEMIC_RECORD',
+      entityType: 'Student',
+      entityId: student.studentId,
+      details: `Updated academic year, grade, section, courses, or historical records for ${student.fullName}.`,
+    });
+    this.persist();
+    return student;
+  }
+
+  public withdrawStudent(studentId: string, registrarName: string, reason?: string): StudentMasterRecord {
+    const student = this.getStudentById(studentId) || this.getStudentByIdentifier(studentId);
+    if (!student) throw new Error(`Student ${studentId} not found.`);
+    student.lifecycleStatus = 'Withdrawn';
+    student.account.status = 'Active';
+    student.enrollmentHistory.forEach((entry) => {
+      if (entry.status === 'Active') entry.status = 'Completed';
+    });
+    this.logAudit({
+      actorCode: ActorCode.ACT_04,
+      actorName: registrarName,
+      action: 'REGISTRAR_WITHDRAW_STUDENT',
+      entityType: 'Student',
+      entityId: student.studentId,
+      details: reason ? `Student withdrawn: ${reason}` : 'Student withdrawn; historical records preserved.',
+    });
+    this.persist();
+    return student;
+  }
+
+  public reactivateStudent(
+    studentId: string,
+    registrarName: string,
+    placement: { academicYear: string; grade: string; section: string }
+  ): StudentMasterRecord {
+    const student = this.getStudentById(studentId) || this.getStudentByIdentifier(studentId);
+    if (!student) throw new Error(`Student ${studentId} not found.`);
+    student.lifecycleStatus = 'Returning';
+    student.account.status = 'Active';
+    student.currentAcademicYear = placement.academicYear;
+    student.currentGrade = placement.grade;
+    student.currentSection = placement.section;
+    student.enrollmentHistory.unshift({
+      academicYear: placement.academicYear,
+      grade: placement.grade,
+      section: placement.section,
+      enrolledAt: new Date().toISOString(),
+      status: 'Active',
+    });
+    this.logAudit({
+      actorCode: ActorCode.ACT_04,
+      actorName: registrarName,
+      action: 'REGISTRAR_REACTIVATE_RETURNING_STUDENT',
+      entityType: 'Student',
+      entityId: student.studentId,
+      details: `Reactivated existing student ${student.fullName} without creating a duplicate account.`,
+    });
+    this.persist();
+    return student;
   }
 }
 

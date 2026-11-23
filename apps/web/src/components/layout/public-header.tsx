@@ -127,7 +127,7 @@ const NAV_ITEMS: NavItem[] = [
     id: 'gallery',
     labelEn: 'GALLERY',
     labelAm: 'ፎቶ ጋለሪ',
-    href: '#gallery',
+    href: '/gallery',
   },
   {
     id: 'contact',

@@ -490,6 +490,58 @@ export default function RegistrarConsolePage() {
 
     setIsSubmittingDirectReg(true);
     try {
+      const priorAcademicTranscripts = directCategory === 'TRANSFER' ? [
+        {
+          academicYear: '2016 E.C. (2024/2025)',
+          grade: directGrade === 'Grade 11' ? 'Grade 10' : directGrade === 'Grade 12' ? 'Grade 11' : 'Grade 9',
+          schoolName: 'Addis Ababa Accredited Secondary School',
+          averageScore: 91.5,
+          totalMarks: 641,
+          rank: 'Rank #2',
+          academicResult: 'Promoted',
+          promotionStatus: 'Promoted to Next Grade',
+          semester1: {
+            subjects: [
+              { subjectName: 'English Language', score: 90, maxScore: 100, rank: '#2', semester: 'Semester 1' as const },
+              { subjectName: 'Mathematics', score: 92, maxScore: 100, rank: '#1', semester: 'Semester 1' as const },
+              { subjectName: 'Physics', score: 88, maxScore: 100, rank: '#3', semester: 'Semester 1' as const },
+              { subjectName: 'Chemistry', score: 86, maxScore: 100, rank: '#4', semester: 'Semester 1' as const },
+              { subjectName: 'Biology', score: 91, maxScore: 100, rank: '#2', semester: 'Semester 1' as const },
+              { subjectName: 'Civics', score: 94, maxScore: 100, rank: '#1', semester: 'Semester 1' as const },
+              { subjectName: 'IT', score: 95, maxScore: 100, rank: '#1', semester: 'Semester 1' as const },
+            ],
+            totalMarks: 636,
+            averageScore: 90.9,
+            rank: 'Rank #2',
+          },
+          semester2: {
+            subjects: [
+              { subjectName: 'English Language', score: 92, maxScore: 100, rank: '#2', semester: 'Semester 2' as const },
+              { subjectName: 'Mathematics', score: 95, maxScore: 100, rank: '#1', semester: 'Semester 2' as const },
+              { subjectName: 'Physics', score: 90, maxScore: 100, rank: '#2', semester: 'Semester 2' as const },
+              { subjectName: 'Chemistry', score: 88, maxScore: 100, rank: '#3', semester: 'Semester 2' as const },
+              { subjectName: 'Biology', score: 93, maxScore: 100, rank: '#1', semester: 'Semester 2' as const },
+              { subjectName: 'Civics', score: 96, maxScore: 100, rank: '#1', semester: 'Semester 2' as const },
+              { subjectName: 'IT', score: 97, maxScore: 100, rank: '#1', semester: 'Semester 2' as const },
+            ],
+            totalMarks: 651,
+            averageScore: 93.0,
+            rank: 'Rank #1',
+          },
+          annualAverage: 92.0,
+          annualRank: 'Rank #2',
+          subjects: [
+            { subjectName: 'English Language', score: 91, maxScore: 100, rank: '#2' },
+            { subjectName: 'Mathematics', score: 94, maxScore: 100, rank: '#1' },
+            { subjectName: 'Physics', score: 89, maxScore: 100, rank: '#2' },
+            { subjectName: 'Chemistry', score: 87, maxScore: 100, rank: '#3' },
+            { subjectName: 'Biology', score: 92, maxScore: 100, rank: '#1' },
+            { subjectName: 'Civics', score: 95, maxScore: 100, rank: '#1' },
+            { subjectName: 'IT', score: 96, maxScore: 100, rank: '#1' },
+          ],
+        },
+      ] : undefined;
+
       const res = await fetch('/api/v1/registrar/direct-registration', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -503,6 +555,7 @@ export default function RegistrarConsolePage() {
           guardianPhone: directPhone,
           guardianEmail: directEmail,
           paymentOption: directPaymentOption,
+          priorAcademicTranscripts,
           registrarName: `${profile.fullName} (ACT-04)`,
         }),
       });

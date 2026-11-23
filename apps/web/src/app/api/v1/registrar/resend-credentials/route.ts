@@ -22,7 +22,6 @@ export async function POST(req: Request) {
         studentId: result.studentMaster.studentId,
         fullName: result.studentMaster.fullName,
         username: result.studentMaster.account.username,
-        temporaryPassword: result.temporaryPassword,
         recipientEmail: result.recipientEmail,
         emailSent: result.emailSent,
         emailStatus: result.emailStatus,

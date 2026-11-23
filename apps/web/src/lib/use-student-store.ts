@@ -13,17 +13,7 @@ import {
   StudentAnnouncementItem,
   StudentNotificationItem,
   ServiceRequestItem,
-  INITIAL_STUDENT_PROFILE,
-  INITIAL_TIMETABLE,
-  INITIAL_ATTENDANCE_RECORDS,
-  INITIAL_ASSIGNMENTS,
-  INITIAL_EXAMINATIONS,
-  INITIAL_PUBLISHED_RESULTS,
-  INITIAL_MONTHLY_OBLIGATIONS,
-  INITIAL_PAYMENT_TRANSACTIONS,
-  INITIAL_STUDENT_ANNOUNCEMENTS,
-  INITIAL_STUDENT_NOTIFICATIONS,
-  INITIAL_SERVICE_REQUESTS,
+  EMPTY_STUDENT_PROFILE,
 } from './student-data';
 
 const STORAGE_KEY_PREFIX = 'mafed_student_';
@@ -75,7 +65,7 @@ function setStored<T>(key: string, value: T): void {
 }
 
 function getInitialProfile(): StudentProfile {
-  if (typeof window === 'undefined') return INITIAL_STUDENT_PROFILE;
+  if (typeof window === 'undefined') return EMPTY_STUDENT_PROFILE;
   try {
     const sessionStr = localStorage.getItem('mafed_user_session');
     if (sessionStr) {
@@ -117,11 +107,11 @@ function getInitialProfile(): StudentProfile {
           middleName,
           lastName,
           gender: 'MALE',
-          dateOfBirth: '2008-01-01',
+          dateOfBirth: '',
           email: session.email || `${session.username || 'student'}@student.mafed.edu.et`,
-          phone: '+251911000000',
-          addressSubcity: 'Bole Sub-City',
-          addressCity: 'Addis Ababa',
+          phone: '',
+          addressSubcity: '',
+          addressCity: '',
           grade,
           section,
           stream,
@@ -129,50 +119,50 @@ function getInitialProfile(): StudentProfile {
           term: 'Semester I',
           enrollmentStatus: 'Active',
           campus: 'Bole Bulbula Campus (HQ)',
-          homeroomTeacher: 'Hanna Solomon Gebre',
-          homeroomTeacherEmail: 'teacher.hanna@mafed.edu.et',
-          guardianName: 'Guardian',
-          guardianPhone: '+251911000000',
+          homeroomTeacher: '',
+          homeroomTeacherEmail: '',
+          guardianName: '',
+          guardianPhone: '',
           guardianEmail: session.email || '',
           guardianRelation: 'Guardian / Parent',
         };
       }
     }
   } catch {}
-  return INITIAL_STUDENT_PROFILE;
+  return EMPTY_STUDENT_PROFILE;
 }
 
 export function useStudentStore() {
   const [profile, setProfileState] = useState<StudentProfile>(getInitialProfile);
   const [timetable, setTimetableState] = useState<TimetablePeriod[]>(() =>
-    getStored('timetable', INITIAL_TIMETABLE)
+    getStored('timetable', [])
   );
   const [attendance, setAttendanceState] = useState<AttendanceRecordItem[]>(() =>
-    getStored('attendance', INITIAL_ATTENDANCE_RECORDS)
+    getStored('attendance', [])
   );
   const [assignments, setAssignmentsState] = useState<AssignmentItem[]>(() =>
-    getStored('assignments', INITIAL_ASSIGNMENTS)
+    getStored('assignments', [])
   );
   const [examinations, setExaminationsState] = useState<ExaminationScheduleItem[]>(() =>
-    getStored('examinations', INITIAL_EXAMINATIONS)
+    getStored('examinations', [])
   );
   const [results, setResultsState] = useState<PublishedResultItem[]>(() =>
-    getStored('results', INITIAL_PUBLISHED_RESULTS)
+    getStored('results', [])
   );
   const [feeObligations, setFeeObligationsState] = useState<MonthlyFeeObligation[]>(() =>
-    getStored('fee_obligations', INITIAL_MONTHLY_OBLIGATIONS)
+    getStored('fee_obligations', [])
   );
   const [payments, setPaymentsState] = useState<PaymentTransaction[]>(() =>
-    getStored('payments', INITIAL_PAYMENT_TRANSACTIONS)
+    getStored('payments', [])
   );
   const [announcements, setAnnouncementsState] = useState<StudentAnnouncementItem[]>(() =>
-    getStored('announcements', INITIAL_STUDENT_ANNOUNCEMENTS)
+    getStored('announcements', [])
   );
   const [notifications, setNotificationsState] = useState<StudentNotificationItem[]>(() =>
-    getStored('notifications', INITIAL_STUDENT_NOTIFICATIONS)
+    getStored('notifications', [])
   );
   const [requests, setRequestsState] = useState<ServiceRequestItem[]>(() =>
-    getStored('requests', INITIAL_SERVICE_REQUESTS)
+    getStored('requests', [])
   );
   const [priorAcademicTranscripts, setPriorAcademicTranscriptsState] = useState<any[]>(() =>
     getStored('prior_academic_transcripts', [])
@@ -185,6 +175,7 @@ export function useStudentStore() {
 
   // Authenticated Student Session & Live Database Data Synchronization
   useEffect(() => {
+    let syncInterval: number | undefined;
     if (typeof window === 'undefined') return;
     try {
       const sessionStr = localStorage.getItem('mafed_user_session');
@@ -287,9 +278,43 @@ export function useStudentStore() {
         .finally(() => {
           setIsLoading(false);
         });
+
+      const syncInterval = window.setInterval(() => {
+        fetch(`/api/v1/students/me?identifier=${encodeURIComponent(activeIdentifier)}&t=${Date.now()}`, {
+          cache: 'no-store',
+          headers: {
+            'x-user-id': session.id || '',
+            'x-user-username': session.username || '',
+            'x-user-actor': session.actorCode || 'ACT_11',
+            'x-student-id': session.studentId || '',
+          },
+        })
+          .then((res) => res.json())
+          .then((json) => {
+            if (!json.success || !json.data) return;
+            const data = json.data;
+            if (data.profile) { setProfileState(data.profile); setStored('profile', data.profile); }
+            if (data.timetable) { setTimetableState(data.timetable); setStored('timetable', data.timetable); }
+            if (data.results) { setResultsState(data.results); setStored('results', data.results); }
+            if (data.priorAcademicTranscripts) {
+              setPriorAcademicTranscriptsState(data.priorAcademicTranscripts);
+              setStored('prior_academic_transcripts', data.priorAcademicTranscripts);
+            }
+            if (data.enrolledSubjects) {
+              setEnrolledSubjectsState(data.enrolledSubjects);
+              setStored('enrolled_subjects', data.enrolledSubjects);
+            }
+            setIsLoaded(true);
+          })
+          .catch(() => undefined);
+      }, 5000);
     } catch {
       // Ignored
     }
+
+    return () => {
+      if (syncInterval) window.clearInterval(syncInterval);
+    };
   }, []);
 
   // Sync to localStorage

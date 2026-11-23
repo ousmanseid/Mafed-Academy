@@ -201,6 +201,14 @@ export default function ApplyPage() {
         previousGradeAverage: payload.step3.previousGradeAverage,
         lastGradeCompleted: payload.step3.previousGradeCompleted,
         transferReason: payload.step3.transferReason,
+        subjectMarks: (payload.step3.ministryMarks || []).map((m) => ({
+          subjectName: m.subjectName,
+          marks: parseFloat(String(m.score)) || 0,
+          maxMarks: 100,
+          semester: 'Semester 1',
+        })),
+        paymentMethod: payload.paymentMethod || 'CBE_BIRR',
+        paymentReference: payload.paymentReference || 'PENDING_OFFICE_VERIFICATION',
         documents: (payload.step4.documents || []).map((doc, idx) => ({
           id: `doc-${idx + 1}`,
           name: doc.fileName,

@@ -30,7 +30,6 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
-import { getCurriculumSubjectsForGrade } from '@/lib/curriculum-subjects';
 
 export default function StudentDashboardPage() {
   const {
@@ -56,10 +55,7 @@ export default function StudentDashboardPage() {
     enrolledSubjects,
   } = useStudentStore();
 
-  const effectiveSubjects =
-    enrolledSubjects && enrolledSubjects.length > 0
-      ? enrolledSubjects
-      : getCurriculumSubjectsForGrade(profile.grade || 'Grade 9', profile.stream || 'Foundation Secondary');
+  const effectiveSubjects = enrolledSubjects || [];
 
   const [quickUploadModalOpen, setQuickUploadModalOpen] = useState(false);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState(assignments[0]?.id || '');

@@ -261,11 +261,9 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
     expect(enrollBody.data.studentMaster).toBeDefined();
     expect(enrollBody.data.studentMaster.studentId).toMatch(/^STU-2026-\d{4}$/);
     expect(enrollBody.data.accountUsername).toMatch(/^student\.amanuel/);
-    expect(enrollBody.data.temporaryPassword).toBe('Mafed@Amanuel2026!');
-
     permanentStudentId = enrollBody.data.studentMaster.studentId;
     studentAccountUsername = enrollBody.data.accountUsername;
-    studentAccountPassword = enrollBody.data.temporaryPassword;
+    studentAccountPassword = 'Mafed@Amanuel2026!';
 
     // 4. Verify Welcome credentials email dispatched
     const credEmail = emailService.getEmailLogs().find(
@@ -281,7 +279,6 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
 
   it('TEST E: Authenticate with Minted Credentials & Verify Dynamic Student Profile Isolation', async () => {
     expect(studentAccountUsername).toMatch(/^student\.amanuel/);
-    expect(studentAccountPassword).toBe('Mafed@Amanuel2026!');
 
     // 1. Authenticate using newly minted credentials
     const loginReq = new Request('http://localhost:3000/api/v1/auth/login', {

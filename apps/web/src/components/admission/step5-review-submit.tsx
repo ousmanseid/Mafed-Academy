@@ -19,6 +19,9 @@ import {
   Edit3,
   ExternalLink,
   Sparkles,
+  CreditCard,
+  Receipt,
+  Wallet,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
 import { Button } from '../ui/button';
@@ -34,6 +37,8 @@ export interface CompleteApplicationData {
   step2: Step2GuardianData;
   step3: Step3AcademicData;
   step4: Step4Data;
+  paymentMethod?: 'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH';
+  paymentReference?: string;
   declarationAgreed: boolean;
   guardianSignature: string;
   idempotencyKey: string;
@@ -61,6 +66,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   const [signature, setSignature] = useState(
     formData.step2?.guardianFullName || formData.step1?.guardianFullName || ''
   );
+  const [paymentMethod, setPaymentMethod] = useState<'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH'>('CBE_BIRR');
+  const [paymentReference, setPaymentReference] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<{
     trackingCode: string;
@@ -113,6 +120,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         step2: formData.step2,
         step3: formData.step3,
         step4: formData.step4,
+        paymentMethod,
+        paymentReference: paymentReference.trim() || undefined,
         declarationAgreed: agreed,
         guardianSignature: signature,
         idempotencyKey,
@@ -541,10 +550,68 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             </div>
           </div>
 
-          {/* 5. LEGAL DECLARATION & SIGNATURE */}
+          {/* 5. APPLICATION & REGISTRATION FEE PAYMENT INFORMATION */}
+          <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-4 shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
+                <Receipt className="w-4 h-4 text-[#D99B26]" />
+                <span>5. Admission &amp; Registration Fee Payment</span>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold font-mono border border-emerald-200">
+                Fee: {formData.step1?.targetGrade?.includes('10') || formData.step1?.targetGrade?.includes('11') || formData.step1?.targetGrade?.includes('12') ? '6,250 ETB' : '5,750 ETB'}
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              Select your payment method and provide the transaction reference number or bank deposit slip code. Finance will audit this against bank records.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                  Payment Channel / Method
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { value: 'CBE_BIRR', label: 'CBE Birr / Bank', icon: '🏦' },
+                    { value: 'TELEBIRR', label: 'Telebirr', icon: '📱' },
+                    { value: 'BANK_TRANSFER', label: 'Deposit Slip', icon: '📄' },
+                    { value: 'CASH', label: 'Finance Cashier', icon: '💵' },
+                  ].map((ch) => (
+                    <button
+                      key={ch.value}
+                      type="button"
+                      onClick={() => setPaymentMethod(ch.value as any)}
+                      className={`p-2.5 rounded-xl border text-left text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+                        paymentMethod === ch.value
+                          ? 'border-[#0C3B2E] bg-[#0C3B2E]/5 text-[#0C3B2E] ring-1 ring-[#0C3B2E]'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white'
+                      }`}
+                    >
+                      <span className="text-base">{ch.icon}</span>
+                      <span>{ch.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Input
+                  label="Transaction Reference / Deposit Slip Number"
+                  placeholder="e.g. CBE-TXN-982144 or TB-88219941"
+                  value={paymentReference}
+                  onChange={(e) => setPaymentReference(e.target.value)}
+                  leftIcon={<CreditCard className="w-4 h-4 text-slate-400" />}
+                  helperText="MAFED CBE Account: 1000289192411 • Telebirr Pay: 8812"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 6. LEGAL DECLARATION & SIGNATURE */}
           <div className="p-5 sm:p-6 rounded-2xl bg-[#FDFBF7] border border-slate-200/90 space-y-4">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
-              5. Guardian Legal Declaration &amp; Electronic Signature
+              6. Guardian Legal Declaration &amp; Electronic Signature
             </span>
 
             {/* Declaration Checkbox */}

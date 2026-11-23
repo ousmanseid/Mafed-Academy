@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { INITIAL_REGISTRAR_STUDENTS } from '@/lib/registrar-data';
+import { INITIAL_REGISTRAR_STUDENTS, RegistrarStudent } from '@/lib/registrar-data';
+import { workflowEngine } from '@/lib/server/workflow-engine';
 
 /**
  * GET /api/v1/registrar/students
@@ -11,7 +12,44 @@ export async function GET(req: Request) {
     const grade = searchParams.get('grade');
     const status = searchParams.get('status');
 
-    let result = INITIAL_REGISTRAR_STUDENTS;
+    const dynamicStudents: RegistrarStudent[] = workflowEngine.getAllStudents().map((student) => {
+      const nameParts = student.fullName.trim().split(/\s+/);
+      return {
+      id: student.id,
+      studentCode: student.studentId,
+      fullName: student.fullName,
+      firstName: nameParts[0] || 'Student',
+      lastName: nameParts[nameParts.length - 1] || 'Student',
+      gender: student.gender,
+      dateOfBirth: student.dateOfBirth,
+      grade: student.currentGrade,
+      section: student.currentSection,
+      sectionId: `section-${student.currentSection.replace(/\s+/g, '-').toLowerCase()}`,
+      stream: 'Foundation Secondary',
+      campus: 'Bole Bulbula Campus (HQ)',
+      homeroomTeacher: 'Hanna Solomon Gebre',
+      enrollmentPathway: student.pathway === 'NEW' ? 'New' : student.pathway === 'TRANSFER' ? 'Transfer' : 'Returning',
+      enrollmentStatus: student.lifecycleStatus === 'Active' || student.lifecycleStatus === 'Returning'
+        ? 'Active'
+        : student.lifecycleStatus === 'Pending Registration'
+          ? 'Pending'
+          : student.lifecycleStatus === 'Withdrawn'
+            ? 'Withdrawn'
+            : student.lifecycleStatus === 'Probation'
+              ? 'Repeating'
+              : 'Withdrawn',
+      enrollmentDate: new Date().toISOString().split('T')[0]!,
+      digitalIdIssued: true,
+      attendanceRatePct: 100,
+      cumulativeGpa: 0,
+      guardianName: student.guardianName,
+      guardianPhone: student.guardianPhone,
+      guardianRelationship: 'Guardian',
+      guardianLinkStatus: 'Verified',
+      documentsVerified: true,
+      };
+    });
+    let result = dynamicStudents.length > 0 ? dynamicStudents : INITIAL_REGISTRAR_STUDENTS;
 
     if (grade && grade !== 'ALL') {
       result = result.filter((s) => s.grade === grade);
@@ -42,7 +80,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const { studentCode, action } = body;
+    const { studentCode, action, registrarName, academicYear, grade, section } = body;
 
     if (!studentCode || !action) {
       return NextResponse.json(
@@ -51,7 +89,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const validActions = ['ACTIVATE', 'TRANSFER_OUT', 'WITHDRAW'];
+    const validActions = ['ACTIVATE', 'REACTIVATE', 'TRANSFER_OUT', 'WITHDRAW'];
     if (!validActions.includes(action)) {
       return NextResponse.json(
         { success: false, error: `Invalid action. Permitted: ${validActions.join(', ')}` },
@@ -59,8 +97,24 @@ export async function POST(req: Request) {
       );
     }
 
-    const nextStatus =
-      action === 'ACTIVATE' ? 'Active' : action === 'TRANSFER_OUT' ? 'TransferredOut' : 'Withdrawn';
+    let nextStatus = '';
+    if (action === 'ACTIVATE' || action === 'REACTIVATE') {
+      const reactivated = workflowEngine.reactivateStudent(studentCode, registrarName || 'Registrar (ACT-04)', {
+        academicYear: academicYear || '2017 E.C. (2026/2027)',
+        grade: grade || 'Grade 9',
+        section: section || 'Section 9-A',
+      });
+      nextStatus = reactivated.lifecycleStatus;
+    } else if (action === 'WITHDRAW') {
+      const withdrawn = workflowEngine.withdrawStudent(studentCode, registrarName || 'Registrar (ACT-04)', body.reason);
+      nextStatus = withdrawn.lifecycleStatus;
+    } else if (action === 'TRANSFER_OUT') {
+      nextStatus = 'TransferredOut';
+      workflowEngine.updateStudentAcademicRecord(studentCode, {
+        lifecycleStatus: 'Withdrawn',
+        registrarName: registrarName || 'Registrar (ACT-04)',
+      });
+    }
 
     return NextResponse.json({
       success: true,
@@ -76,6 +130,47 @@ export async function POST(req: Request) {
   } catch (err: any) {
     return NextResponse.json(
       { success: false, error: err.message || 'Failed to update student enrollment' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: Request) {
+  try {
+    const actor = req.headers.get('x-user-actor') || req.headers.get('x-actor-code');
+    if (actor && actor !== 'ACT_04' && actor !== 'ACT_01' && actor !== 'ACT_02') {
+      return NextResponse.json({ success: false, error: 'Forbidden: Registrar authority is required.' }, { status: 403 });
+    }
+    const body = await req.json();
+    const { studentCode, studentId, grade, section, academicYear, stream, enrolledSubjects, priorAcademicTranscripts, lifecycleStatus, registrarName } = body;
+    const targetCode = studentCode || studentId;
+
+    if (!targetCode) {
+      return NextResponse.json(
+        { success: false, error: 'studentCode or studentId is required.' },
+        { status: 400 }
+      );
+    }
+
+    const updated = workflowEngine.updateStudentAcademicRecord(targetCode, {
+      grade,
+      section,
+      academicYear,
+      stream,
+      enrolledSubjects,
+      priorAcademicTranscripts,
+      lifecycleStatus,
+      registrarName: registrarName || 'Meseret Berhanu Kassa (ACT-04)',
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: `Academic records for ${targetCode} updated successfully.`,
+      data: updated,
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: err.message || 'Failed to update student academic record' },
       { status: 500 }
     );
   }

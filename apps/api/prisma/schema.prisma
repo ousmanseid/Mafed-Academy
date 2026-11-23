@@ -310,6 +310,8 @@ model Student {
   parentStudentLinks ParentStudentLink[]
   documents          Document[]
   disciplinaryCases  DisciplinaryCase[]
+  academicRecords    StudentAcademicRecord[]
+  registrationAudits RegistrationAudit[]
 
   @@map("student")
 }
@@ -337,6 +339,45 @@ model StudentEnrollment {
   @@unique([studentId, academicYearId], name: "ic_02_unique_student_year") // IC-02: 1 enrollment per student per academic year
   @@index([academicYearId, gradeId, sectionId])
   @@map("student_enrollment")
+}
+
+model StudentAcademicRecord {
+  id             String   @id @default(uuid()) @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  academicYear   String   @map("academic_year") @db.VarChar(30)
+  grade          String   @db.VarChar(30)
+  semester       String   @db.VarChar(20)
+  subjectsJson   Json     @map("subjects_json")
+  totalMarks     Decimal? @map("total_marks") @db.Decimal(8, 2)
+  averageMarks   Decimal? @map("average_marks") @db.Decimal(6, 2)
+  semesterRank   String?  @map("semester_rank") @db.VarChar(30)
+  annualAverage  Decimal? @map("annual_average") @db.Decimal(6, 2)
+  overallRank    String?  @map("overall_rank") @db.VarChar(30)
+  verified       Boolean  @default(false)
+  verifiedBy     String?  @map("verified_by") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@unique([studentId, academicYear, grade, semester])
+  @@index([studentId, academicYear, grade])
+  @@map("student_academic_record")
+}
+
+model RegistrationAudit {
+  id             String   @id @default(uuid()) @db.Uuid
+  studentId      String   @map("student_id") @db.Uuid
+  registeredById String   @map("registered_by_id") @db.Uuid
+  method         String   @db.VarChar(30)
+  applicationId  String?  @map("application_id") @db.Uuid
+  detailsJson    Json?
+  registeredAt   DateTime @default(now()) @map("registered_at") @db.Timestamptz
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  @@index([studentId, registeredAt])
+  @@map("registration_audit")
 }
 
 model Guardian {
@@ -477,6 +518,8 @@ model Application {
   admissionDecisions   AdmissionDecision[]
   offers               Offer[]
   transferRecords      TransferRecord[]
+  subjectMarks         ApplicationSubjectMark[]
+  statusHistory        ApplicationStatusHistory[]
 
   @@index([campaignId, status])
   @@map("application")
@@ -540,6 +583,38 @@ model AdmissionDecision {
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
   @@map("admission_decision")
+}
+
+model ApplicationSubjectMark {
+  id            String   @id @default(uuid()) @db.Uuid
+  applicationId String   @map("application_id") @db.Uuid
+  subjectName   String   @map("subject_name") @db.VarChar(120)
+  marks         Decimal  @db.Decimal(6, 2)
+  maxMarks      Decimal? @map("max_marks") @db.Decimal(6, 2)
+  rank          Int?
+  semester      String   @default("Semester 1") @db.VarChar(20)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, subjectName, semester])
+  @@map("application_subject_mark")
+}
+
+model ApplicationStatusHistory {
+  id            String   @id @default(uuid()) @db.Uuid
+  applicationId String   @map("application_id") @db.Uuid
+  fromStatus    String?  @map("from_status") @db.VarChar(40)
+  toStatus      String   @map("to_status") @db.VarChar(40)
+  actorUserId   String?  @map("actor_user_id") @db.Uuid
+  reason        String?  @db.Text
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, createdAt])
+  @@map("application_status_history")
 }
 
 model Offer {

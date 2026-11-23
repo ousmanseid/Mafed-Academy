@@ -22,6 +22,10 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    const actor = req.headers.get('x-user-actor') || req.headers.get('x-actor-code');
+    if (actor && actor !== 'ACT_07' && actor !== 'ACT_01' && actor !== 'ACT_02') {
+      return NextResponse.json({ success: false, error: 'Forbidden: Finance authority is required.' }, { status: 403 });
+    }
     const body = await req.json();
     const {
       applicationNumber,

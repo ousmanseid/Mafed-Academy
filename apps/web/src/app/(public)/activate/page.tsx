@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -29,7 +29,7 @@ interface TokenData {
   isAlreadyActive: boolean;
 }
 
-export default function AccountActivationPage() {
+function AccountActivationContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const token = searchParams.get('token');
@@ -304,5 +304,13 @@ export default function AccountActivationPage() {
         )}
       </div>
     </div>
+  );
+}
+
+export default function AccountActivationPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-stitch-surface" />}>
+      <AccountActivationContent />
+    </Suspense>
   );
 }

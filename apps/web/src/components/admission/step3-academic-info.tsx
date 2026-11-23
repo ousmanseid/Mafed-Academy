@@ -10,11 +10,31 @@ import {
   ArrowRight,
   BookOpen,
   Info,
+  ShieldCheck,
+  Calculator,
+  AlertCircle,
+  FileText,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
 import { Input, Select } from '../ui/input';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
+
+export interface MinistrySubjectScore {
+  subjectName: string;
+  score: number | string;
+}
+
+export const DEFAULT_GRADE_8_MINISTRY_SUBJECTS: MinistrySubjectScore[] = [
+  { subjectName: 'English Language', score: '' },
+  { subjectName: 'Mathematics', score: '' },
+  { subjectName: 'General Science', score: '' },
+  { subjectName: 'Social Studies', score: '' },
+  { subjectName: 'Citizenship Education', score: '' },
+  { subjectName: 'Mother Tongue (Amharic / Afaan Oromo)', score: '' },
+  { subjectName: 'Career & Technical Education (CTE)', score: '' },
+  { subjectName: 'Information Technology (IT)', score: '' },
+];
 
 export interface Step3AcademicData {
   previousSchoolName: string;
@@ -25,6 +45,7 @@ export interface Step3AcademicData {
   transferReason?: string;
   targetGrade?: string;
   academicYear?: string;
+  ministryMarks?: MinistrySubjectScore[];
 }
 
 export interface Step3AcademicInfoProps {
@@ -41,6 +62,13 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
   onBack,
 }) => {
   const isPreparatory = targetGrade === 'GRADE_11' || targetGrade === 'GRADE_12';
+  const isGrade9 = targetGrade === 'GRADE_9';
+
+  const [ministryMarks, setMinistryMarks] = useState<MinistrySubjectScore[]>(
+    initialData?.ministryMarks && initialData.ministryMarks.length > 0
+      ? initialData.ministryMarks
+      : DEFAULT_GRADE_8_MINISTRY_SUBJECTS
+  );
 
   const [formData, setFormData] = useState<Step3AcademicData>({
     previousSchoolName: initialData?.previousSchoolName || '',
@@ -61,7 +89,34 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
     transferReason: initialData?.transferReason || '',
     targetGrade,
     academicYear: initialData?.academicYear || '2026/2027',
+    ministryMarks: initialData?.ministryMarks || DEFAULT_GRADE_8_MINISTRY_SUBJECTS,
   });
+
+  // Calculate live total and average when ministryMarks change
+  const handleScoreChange = (index: number, val: string) => {
+    const updated = [...ministryMarks];
+    updated[index] = { ...updated[index]!, score: val };
+    setMinistryMarks(updated);
+
+    const validScores = updated
+      .map((s) => parseFloat(String(s.score)))
+      .filter((n) => !isNaN(n) && n >= 0 && n <= 100);
+
+    if (validScores.length > 0) {
+      const sum = validScores.reduce((acc, curr) => acc + curr, 0);
+      const avg = (sum / validScores.length).toFixed(1);
+      setFormData((prev) => ({
+        ...prev,
+        previousGradeAverage: avg,
+        ministryMarks: updated,
+      }));
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        ministryMarks: updated,
+      }));
+    }
+  };
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -211,6 +266,70 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
               leftIcon={<Award className="w-4 h-4 text-slate-400" />}
               helperText="Cumulative average or Ministry mark percentage."
             />
+          </div>
+
+          {/* Grade 8 Official Ministry Examination Subject Marks (Manual Entry Required) */}
+          <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-[#0C3B2E]" />
+                <div>
+                  <h4 className="text-sm font-bold text-[#0C3B2E]">
+                    Official Grade 8 Ministry Subject Marks (Manual Entry Required)
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    Enter the exact score for each subject as printed on your official Ministry Certificate.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 self-start sm:self-auto">
+                <span className="px-2.5 py-1 rounded-lg bg-[#0C3B2E]/10 text-[#0C3B2E] text-xs font-bold font-mono">
+                  Total: {ministryMarks.reduce((acc, curr) => acc + (parseFloat(String(curr.score)) || 0), 0)} / {ministryMarks.length * 100}
+                </span>
+                {formData.previousGradeAverage && (
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-bold font-mono">
+                    Avg: {formData.previousGradeAverage}%
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Strict Policy Banner */}
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5 leading-relaxed">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <strong className="font-bold">Strict Manual Entry Policy (No Automated AI/OCR):</strong>
+                <p className="text-[11px] text-amber-800 mt-0.5">
+                  In compliance with institutional admission standards, candidate marks must be entered manually. Do not rely on automated optical character recognition or AI extraction. Admissions officers will verify each subject score side-by-side with your uploaded certificate in Step 4.
+                </p>
+              </div>
+            </div>
+
+            {/* Subject Marks Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
+              {ministryMarks.map((subj, index) => (
+                <div
+                  key={subj.subjectName}
+                  className="flex items-center justify-between p-3 rounded-xl border border-slate-200 bg-slate-50/50 hover:bg-slate-50 transition-colors"
+                >
+                  <label className="text-xs font-semibold text-slate-700 truncate pr-2 max-w-[220px]">
+                    {subj.subjectName}
+                  </label>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      placeholder="0 - 100"
+                      value={subj.score}
+                      onChange={(e) => handleScoreChange(index, e.target.value)}
+                      className="w-20 px-2.5 py-1.5 text-xs text-center font-mono font-bold text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0C3B2E]"
+                    />
+                    <span className="text-[11px] text-slate-400 font-mono">/ 100</span>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
 
           {/* Stream Specialization (Mandatory for Grades 11 & 12) */}

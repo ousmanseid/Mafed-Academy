@@ -116,7 +116,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       // Also authenticate using newly assigned Student ID
       const authByIdAttempt = workflowEngine.authenticate(
         enrollmentResult.studentMaster.studentId,
-        'Mafed@Student2026!'
+        'Mafed@Dagmawi2026!'
       );
       expect(authByIdAttempt.success).toBe(true);
       expect(authByIdAttempt.user?.name).toBe('Dagmawi Girma Tadesse');
@@ -235,7 +235,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       expect(confirmResult.student.enrollmentHistory[1].status).toBe('Completed');
 
       // 4. Student can continue logging in with their existing account
-      const authResult = workflowEngine.authenticate('student.kaleb', 'Mafed@Student2026!');
+      const authResult = workflowEngine.authenticate('student.kaleb', 'Mafed@Kaleb2026!');
       expect(authResult.success).toBe(true);
       expect(authResult.user?.name).toBe('Kaleb Petros Yohannes');
     });

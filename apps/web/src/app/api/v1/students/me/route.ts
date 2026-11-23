@@ -1,11 +1,6 @@
 import { NextResponse, NextRequest } from 'next/server';
 import { workflowEngine } from '@/lib/server/workflow-engine';
-import { getCurriculumSubjectsForGrade } from '@/lib/curriculum-subjects';
 import {
-  INITIAL_MONTHLY_OBLIGATIONS,
-  INITIAL_STUDENT_ANNOUNCEMENTS,
-  INITIAL_STUDENT_NOTIFICATIONS,
-  INITIAL_SERVICE_REQUESTS,
   TimetablePeriod,
   AttendanceRecordItem,
   AssignmentItem,
@@ -13,7 +8,13 @@ import {
   PublishedResultItem,
 } from '@/lib/student-data';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
+  const noStoreHeaders = {
+    'Cache-Control': 'no-store, no-cache, must-revalidate',
+    Pragma: 'no-cache',
+  };
   try {
     const url = new URL(req.url);
     const identifier =
@@ -107,8 +108,8 @@ export async function GET(req: NextRequest) {
       dateOfBirth: student.dateOfBirth,
       email: student.account.email,
       phone: student.guardianPhone || '+251911000000',
-      addressSubcity: 'Bole Sub-City',
-      addressCity: 'Addis Ababa',
+      addressSubcity: '',
+      addressCity: '',
       grade: student.currentGrade,
       section: student.currentSection,
       stream,
@@ -116,8 +117,8 @@ export async function GET(req: NextRequest) {
       term: 'Semester I',
       enrollmentStatus: student.lifecycleStatus,
       campus: 'Bole Bulbula Campus (HQ)',
-      homeroomTeacher: 'Hanna Solomon Gebre',
-      homeroomTeacherEmail: 'teacher.hanna@mafed.edu.et',
+      homeroomTeacher: '',
+      homeroomTeacherEmail: '',
       guardianName: student.guardianName,
       guardianPhone: student.guardianPhone,
       guardianEmail: student.guardianEmail,
@@ -128,7 +129,7 @@ export async function GET(req: NextRequest) {
     const enrolledSubjects =
       student.enrolledSubjects && student.enrolledSubjects.length > 0
         ? student.enrolledSubjects
-        : getCurriculumSubjectsForGrade(student.currentGrade, stream, student.currentAcademicYear);
+        : [];
 
     // Build Grade- and Section-specific Timetable
     const days: ('Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday')[] = [
@@ -173,80 +174,13 @@ export async function GET(req: NextRequest) {
     }
 
     // Build Student-Specific Attendance Records
-    const attendance: AttendanceRecordItem[] = [
-      {
-        id: `att-${student.studentId}-1`,
-        attendanceDate: '2026-11-20',
-        dayOfWeek: 'Friday',
-        sessionType: 'Full Day',
-        status: 'Present',
-        recordedByTeacher: 'Hanna Solomon Gebre (Homeroom Teacher)',
-      },
-      {
-        id: `att-${student.studentId}-2`,
-        attendanceDate: '2026-11-19',
-        dayOfWeek: 'Thursday',
-        sessionType: 'Full Day',
-        status: 'Present',
-        recordedByTeacher: 'Hanna Solomon Gebre (Homeroom Teacher)',
-      },
-      {
-        id: `att-${student.studentId}-3`,
-        attendanceDate: '2026-11-18',
-        dayOfWeek: 'Wednesday',
-        sessionType: 'Full Day',
-        status: 'Present',
-        recordedByTeacher: 'Hanna Solomon Gebre (Homeroom Teacher)',
-      },
-      {
-        id: `att-${student.studentId}-4`,
-        attendanceDate: '2026-11-17',
-        dayOfWeek: 'Tuesday',
-        sessionType: 'Full Day',
-        status: 'Present',
-        recordedByTeacher: 'Hanna Solomon Gebre (Homeroom Teacher)',
-      },
-      {
-        id: `att-${student.studentId}-5`,
-        attendanceDate: '2026-11-16',
-        dayOfWeek: 'Monday',
-        sessionType: 'Full Day',
-        status: 'Present',
-        recordedByTeacher: 'Hanna Solomon Gebre (Homeroom Teacher)',
-      },
-    ];
+    const attendance: AttendanceRecordItem[] = [];
 
     // Build Grade-Specific Assignments tailored to student's curriculum
-    const assignments: AssignmentItem[] = enrolledSubjects.slice(0, 3).map((subj, idx) => ({
-      id: `asg-${student.studentId}-${idx + 1}`,
-      title: `${subj.subjectName} Term I Independent Project`,
-      subjectName: subj.subjectName,
-      teacherName: subj.teacherName || 'Faculty Instructor',
-      assignedDate: '2026-11-15',
-      dueDate: '2026-11-28',
-      maxScore: 20,
-      allowLate: true,
-      status: 'Published' as const,
-      instructions: `Comprehensive coursework and problem exercises for ${student.currentGrade} ${subj.subjectName}. Submit via PDF docket.`,
-      submission: undefined,
-    }));
+    const assignments: AssignmentItem[] = [];
 
     // Build Upcoming Examinations for student's subjects
-    const examinations: ExaminationScheduleItem[] = enrolledSubjects.slice(0, 4).map((subj, idx) => ({
-      id: `exam-${student.studentId}-${idx + 1}`,
-      title: `Mid-Semester I Examination: ${subj.subjectName}`,
-      subjectName: subj.subjectName,
-      examType: 'Midterm' as const,
-      date: `2026-12-0${idx + 1}`,
-      startTime: '09:00',
-      durationMinutes: 120,
-      classroomVenue: roomName,
-      maxMarks: 30,
-      instructions: 'Standard academic integrity regulations apply. Bring scientific calculator and school ID.',
-      isPublished: true,
-      subjectCode: subj.subjectCode,
-      paperTitle: `${subj.subjectName} Theory & Application`,
-    }));
+    const examinations: ExaminationScheduleItem[] = [];
 
     // Published Results (based on student's actual transcripts or current active dockets)
     const results: PublishedResultItem[] = (student.priorAcademicTranscripts || []).flatMap((t, tIdx) =>
@@ -285,29 +219,7 @@ export async function GET(req: NextRequest) {
     const finalPayments = payments.length > 0 ? payments : [];
 
     // Obligations aligned with student's payment history
-    const feeObligations = (INITIAL_MONTHLY_OBLIGATIONS || []).map((ob, idx) => {
-      const monthNameLower = (ob?.monthName || '').toLowerCase();
-      const matchPayment = (student.paymentHistory || []).find((p) =>
-        p?.month && monthNameLower && p.month.toLowerCase().includes(monthNameLower)
-      );
-      if (matchPayment) {
-        return {
-          ...ob,
-          status: 'Paid' as const,
-          paidDate: matchPayment.paidAt,
-          receiptNumber: matchPayment.receiptNumber,
-        };
-      }
-      if (idx === 0 && student.paymentHistory && student.paymentHistory.length > 0) {
-        return {
-          ...ob,
-          status: 'Paid' as const,
-          paidDate: student.paymentHistory[0]!.paidAt,
-          receiptNumber: student.paymentHistory[0]!.receiptNumber,
-        };
-      }
-      return ob;
-    });
+    const feeObligations: any[] = [];
 
     return NextResponse.json({
       success: true,
@@ -322,11 +234,11 @@ export async function GET(req: NextRequest) {
         results,
         feeObligations,
         payments: finalPayments,
-        announcements: INITIAL_STUDENT_ANNOUNCEMENTS,
-        notifications: INITIAL_STUDENT_NOTIFICATIONS,
-        requests: INITIAL_SERVICE_REQUESTS,
+        announcements: [],
+        notifications: [],
+        requests: [],
       },
-    });
+    }, { headers: noStoreHeaders });
   } catch (err: any) {
     console.error('ERROR in /api/v1/students/me:', err);
     return NextResponse.json(

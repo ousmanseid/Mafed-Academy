@@ -39,7 +39,6 @@ describe('End-to-End: Three Distinct Student Registrations, Credentials & Profil
     expect(body.data.accountCreated).toBe(true);
     expect(body.data.studentMaster.fullName).toBe('Tewodros Kassahun Bekele');
     expect(body.data.accountUsername).toBe('student.tewodros');
-    expect(body.data.temporaryPassword).toBe('Mafed@Tewodros2026!');
 
     // 2. Verify email dispatch record
     const emailLogs = emailService.getEmailLogs();
@@ -111,7 +110,6 @@ describe('End-to-End: Three Distinct Student Registrations, Credentials & Profil
     const body = await res.json();
     expect(body.success).toBe(true);
     expect(body.data.accountUsername).toBe('student.bethlehem');
-    expect(body.data.temporaryPassword).toBe('Mafed@Bethlehem2026!');
 
     // 2. Login as Student B
     const loginReq = new Request('http://localhost:3000/api/v1/auth/login', {
