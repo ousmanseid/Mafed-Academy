@@ -40,7 +40,7 @@ export default function HrVacanciesPage() {
       deadlineDate: deadline,
     });
 
-    setFeedback(`New recruitment vacancy ${created.vacancyCode} published successfully.`);
+    setFeedback(`New recruitment vacancy ${created.vacancyCode} recorded locally (not connected to a live service).`);
     setIsPublishing(false);
     setTitle('');
     setQualification('');

@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useCallback } from 'react';
 import {
   RegistrarProfile,
@@ -9,16 +11,23 @@ import {
   GuardianLinkVerificationItem,
   MatriculationApplicant,
   AcademicRequestItem,
-  INITIAL_REGISTRAR_PROFILE,
-  INITIAL_REGISTRAR_STUDENTS,
-  INITIAL_REGISTRAR_SECTIONS,
-  INITIAL_MARKS_PACKAGES,
-  INITIAL_GUARDIAN_LINK_REQUESTS,
-  INITIAL_MATRICULATION_APPLICANTS,
-  INITIAL_ACADEMIC_REQUESTS,
 } from './registrar-data';
 
 const STORAGE_PREFIX = 'mafed_registrar_';
+
+const EMPTY_REGISTRAR_PROFILE: RegistrarProfile = {
+  id: '',
+  fullName: '',
+  staffId: '',
+  roleTitle: '',
+  email: '',
+  phone: '',
+  officeRoom: '',
+  campus: '',
+  officialSealNumber: '',
+  accreditationAuthority: '',
+  joinedYear: '',
+};
 
 function getStored<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -41,31 +50,31 @@ function setStored<T>(key: string, val: T): void {
 
 export function useRegistrarStore() {
   const [profile, setProfileState] = useState<RegistrarProfile>(() =>
-    getStored('profile', INITIAL_REGISTRAR_PROFILE)
+    getStored('profile', EMPTY_REGISTRAR_PROFILE)
   );
 
   const [students, setStudentsState] = useState<RegistrarStudent[]>(() =>
-    getStored('students', INITIAL_REGISTRAR_STUDENTS)
+    getStored<RegistrarStudent[]>('students', [])
   );
 
   const [sections, setSectionsState] = useState<RegistrarSection[]>(() =>
-    getStored('sections', INITIAL_REGISTRAR_SECTIONS)
+    getStored<RegistrarSection[]>('sections', [])
   );
 
   const [marksPackages, setMarksPackagesState] = useState<MarksPackage[]>(() =>
-    getStored('marks_packages', INITIAL_MARKS_PACKAGES)
+    getStored<MarksPackage[]>('marks_packages', [])
   );
 
   const [guardianRequests, setGuardianRequestsState] = useState<GuardianLinkVerificationItem[]>(() =>
-    getStored('guardian_requests', INITIAL_GUARDIAN_LINK_REQUESTS)
+    getStored<GuardianLinkVerificationItem[]>('guardian_requests', [])
   );
 
   const [matriculationApplicants, setMatriculationApplicantsState] = useState<MatriculationApplicant[]>(() =>
-    getStored('matriculation_applicants', INITIAL_MATRICULATION_APPLICANTS)
+    getStored<MatriculationApplicant[]>('matriculation_applicants', [])
   );
 
   const [academicRequests, setAcademicRequestsState] = useState<AcademicRequestItem[]>(() =>
-    getStored('academic_requests', INITIAL_ACADEMIC_REQUESTS)
+    getStored<AcademicRequestItem[]>('academic_requests', [])
   );
 
   const setStudents = useCallback((updater: (prev: RegistrarStudent[]) => RegistrarStudent[]) => {

@@ -225,7 +225,7 @@ export default function RegistrarGuardiansPage() {
 
               <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-[11px] text-blue-900 leading-relaxed">
                 <strong className="block mb-1">IC-04 Security Gate Impact:</strong>
-                Approving this relationship will grant Ato Fikru full authenticated access to {selectedRequestForReview.studentName}'s term report cards, live attendance, and financial invoices.
+                Approving this relationship will grant the parent/guardian full authenticated access to {selectedRequestForReview.studentName}'s term report cards, live attendance, and financial invoices.
               </div>
 
               <div>

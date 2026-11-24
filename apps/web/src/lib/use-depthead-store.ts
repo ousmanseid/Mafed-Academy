@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   DepartmentHeadProfile,
@@ -8,15 +10,33 @@ import {
   LessonPlanReviewItem,
   DepartmentFacultyMember,
   DeptHeadMetrics,
-  INITIAL_DEPT_HEAD_PROFILE,
-  INITIAL_MODERATION_BATCHES,
-  INITIAL_CURRICULUM_SYLLABI,
-  INITIAL_LESSON_PLAN_REVIEWS,
-  INITIAL_DEPARTMENT_FACULTY,
-  INITIAL_DEPT_HEAD_METRICS,
 } from './depthead-data';
 
 const STORAGE_KEY = 'mafed_depthead_store_v1';
+
+const EMPTY_DEPARTMENT_HEAD_PROFILE: DepartmentHeadProfile = {
+  id: '',
+  fullName: '',
+  staffId: '',
+  roleTitle: '',
+  email: '',
+  phone: '',
+  officeLocation: '',
+  departmentName: '',
+  supervisedSubjects: [],
+  facultyCount: 0,
+  academicYear: '',
+  authorityStatement: '',
+};
+
+const EMPTY_DEPT_HEAD_METRICS: DeptHeadMetrics = {
+  totalDepartmentStudents: 0,
+  pendingModerationBatches: 0,
+  curriculumCoverageAvgPct: 0,
+  activeFacultyMembers: 0,
+  departmentGpa: 0,
+  approvedLessonPlansCount: 0,
+};
 
 interface DeptHeadStoreState {
   profile: DepartmentHeadProfile;
@@ -29,12 +49,12 @@ interface DeptHeadStoreState {
 
 export function useDeptHeadStore() {
   const [state, setState] = useState<DeptHeadStoreState>({
-    profile: INITIAL_DEPT_HEAD_PROFILE,
-    moderationBatches: INITIAL_MODERATION_BATCHES,
-    syllabi: INITIAL_CURRICULUM_SYLLABI,
-    lessonPlanReviews: INITIAL_LESSON_PLAN_REVIEWS,
-    faculty: INITIAL_DEPARTMENT_FACULTY,
-    metrics: INITIAL_DEPT_HEAD_METRICS,
+    profile: EMPTY_DEPARTMENT_HEAD_PROFILE,
+    moderationBatches: [],
+    syllabi: [],
+    lessonPlanReviews: [],
+    faculty: [],
+    metrics: EMPTY_DEPT_HEAD_METRICS,
   });
 
   const [isLoaded, setIsLoaded] = useState(false);
@@ -51,7 +71,7 @@ export function useDeptHeadStore() {
         }));
       }
     } catch {
-      // Fallback to initial
+      // Keep empty cache state when storage is unavailable
     } finally {
       setIsLoaded(true);
     }

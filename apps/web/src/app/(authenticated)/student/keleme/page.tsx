@@ -17,7 +17,6 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-import { useStudentStore } from '@/lib/use-student-store';
 
 interface ChatMessage {
   id: string;
@@ -33,36 +32,14 @@ const PRESET_QUESTIONS = [
   'Give me study techniques for Grade 11 STEM Physics and Chemistry.',
 ];
 
-const KNOWLEDGE_RESPONSES: Record<string, string> = {
-  gpa: `At MAFED Academy, your Semester GPA is calculated using the standard credit-weighted continuous assessment system:
-• Assignment & Continuous Lab Work: 20%
-• Midterm Examination: 30%
-• Semester Final Examination: 50%
-Total: 100% per subject.
-Letter grades correspond to points: A+ (90-100%, 4.0), A (85-89%, 4.0), B+ (80-84%, 3.5), B (75-79%, 3.0), C (60-74%, 2.0), F (<60%, 0.0). Your current cumulative GPA is 3.82 (High Honors).`,
-
-  attendance: `According to Ethiopian Ministry of Education regulations and MAFED School Policy (FR-011):
-• You must maintain a minimum of 85% attendance across all scheduled sessions to be legally eligible to sit for the Semester Final Examinations.
-• If you are absent due to illness, submit an official doctor certificate through the Student Attendance Portal within 5 working days for the absence to be categorized as "Excused".`,
-
-  late: `Under departmental coursework regulations:
-• Assignments submitted within 24 hours after the deadline receive a standard 10% late penalty deduction.
-• Deliverables submitted between 24 and 48 hours late are penalized by 25%.
-• Submissions after 48 hours require prior approval and an official exemption ticket from the Academic Department Head.`,
-
-  study: `For Grade 11 Natural Science STEM scholars:
-1. Daily Problem Practice: Dedicate at least 45 minutes daily to solving Advanced Mathematics and Physics numerical problems.
-2. Conceptual Laboratory Review: Review your Chemistry and Biology experimental procedures and formula derivations before every practical session in Science Lab 2.
-3. Active Recall & Spaced Repetition: Summarize core principles every weekend rather than cramming before midterms.`,
-};
+// ZERO-MOCK: fabricated policy text and canned answers removed; Keleme is served by the live API.
 
 export default function StudentKelemePage() {
-  const { profile } = useStudentStore();
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'm1',
       sender: 'keleme',
-      text: `Hello ${profile.firstName}! I am Keleme, your AI Academic Advisor & Learning Companion at MAFED Academy. How can I assist you today with your Grade 11 STEM coursework, school policies, or study planning?`,
+      text: `Hello! I am Keleme, your AI Academic Advisor & Learning Companion at MAFED Academy. How can I assist you today with your coursework, school policies, or study planning?`,
       timestamp: 'Just now',
     },
   ]);
@@ -70,7 +47,7 @@ export default function StudentKelemePage() {
   const [inputQuery, setInputQuery] = useState('');
   const [isTyping, setIsTyping] = useState(false);
 
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string) => {
     if (!text.trim()) return;
 
     const userMsg: ChatMessage = {
@@ -84,30 +61,33 @@ export default function StudentKelemePage() {
     setInputQuery('');
     setIsTyping(true);
 
-    setTimeout(() => {
-      const lower = text.toLowerCase();
-      let reply = `Thank you for asking about "${text}". As a MAFED Secondary Scholar, remember to verify deadlines in your Assignments portal and consult your homeroom teacher, Rahel Desta, for personal academic accommodations.`;
-
-      if (lower.includes('gpa') || lower.includes('calculate') || lower.includes('grade')) {
-        reply = KNOWLEDGE_RESPONSES.gpa!;
-      } else if (lower.includes('attendance') || lower.includes('absent') || lower.includes('threshold') || lower.includes('eligib')) {
-        reply = KNOWLEDGE_RESPONSES.attendance!;
-      } else if (lower.includes('late') || lower.includes('deadline') || lower.includes('penalty')) {
-        reply = KNOWLEDGE_RESPONSES.late!;
-      } else if (lower.includes('study') || lower.includes('technique') || lower.includes('physics') || lower.includes('chemistry')) {
-        reply = KNOWLEDGE_RESPONSES.study!;
-      }
+    try {
+      const response = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: text.trim() }),
+      });
+      const data = await response.json();
 
       const botMsg: ChatMessage = {
         id: `k-${Date.now()}`,
         sender: 'keleme',
-        text: reply,
+        text: data.answer || data.answerText || 'Assistant unavailable',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       setMessages((prev) => [...prev, botMsg]);
+    } catch {
+      const botMsg: ChatMessage = {
+        id: `k-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, botMsg]);
+    } finally {
       setIsTyping(false);
-    }, 1000);
+    }
   };
 
   return (

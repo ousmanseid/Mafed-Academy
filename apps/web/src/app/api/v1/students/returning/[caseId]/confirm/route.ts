@@ -19,7 +19,7 @@ export async function POST(req: Request, context: RouteContext) {
     }
 
     const result = workflowEngine.registrarConfirmReturningStudentEnrollment(caseId, {
-      registrarName: registrarName || 'Meseret Berhanu Kassa (ACT-04)',
+      registrarName: registrarName || 'Registrar not identified',
       confirmedSection,
     });
 

@@ -36,7 +36,7 @@ export async function PATCH(req: Request, context: any) {
     if (action === 'APPROVE') {
       const updated = workflowEngine.admissionApproveAndSendToFinance(
         id,
-        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        officerName || 'Officer not identified',
         notes
       );
       return NextResponse.json({
@@ -55,7 +55,7 @@ export async function PATCH(req: Request, context: any) {
       }
       const updated = workflowEngine.admissionRequestCorrection(
         id,
-        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        officerName || 'Officer not identified',
         correctionNotes
       );
       return NextResponse.json({
@@ -74,7 +74,7 @@ export async function PATCH(req: Request, context: any) {
       }
       const updated = workflowEngine.admissionRejectApplication(
         id,
-        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        officerName || 'Officer not identified',
         reason
       );
       return NextResponse.json({

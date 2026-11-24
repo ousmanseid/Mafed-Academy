@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   TeacherProfile,
@@ -10,17 +12,33 @@ import {
   StudentSubmission,
   LessonPlan,
   TeacherMetrics,
-  INITIAL_TEACHER_PROFILE,
-  INITIAL_TIMETABLE_SLOTS,
-  INITIAL_ATTENDANCE_RECORDS,
-  INITIAL_GRADEBOOK_ENTRIES,
-  INITIAL_TEACHER_ASSIGNMENTS,
-  INITIAL_STUDENT_SUBMISSIONS,
-  INITIAL_LESSON_PLANS,
-  INITIAL_TEACHER_METRICS,
 } from './teacher-data';
 
 const STORAGE_KEY = 'mafed_teacher_store_v1';
+
+const EMPTY_TEACHER_PROFILE: TeacherProfile = {
+  id: '',
+  fullName: '',
+  staffId: '',
+  roleTitle: '',
+  email: '',
+  phone: '',
+  officeLocation: '',
+  department: '',
+  qualifications: '',
+  assignedClasses: [],
+  academicYear: '',
+  authorityStatement: '',
+};
+
+const EMPTY_TEACHER_METRICS: TeacherMetrics = {
+  totalAssignedStudents: 0,
+  weeklyTeachingHours: 0,
+  activeSectionsCount: 0,
+  pendingAssignmentGrading: 0,
+  attendanceRatePct: 0,
+  gradebookCompletionPct: 0,
+};
 
 interface TeacherStoreState {
   profile: TeacherProfile;
@@ -47,14 +65,14 @@ function calculateLetterGrade(total: number): string {
 
 export function useTeacherStore() {
   const [state, setState] = useState<TeacherStoreState>({
-    profile: INITIAL_TEACHER_PROFILE,
-    timetable: INITIAL_TIMETABLE_SLOTS,
-    attendance: INITIAL_ATTENDANCE_RECORDS,
-    gradebook: INITIAL_GRADEBOOK_ENTRIES,
-    assignments: INITIAL_TEACHER_ASSIGNMENTS,
-    submissions: INITIAL_STUDENT_SUBMISSIONS,
-    lessonPlans: INITIAL_LESSON_PLANS,
-    metrics: INITIAL_TEACHER_METRICS,
+    profile: EMPTY_TEACHER_PROFILE,
+    timetable: [],
+    attendance: [],
+    gradebook: [],
+    assignments: [],
+    submissions: [],
+    lessonPlans: [],
+    metrics: EMPTY_TEACHER_METRICS,
   });
 
   const [isLoaded, setIsLoaded] = useState(false);
@@ -71,7 +89,7 @@ export function useTeacherStore() {
         }));
       }
     } catch {
-      // Fallback to initial seed
+      // Keep empty cache state when storage is unavailable
     } finally {
       setIsLoaded(true);
     }

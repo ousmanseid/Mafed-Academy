@@ -203,7 +203,7 @@ export default function ParentChildrenPage() {
                   ) : (
                     <span className="flex items-center gap-1.5 text-amber-800">
                       <Lock className="w-4 h-4 text-amber-700" />
-                      <span>Documents under review by Registrar Meseret Berhanu</span>
+                      <span>Documents under review by the responsible office (Awaiting assignment)</span>
                     </span>
                   )}
                 </div>

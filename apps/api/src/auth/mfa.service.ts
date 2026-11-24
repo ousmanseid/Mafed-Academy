@@ -79,12 +79,12 @@ export class MfaService {
     hmac.update(buffer);
     const digest = hmac.digest();
 
-    const offset = digest[digest.length - 1] & 0x0f;
+    const offset = (digest[digest.length - 1] ?? 0) & 0x0f;
     const binary =
-      ((digest[offset] & 0x7f) << 24) |
-      ((digest[offset + 1] & 0xff) << 16) |
-      ((digest[offset + 2] & 0xff) << 8) |
-      (digest[offset + 3] & 0xff);
+      ((digest[offset] ?? 0) & 0x7f) << 24 |
+      ((digest[offset + 1] ?? 0) & 0xff) << 16 |
+      ((digest[offset + 2] ?? 0) & 0xff) << 8 |
+      ((digest[offset + 3] ?? 0) & 0xff);
 
     const otp = binary % Math.pow(10, this.digits);
     return otp.toString().padStart(this.digits, '0');
@@ -97,7 +97,7 @@ export class MfaService {
     let output = '';
 
     for (let i = 0; i < buffer.length; i++) {
-      value = (value << 8) | buffer[i];
+      value = (value << 8) | (buffer[i] ?? 0);
       bits += 8;
 
       while (bits >= 5) {
@@ -121,7 +121,7 @@ export class MfaService {
     const bytes: number[] = [];
 
     for (let i = 0; i < cleaned.length; i++) {
-      const index = alphabet.indexOf(cleaned[i]);
+      const index = alphabet.indexOf(cleaned[i] ?? '');
       if (index === -1) continue;
 
       value = (value << 5) | index;

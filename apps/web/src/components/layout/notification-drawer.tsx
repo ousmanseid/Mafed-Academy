@@ -22,32 +22,9 @@ export interface NotificationItem {
   read: boolean;
 }
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'notif-1',
-    title: 'Account Lockout Enforced (SC-02)',
-    message: 'User kidanemariam@example.com locked out after 5 failed authentication attempts.',
-    category: 'SECURITY',
-    timestamp: '15 mins ago',
-    read: false,
-  },
-  {
-    id: 'notif-2',
-    title: 'Continuous Assessment Batch Submitted',
-    message: 'Grade 11 Chemistry (Section 11-A) continuous marks submitted for moderation.',
-    category: 'ACADEMIC',
-    timestamp: '1 hour ago',
-    read: false,
-  },
-  {
-    id: 'notif-3',
-    title: 'Telebirr Reconciliation Complete',
-    message: '14 payment transactions totaling ETB 63,000.00 reconciled into fiscal ledger.',
-    category: 'FINANCE',
-    timestamp: '3 hours ago',
-    read: true,
-  },
-];
+// ZERO-MOCK: notifications are delivered from the authoritative notification
+// service. No fabricated alerts are shown before real data is available.
+const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
 
 export interface NotificationDrawerProps {
   isOpen: boolean;

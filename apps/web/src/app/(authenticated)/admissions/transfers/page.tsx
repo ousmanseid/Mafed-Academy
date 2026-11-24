@@ -21,13 +21,13 @@ export default function AdmissionsTransfersPage() {
 
   const handleVerify = (recordId: string) => {
     verifyTransferClearance(recordId, 'Clearance Verified');
-    setFeedback(`Transfer record ${recordId} cleared under MoE inter-school protocol.`);
+    setFeedback(`Transfer ${recordId}: this action is not connected to a live service. No clearance was recorded.`);
     setTimeout(() => setFeedback(null), 3000);
   };
 
   const handleDisciplinaryHold = (recordId: string) => {
     verifyTransferClearance(recordId, 'Disciplinary Hold');
-    setFeedback(`Transfer record ${recordId} placed on Disciplinary Hold. Prior school alerted.`);
+    setFeedback(`Transfer ${recordId}: this action is not connected to a live service. No hold was recorded.`);
     setTimeout(() => setFeedback(null), 3000);
   };
 
@@ -136,7 +136,7 @@ export default function AdmissionsTransfersPage() {
               <div>
                 <span className="text-slate-400 block text-[10px]">Conduct Clearance:</span>
                 <span className="font-semibold text-slate-800">
-                  {tr.conductClearanceAttached ? 'Exemplary Conduct Certified' : 'Pending Prior School Confirmation'}
+                  {tr.conductClearanceAttached ? 'Prior school conduct cleared' : 'Pending Prior School Confirmation'}
                 </span>
               </div>
               <div>

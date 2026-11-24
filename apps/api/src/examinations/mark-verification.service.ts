@@ -44,9 +44,6 @@ export class MarkVerificationService {
   async reviewDepartmentSubjectMarks(dto: ReviewSubjectMarksDto, approverUserId: string) {
     const submission = await this.prisma.markSubmission.findUnique({
       where: { id: dto.markSubmissionId },
-      include: {
-        subject: true,
-      },
     });
 
     if (!submission) {

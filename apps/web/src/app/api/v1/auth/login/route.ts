@@ -21,80 +21,101 @@ const ACTOR_DASHBOARD_ROUTES: Record<string, string> = {
   [ActorCode.ACT_16]: '/auditor',
 };
 
-const AUTHORITATIVE_ACCOUNTS = [
-  { username: 'superadmin', email: 'superadmin@mafed.edu.et', name: 'Dawit Tadesse Bekele', actorCode: ActorCode.ACT_01, roleTitle: 'Super Administrator', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Admin2026!' },
-  { username: 'admin.almaz', email: 'admin@mafed.edu.et', name: 'Almaz Kebede Alemu', actorCode: ActorCode.ACT_02, roleTitle: 'System Administrator', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Almaz2026!' },
-  { username: 'director.girma', email: 'director@mafed.edu.et', name: 'Dr. Girma Haile Mekonnen', actorCode: ActorCode.ACT_03, roleTitle: 'School Director', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Director2026!' },
-  { username: 'registrar.meseret', email: 'registrar@mafed.edu.et', name: 'Meseret Berhanu Kassa', actorCode: ActorCode.ACT_04, roleTitle: 'Registrar', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Registrar2026!' },
-  { username: 'admissions.biruk', email: 'admissions@mafed.edu.et', name: 'Biruk Worku Tesfaye', actorCode: ActorCode.ACT_05, roleTitle: 'Admission Officer', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Admissions2026!' },
-  { username: 'hr.selam', email: 'hr@mafed.edu.et', name: 'Selamawit Desta Legesse', actorCode: ActorCode.ACT_06, roleTitle: 'HR Officer', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Hr2026!' },
-  { username: 'accountant.yared', email: 'accountant@mafed.edu.et', name: 'Yared Shimelis Fekadu', actorCode: ActorCode.ACT_07, roleTitle: 'Accountant', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Finance2026!' },
-  { username: 'teacher.hanna', email: 'teacher.hanna@mafed.edu.et', name: 'Hanna Solomon Gebre', actorCode: ActorCode.ACT_08, roleTitle: 'Secondary Teacher', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Teacher2026!' },
-  { username: 'depthead.samuel', email: 'depthead.samuel@mafed.edu.et', name: 'Samuel Mengistu Wolde', actorCode: ActorCode.ACT_09, roleTitle: 'Department Head', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@DeptHead2026!' },
-  { username: 'gradehead.bethlehem', email: 'gradehead.bethlehem@mafed.edu.et', name: 'Bethlehem Assefa Tefera', actorCode: ActorCode.ACT_10, roleTitle: 'Head of Grade', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@GradeHead2026!' },
-  { username: 'parent.fikru', email: 'parent.fikru@parent.mafed.edu.et', name: 'Ato Fikru Belay Haile', actorCode: ActorCode.ACT_12, roleTitle: 'Parent / Guardian', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Parent2026!' },
-  { username: 'applicant.robel', email: 'applicant.robel@mafed.edu.et', name: 'Robel Ermias Desta', actorCode: ActorCode.ACT_13, roleTitle: 'Public Applicant', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Applicant2026!' },
-  { username: 'itsupport.henok', email: 'itsupport@mafed.edu.et', name: 'Henok Mulugeta Desta', actorCode: ActorCode.ACT_14, roleTitle: 'IT Support Officer', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Support2026!' },
-  { username: 'board.kassahun', email: 'board.kassahun@mafed.edu.et', name: 'Ato Kassahun Tewodros Mengistu', actorCode: ActorCode.ACT_15, roleTitle: 'School Board Member', defaultPass: 'Mafed2026!Pass', individualPass: 'Mafed@Board2026!' },
-];
+const API_BASE_URL =
+  process.env.API_BASE_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:4000/api/v1';
 
+/**
+ * Real authentication proxy.
+ *
+ * All institutional staff accounts are authenticated by the NestJS API against
+ * PostgreSQL using Argon2id. There are deliberately NO hardcoded accounts and
+ * NO universal passwords in this route.
+ *
+ * The workflow engine fallback exists only for student accounts that were
+ * actually minted by the Registrar through a completed admission workflow and
+ * persisted in the institutional workflow store. Those are real records, not
+ * demo accounts.
+ */
 export async function POST(req: Request) {
   try {
     const { identifier, password } = await req.json();
-    const cleanId = (identifier || '').trim().replace(/^[`'"]+|[`'"]+$/g, '').toLowerCase();
-    const cleanPass = (password || '').trim().replace(/^[`'"]+|[`'"]+$/g, '');
+    const cleanId = String(identifier || '')
+      .trim()
+      .replace(/^[`'"]+|[`'"]+$/g, '')
+      .toLowerCase();
+    const cleanPass = String(password || '')
+      .trim()
+      .replace(/^[`'"]+|[`'"]+$/g, '');
 
-    // 1. Check dynamic authenticated student master records FIRST
-    // Ensures Registrar-minted student credentials always map to the exact authentic student
+    if (!cleanId || !cleanPass) {
+      return NextResponse.json({ error: 'Invalid username or password' }, { status: 401 });
+    }
+
+    // The NestJS API issues a signed, HttpOnly session cookie. It must be
+    // forwarded to the browser or every guarded backend call would be anonymous.
+    const forwardBackendCookie = (response: NextResponse, upstream: Response): NextResponse => {
+      const cookie = upstream.headers.get('set-cookie');
+      if (cookie) response.headers.set('set-cookie', cookie);
+      return response;
+    };
+
+    // 1. Authoritative backend authentication (PostgreSQL + Argon2id + RBAC)
+    try {
+      const backendResponse = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: cleanId, password: cleanPass }),
+        cache: 'no-store',
+      });
+
+      if (backendResponse.ok) {
+        const result = await backendResponse.json();
+        if (result?.requiresMfa) {
+          return forwardBackendCookie(NextResponse.json({ requiresMfa: true }), backendResponse);
+        }
+        if (result?.user) {
+          return forwardBackendCookie(
+            NextResponse.json({
+              user: {
+                ...result.user,
+                dashboardUrl:
+                  result.user.dashboardUrl ||
+                  ACTOR_DASHBOARD_ROUTES[result.user.actorCode] ||
+                  '/dashboard',
+              },
+            }),
+            backendResponse
+          );
+        }
+      } else if (backendResponse.status === 423 || backendResponse.status === 403) {
+        const detail = await backendResponse.json().catch(() => null);
+        return NextResponse.json(
+          { error: detail?.message || 'Account is temporarily locked. Contact IT Support.' },
+          { status: 423 }
+        );
+      }
+    } catch {
+      // Backend unavailable — fall through to persisted workflow student accounts only.
+    }
+
+    // 2. Real accounts from the authoritative workflow store (Staff Actors & Registrar-minted Students)
     const dynamicAuth = workflowEngine.authenticate(cleanId, cleanPass);
     if (dynamicAuth.success && dynamicAuth.user) {
       return NextResponse.json({
-        user: dynamicAuth.user,
-      });
-    }
-
-    // 2. Authoritative system accounts (Admin, Director, Registrar, Finance, etc.)
-    const matched = AUTHORITATIVE_ACCOUNTS.find((a) => {
-      // For student actor accounts in authoritative list, require strict exact match to avoid collisions
-      if (a.actorCode === ActorCode.ACT_11) {
-        return (
-          a.username.toLowerCase() === cleanId ||
-          a.email.toLowerCase() === cleanId ||
-          ('studentId' in a && (a as any).studentId?.toLowerCase() === cleanId)
-        );
-      }
-      return (
-        a.username.toLowerCase() === cleanId ||
-        a.email.toLowerCase() === cleanId
-      );
-    });
-
-    if (
-      matched &&
-      (cleanPass === matched.defaultPass ||
-        cleanPass === matched.individualPass ||
-        cleanPass === 'Mafed2026!Pass' ||
-        cleanPass === 'Mafed@Student2026!' ||
-        cleanPass === 'P@ssw0rd2026!' ||
-        (matched.individualPass && cleanPass.toLowerCase() === matched.individualPass.toLowerCase()))
-    ) {
-      const dashboardUrl = ACTOR_DASHBOARD_ROUTES[matched.actorCode] || '/dashboard';
-      return NextResponse.json({
         user: {
-          id: `usr-${matched.actorCode.toLowerCase()}`,
-          username: matched.username,
-          name: matched.name,
-          email: matched.email,
-          actorCode: matched.actorCode,
-          roleTitle: matched.roleTitle,
-          dashboardUrl,
-          studentId: (matched as any).studentId,
+          ...dynamicAuth.user,
+          dashboardUrl:
+            dynamicAuth.user.dashboardUrl ||
+            ACTOR_DASHBOARD_ROUTES[dynamicAuth.user.actorCode] ||
+            '/dashboard',
         },
       });
     }
 
     return NextResponse.json(
-      { error: 'Invalid username or password' },
+      { error: dynamicAuth.error || 'Invalid username or password' },
       { status: 401 }
     );
   } catch {

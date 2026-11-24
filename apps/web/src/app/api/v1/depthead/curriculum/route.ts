@@ -1,52 +1,23 @@
-import { NextResponse } from 'next/server';
-import { INITIAL_CURRICULUM_SYLLABI } from '@/lib/depthead-data';
+/**
+ * ZERO-MOCK: curriculum / syllabus data is proxied from the authoritative
+ * NestJS academics service. No fixture data is served from this route.
+ */
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
-export async function GET() {
-  return NextResponse.json({
-    success: true,
-    data: INITIAL_CURRICULUM_SYLLABI,
-    total: INITIAL_CURRICULUM_SYLLABI.length,
-  });
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/academics/curriculum${q ? `?${q}` : ''}`);
 }
 
-/**
- * MOD-06: Update syllabus completion progress
- */
 export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const { syllabusId, completedUnits } = body;
-
-    if (!syllabusId || completedUnits === undefined) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'syllabusId and completedUnits are mandatory.',
-        },
-        { status: 400 }
-      );
-    }
-
-    const units = Number(completedUnits);
-    const target = INITIAL_CURRICULUM_SYLLABI.find((s) => s.id === syllabusId);
-    const total = target ? target.totalUnits : 8;
-    const coverage = Math.round((units / total) * 100);
-
-    return NextResponse.json({
-      success: true,
-      message: `Syllabus ${syllabusId} progress updated to ${coverage}% (${units}/${total} units).`,
-      data: {
-        syllabusId,
-        completedUnits: units,
-        coveragePct: coverage,
-        status: coverage >= 50 ? 'ON_TRACK' : 'BEHIND_SCHEDULE',
-        updatedAt: new Date().toISOString(),
-      },
-    });
-  } catch (error) {
-    return NextResponse.json(
-      { success: false, message: 'Internal server error updating syllabus progress.' },
-      { status: 500 }
-    );
-  }
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/academics/curriculum${q ? `?${q}` : ''}`, {
+    method: 'POST',
+    headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+    body: await request.text(),
+  });
 }

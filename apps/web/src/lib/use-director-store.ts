@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useCallback } from 'react';
 import {
   DirectorProfile,
@@ -7,14 +9,40 @@ import {
   LeadershipAppointmentItem,
   InstitutionalMetrics,
   DirectorCircular,
-  INITIAL_DIRECTOR_PROFILE,
-  INITIAL_EXECUTIVE_APPEALS,
-  INITIAL_LEADERSHIP_APPOINTMENTS,
-  INITIAL_INSTITUTIONAL_METRICS,
-  INITIAL_DIRECTOR_CIRCULARS,
 } from './director-data';
 
 const STORAGE_PREFIX = 'mafed_director_';
+
+const EMPTY_DIRECTOR_PROFILE: DirectorProfile = {
+  id: '',
+  fullName: '',
+  title: '',
+  academicTitle: '',
+  highestDegree: '',
+  email: '',
+  phone: '',
+  officeLocation: '',
+  tenureStartYear: '',
+  executiveStatement: '',
+  appointedByBoardDate: '',
+};
+
+const EMPTY_INSTITUTIONAL_METRICS: InstitutionalMetrics = {
+  totalEnrollment: 0,
+  boleCampusEnrollment: 0,
+  sarisCampusEnrollment: 0,
+  enrolledMale: 0,
+  enrolledFemale: 0,
+  totalFacultyCount: 0,
+  facultyAttendanceRate: 0,
+  studentAverageGpa: 0,
+  studentAttendanceRate: 0,
+  totalBudgetEtb: 0,
+  collectedFeesEtb: 0,
+  collectionProgressPct: 0,
+  activeSectionsCount: 0,
+  stemScholarsPct: 0,
+};
 
 function getStored<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -37,23 +65,23 @@ function setStored<T>(key: string, val: T): void {
 
 export function useDirectorStore() {
   const [profile, setProfileState] = useState<DirectorProfile>(() =>
-    getStored('profile', INITIAL_DIRECTOR_PROFILE)
+    getStored('profile', EMPTY_DIRECTOR_PROFILE)
   );
 
   const [appeals, setAppealsState] = useState<ExecutiveAppealItem[]>(() =>
-    getStored('appeals', INITIAL_EXECUTIVE_APPEALS)
+    getStored<ExecutiveAppealItem[]>('appeals', [])
   );
 
   const [appointments, setAppointmentsState] = useState<LeadershipAppointmentItem[]>(() =>
-    getStored('appointments', INITIAL_LEADERSHIP_APPOINTMENTS)
+    getStored<LeadershipAppointmentItem[]>('appointments', [])
   );
 
   const [metrics, setMetricsState] = useState<InstitutionalMetrics>(() =>
-    getStored('metrics', INITIAL_INSTITUTIONAL_METRICS)
+    getStored('metrics', EMPTY_INSTITUTIONAL_METRICS)
   );
 
   const [circulars, setCircularsState] = useState<DirectorCircular[]>(() =>
-    getStored('circulars', INITIAL_DIRECTOR_CIRCULARS)
+    getStored<DirectorCircular[]>('circulars', [])
   );
 
   const setAppeals = useCallback((updater: (prev: ExecutiveAppealItem[]) => ExecutiveAppealItem[]) => {

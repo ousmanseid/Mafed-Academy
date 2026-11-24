@@ -59,7 +59,7 @@ export default function HrEmployeesPage() {
       campusAllocation: campus,
     });
 
-    setFeedback(`New employee record created under code ${created.employeeCode}.`);
+    setFeedback(`New employee record created locally under code ${created.employeeCode} (not connected to a live service).`);
     setIsAdding(false);
     setFullName('');
     setTimeout(() => setFeedback(null), 3500);

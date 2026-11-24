@@ -36,68 +36,8 @@ export interface AuditLogViewerProps {
   className?: string;
 }
 
-const DEFAULT_AUDIT_EVENTS: AuditEventEntry[] = [
-  {
-    id: 'evt-aud-001',
-    timestamp: '2026-11-18 23:54:12',
-    actorCode: 'ACT-01',
-    actorName: 'Ousman Seid',
-    actionCode: 'AUD-AUTH-LOGIN',
-    entityType: 'UserSession',
-    entityId: 'ses-9921',
-    status: 'SUCCESS',
-    ipAddress: '197.156.104.22',
-    hashPreview: 'e3b0c44298fc1c14...b855',
-  },
-  {
-    id: 'evt-aud-002',
-    timestamp: '2026-11-18 23:42:08',
-    actorCode: 'ACT-01',
-    actorName: 'Ousman Seid',
-    actionCode: 'AUD-ROLE-APPOINT',
-    entityType: 'UserRole',
-    entityId: 'usr-3841',
-    status: 'SUCCESS',
-    ipAddress: '197.156.104.22',
-    hashPreview: '8f434346648f6b96...99a1',
-  },
-  {
-    id: 'evt-aud-003',
-    timestamp: '2026-11-18 23:15:30',
-    actorCode: 'ACT-08',
-    actorName: 'Kidanemariam T.',
-    actionCode: 'AUD-AUTH-FAIL',
-    entityType: 'UserAccount',
-    entityId: 'usr-4412',
-    status: 'FAILURE',
-    ipAddress: '197.156.104.22',
-    hashPreview: 'ca978112ca1bbdc...7201',
-  },
-  {
-    id: 'evt-aud-004',
-    timestamp: '2026-11-18 22:50:00',
-    actorCode: 'ACT-04',
-    actorName: 'Eleni Hailu',
-    actionCode: 'AUD-STUDENT-ENROLL',
-    entityType: 'StudentEnrollment',
-    entityId: 'std-2026-0042',
-    status: 'SUCCESS',
-    ipAddress: '196.188.12.89',
-    hashPreview: '5e884898da28047...ab23',
-  },
-  {
-    id: 'evt-aud-005',
-    timestamp: '2026-11-18 22:10:14',
-    actorCode: 'ACT-07',
-    actorName: 'Tadesse Bekele',
-    actionCode: 'AUD-PAYMENT-RECONCILE',
-    entityType: 'ReceiptVoucher',
-    entityId: 'rct-2026-0012',
-    status: 'SUCCESS',
-    ipAddress: '196.188.14.02',
-    hashPreview: '4b227777d4dd1fc...33ef',
-  },
-];
+// ZERO-MOCK: replaced fabricated defaults with honest empty state.
+const DEFAULT_AUDIT_EVENTS: AuditEventEntry[] = [];
 
 export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
   events = DEFAULT_AUDIT_EVENTS,

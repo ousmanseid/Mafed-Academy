@@ -14,15 +14,8 @@ import { ShieldAlert, ArrowLeft, Lock } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
-const DEFAULT_USER: AuthenticatedUser = {
-  id: 'usr-act-01',
-  name: 'Dawit Tadesse Bekele',
-  email: 'superadmin@mafed.edu.et',
-  actorCode: ActorCode.ACT_01,
-  roleTitle: 'Super Administrator',
-  scope: 'Bole Campus (All Institutional Systems)',
-  avatarInitials: 'DT',
-};
+// ZERO-MOCK: no default identity. A workspace session is resolved from the
+// signed-in account record only; otherwise the user is redirected to login.
 
 // RBAC Route Permission Registry
 const ROUTE_PERMISSIONS: { pathPrefix: string; allowedActors: string[] }[] = [
@@ -202,7 +195,7 @@ export default function AuthenticatedRouteLayout({
             </Card>
           </div>
         ) : (
-          children
+          <div className="animate-fade-in-up">{children}</div>
         )}
       </AuthenticatedLayout>
 

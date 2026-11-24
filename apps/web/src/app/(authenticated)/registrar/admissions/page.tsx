@@ -96,7 +96,7 @@ export default function RegistrarAdmissionsPage() {
               <span>Admissions Officer Clearance Docket ({eligibleApplicants.length})</span>
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Screened by Admission Officer Biruk Worku with verified entrance exam results and registration fee settlement
+              Screened by the responsible Admissions Officer (Awaiting assignment) with verified entrance exam results and registration fee settlement
             </p>
           </div>
         </div>

@@ -22,56 +22,8 @@ interface CalendarEventItem {
   impact: string;
 }
 
-const INITIAL_CALENDAR_EVENTS: CalendarEventItem[] = [
-  {
-    id: 'evt-01',
-    date: '2025-09-15',
-    ethiopianDate: 'Meskerem 5, 2017',
-    eventTitle: 'Academic Year 2017 E.C. Official Opening & Semester I Start',
-    category: 'TERM_MILESTONE',
-    impact: 'Grades 9-12 classes commence',
-  },
-  {
-    id: 'evt-02',
-    date: '2025-09-27',
-    ethiopianDate: 'Meskerem 17, 2017',
-    eventTitle: 'Meskel Festival (Finding of the True Cross)',
-    category: 'PUBLIC_HOLIDAY',
-    impact: 'Campus closed',
-  },
-  {
-    id: 'evt-03',
-    date: '2026-01-15 to 2026-01-26',
-    ethiopianDate: 'Tir 7 to Tir 18, 2017',
-    eventTitle: 'Semester I Final Examinations Window (MOD-08)',
-    category: 'EXAMINATION',
-    impact: 'Standardized exam schedule across all 32 sections',
-  },
-  {
-    id: 'evt-04',
-    date: '2026-01-30',
-    ethiopianDate: 'Tir 22, 2017',
-    eventTitle: 'Semester I Conclusion & Mark Moderation Deadline',
-    category: 'TERM_MILESTONE',
-    impact: 'Departmental and Grade consensus deadline (WF-06)',
-  },
-  {
-    id: 'evt-05',
-    date: '2026-02-15',
-    ethiopianDate: 'Yekatit 8, 2017',
-    eventTitle: 'Semester II Classes Commence (Regular Session)',
-    category: 'TERM_MILESTONE',
-    impact: 'All faculties resume instructional timetable',
-  },
-  {
-    id: 'evt-06',
-    date: '2026-03-02',
-    ethiopianDate: 'Yekatit 23, 2017',
-    eventTitle: 'Victory of Adwa Commemoration',
-    category: 'PUBLIC_HOLIDAY',
-    impact: 'Campus closed; National Patriotic Day',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_CALENDAR_EVENTS: CalendarEventItem[] = [];
 
 export default function AcademicCalendarPage() {
   const { terms, metrics } = useAdminStore();

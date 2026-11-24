@@ -22,55 +22,14 @@ interface IntegrationConnector {
   totalTransfersToday: number;
 }
 
-const CONNECTORS: IntegrationConnector[] = [
-  {
-    id: 'int-telebirr-01',
-    name: 'Ethio Telecom Telebirr SuperApp Gateway',
-    provider: 'Ethio Telecom Enterprise API',
-    endpoint: 'https://api.telebirr.et/v2/payment/notify',
-    authMethod: 'RSA-2048 Digital Signature & AppId',
-    status: 'CONNECTED',
-    lastPing: '2 mins ago (HTTP 200 OK)',
-    totalTransfersToday: 184,
-  },
-  {
-    id: 'int-cbe-01',
-    name: 'Commercial Bank of Ethiopia (CBE) Birr Core',
-    provider: 'Commercial Bank of Ethiopia',
-    endpoint: 'https://cbebirr.cbe.com.et/api/v1/institution/verify',
-    authMethod: 'OAuth2 Mutual TLS (mTLS)',
-    status: 'CONNECTED',
-    lastPing: '5 mins ago (HTTP 200 OK)',
-    totalTransfersToday: 215,
-  },
-  {
-    id: 'int-moe-01',
-    name: 'Ministry of Education National Student Records Sync',
-    provider: 'Federal Democratic Republic of Ethiopia MOE',
-    endpoint: 'https://smis.moe.gov.et/v1/sync/student-transcripts',
-    authMethod: 'HMAC-SHA256 Token Auth',
-    status: 'STANDBY',
-    lastPing: '15 mins ago (HTTP 200 OK)',
-    totalTransfersToday: 38,
-  },
-  {
-    id: 'int-keleme-mesh',
-    name: 'Keleme AI Distributed Neural Copilot Mesh',
-    provider: 'Google Gemini 1.5 Pro Private VPC',
-    endpoint: 'https://ai.mafed.edu.et/v1/inference/pastoral',
-    authMethod: 'mTLS Private Service Connect',
-    status: 'CONNECTED',
-    lastPing: '30 secs ago (HTTP 200 OK)',
-    totalTransfersToday: 1420,
-  },
-];
+const CONNECTORS: IntegrationConnector[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
 
 export default function ApiIntegrationsPage() {
   const [connectors, setConnectors] = useState<IntegrationConnector[]>(CONNECTORS);
   const [notice, setNotice] = useState<string | null>(null);
 
   const handleTestConnection = (name: string) => {
-    setNotice(`Connection probe to ${name} verified with 0% packet loss and 24ms response.`);
+    setNotice(`Connection probe for ${name} is not connected to a live service. No health result was recorded.`);
   };
 
   return (

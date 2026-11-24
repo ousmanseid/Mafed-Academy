@@ -15,45 +15,20 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 
-const LAB_SCHEDULES = [
-  {
-    day: 'Monday',
-    slots: [
-      { period: 1, time: '08:30 - 09:15 AM', room: 'Room 102', subject: 'Grade 10-A Mathematics', teacher: 'Hanna Solomon' },
-      { period: 2, time: '09:20 - 10:05 AM', room: 'Chemistry Lab 3A', subject: 'Grade 11-A Chemistry Lab', teacher: 'Kidanemariam T.' },
-      { period: 3, time: '10:20 - 11:05 AM', room: 'Physics Lab 3B', subject: 'Grade 11-STEM Advanced Math', teacher: 'Hanna Solomon' },
-    ],
-  },
-  {
-    day: 'Tuesday',
-    slots: [
-      { period: 1, time: '08:30 - 09:15 AM', room: 'Biology Lab 2A', subject: 'Grade 10-A Biology Dissection', teacher: 'Rahel Desta' },
-      { period: 2, time: '09:20 - 10:05 AM', room: 'Room 104', subject: 'Grade 10-B Mathematics', teacher: 'Hanna Solomon' },
-      { period: 4, time: '11:10 - 11:55 AM', room: 'Physics Lab 3B', subject: 'Grade 11-STEM Mechanics Lab', teacher: 'Tewodros Assefa' },
-    ],
-  },
-  {
-    day: 'Wednesday',
-    slots: [
-      { period: 1, time: '08:30 - 09:15 AM', room: 'Room 102', subject: 'Grade 10-A Mathematics', teacher: 'Hanna Solomon' },
-      { period: 3, time: '10:20 - 11:05 AM', room: 'Chemistry Lab 3A', subject: 'Grade 11-B Titration Practicum', teacher: 'Kidanemariam T.' },
-    ],
-  },
-  {
-    day: 'Thursday',
-    slots: [
-      { period: 2, time: '09:20 - 10:05 AM', room: 'Biology Lab 2A', subject: 'Grade 10-B Cellular Genetics', teacher: 'Rahel Desta' },
-      { period: 4, time: '11:10 - 11:55 AM', room: 'Physics Lab 3B', subject: 'Grade 11-STEM Advanced Math', teacher: 'Hanna Solomon' },
-    ],
-  },
-  {
-    day: 'Friday',
-    slots: [
-      { period: 1, time: '08:30 - 09:15 AM', room: 'Physics Lab 3B', subject: 'Grade 12-STEM Electromagnetism', teacher: 'Tewodros Assefa' },
-      { period: 2, time: '09:20 - 10:05 AM', room: 'Room 104', subject: 'Grade 10-B Mathematics', teacher: 'Hanna Solomon' },
-    ],
-  },
-];
+interface TimetableSlotDisplay {
+  period: number;
+  time: string;
+  room: string;
+  subject: string;
+  teacher: string;
+}
+
+interface LabScheduleDay {
+  day: string;
+  slots: TimetableSlotDisplay[];
+}
+
+const LAB_SCHEDULES: LabScheduleDay[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
 
 export default function DepartmentTimetablesPage() {
   return (
@@ -77,9 +52,9 @@ export default function DepartmentTimetablesPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg font-semibold">
-          <CheckCircle className="w-4 h-4 text-emerald-600" />
-          <span>Zero Timetable Collisions</span>
+        <div className="flex items-center gap-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg font-semibold">
+          <Clock className="w-4 h-4 text-slate-500" />
+          <span>Awaiting live timetable data</span>
         </div>
       </div>
 

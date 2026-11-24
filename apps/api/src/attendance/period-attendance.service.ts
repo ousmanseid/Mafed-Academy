@@ -2,7 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { TeacherSubjectAssignmentService } from '../staff/teacher-subject-assignment.service.js';
-import { ActorCode, Errors } from '@mafed/shared';
+import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
+import { OutboxService } from '../events/outbox.service.js';
 import type { StudentAttendanceEntry } from './daily-attendance.service.js';
 
 export interface RecordPeriodAttendanceDto {
@@ -33,6 +34,7 @@ export class PeriodAttendanceService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly teacherAssignment: TeacherSubjectAssignmentService,
+    private readonly outbox: OutboxService,
   ) {}
 
   /**
@@ -113,13 +115,39 @@ export class PeriodAttendanceService {
         }
       }
 
+      // BR-010: absence alerts are durable outbox events consumed by the
+      // notification worker. They are not fabricated UI messages.
+      const absentEnrollmentIds = dto.entries
+        .filter((entry) => entry.status === 'AbsentUnexcused' || entry.status === 'AbsentExcused')
+        .map((entry) => entry.studentEnrollmentId);
+      if (absentEnrollmentIds.length > 0) {
+        await this.outbox.emit(
+          {
+            eventType: OutboxEventType.EV_11_ANNOUNCEMENT_OR_ALERT_PUBLISHED,
+            aggregateType: 'AttendanceRecord',
+            aggregateId: dto.sectionId,
+            payload: {
+              alertType: 'STUDENT_ABSENCE',
+              sectionId: dto.sectionId,
+              subjectId: dto.subjectId,
+              periodNo: dto.periodNo,
+              attendanceDate: attendanceDate.toISOString().split('T')[0],
+              studentEnrollmentIds: absentEnrollmentIds,
+              recordedByUserId,
+              occurredAt: new Date().toISOString(),
+            },
+          },
+          tx
+        );
+      }
+
       // Write Audit Log (SC-21)
       await this.audit.log(
         {
           entityType: 'AttendanceRecord',
           entityId: dto.sectionId,
           action: 'CREATE',
-          actorCode: ActorCode.ACT_06, // Teacher
+          actorCode: ActorCode.ACT_08, // Teacher
           afterState: {
             sectionId: dto.sectionId,
             subjectId: dto.subjectId,
@@ -173,5 +201,116 @@ export class PeriodAttendanceService {
         },
       },
     });
+  }
+
+  /**
+   * Active teaching assignments for the authenticated teacher (BR-017).
+   */
+  async getMyAssignments(personId: string) {
+    const employee = await this.prisma.employee.findUnique({
+      where: { personId },
+      select: { id: true, employeeCode: true },
+    });
+    if (!employee) return [];
+
+    const assignments = await this.prisma.teacherAssignment.findMany({
+      where: { employeeId: employee.id, isActive: true },
+    });
+    if (assignments.length === 0) return [];
+
+    const [years, sections, subjects, streams] = await Promise.all([
+      this.prisma.academicYear.findMany({
+        where: { id: { in: [...new Set(assignments.map((a) => a.academicYearId))] } },
+      }),
+      this.prisma.section.findMany({
+        where: { id: { in: [...new Set(assignments.map((a) => a.sectionId))] } },
+      }),
+      this.prisma.subject.findMany({
+        where: { id: { in: [...new Set(assignments.map((a) => a.subjectId))] } },
+      }),
+      this.prisma.stream.findMany(),
+    ]);
+
+    const gradeIds = [...new Set(sections.map((section) => section.gradeId))];
+    const gradeRecords = await this.prisma.grade.findMany({ where: { id: { in: gradeIds } } });
+
+    const yearMap = new Map(years.map((year) => [year.id, year.name]));
+    const sectionMap = new Map(sections.map((section) => [section.id, section]));
+    const subjectMap = new Map(subjects.map((subject) => [subject.id, subject.name]));
+    const gradeMap = new Map(gradeRecords.map((grade) => [grade.id, grade.gradeNumber]));
+    const streamMap = new Map(streams.map((stream) => [stream.id, stream.name]));
+
+    return assignments.map((assignment) => {
+      const section = sectionMap.get(assignment.sectionId);
+      const gradeNumber = section ? gradeMap.get(section.gradeId) : undefined;
+      const streamName = section?.streamId ? streamMap.get(section.streamId) : undefined;
+      return {
+        employeeId: employee.id,
+        employeeCode: employee.employeeCode,
+        academicYearId: assignment.academicYearId,
+        academicYearName: yearMap.get(assignment.academicYearId) || assignment.academicYearId,
+        sectionId: assignment.sectionId,
+        sectionName: `${gradeNumber ? `Grade ${gradeNumber}-` : ''}${section?.name || assignment.sectionId}${
+          streamName ? ` (${streamName})` : ''
+        }`,
+        subjectId: assignment.subjectId,
+        subjectName: subjectMap.get(assignment.subjectId) || assignment.subjectId,
+        assignmentRole: assignment.assignmentRole,
+      };
+    });
+  }
+
+  /**
+   * Authoritative active roster for an assigned section. A teacher never receives
+   * a roster for a section/subject they are not assigned to (BR-017).
+   */
+  async getAssignedSectionRoster(
+    personId: string,
+    academicYearId: string,
+    sectionId: string,
+    subjectId: string,
+  ) {
+    const employee = await this.prisma.employee.findUnique({
+      where: { personId },
+      select: { id: true },
+    });
+    if (!employee) {
+      throw Errors.forbidden('No active employee record is linked to this account.', 'TEACHER_EMPLOYEE_NOT_FOUND');
+    }
+
+    const isAuthorized = await this.teacherAssignment.isTeacherAssigned(
+      employee.id,
+      sectionId,
+      subjectId,
+      academicYearId,
+    );
+    if (!isAuthorized) {
+      throw Errors.forbidden(
+        'You are not assigned to this section and subject for the selected academic year (BR-017).',
+        'UNASSIGNED_TEACHER_ROSTER',
+      );
+    }
+
+    const enrollments = await this.prisma.studentEnrollment.findMany({
+      where: {
+        academicYearId,
+        sectionId,
+        status: { in: ['Active', 'Repeating'] },
+      },
+      include: {
+        student: { include: { person: true } },
+      },
+    });
+
+    return enrollments
+      .map((enrollment) => {
+        const person = enrollment.student.person;
+        return {
+          studentEnrollmentId: enrollment.id,
+          studentCode: enrollment.student.studentCode,
+          studentName: [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' '),
+        };
+      })
+      .sort((a, b) => a.studentCode.localeCompare(b.studentCode));
   }
 }

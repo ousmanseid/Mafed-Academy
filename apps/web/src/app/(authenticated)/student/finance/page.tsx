@@ -337,7 +337,7 @@ export default function StudentFinancePage() {
           Official MAFED Academy Settlement Accounts
         </h3>
         <p className="text-xs text-slate-600 mb-4">
-          Always specify the Student Permanent ID (<strong className="font-mono text-slate-900">STD-2026-0042</strong>) in the transaction narration/reason.
+          Always specify your Student Permanent ID in the transaction narration/reason.
         </p>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">

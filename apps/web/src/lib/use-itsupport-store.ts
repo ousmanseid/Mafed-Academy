@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   HelpdeskTicket,
@@ -9,12 +11,6 @@ import {
   HardwarePeripheralItem,
   SoftwareLicenseEntry,
   WorkstationStatus,
-  INITIAL_SUPPORT_TICKETS,
-  INITIAL_WORKSTATIONS,
-  INITIAL_ACCESS_POINTS,
-  INITIAL_PASSWORD_RESETS,
-  INITIAL_HARDWARE_PERIPHERALS,
-  INITIAL_SOFTWARE_LICENSES,
 } from './itsupport-data';
 
 const STORAGE_KEY = 'mafed_itsupport_store_v1';
@@ -30,12 +26,12 @@ interface ItSupportStoreState {
 
 export function useItSupportStore() {
   const [state, setState] = useState<ItSupportStoreState>({
-    tickets: INITIAL_SUPPORT_TICKETS,
-    workstations: INITIAL_WORKSTATIONS,
-    accessPoints: INITIAL_ACCESS_POINTS,
-    passwordResets: INITIAL_PASSWORD_RESETS,
-    peripherals: INITIAL_HARDWARE_PERIPHERALS,
-    licenses: INITIAL_SOFTWARE_LICENSES,
+    tickets: [],
+    workstations: [],
+    accessPoints: [],
+    passwordResets: [],
+    peripherals: [],
+    licenses: [],
   });
 
   const [ticketFilter, setTicketFilter] = useState('ALL');
@@ -55,7 +51,7 @@ export function useItSupportStore() {
         }));
       }
     } catch {
-      // Fallback to initial seeds
+      // Keep empty cache state when storage is unavailable
     } finally {
       setIsLoaded(true);
     }

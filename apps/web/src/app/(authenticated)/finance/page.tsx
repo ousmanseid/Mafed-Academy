@@ -252,7 +252,7 @@ export default function FinanceOfficerConsolePage() {
 
   const handleVerify = (id: string) => {
     verifyPaymentSlip(id, 'Verified against physical bank deposit voucher.');
-    setFeedback(`Transaction verified and student ledger balance updated successfully.`);
+    setFeedback(`Transaction recorded as verified locally (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 4000);
   };
 

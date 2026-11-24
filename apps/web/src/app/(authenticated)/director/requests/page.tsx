@@ -27,42 +27,8 @@ interface StrategicInquiry {
   responseDraft?: string;
 }
 
-const INITIAL_REQUESTS: StrategicInquiry[] = [
-  {
-    id: 'req-01',
-    refCode: 'MOE-AUD-2026-08',
-    source: 'Ministry of Education',
-    subject: 'Triennial Institutional Quality Assurance & Laboratory Safety Inspection',
-    dateReceived: '2026-11-18',
-    status: 'Cleared & Responded',
-    summary:
-      'Submission of updated chemical inventory safety certifications and Cambridge secondary accreditation records for Bole Campus science laboratories.',
-    responseDraft:
-      'Submitted complete laboratory audit binder, MoE chemical licensing, and fire suppression compliance report on Nov 20.',
-  },
-  {
-    id: 'req-02',
-    refCode: 'AAEB-CUR-2026-14',
-    source: 'Addis Ababa Education Bureau',
-    subject: 'Grade 8 & Grade 12 National Examination Registration Validation',
-    dateReceived: '2026-11-15',
-    status: 'Action Mandated',
-    summary:
-      'Verification of 165 Grade 8 and 140 Grade 12 candidate national database biometric and scholastic ID alignment.',
-    responseDraft:
-      'Registrar Office (ACT-04) instructed to complete biometric sync before the December 5 institutional deadline.',
-  },
-  {
-    id: 'req-03',
-    refCode: 'PTA-EXEC-2026-03',
-    source: 'Parent Teacher Association',
-    subject: 'Executive Petition: Saris Campus Transport Bus Route Expansion',
-    dateReceived: '2026-11-10',
-    status: 'Under Review',
-    summary:
-      'Request for two additional shuttle transit loops serving Kality and Akaki catchment zones for Saris Campus elementary scholars.',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_REQUESTS: StrategicInquiry[] = [];
 
 export default function DirectorRequestsPage() {
   const [requests, setRequests] = useState<StrategicInquiry[]>(INITIAL_REQUESTS);

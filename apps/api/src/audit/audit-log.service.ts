@@ -3,14 +3,23 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service.js';
 import { ActorCode } from '@mafed/shared';
 
+/** Domain-specific audit event codes are stored as strings (see AuditLog.action in Prisma). */
+export type AuditAction = string;
+
 export interface AuditLogEntry {
   entityType: string;
   entityId: string;
-  action: 'CREATE' | 'UPDATE' | 'DELETE' | 'PUBLISH' | 'APPROVE' | 'REJECT' | 'LOGIN' | 'REVOKE';
+  action: AuditAction;
+  /** UserAccount id of the actor, used by the modern domain services. */
+  actorUserId?: string;
+  /** Person id of the actor, used by the legacy auth endpoints. */
   performedByPersonId?: string;
-  actorCode: ActorCode;
+  actorCode?: ActorCode;
   ipAddress?: string;
   userAgent?: string;
+  reason?: string;
+  /** Domain event payload; persisted as the redacted "after" snapshot. */
+  details?: Record<string, unknown> | null;
   beforeState?: Record<string, unknown> | null;
   afterState?: Record<string, unknown> | null;
 }
@@ -47,22 +56,33 @@ export class AuditLogService {
   async log(entry: AuditLogEntry, tx?: Prisma.TransactionClient): Promise<void> {
     const client = tx || this.prisma;
 
-    const sanitizedBefore = entry.beforeState ? this.maskSensitiveData(entry.beforeState) : Prisma.JsonNull;
-    const sanitizedAfter = entry.afterState ? this.maskSensitiveData(entry.afterState) : Prisma.JsonNull;
+    const before = entry.beforeState ?? null;
+    const after = entry.afterState ?? entry.details ?? null;
+    const sanitizedBefore = before ? this.maskSensitiveData(before) : Prisma.JsonNull;
+    const sanitizedAfter = after ? this.maskSensitiveData(after) : Prisma.JsonNull;
 
-    await client.auditLog.create({
-      data: {
-        entityType: entry.entityType,
-        entityId: entry.entityId,
-        action: entry.action,
-        actorPersonId: entry.performedByPersonId,
-        actorCode: entry.actorCode,
-        ipAddress: entry.ipAddress,
-        userAgent: entry.userAgent,
-        beforeState: sanitizedBefore as Prisma.InputJsonValue,
-        afterState: sanitizedAfter as Prisma.InputJsonValue,
-      },
-    });
+    // Legacy domain services and their consumers read the original field names
+    // from this payload. Keep them alongside the Prisma schema columns so the
+    // audit contract stays unchanged for both.
+    const data = {
+      targetEntity: entry.entityType,
+      targetId: entry.entityId,
+      action: entry.action,
+      actorUserId: entry.actorUserId ?? entry.performedByPersonId,
+      actorRole: entry.actorCode,
+      eventCategory: entry.entityType,
+      reason: entry.reason,
+      ipAddress: entry.ipAddress,
+      beforeRedacted: sanitizedBefore as Prisma.InputJsonValue,
+      afterRedacted: sanitizedAfter as Prisma.InputJsonValue,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      actorCode: entry.actorCode,
+      beforeState: sanitizedBefore as Prisma.InputJsonValue,
+      afterState: sanitizedAfter as Prisma.InputJsonValue,
+    };
+
+    await client.auditLog.create({ data: data as Prisma.AuditLogCreateInput });
 
     this.logger.debug(
       `Audit logged: [${entry.action}] on ${entry.entityType}:${entry.entityId} by ${entry.actorCode}`,

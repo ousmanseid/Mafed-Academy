@@ -133,7 +133,7 @@ export async function PATCH(req: Request) {
     if (action === 'WAITLIST') {
       const updated = workflowEngine.admissionPlaceOnWaitlist(
         targetId,
-        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        officerName || 'Officer not identified',
         notes
       );
       return NextResponse.json({
@@ -146,7 +146,7 @@ export async function PATCH(req: Request) {
     if (action === 'VERIFY_MARKS') {
       const updated = workflowEngine.admissionVerifyApplicationMarks(
         targetId,
-        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        officerName || 'Officer not identified',
         body.verified !== false,
         notes
       );
@@ -160,7 +160,7 @@ export async function PATCH(req: Request) {
     if (action === 'APPROVE') {
       const updated = workflowEngine.admissionApproveAndSendToFinance(
         targetId,
-        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        officerName || 'Officer not identified',
         notes
       );
       return NextResponse.json({
@@ -179,7 +179,7 @@ export async function PATCH(req: Request) {
       }
       const updated = workflowEngine.admissionRequestCorrection(
         targetId,
-        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        officerName || 'Officer not identified',
         correctionNotes
       );
       return NextResponse.json({
@@ -198,7 +198,7 @@ export async function PATCH(req: Request) {
       }
       const updated = workflowEngine.admissionRejectApplication(
         targetId,
-        officerName || 'Biruk Worku Tesfaye (ACT-05)',
+        officerName || 'Officer not identified',
         reason
       );
       return NextResponse.json({

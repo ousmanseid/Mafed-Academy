@@ -54,7 +54,7 @@ export async function POST(req: Request) {
       }
 
       const updated = workflowEngine.financeVerifyPaymentAndSendToRegistrar(applicationNumber, {
-        officerName: officerName || 'Yared Shimelis Fekadu (ACT-07)',
+        officerName: officerName || 'Officer not identified',
         paymentMethod,
         paymentReference,
         amountPaidEtb: Number(amountPaidEtb) || 5750,
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
 
       const updated = workflowEngine.financeRejectPayment(
         applicationNumber,
-        officerName || 'Yared Shimelis Fekadu (ACT-07)',
+        officerName || 'Officer not identified',
         rejectionReason
       );
 

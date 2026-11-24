@@ -30,91 +30,22 @@ interface FacultyMember {
   status: 'Active' | 'On Sabbatical' | 'Pending Review';
 }
 
-const INITIAL_FACULTY: FacultyMember[] = [
-  {
-    id: 'fac-01',
-    staffId: 'STF-DEP-0021',
-    fullName: 'Samuel Mengistu Wolde',
-    department: 'Natural Sciences Directorate',
-    role: 'Department Head & Senior Physics Lecturer',
-    degree: 'M.Sc. in Applied Physics (AAU)',
-    tenureYears: 7,
-    campus: 'Bole Campus (HQ)',
-    email: 'dept.science@mafed.edu.et',
-    phone: '+251 91 123 4567',
-    status: 'Active',
-  },
-  {
-    id: 'fac-02',
-    staffId: 'STF-GRD-0034',
-    fullName: 'Bethlehem Assefa Tefera',
-    department: 'Secondary Directorate',
-    role: 'Head of Grade & Senior English Faculty',
-    degree: 'M.A. in English Literature & Pedagogy',
-    tenureYears: 5,
-    campus: 'Bole Campus (HQ)',
-    email: 'grade.head@mafed.edu.et',
-    phone: '+251 91 234 5678',
-    status: 'Active',
-  },
-  {
-    id: 'fac-03',
-    staffId: 'STF-DEP-0045',
-    fullName: 'Mulugeta Bekele',
-    department: 'Mathematics & Computer Studies',
-    role: 'Department Head & Advanced Calculus Lead',
-    degree: 'M.Sc. in Mathematical Modeling',
-    tenureYears: 6,
-    campus: 'Bole Campus (HQ)',
-    email: 'mulugeta.bekele@mafed.edu.et',
-    phone: '+251 91 345 6789',
-    status: 'Active',
-  },
-  {
-    id: 'fac-04',
-    staffId: 'STF-DEP-0056',
-    fullName: 'Aster Desta',
-    department: 'Languages & Social Humanities',
-    role: 'Department Head & Amharic Literature Lead',
-    degree: 'M.A. in Linguistics & Ethiopian Studies',
-    tenureYears: 8,
-    campus: 'Bole Campus (HQ)',
-    email: 'aster.desta@mafed.edu.et',
-    phone: '+251 91 456 7890',
-    status: 'Active',
-  },
-  {
-    id: 'fac-05',
-    staffId: 'STF-FAC-0014',
-    fullName: 'Kidanemariam Tesfaye',
-    department: 'Natural Sciences Directorate',
-    role: 'Senior Chemistry Lecturer',
-    degree: 'M.Sc. in Organic Chemistry',
-    tenureYears: 9,
-    campus: 'Bole Campus (HQ)',
-    email: 'kidanemariam.tesfaye@mafed.edu.et',
-    phone: '+251 91 567 8901',
-    status: 'On Sabbatical',
-  },
-  {
-    id: 'fac-06',
-    staffId: 'STF-FAC-0062',
-    fullName: 'Tigist Hailu',
-    department: 'Primary & Foundation Learning',
-    role: 'Primary Academic Lead',
-    degree: 'B.Ed. in Elementary Education',
-    tenureYears: 4,
-    campus: 'Saris Campus',
-    email: 'tigist.hailu@mafed.edu.et',
-    phone: '+251 91 678 9012',
-    status: 'Active',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_FACULTY: FacultyMember[] = [];
 
 export default function DirectorFacultyPage() {
   const [faculty, setFaculty] = useState<FacultyMember[]>(INITIAL_FACULTY);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
+
+  // ZERO-MOCK: KPIs are derived from the live roster, never hard-coded.
+  const totalFaculty = faculty.length;
+  const avgTenure = totalFaculty
+    ? (faculty.reduce((sum, m) => sum + m.tenureYears, 0) / totalFaculty).toFixed(1)
+    : '0.0';
+  const advancedDegreesPct = totalFaculty
+    ? Math.round((faculty.filter((m) => /m\.sc|ph\.d|msc|phd/i.test(m.degree)).length / totalFaculty) * 100)
+    : 0;
 
   const filteredFaculty = faculty.filter((member) => {
     const matchesSearch =
@@ -148,9 +79,9 @@ export default function DirectorFacultyPage() {
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
             Total Instructional Faculty
           </span>
-          <p className="text-2xl font-black text-slate-900 mt-2 font-serif">78 Appointed</p>
-          <span className="text-[11px] text-emerald-700 font-bold mt-1 inline-block">
-            100% MoE Certified
+          <p className="text-2xl font-black text-slate-900 mt-2 font-serif">{totalFaculty} Appointed</p>
+          <span className="text-[11px] text-slate-500 mt-1 inline-block">
+            From the live faculty registry
           </span>
         </Card>
 
@@ -158,9 +89,9 @@ export default function DirectorFacultyPage() {
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
             Average Institutional Tenure
           </span>
-          <p className="text-2xl font-black text-slate-900 mt-2 font-serif">6.2 Years</p>
+          <p className="text-2xl font-black text-slate-900 mt-2 font-serif">{avgTenure} Years</p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            High Faculty Retention Rate (94%)
+            Computed from recorded tenure
           </span>
         </Card>
 
@@ -168,9 +99,9 @@ export default function DirectorFacultyPage() {
           <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
             Advanced Degrees (M.Sc. / Ph.D.)
           </span>
-          <p className="text-2xl font-black text-slate-900 mt-2 font-serif">82% of Faculty</p>
-          <span className="text-[11px] text-blue-700 font-bold mt-1 inline-block">
-            Cambridge IGCSE Qualified
+          <p className="text-2xl font-black text-slate-900 mt-2 font-serif">{advancedDegreesPct}% of Faculty</p>
+          <span className="text-[11px] text-slate-500 mt-1 inline-block">
+            Derived from recorded credentials
           </span>
         </Card>
       </div>

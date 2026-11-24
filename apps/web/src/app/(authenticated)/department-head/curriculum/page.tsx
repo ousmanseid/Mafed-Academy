@@ -27,7 +27,7 @@ export default function CurriculumSyllabiPage() {
     if (!selectedId) return;
     updateSyllabusCoverage(selectedId, unitsInput);
     setSelectedId(null);
-    setFeedback('Curriculum pacing progress recorded successfully.');
+    setFeedback('This action is not connected to a live service. No pacing record was saved.');
     setTimeout(() => setFeedback(null), 4000);
   };
 

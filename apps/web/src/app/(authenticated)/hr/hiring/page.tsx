@@ -34,7 +34,7 @@ export default function HrHiringDocketPage() {
             Director Hiring Approval Docket
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Transmittal ledger of recommended faculty candidates submitted to Dr. Girma Haile Mekonnen (School Director) for statutory sign-off.
+            Transmittal ledger of recommended faculty candidates submitted to the School Director (the designated approving officer) for statutory sign-off.
           </p>
         </div>
       </div>
@@ -93,7 +93,7 @@ export default function HrHiringDocketPage() {
             <div className="p-3 bg-slate-50 rounded-2xl border border-slate-100 text-xs text-slate-700 flex items-center justify-between">
               <span>Candidate Degree: <strong>{item.degree}</strong></span>
               <span className="text-emerald-800 font-semibold">
-                Transmitted by HR Officer Selamawit Desta Legesse
+                Transmitted by the responsible HR Officer (Awaiting assignment)
               </span>
             </div>
           </Card>

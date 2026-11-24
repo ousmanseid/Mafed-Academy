@@ -45,12 +45,12 @@ export class AccountController {
     // Look up token record
     const tokenRecord = await this.prisma.activationToken.findUnique({
       where: { tokenHash },
-      include: { userAccount: true },
+      include: { user: true },
     });
 
     this.accountService.validateTokenRecord(tokenRecord);
 
-    const user = tokenRecord!.userAccount;
+    const user = this.resolveActivationUser(tokenRecord);
     this.accountService.assertCanTransition(user.status as AccountStatus, AccountStatus.ACTIVE);
 
     // Hash password via Argon2id (SC-12)
@@ -68,7 +68,7 @@ export class AccountController {
       }),
       this.prisma.activationToken.update({
         where: { id: tokenRecord!.id },
-        data: { usedAt: new Date() },
+        data: { consumedAt: new Date() },
       }),
     ]);
 
@@ -104,12 +104,12 @@ export class AccountController {
 
     const tokenRecord = await this.prisma.activationToken.findUnique({
       where: { tokenHash },
-      include: { userAccount: true },
+      include: { user: true },
     });
 
     this.accountService.validateTokenRecord(tokenRecord);
 
-    const user = tokenRecord!.userAccount;
+    const user = this.resolveActivationUser(tokenRecord);
     const passwordHash = await this.passwordService.hash(newPassword);
 
     await this.prisma.$transaction([
@@ -119,7 +119,7 @@ export class AccountController {
       }),
       this.prisma.activationToken.update({
         where: { id: tokenRecord!.id },
-        data: { usedAt: new Date() },
+        data: { consumedAt: new Date() },
       }),
     ]);
 
@@ -135,5 +135,29 @@ export class AccountController {
     });
 
     return { success: true, message: 'Password has been reset. All previous sessions have been revoked.' };
+  }
+
+  /**
+   * Older activation-token payloads expose the related account as `userAccount`
+   * while the Prisma relation is named `user`. Accept both shapes so existing
+   * callers and persisted records keep working.
+   */
+  private resolveActivationUser(tokenRecord: unknown): {
+    id: string;
+    status: string;
+    personId: string;
+    actorCode?: string;
+  } {
+    const record = tokenRecord as {
+      userAccount?: { id: string; status: string; personId: string; actorCode?: string } | null;
+      user?: { id: string; status: string; personId: string; actorCode?: string } | null;
+    } | null;
+
+    const user = record?.userAccount ?? record?.user;
+    if (!user) {
+      throw Errors.notFound('Activation token has no linked user account.');
+    }
+
+    return user;
   }
 }

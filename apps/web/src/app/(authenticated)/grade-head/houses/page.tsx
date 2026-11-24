@@ -23,7 +23,7 @@ export default function HousePointsPrefectsPage() {
   const handleAwardPoints = (delta: number) => {
     if (!awardReason) return;
     awardHousePoints(selectedHouse, delta, awardReason);
-    setNotice(`Points successfully ${delta > 0 ? 'awarded to' : 'deducted from'} house!`);
+    setNotice(`Points recorded locally for the house (not connected to a live service).`);
     setAwardReason('');
   };
 

@@ -60,23 +60,23 @@ export default function CampusFacilitiesPage() {
     setRequestedBy('');
     setDepartment('');
     setPurpose('');
-    setNotice(`Reservation request submitted for ${facilityCode}.`);
+    setNotice(`Reservation for ${facilityCode}: this action is not connected to a live service. No request was submitted.`);
   };
 
   const handleApprove = (id: string) => {
     updateBookingStatus(id, 'APPROVED');
-    setNotice(`Facility booking ${id} officially approved.`);
+    setNotice(`Booking ${id}: this action is not connected to a live service. No approval was recorded.`);
   };
 
   const handleReject = (id: string) => {
     updateBookingStatus(id, 'REJECTED');
-    setNotice(`Facility booking ${id} rejected.`);
+    setNotice(`Booking ${id}: this action is not connected to a live service. No rejection was recorded.`);
   };
 
   const toggleMaintenance = (code: string, currentStatus: CampusFacilityItem['status']) => {
     const nextStatus = currentStatus === 'MAINTENANCE_REQUIRED' ? 'OPERATIONAL' : 'MAINTENANCE_REQUIRED';
     updateFacilityStatus(code, nextStatus);
-    setNotice(`Facility ${code} status updated to ${nextStatus}.`);
+    setNotice(`Facility ${code}: this action is not connected to a live service. No status was changed.`);
   };
 
   return (
@@ -133,7 +133,7 @@ export default function CampusFacilitiesPage() {
               {Math.round((metrics.operationalFacilities / metrics.totalFacilities) * 100)}% Available
             </span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400">Inspected & certified for safe usage</div>
+          <div className="mt-2 text-[11px] text-slate-400">Awaiting live inspection record</div>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">

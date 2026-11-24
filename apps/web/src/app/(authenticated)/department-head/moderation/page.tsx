@@ -52,7 +52,7 @@ export default function MarkModerationDocketPage() {
     if (!selectedBatchId) return;
     moderateBatch(selectedBatchId, decisionType, notesInput);
     setSelectedBatchId(null);
-    setFeedback(`Batch ${selectedBatchId} successfully marked as ${decisionType} (BR-005).`);
+    setFeedback(`Batch ${selectedBatchId}: this action is not connected to a live service. No moderation decision was recorded.`);
     setTimeout(() => setFeedback(null), 5000);
   };
 

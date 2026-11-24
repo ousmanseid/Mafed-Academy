@@ -15,30 +15,19 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 
-const DISCREPANCIES = [
-  {
-    id: 'DISC-2026-001',
-    batchCode: 'BATCH-2026-01',
-    course: 'Grade 11 Chemistry',
-    section: 'Grade 11-A',
-    issue: 'Bimodal distribution detected: 8 students scored under 45% while 22 scored above 92%.',
-    severity: 'MEDIUM',
-    detectedAt: 'Today, 10:30 AM',
-    recommendation: 'Conduct item analysis on Section B Organic Synthesis question 4.',
-    status: 'UNDER_INVESTIGATION',
-  },
-  {
-    id: 'DISC-2026-002',
-    batchCode: 'BATCH-2026-02',
-    course: 'Grade 11 Chemistry',
-    section: 'Grade 11-B',
-    issue: 'Formative continuous assessment assignment weighting entered as 25% instead of 20% standard.',
-    severity: 'HIGH',
-    detectedAt: 'Today, 10:45 AM',
-    recommendation: 'Returned to instructor Kidanemariam Tesfaye for score re-normalization.',
-    status: 'RETURNED_TO_TEACHER',
-  },
-];
+interface DiscrepancyItem {
+  id: string;
+  batchCode: string;
+  course: string;
+  section: string;
+  issue: string;
+  severity: 'MEDIUM' | 'HIGH';
+  detectedAt: string;
+  recommendation: string;
+  status: 'UNDER_INVESTIGATION' | 'RETURNED_TO_TEACHER';
+}
+
+const DISCREPANCIES: DiscrepancyItem[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
 
 export default function AcademicDiscrepanciesPage() {
   return (

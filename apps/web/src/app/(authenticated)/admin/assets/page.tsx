@@ -55,12 +55,12 @@ export default function AssetIssuancePage() {
     setMakeModel('');
     setAssignedStaffId('');
     setAssignedStaffName('');
-    setNotice(`Asset ${assetTag} issued to ${assignedStaffName}.`);
+    setNotice(`Asset ${assetTag}: this action is not connected to a live service. No issuance record was created.`);
   };
 
   const handleReturnAsset = (id: string) => {
     updateAssetStatus(id, 'RETURNED');
-    setNotice(`Asset ${id} returned to inventory.`);
+    setNotice(`Asset ${id}: this action is not connected to a live service. No return was recorded.`);
   };
 
   return (

@@ -10,6 +10,8 @@ export enum OutboxEventType {
   EV_03_STUDENT_OFFICIALLY_ENROLLED = 'student.officially_enrolled',
   EV_04_PARENT_LINK_STATUS_CHANGED = 'parent_link.status_changed',
   EV_05_MARKS_WORKFLOW_TRANSITIONED = 'marks.workflow_transitioned',
+  /** Legacy event code still emitted by mark-entry workflows. */
+  EV_05A_MARKS_SUBMITTED = 'marks.submitted',
   EV_06_RESULTS_PUBLISHED = 'results.published',
   EV_07_PAYMENT_VERIFIED = 'payment.verified',
   EV_08_PAYMENT_ALLOCATED_AND_RECEIPTED = 'payment.allocated_and_receipted',

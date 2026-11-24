@@ -135,7 +135,7 @@ export default function DirectorAnalyticsPage() {
           </p>
           <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500">
             <span>STEM Cohort: {metrics.stemScholarsPct}%</span>
-            <span className="text-emerald-600 font-bold">Top 5% Citywide</span>
+            <span className="text-emerald-600 font-bold">Awaiting live ranking data</span>
           </div>
         </Card>
 

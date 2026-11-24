@@ -16,6 +16,16 @@ export default function SectionBalancingPage() {
   const { sections } = useGradeHeadStore();
   const [balanced, setBalanced] = useState(true);
 
+  // ZERO-MOCK: all cohort metrics derived from the live section records.
+  const totalStudents = sections.reduce((sum, s) => sum + s.studentCount, 0);
+  const stemStudents = sections
+    .filter((s) => s.stream === 'Natural Science (STEM)')
+    .reduce((sum, s) => sum + s.studentCount, 0);
+  const socialStudents = totalStudents - stemStudents;
+  const maleCount = sections.reduce((sum, s) => sum + s.maleCount, 0);
+  const femaleCount = sections.reduce((sum, s) => sum + s.femaleCount, 0);
+  const pct = (n: number) => (totalStudents ? Math.round((n / totalStudents) * 100) : 0);
+
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
@@ -28,7 +38,7 @@ export default function SectionBalancingPage() {
           Grade 11 Section Balancing & Class Roster Architecture
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Equalized class sizes (max 40), gender parity, and academic stream distribution across Sections 11-A through 11-D
+          Class-size balancing, gender parity, and academic stream distribution across active sections
         </p>
       </div>
 
@@ -37,37 +47,37 @@ export default function SectionBalancingPage() {
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Grade 11 Cohort</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">152 Students</span>
-            <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded">100% Enrolled</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">{totalStudents} Students</span>
+            <span className="text-[10px] bg-slate-50 text-slate-600 font-bold px-2 py-0.5 rounded">Live roster</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400">4 Balanced Sections (38 each)</div>
+          <div className="mt-2 text-[11px] text-slate-400">{sections.length} active sections</div>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Natural Science (STEM)</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-stitch-primary font-heading">76 Students</span>
-            <span className="text-[10px] bg-blue-50 text-blue-700 font-bold px-2 py-0.5 rounded">50% Cohort</span>
+            <span className="text-2xl font-extrabold text-stitch-primary font-heading">{stemStudents} Students</span>
+            <span className="text-[10px] bg-blue-50 text-blue-700 font-bold px-2 py-0.5 rounded">{pct(stemStudents)}% Cohort</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400">Sections 11-A & 11-B</div>
+          <div className="mt-2 text-[11px] text-slate-400">Natural Science sections</div>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Social Sciences</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-stitch-gold-800 font-heading">76 Students</span>
-            <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded">50% Cohort</span>
+            <span className="text-2xl font-extrabold text-stitch-gold-800 font-heading">{socialStudents} Students</span>
+            <span className="text-[10px] bg-amber-50 text-amber-700 font-bold px-2 py-0.5 rounded">{pct(socialStudents)}% Cohort</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400">Sections 11-C & 11-D</div>
+          <div className="mt-2 text-[11px] text-slate-400">Social Science sections</div>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Gender Parity</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-emerald-600 font-heading">51% M / 49% F</span>
-            <span className="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded">Parity Met</span>
+            <span className="text-2xl font-extrabold text-emerald-600 font-heading">{pct(maleCount)}% M / {pct(femaleCount)}% F</span>
+            <span className="text-[10px] bg-slate-50 text-slate-600 font-bold px-2 py-0.5 rounded">Live roster</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-400">78 Boys / 74 Girls</div>
+          <div className="mt-2 text-[11px] text-slate-400">{maleCount} Boys / {femaleCount} Girls</div>
         </Card>
       </div>
 

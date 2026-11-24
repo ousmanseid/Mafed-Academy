@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   AdminProfile,
@@ -10,17 +12,33 @@ import {
   AnnouncementItem,
   AssetIssuanceItem,
   AdminMetrics,
-  INITIAL_ADMIN_PROFILE,
-  INITIAL_MASTER_COURSES,
-  INITIAL_ACADEMIC_TERMS,
-  INITIAL_CAMPUS_FACILITIES,
-  INITIAL_FACILITY_BOOKINGS,
-  INITIAL_ANNOUNCEMENTS,
-  INITIAL_ASSET_ISSUANCES,
-  INITIAL_ADMIN_METRICS,
 } from './admin-data';
 
 const STORAGE_KEY = 'mafed_admin_store_v1';
+
+const EMPTY_ADMIN_PROFILE: AdminProfile = {
+  id: '',
+  fullName: '',
+  staffId: '',
+  roleTitle: '',
+  email: '',
+  phone: '',
+  officeLocation: '',
+  department: '',
+  academicYear: '',
+  authorityStatement: '',
+};
+
+const EMPTY_ADMIN_METRICS: AdminMetrics = {
+  totalFacilities: 0,
+  operationalFacilities: 0,
+  totalSections: 0,
+  currentTermWeek: 0,
+  publishedNoticesCount: 0,
+  pendingFacilityBookings: 0,
+  activeCoursesCount: 0,
+  timetableParityPct: 0,
+};
 
 interface AdminStoreState {
   profile: AdminProfile;
@@ -35,14 +53,14 @@ interface AdminStoreState {
 
 export function useAdminStore() {
   const [state, setState] = useState<AdminStoreState>({
-    profile: INITIAL_ADMIN_PROFILE,
-    courses: INITIAL_MASTER_COURSES,
-    terms: INITIAL_ACADEMIC_TERMS,
-    facilities: INITIAL_CAMPUS_FACILITIES,
-    bookings: INITIAL_FACILITY_BOOKINGS,
-    announcements: INITIAL_ANNOUNCEMENTS,
-    assets: INITIAL_ASSET_ISSUANCES,
-    metrics: INITIAL_ADMIN_METRICS,
+    profile: EMPTY_ADMIN_PROFILE,
+    courses: [],
+    terms: [],
+    facilities: [],
+    bookings: [],
+    announcements: [],
+    assets: [],
+    metrics: EMPTY_ADMIN_METRICS,
   });
 
   const [isLoaded, setIsLoaded] = useState(false);

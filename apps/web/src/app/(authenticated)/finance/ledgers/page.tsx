@@ -22,7 +22,8 @@ import { useFinanceStore } from '@/lib/use-finance-store';
 export default function StudentObligationLedgersPage() {
   const { invoices, transactions } = useFinanceStore();
 
-  const [searchStudent, setSearchStudent] = useState('STD-2026-0019');
+  // ZERO-MOCK: fabricated records removed; live data hydration pending.
+  const [searchStudent, setSearchStudent] = useState('');
 
   // Find invoices and transactions for selected student
   const studentInvoices = invoices.filter(
@@ -41,12 +42,13 @@ export default function StudentObligationLedgersPage() {
   const totalCredits = studentTransactions.reduce((sum, t) => sum + (t.status === 'VERIFIED' ? t.amountEtb : 0), 0);
   const netBalance = totalDebits - totalCredits;
 
+  // ZERO-MOCK: fabricated records removed; live data hydration pending.
   const activeStudent = studentInvoices[0] || {
-    studentName: 'Dawit Alemu Haile',
-    studentCode: 'STD-2026-0019',
-    gradeLevel: 'Grade 11-A',
-    guardianName: 'Alemu Haile',
-    guardianPhone: '+251 91 123 4567',
+    studentName: '',
+    studentCode: '',
+    gradeLevel: '',
+    guardianName: '',
+    guardianPhone: '',
   };
 
   return (

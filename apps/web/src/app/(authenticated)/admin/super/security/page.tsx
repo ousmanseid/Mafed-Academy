@@ -22,44 +22,7 @@ interface CryptoKeyItem {
   nextRotation: string;
 }
 
-const CRYPTO_KEYS: CryptoKeyItem[] = [
-  {
-    keyId: 'KEY-ARGON2ID-01',
-    keyName: 'Argon2id Master Password Salt & Pepper',
-    algorithm: 'Argon2id (m=65536, t=3, p=4)',
-    usage: 'User Password Hashing & Verification (SC-01)',
-    status: 'ACTIVE',
-    lastRotated: '2026-10-01',
-    nextRotation: '2027-01-01',
-  },
-  {
-    keyId: 'KEY-AES-FIELD-01',
-    keyName: 'Database Column-Level Envelope Key',
-    algorithm: 'AES-256-GCM',
-    usage: 'Guardian Phone, National ID & Financial Slip Storage',
-    status: 'ACTIVE',
-    lastRotated: '2026-11-01',
-    nextRotation: '2027-02-01',
-  },
-  {
-    keyId: 'KEY-JWT-SESSION-01',
-    keyName: 'Session Cookie Dual-Signing Asymmetric Key',
-    algorithm: 'Ed25519 (EdDSA)',
-    usage: 'Stateless HttpOnly Cookie Verification (SC-04)',
-    status: 'ACTIVE',
-    lastRotated: '2026-11-15',
-    nextRotation: '2026-12-15',
-  },
-  {
-    keyId: 'KEY-MERKLE-CHAIN-01',
-    keyName: 'Forensic Audit Log Merkle Proof Seal',
-    algorithm: 'HMAC-SHA256',
-    usage: 'Tamper-Evident Immutable Log Integrity (SC-21)',
-    status: 'ACTIVE',
-    lastRotated: '2026-11-01',
-    nextRotation: '2027-02-01',
-  },
-];
+const CRYPTO_KEYS: CryptoKeyItem[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
 
 export default function CryptographicSecurityPage() {
   const [keys, setKeys] = useState<CryptoKeyItem[]>(CRYPTO_KEYS);
@@ -72,12 +35,12 @@ export default function CryptographicSecurityPage() {
           ? {
               ...k,
               lastRotated: new Date().toISOString().split('T')[0] ?? '',
-              nextRotation: '2027-02-21',
+              nextRotation: '',
             }
           : k
       )
     );
-    setNotice(`Cryptographic key ${keyId} rotated successfully. Forward secret hash chained.`);
+    setNotice(`Key rotation for ${keyId} is not connected to a live service. No key was rotated.`);
   };
 
   return (

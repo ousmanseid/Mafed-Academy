@@ -1,16 +1,9 @@
-import { NextResponse } from 'next/server';
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
+/**
+ * ZERO-MOCK: public statistics are proxied from the authoritative NestJS API.
+ * No fabricated totals are served from the web tier.
+ */
 export async function GET() {
-  return NextResponse.json({
-    overview: {
-      totalStudents: 2486,
-      totalMaleStudents: 1280,
-      totalFemaleStudents: 1206,
-      totalCampuses: 2,
-      totalTeachers: 124,
-      totalGraduates: 1850,
-      isVerifiedSchoolData: true,
-      source: 'Institutional Verified Records',
-    },
-  });
+  return proxyApiResponse('/reports/public-stats');
 }

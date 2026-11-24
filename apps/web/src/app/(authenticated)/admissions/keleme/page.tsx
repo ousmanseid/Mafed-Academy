@@ -21,14 +21,8 @@ interface ChatMessage {
   timestamp: string;
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'm1',
-    sender: 'keleme',
-    text: 'Greetings, Officer Biruk Worku Tesfaye. I am Keleme, grounded admissions policy intelligence assistant for the Admissions Directorate (ACT-05). I can assist you with MoE age eligibility cutoffs, transfer document authenticity rules, Cambridge IGCSE prerequisites, and campaign seat capacity auditing. How may I support the intake process today?',
-    timestamp: 'Just now',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_MESSAGES: ChatMessage[] = [];
 
 const SUGGESTED_QUERIES = [
   'Verify Grade 9 age eligibility cutoff under MoE directives',
@@ -42,7 +36,7 @@ export default function AdmissionsKelemePage() {
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
 
-  const handleSend = (queryText?: string) => {
+  const handleSend = async (queryText?: string) => {
     const query = queryText || inputText;
     if (!query.trim()) return;
 
@@ -57,37 +51,33 @@ export default function AdmissionsKelemePage() {
     if (!queryText) setInputText('');
     setIsThinking(true);
 
-    setTimeout(() => {
-      let reply = '';
-      const lower = query.toLowerCase();
-
-      if (lower.includes('age') || lower.includes('cutoff') || lower.includes('eligibility')) {
-        reply =
-          '**MoE Age Eligibility Guidelines (Directive 2026/ED-02):**\n\n• **Grade 9 Intake:** Minimum age is 14 years old as of European September 1. Candidates under 13.5 require exceptional scholastic waiver from the Addis Ababa Education Bureau.\n• **Primary Foundation (Grade 1):** Minimum age is 6 completed years.\n• Birth certificates must be authenticated via the Federal Vital Events Agency.';
-      } else if (lower.includes('transfer') || lower.includes('stem') || lower.includes('grade 11')) {
-        reply =
-          '**Grade 11 STEM Transfer Prerequisites (WF-02 & BR-010):**\n\n1. Certified Grade 10 National Examination transcript with minimum 3.00 GPA in Natural Sciences.\n2. Official school leaving and conduct clearance certificate from prior accredited school.\n3. Valid Addis Ababa Education Bureau transfer verification serial (MOE-TR).\n4. Minimum score of 60% on the MAFED STEM entrance placement exam.';
-      } else if (lower.includes('capacity') || lower.includes('seat') || lower.includes('utilization')) {
-        reply =
-          '**Campaign Seat Capacity Analysis (CMP-2026-FALL):**\n\n• Approved Seat Ceiling: 250 Seats (Approved by Dr. Girma Haile Mekonnen per C-23).\n• Total Applications Received: 184 Dossiers.\n• Formal Offers Extended: 65 Offers.\n• Capacity Realization: 73.6% of campaign target. Sufficient seats remain for Grade 9 foundation cohorts, but Grade 11 STEM seats are currently near saturation (IC-10 enforced).';
-      } else if (lower.includes('br-031') || lower.includes('ocr') || lower.includes('advisory')) {
-        reply =
-          '**Statutory Rule BR-031 (Advisory Checks):**\n\nAutomated OCR scanning (INT-07) and rule-based anomaly detection (INT-08) generate *advisory flags only*. An automated match does not constitute official verification; you must manually inspect the physical or digital document before toggling the status to `Verified`.';
-      } else {
-        reply =
-          '**Admissions Directorate Synthesis:**\n\nI have evaluated the intake queue. 42 dossiers are currently in `ReadyForDecision` status awaiting outcome determinations. Transfer records for Cathedral and Sandford applicants have been cross-referenced with national databases. All admissions activities remain within statutory pre-enrollment bounds.';
-      }
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: query }),
+      });
+      const data = await res.json();
 
       const botMsg: ChatMessage = {
         id: `msg-resp-${Date.now()}`,
         sender: 'keleme',
-        text: reply,
+        text: data.answerText || data.answer || 'Assistant unavailable',
         timestamp: 'Just now',
       };
 
       setMessages((prev) => [...prev, botMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: `msg-resp-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: 'Just now',
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setIsThinking(false);
-    }, 700);
+    }
   };
 
   return (

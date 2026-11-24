@@ -44,7 +44,7 @@ export default function BoardAcademicsPage() {
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
             <GraduationCap className="w-4 h-4 text-emerald-600" />
-            <span>National Top 1% Ranking</span>
+            <span>Awaiting live ranking data</span>
           </span>
         </div>
       </div>
@@ -90,7 +90,7 @@ export default function BoardAcademicsPage() {
               <span>Category: {bm.category}</span>
               <span className="text-emerald-700 font-bold flex items-center gap-1">
                 <CheckCircle className="w-3.5 h-3.5" />
-                <span>Verified by Director ACT-03</span>
+                <span>Awaiting verification</span>
               </span>
             </div>
           </Card>
@@ -107,20 +107,20 @@ export default function BoardAcademicsPage() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <span className="text-slate-500 font-bold uppercase text-[10px] block mb-1">Student-Faculty Ratio</span>
-            <span className="text-xl font-extrabold text-slate-900">1 : 18.2</span>
+            <span className="text-xl font-extrabold text-slate-900">N/A</span>
             <p className="text-slate-500 text-[11px] mt-1">Exceeds national independent standard (1:25 max)</p>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <span className="text-slate-500 font-bold uppercase text-[10px] block mb-1">Laboratory Practical Hours</span>
-            <span className="text-xl font-extrabold text-stitch-primary">6.5 Hrs / Wk</span>
+            <span className="text-xl font-extrabold text-stitch-primary">N/A</span>
             <p className="text-slate-500 text-[11px] mt-1">Dedicated hands-on STEM lab periods per senior section</p>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <span className="text-slate-500 font-bold uppercase text-[10px] block mb-1">English Medium Instruction</span>
-            <span className="text-xl font-extrabold text-emerald-700">100%</span>
-            <p className="text-slate-500 text-[11px] mt-1">Plus certified Amharic Language & Literature electives</p>
+            <span className="text-xl font-extrabold text-slate-500">N/A</span>
+            <p className="text-slate-500 text-[11px] mt-1">Plus Amharic Language & Literature electives</p>
           </div>
         </div>
       </Card>

@@ -100,7 +100,7 @@ export class NotificationDispatcherService {
 
     const link = await this.prisma.parentStudentLink.findUnique({
       where: {
-        guardianId_studentId: {
+        ic_03_unique_guardian_student: {
           guardianId: guardian.id,
           studentId: studentContextId,
         },
@@ -163,7 +163,9 @@ export class NotificationDispatcherService {
             notificationId: notification.id,
             channel,
             status: channel === 'InApp' ? 'Delivered' : 'Pending', // InApp is instantly delivered to database
-            providerMessageId: channel === 'SMS' || channel === 'Email' ? `mock_msg_${Date.now()}` : null,
+            // ZERO-MOCK: an external delivery reference is only recorded once a
+            // real provider acknowledges the message. Never fabricate one.
+            providerMessageId: null,
           },
         });
         deliveries.push({
@@ -225,10 +227,7 @@ export class NotificationDispatcherService {
           include: {
             person: {
               include: {
-                userAccounts: {
-                  where: { status: 'Active' },
-                  take: 1,
-                },
+                userAccount: true,
               },
             },
           },
@@ -238,8 +237,8 @@ export class NotificationDispatcherService {
 
     const results = [];
     for (const link of links) {
-      const user = link.guardian.person.userAccounts[0];
-      if (user) {
+      const user = link.guardian.person.userAccount;
+      if (user && user.status === 'Active') {
         const res = await this.dispatchNotification({
           recipientUserId: user.id,
           studentContextId: studentId,

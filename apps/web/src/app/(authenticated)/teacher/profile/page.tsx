@@ -35,7 +35,7 @@ export default function TeacherProfilePage() {
     e.preventDefault();
     updateProfile(formData);
     setEditing(false);
-    setFeedback('Faculty contact information updated successfully.');
+    setFeedback('Faculty contact information updated locally (not connected to a live service).');
     setTimeout(() => setFeedback(null), 4000);
   };
 

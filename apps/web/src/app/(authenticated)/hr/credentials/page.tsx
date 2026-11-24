@@ -20,7 +20,7 @@ export default function HrCredentialsPage() {
 
   const handleVerify = (credId: string) => {
     verifyCredential(credId);
-    setFeedback(`Pedagogical credential ${credId} verified against Ministry of Education equivalence ledger.`);
+    setFeedback(`Pedagogical credential ${credId} recorded locally as verified (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 3000);
   };
 

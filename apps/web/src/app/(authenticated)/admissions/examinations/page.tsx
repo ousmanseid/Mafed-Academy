@@ -26,7 +26,7 @@ export default function AdmissionsExaminationsPage() {
 
   const handleSaveScore = (appId: string) => {
     recordExamScore(appId, examScore, interviewScore);
-    setFeedback(`Entrance scores recorded for candidate ${appId}. Dossier updated.`);
+    setFeedback(`Candidate ${appId}: this action is not connected to a live service. No scores were recorded.`);
     setScoringAppId(null);
     setTimeout(() => setFeedback(null), 3000);
   };

@@ -35,7 +35,7 @@ export default function DepartmentHeadProfilePage() {
     e.preventDefault();
     updateProfile(formData);
     setEditing(false);
-    setFeedback('Department Head contact details updated successfully.');
+    setFeedback('This action is not connected to a live service. No live record was updated.');
     setTimeout(() => setFeedback(null), 4000);
   };
 
@@ -92,7 +92,7 @@ export default function DepartmentHeadProfilePage() {
       <Card className="p-6 border-slate-200 bg-white">
         <div className="flex flex-col md:flex-row md:items-center gap-6 pb-6 border-b border-slate-100">
           <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-stitch-primary to-[#08261E] border border-stitch-primary-700 flex items-center justify-center text-stitch-gold font-serif font-black text-3xl shadow-lg">
-            S
+            {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'N/A'}
           </div>
 
           <div className="flex-1 space-y-1">

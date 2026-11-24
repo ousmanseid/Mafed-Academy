@@ -40,7 +40,9 @@ export class TelebirrAdapter {
   private readonly secretKey: string;
 
   constructor() {
-    this.secretKey = process.env.TELEBIRR_API_KEY || 'telebirr_mock_secret_key_2026';
+    // No mock fallback. Production startup is blocked by validateEnv() when this
+    // secret is missing or weak; local tests may supply their own key explicitly.
+    this.secretKey = process.env.TELEBIRR_API_KEY || '';
   }
 
   /**

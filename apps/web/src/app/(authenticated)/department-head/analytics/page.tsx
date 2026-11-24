@@ -18,12 +18,14 @@ import { useDeptHeadStore } from '@/lib/use-depthead-store';
 export default function AssessmentAnalyticsPage() {
   const { metrics } = useDeptHeadStore();
 
-  const SUBJECT_STATS = [
-    { name: 'Mathematics & Advanced Calculus', avgScore: 85.0, passRate: 96.8, count: 102 },
-    { name: 'Chemistry & Organic Synthesis', avgScore: 81.6, passRate: 93.3, count: 75 },
-    { name: 'Physics & Applied Mechanics', avgScore: 79.2, passRate: 91.0, count: 68 },
-    { name: 'Biology & Cellular Genetics', avgScore: 83.4, passRate: 94.5, count: 80 },
-  ];
+  interface SubjectStat {
+    name: string;
+    avgScore: number;
+    passRate: number;
+    count: number;
+  }
+
+  const SUBJECT_STATS: SubjectStat[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
@@ -54,17 +56,17 @@ export default function AssessmentAnalyticsPage() {
           <div className="text-2xl font-bold font-mono text-slate-900">
             {metrics.departmentGpa} / 4.00
           </div>
-          <div className="flex items-center gap-1 text-[11px] text-emerald-700 font-semibold pt-1">
+          <div className="flex items-center gap-1 text-[11px] text-slate-500 font-semibold pt-1">
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>+0.14 vs Previous Academic Term</span>
+            <span>Awaiting live comparison data</span>
           </div>
         </Card>
 
         <Card className="p-5 border-slate-200 bg-white space-y-1">
           <div className="text-xs font-semibold text-slate-500">Continuous Assessment Compliance</div>
-          <div className="text-2xl font-bold font-mono text-emerald-700">100% Validated</div>
+          <div className="text-2xl font-bold font-mono text-slate-700">—</div>
           <p className="text-[11px] text-slate-500 pt-1">
-            All submitted batches follow 20/30/50 weighting split
+            Awaiting live validation data
           </p>
         </Card>
 

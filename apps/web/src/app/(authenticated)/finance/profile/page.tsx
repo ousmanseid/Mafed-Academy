@@ -35,7 +35,7 @@ export default function AccountantProfilePage() {
     e.preventDefault();
     updateProfile(formData);
     setEditing(false);
-    setFeedback('Accountant contact information updated successfully.');
+    setFeedback('Accountant contact information updated locally (not connected to a live service).');
     setTimeout(() => setFeedback(null), 4000);
   };
 

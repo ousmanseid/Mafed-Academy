@@ -144,6 +144,7 @@ export type OutboxPayloadMap = {
   [OutboxEventType.EV_03_STUDENT_OFFICIALLY_ENROLLED]: StudentOfficiallyEnrolledPayload;
   [OutboxEventType.EV_04_PARENT_LINK_STATUS_CHANGED]: ParentLinkStatusChangedPayload;
   [OutboxEventType.EV_05_MARKS_WORKFLOW_TRANSITIONED]: MarksWorkflowTransitionedPayload;
+  [OutboxEventType.EV_05A_MARKS_SUBMITTED]: MarksWorkflowTransitionedPayload;
   [OutboxEventType.EV_06_RESULTS_PUBLISHED]: ResultsPublishedPayload;
   [OutboxEventType.EV_07_PAYMENT_VERIFIED]: PaymentVerifiedPayload;
   [OutboxEventType.EV_08_PAYMENT_ALLOCATED_AND_RECEIPTED]: PaymentAllocatedAndReceiptedPayload;

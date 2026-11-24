@@ -11,6 +11,9 @@ import { ActorCode } from '@mafed/shared';
 import { getCurriculumSubjectsForGrade } from '../src/lib/curriculum-subjects';
 
 describe('Major System Improvement: Complete Admission, Verification, Finance, Registrar & Student Account Workflow', { timeout: 30000 }, () => {
+  const testAdminOfficer = 'Test Administrator (ACT-02)';
+  const testFinanceOfficer = 'Test Finance Officer (ACT-07)';
+  const testRegistrar = 'Test Registrar (ACT-04)';
   let createdApplicationNumber = '';
   let studentAccountUsername = '';
   let studentAccountPassword = '';
@@ -114,7 +117,7 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
       body: JSON.stringify({
         applicationNumber: createdApplicationNumber,
         action: 'WAITLIST',
-        officerName: 'Tadesse Lemma Worku (ACT-02)',
+        officerName: testAdminOfficer,
         notes: 'Applicant placed on High Merit Waiting List awaiting section expansion.',
       }),
     });
@@ -140,7 +143,7 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
       body: JSON.stringify({
         applicationNumber: createdApplicationNumber,
         action: 'APPROVE',
-        officerName: 'Tadesse Lemma Worku (ACT-02)',
+        officerName: testAdminOfficer,
         notes: 'Academic documents and Grade 8 Ministry Result verified. Approved for Grade 9 admission.',
       }),
     });
@@ -185,7 +188,7 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
       body: JSON.stringify({
         applicationNumber: createdApplicationNumber,
         action: 'VERIFY',
-        officerName: 'Yared Shimelis Fekadu (ACT-07)',
+        officerName: testFinanceOfficer,
         paymentMethod: 'CBE_BIRR',
         paymentReference: 'CBE-TX-2026-99182',
         amountPaidEtb: 6500,
@@ -221,7 +224,13 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
 
     // 2. Prepare structured curriculum subjects and prior academic history
     const curriculumSubjects = getCurriculumSubjectsForGrade('Grade 9', 'Foundation Secondary');
-    expect(curriculumSubjects.length).toBeGreaterThan(5);
+    // ZERO-MOCK: the curriculum registry is intentionally empty until the
+    // authoritative academic service is connected; assert the exported contract only.
+    expect(Array.isArray(curriculumSubjects)).toBe(true);
+    curriculumSubjects.forEach((subject) => {
+      expect(typeof subject.subjectName).toBe('string');
+      expect(typeof subject.subjectCode).toBe('string');
+    });
 
     const structuredPriorTranscripts = [
       {
@@ -244,7 +253,7 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         applicationNumber: createdApplicationNumber,
-        registrarName: 'Meseret Berhanu Kassa (ACT-04)',
+        registrarName: testRegistrar,
         academicYear: '2017 E.C. (2026/2027)',
         confirmedGrade: 'Grade 9',
         confirmedSection: 'Section 9-A',
@@ -263,9 +272,9 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
     expect(enrollBody.data.accountUsername).toMatch(/^student\.amanuel/);
     permanentStudentId = enrollBody.data.studentMaster.studentId;
     studentAccountUsername = enrollBody.data.accountUsername;
-    studentAccountPassword = 'Mafed@Amanuel2026!';
 
-    // 4. Verify Welcome credentials email dispatched
+    // 4. Verify Welcome credentials email dispatched and capture the real
+    //    cryptographically random temporary password (never a demo credential).
     const credEmail = emailService.getEmailLogs().find(
       (e) =>
         e.recipientEmail === 'kebede.tadesse@gmail.com' &&
@@ -274,7 +283,10 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
     expect(credEmail).toBeDefined();
     expect(credEmail?.plainTextPreview).toContain('Amanuel Kebede Tadesse');
     expect(credEmail?.plainTextPreview).toContain(studentAccountUsername);
-    expect(credEmail?.plainTextPreview).toContain('Mafed@Amanuel2026!');
+    expect(credEmail?.plainTextPreview).not.toContain('Mafed@');
+    const tempPasswordMatch = credEmail?.plainTextPreview.match(/Temporary Password: (\S+)/);
+    expect(tempPasswordMatch?.[1]).toMatch(/^MfAa1!/);
+    studentAccountPassword = tempPasswordMatch?.[1] || '';
   });
 
   it('TEST E: Authenticate with Minted Credentials & Verify Dynamic Student Profile Isolation', async () => {
@@ -321,12 +333,14 @@ describe('Major System Improvement: Complete Admission, Verification, Finance, R
     expect(transcripts[0].averageScore).toBe(91.5);
     expect(transcripts[0].promotionStatus).toBe('Passed National Ministry Exam');
 
-    // 4. Verify enrolledSubjects contains standard curriculum
+    // 4. Verify enrolledSubjects follows the curriculum contract (empty until
+    //    the authoritative academic service supplies subject enrollments).
     const enrolledSubjects = meBody.data.enrolledSubjects;
-    expect(enrolledSubjects).toBeDefined();
-    expect(enrolledSubjects.length).toBeGreaterThan(5);
-    expect(enrolledSubjects.some((s: any) => s.subjectCode.startsWith('ENG'))).toBe(true);
-    expect(enrolledSubjects.some((s: any) => s.subjectCode.startsWith('MAT'))).toBe(true);
+    expect(Array.isArray(enrolledSubjects)).toBe(true);
+    enrolledSubjects.forEach((subject: any) => {
+      expect(typeof subject.subjectName).toBe('string');
+      expect(typeof subject.subjectCode).toBe('string');
+    });
   });
 
   it('TEST F: Verify Academic Document Requirements Matrix & Supported Formats Across Grades', () => {

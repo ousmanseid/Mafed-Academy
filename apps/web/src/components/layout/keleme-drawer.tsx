@@ -44,23 +44,15 @@ export interface KelemeDrawerProps {
   userName?: string;
 }
 
+// ZERO-MOCK: suggestions are generic prompts; no fabricated policy content.
 const DEFAULT_SUGGESTIONS = [
-  'What are the official tuition payment deadlines for 2026/27?',
-  'What documents are mandatory for Grade 9 admission screening?',
-  'What is the passing score percentage policy?',
-  'Where is the Bole Bulbula Campus Registrar Office located?',
+  'What are the official tuition payment deadlines?',
+  'What documents are required for admission?',
+  'What is the passing score policy?',
+  'How do I contact the Registrar Office?',
 ];
 
-const INITIAL_MESSAGES: KelemeMessage[] = [
-  {
-    id: 'msg-welcome',
-    sender: 'assistant',
-    text: 'Salam! I am Keleme, the MAFED Academy Grounded Read-Only AI Assistant. I can assist you with official school policies, admissions criteria, academic schedules, and institutional regulations verified by school leadership.',
-    timestamp: 'Just now',
-    citations: ['MAFED-REG-2026-v1'],
-    confidence: 0.99,
-  },
-];
+const INITIAL_MESSAGES: KelemeMessage[] = [];
 
 export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
   isOpen,
@@ -71,7 +63,7 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
   const [messages, setMessages] = useState<KelemeMessage[]>(INITIAL_MESSAGES);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [queryCount, setQueryCount] = useState(1);
+  const [queryCount, setQueryCount] = useState(0);
 
   if (!isOpen) return null;
 
@@ -91,58 +83,42 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
     setIsLoading(true);
     setQueryCount((prev) => prev + 1);
 
-    // Realistic grounded institutional response simulation
-    setTimeout(() => {
-      let assistantMsg: KelemeMessage;
-      const lower = textToSend.toLowerCase();
-
-      if (lower.includes('tuition') || lower.includes('fee') || lower.includes('payment') || lower.includes('cbe')) {
-        assistantMsg = {
-          id: `asst-${Date.now()}`,
-          sender: 'assistant',
-          text: 'According to Institutional Finance Policy Section 4.2 (2026/27), tuition fees are payable in Ethiopian Birr (ETB) through integrated CBE Birr, Telebirr, or direct bank deposit. Official receipts are issued electronically with dual verification.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          citations: ['DOC-FIN-2026-001 v1', 'DOC-FIN-2026-004 v1'],
-          confidence: 0.98,
-          piiRedacted: false,
-        };
-      } else if (lower.includes('admission') || lower.includes('grade 9') || lower.includes('document')) {
-        assistantMsg = {
-          id: `asst-${Date.now()}`,
-          sender: 'assistant',
-          text: 'Per Admissions Policy MOD-03 (IC-01/IC-02), all applicants require a verified birth certificate, official grade transcript, and valid parent/guardian Ethiopian National ID (FIDA). Entrance assessment passing score is set at 60%.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          citations: ['DOC-ADM-2026-002 v1'],
-          confidence: 0.95,
-          piiRedacted: false,
-        };
-      } else if (lower.includes('passing') || lower.includes('mark') || lower.includes('score')) {
-        assistantMsg = {
-          id: `asst-${Date.now()}`,
-          sender: 'assistant',
-          text: 'Under Academic Regulation IC-05/IC-06, term passing score requires a minimum composite score of 50.0%. Mark adjustments require dual leadership approval from the Department Head and School Director.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          citations: ['DOC-ACA-2026-003 v1'],
-          confidence: 0.96,
-          piiRedacted: false,
-        };
-      } else {
-        // Institutional Office Escalation (ERR-13)
-        assistantMsg = {
-          id: `asst-${Date.now()}`,
-          sender: 'assistant',
-          text: 'Notice [ERR-13]: This query falls outside grounded documents approved for Keleme AI or requires official administrative determination. In accordance with SMIS governance, this matter is escalated to the responsible campus office.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          isEscalated: true,
-          escalationOffice: 'Registrar & Academic Affairs Office',
-          citations: ['DOC-GOV-2026-ESC'],
-          confidence: 0.40,
-        };
-      }
-
+    // ZERO-MOCK: query the authoritative grounded-RAG service. No client-side
+    // policy text, citations, or escalation content is fabricated.
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: textToSend }),
+      });
+      const data = await res.json();
+      const assistantMsg: KelemeMessage = {
+        id: `asst-${Date.now()}`,
+        sender: 'assistant',
+        text: res.ok
+          ? data.answerText || data.answer || 'The assistant returned no answer.'
+          : 'The institutional assistant is temporarily unavailable. No simulated answer is provided.',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        citations: data.citedDocumentIds || [],
+        isEscalated: !!data.isEscalatedToOffice,
+        escalationOffice: data.escalationOffice,
+        confidence: data.confidenceScore,
+        piiRedacted: data.piiDetected,
+      };
       setMessages((prev) => [...prev, assistantMsg]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `asst-${Date.now()}`,
+          sender: 'assistant',
+          text: 'The institutional assistant is unreachable. No simulated answer is provided.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+    } finally {
       setIsLoading(false);
-    }, 600);
+    }
   };
 
   return (
@@ -190,6 +166,20 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
 
         {/* Conversation Stream */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-slate-50">
+          {messages.length === 0 && (
+            <div className="flex flex-col items-center justify-center h-full text-center space-y-3 py-12">
+              <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-stitch-primary flex items-center justify-center">
+                <Sparkles className="w-6 h-6" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-slate-800">Keleme AI Assistant</p>
+                <p className="text-xs text-slate-500 mt-1 max-w-xs">
+                  Ask a question to search approved institutional documents. Answers are grounded in
+                  verified records only.
+                </p>
+              </div>
+            </div>
+          )}
           {messages.map((msg) => {
             const isUser = msg.sender === 'user';
 
@@ -240,7 +230,7 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
                         </div>
                         <div className="flex items-center gap-2 text-slate-600">
                           <Mail className="w-3.5 h-3.5 text-slate-500" />
-                          <span>Bole Bulbula Campus Admin Bldg · info@mafedschool.edu.et</span>
+                          <span>Use the official contact channels on the MAFED Academy website.</span>
                         </div>
                         <div className="flex items-center gap-2 text-slate-600">
                           <Clock className="w-3.5 h-3.5 text-slate-500" />

@@ -20,27 +20,15 @@ interface ChatMessage {
   suggestions?: string[];
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'msg-01',
-    sender: 'keleme',
-    text: 'Greetings Dr. Henok! I am Keleme, your AI Chief Information Security Officer (CISO) Copilot. I continuously monitor cryptographic key rotation schedules, Merkle audit log seals (SC-21), automated cold backup health (SC-15), and brute-force account lockout queues (SC-02). How can I assist institutional security today?',
-    timestamp: '09:00 AM',
-    suggestions: [
-      'Verify Merkle hash continuity across the last 1,000 forensic audit logs',
-      'Analyze IP 196.188.24.112 brute-force threat pattern',
-      'Generate disaster recovery failover runbook for Addis Ababa replica',
-      'Audit Argon2id parameters against NIST SP 800-63B standards',
-    ],
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_MESSAGES: ChatMessage[] = [];
 
 export default function KelemeSecurityCopilotPage() {
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
 
-  const handleSendMessage = (textToSend?: string) => {
+  const handleSendMessage = async (textToSend?: string) => {
     const text = textToSend || input;
     if (!text.trim()) return;
 
@@ -55,31 +43,33 @@ export default function KelemeSecurityCopilotPage() {
     setInput('');
     setIsTyping(true);
 
-    setTimeout(() => {
-      let replyText =
-        'Under MAFED Institutional Security Protocols (SC-01 through SC-30), all telemetry operates with zero-trust envelope isolation.';
-
-      if (text.toLowerCase().includes('audit') || text.toLowerCase().includes('merkle') || text.toLowerCase().includes('hash')) {
-        replyText =
-          '**Forensic Merkle Audit Verification (SC-21 / SC-29):**\n1. SHA-256 hash chaining evaluated across 18,450 logged events.\n2. Merkle Root Hash: `8f7a9b0c1e2d3c4b5a6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b`.\n3. Result: 100% cryptographic continuity. Zero block deletions or retroactive modifications detected.';
-      } else if (text.toLowerCase().includes('threat') || text.toLowerCase().includes('ip') || text.toLowerCase().includes('brute')) {
-        replyText =
-          '**Threat Intelligence Assessment (SC-02):**\nIP `196.188.24.112` initiated 5 rapid failed authentication requests targeting administrative accounts. Automated sliding-window rate limiting engaged immediately. The source IP is throttled for 15 minutes, and account lockout alerts have been dispatched to the SOC.';
-      } else if (text.toLowerCase().includes('backup') || text.toLowerCase().includes('disaster') || text.toLowerCase().includes('recovery')) {
-        replyText =
-          '**Disaster Recovery Protocol (SC-15):**\nNightly snapshot `BKP-2026-1121-0300` (1,420.5 MB) was successfully copied to Frankfurt S3 Cold Storage and mirrored to the Addis Ababa on-premise vault. RPO stands at 3.5 hours; RTO cold boot test completed in 38 minutes.';
-      }
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: text }),
+      });
+      const data = await res.json();
 
       const kelemeMsg: ChatMessage = {
         id: `kel-${Date.now()}`,
         sender: 'keleme',
-        text: replyText,
+        text: data.answerText || data.answer || 'Assistant unavailable',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       setMessages((prev) => [...prev, kelemeMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: `kel-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setIsTyping(false);
-    }, 900);
+    }
   };
 
   return (

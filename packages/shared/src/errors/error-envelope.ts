@@ -1,5 +1,9 @@
 import { ApiErrorCode, type ApiErrorDetail, type ApiErrorEnvelope } from './errors.enum.js';
 
+/** Backwards-compatible aliases used by legacy callers. */
+export { ApiErrorCode as ErrorCode } from './errors.enum.js';
+export { SmisDomainError as SmisError };
+
 export class SmisDomainError extends Error {
   public readonly code: ApiErrorCode;
   public readonly httpStatus: number;

@@ -16,53 +16,21 @@ import {
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 
+interface PolicyItem {
+  id: string;
+  name: string;
+  category: string;
+  lastReviewDate: string;
+  reviewCycle: string;
+  status: string;
+  statutoryRef: string;
+  summary: string;
+}
+
+const POLICIES: PolicyItem[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
+
 export default function BoardPoliciesPage() {
-  const policies = [
-    {
-      id: 'POL-BR-023',
-      name: 'Tuition Tariff Adjustment & Fee Structure Governance (BR-023)',
-      category: 'Fiduciary & Revenue',
-      lastReviewDate: '2026-08-15',
-      reviewCycle: 'Annual Statutory',
-      status: 'RATIFIED_ACTIVE',
-      statutoryRef: 'MAFED Charter Art. 12 & Ministry of Education Directive #401',
-      summary:
-        'Mandates that any modification to tuition, laboratory, or registration fee schedules requires unanimous recommendation by Finance Officer ACT-07 and formal two-thirds majority ratification by the Board of Trustees prior to enrollment opening.',
-    },
-    {
-      id: 'POL-SAF-002',
-      name: 'Institutional Safeguarding & Child Protection Code',
-      category: 'Student Welfare',
-      lastReviewDate: '2026-10-10',
-      reviewCycle: 'Annual Reaffirmation',
-      status: 'RATIFIED_ACTIVE',
-      statutoryRef: 'Addis Ababa Education Bureau Child Protection Directive #14',
-      summary:
-        'Zero-tolerance policy for physical chastisement, verbal harassment, or unauthorized student contact. Outlines mandatory reporting triggers and direct oversight lines to the Director and Disciplinary Panel.',
-    },
-    {
-      id: 'POL-ADM-004',
-      name: 'Merit-Based Scholarship & Financial Aid Quota Allocation',
-      category: 'Admissions & Equity',
-      lastReviewDate: '2026-07-20',
-      reviewCycle: 'Biennial Review',
-      status: 'RATIFIED_ACTIVE',
-      statutoryRef: 'Trustee Foundation Endowment Resolution #08-2024',
-      summary:
-        'Reserves 10% of total intake capacity for full-tuition merit scholarships awarded to top scoring candidates from public primary schools across Addis Ababa sub-cities.',
-    },
-    {
-      id: 'POL-ACAD-007',
-      name: 'Academic Integrity & Examination Security Standards (BR-005)',
-      category: 'Academics & Quality',
-      lastReviewDate: '2026-09-05',
-      reviewCycle: 'Annual Review',
-      status: 'RATIFIED_ACTIVE',
-      statutoryRef: 'National Educational Assessment & Examinations Agency Guidelines',
-      summary:
-        'Strict dual Department Head and Grade Head mark moderation rules prohibiting single-evaluator grade sign-offs. Defines standardized grade scaling parameters for preparatory high school.',
-    },
-  ];
+  const policies = POLICIES;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -87,7 +55,7 @@ export default function BoardPoliciesPage() {
 
         <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5 self-start md:self-center">
           <Shield className="w-4 h-4 text-emerald-600" />
-          <span>All Policies Compliant with MoE Standards</span>
+          <span>{policies.length === 0 ? 'No verified policy records on file' : `${policies.length} Policies on record`}</span>
         </span>
       </div>
 

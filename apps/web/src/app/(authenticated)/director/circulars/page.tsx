@@ -46,7 +46,7 @@ export default function DirectorCircularsPage() {
       newIsUrgent
     );
 
-    setSuccessNotice(`Official Circular ${published.circularNumber} successfully promulgated school-wide.`);
+    setSuccessNotice(`Circular ${published.circularNumber}: this action is not connected to a live service. No circular was published.`);
     setIsDrafting(false);
     setNewTitle('');
     setNewSummary('');

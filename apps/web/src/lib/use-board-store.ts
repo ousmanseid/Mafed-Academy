@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   FiduciaryQuarterSummary,
@@ -8,15 +10,20 @@ import {
   ExpulsionEscalationCase,
   CapitalExpansionProject,
   AccreditationComplianceItem,
-  INITIAL_FIDUCIARY_QUARTERS,
-  INITIAL_ACADEMIC_BENCHMARKS,
-  INITIAL_BOARD_RESOLUTIONS,
-  INITIAL_EXPULSION_CASES,
-  INITIAL_CAPITAL_PROJECTS,
-  ACCREDITATION_STANDING,
 } from './board-data';
 
 const STORAGE_KEY = 'mafed_board_store_v1';
+
+const EMPTY_ACCREDITATION_STANDING: AccreditationComplianceItem = {
+  regulatoryBody: '',
+  licenseNumber: '',
+  // Union-typed field: RENEWAL_PENDING is the neutral "not yet confirmed" state.
+  standing: 'RENEWAL_PENDING',
+  lastInspectionDate: '',
+  nextRenewalDate: '',
+  inspectionLeadOfficer: '',
+  statutoryConditions: [],
+};
 
 interface BoardStoreState {
   fiduciary: FiduciaryQuarterSummary[];
@@ -29,12 +36,12 @@ interface BoardStoreState {
 
 export function useBoardStore() {
   const [state, setState] = useState<BoardStoreState>({
-    fiduciary: INITIAL_FIDUCIARY_QUARTERS,
-    benchmarks: INITIAL_ACADEMIC_BENCHMARKS,
-    resolutions: INITIAL_BOARD_RESOLUTIONS,
-    expulsions: INITIAL_EXPULSION_CASES,
-    projects: INITIAL_CAPITAL_PROJECTS,
-    accreditation: ACCREDITATION_STANDING,
+    fiduciary: [],
+    benchmarks: [],
+    resolutions: [],
+    expulsions: [],
+    projects: [],
+    accreditation: EMPTY_ACCREDITATION_STANDING,
   });
 
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
@@ -52,7 +59,7 @@ export function useBoardStore() {
         }));
       }
     } catch {
-      // Fallback to initial seeds
+      // Keep empty cache state when storage is unavailable
     } finally {
       setIsLoaded(true);
     }
@@ -105,7 +112,7 @@ export function useBoardStore() {
             ? {
                 ...e,
                 boardDecision: decision,
-                ratifiedBy: 'Ato Kassahun Belayneh (Chairman & Governance Panel)',
+                ratifiedBy: 'Board decision recorded',
                 ratificationDate: new Date().toISOString().slice(0, 10),
               }
             : e

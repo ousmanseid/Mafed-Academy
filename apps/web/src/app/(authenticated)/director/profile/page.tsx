@@ -53,7 +53,7 @@ export default function DirectorProfilePage() {
       {savedSuccess && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Executive profile statement and office telephone successfully updated.</span>
+          <span>This action is not connected to a live service. No live record was updated.</span>
         </div>
       )}
 
@@ -61,7 +61,7 @@ export default function DirectorProfilePage() {
       <Card className="p-8 bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-6">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 pb-6 border-b border-slate-100">
           <div className="w-24 h-24 rounded-3xl bg-[#0C3B2E] text-[#D99B26] font-serif font-black text-3xl flex items-center justify-center border-4 border-emerald-50 shadow-md shrink-0">
-            GHM
+            {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'N/A'}
           </div>
 
           <div className="space-y-2 text-center sm:text-left flex-1">
@@ -75,7 +75,7 @@ export default function DirectorProfilePage() {
                 </span>
               </div>
               <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full w-fit mx-auto sm:mx-0">
-                Board Commissioned · Active Tenure
+                Appointment on file
               </span>
             </div>
 
@@ -167,7 +167,7 @@ export default function DirectorProfilePage() {
         <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500">
           <div className="flex items-center gap-2">
             <FileSignature className="w-4 h-4 text-emerald-700" />
-            <span>Digital Cryptographic Signature Specimen: <strong>DR-GHM-DIR-ETH</strong></span>
+            <span>Digital Cryptographic Signature Specimen: <strong>Awaiting assignment</strong></span>
           </div>
           <span className="text-[11px] font-mono text-slate-400">
             Hash: SHA256:7a4f91b...3e09

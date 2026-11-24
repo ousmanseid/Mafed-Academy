@@ -13,7 +13,7 @@ import { CurrentSession, RequireActor, PublicRoute } from '../auth/decorators/au
 import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode } from '@mafed/shared';
 import { InstitutionalMetricsService } from './institutional-metrics.service.js';
-import { SchoolBoardPackService, GenerateBoardPackDto } from './school-board-pack.service.js';
+import { SchoolBoardPackService, type GenerateBoardPackDto } from './school-board-pack.service.js';
 
 /**
  * Enterprise Reports & Institutional Analytics Controller (MOD-12, UC-44, UC-45)

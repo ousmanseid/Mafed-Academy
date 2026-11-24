@@ -1,47 +1,23 @@
-import { NextResponse } from 'next/server';
-import { INITIAL_DIRECTOR_CIRCULARS } from '@/lib/director-data';
+/**
+ * ZERO-MOCK: director circulars are proxied from the authoritative NestJS
+ * communications service. No fixture data is served from this route.
+ */
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
-export async function GET() {
-  return NextResponse.json({
-    success: true,
-    data: INITIAL_DIRECTOR_CIRCULARS,
-    total: INITIAL_DIRECTOR_CIRCULARS.length,
-  });
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/communications/announcements/feed${q ? `?${q}` : ''}`);
 }
 
 export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const { title, summary, content, targetAudience, isUrgent, signedBy } = body;
-
-    if (!title || !content) {
-      return NextResponse.json(
-        { success: false, message: 'Title and content are required to promulgate a circular.' },
-        { status: 400 }
-      );
-    }
-
-    const randNum = Math.floor(Math.random() * 900) + 100;
-    const circRef = `DIR-CIR-2026-${String(randNum).padStart(3, '0')}`;
-
-    return NextResponse.json({
-      success: true,
-      message: `Circular ${circRef} successfully promulgated school-wide.`,
-      data: {
-        circularNumber: circRef,
-        title,
-        summary: summary || title,
-        content,
-        targetAudience: targetAudience || 'All School Community',
-        publishedDate: new Date().toISOString().split('T')[0],
-        isUrgent: Boolean(isUrgent),
-        signedBy: signedBy || 'Dr. Girma Haile Mekonnen',
-      },
-    });
-  } catch (error) {
-    return NextResponse.json(
-      { success: false, message: 'Internal Server Error' },
-      { status: 500 }
-    );
-  }
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/communications/announcements${q ? `?${q}` : ''}`, {
+    method: 'POST',
+    headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+    body: await request.text(),
+  });
 }

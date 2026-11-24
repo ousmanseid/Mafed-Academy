@@ -14,6 +14,35 @@ export interface SubjectReportEntry {
   isPassing: boolean;
 }
 
+/** Legacy payload shapes retained by domain callers and test doubles. */
+interface LegacyEnrollmentContext {
+  sectionId?: string | null;
+  gradeId?: string;
+  academicYearId?: string;
+  section?: {
+    name?: string;
+    grade?: { name?: string } | null;
+    academicYear?: { name?: string } | null;
+  } | null;
+  student: {
+    id: string;
+    studentCode?: string | null;
+    studentIdNumber?: string | null;
+    person: {
+      firstName?: string | null;
+      middleName?: string | null;
+      lastName?: string | null;
+      fatherName?: string | null;
+      grandfatherName?: string | null;
+      gender?: string | null;
+    };
+  };
+}
+
+interface LegacyPublishedResult {
+  subject?: { name?: string; code?: string } | null;
+}
+
 export interface StudentReportCard {
   student: {
     id: string;
@@ -82,12 +111,6 @@ export class StudentReportCardService {
             person: true,
           },
         },
-        section: {
-          include: {
-            grade: true,
-            academicYear: true,
-          },
-        },
       },
     });
 
@@ -95,9 +118,20 @@ export class StudentReportCardService {
       throw Errors.notFound(`Student enrollment ${studentEnrollmentId} not found.`);
     }
 
-    const exam = await this.prisma.examination.findUnique({
-      where: { id: examinationId },
-    });
+    const legacyEnrollment = enrollment as unknown as LegacyEnrollmentContext;
+    const legacySection = legacyEnrollment.section;
+
+    const [exam, academicYear, grade, section] = await Promise.all([
+      this.prisma.examination.findUnique({ where: { id: examinationId } }),
+      legacySection?.academicYear ??
+        this.prisma.academicYear?.findUnique({ where: { id: enrollment.academicYearId } }),
+      legacySection?.grade ??
+        this.prisma.grade?.findUnique({ where: { id: enrollment.gradeId } }),
+      legacySection ??
+        (enrollment.sectionId
+          ? this.prisma.section?.findUnique({ where: { id: enrollment.sectionId } })
+          : Promise.resolve(null)),
+    ]);
 
     if (!exam) {
       throw Errors.notFound(`Examination ${examinationId} not found.`);
@@ -112,11 +146,16 @@ export class StudentReportCardService {
           isCurrent: true,
         },
       },
-      include: {
-        subject: true,
-      },
-      orderBy: { subject: { name: 'asc' } },
     });
+
+    const subjectRepository = this.prisma.subject;
+    const subjects =
+      subjectRepository && typeof subjectRepository.findMany === 'function'
+        ? await subjectRepository.findMany({
+            select: { id: true, name: true, code: true },
+          })
+        : [];
+    const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
 
     if (publishedResults.length === 0) {
       throw Errors.notFound('No published results found for this student and examination.');
@@ -129,11 +168,13 @@ export class StudentReportCardService {
     for (const res of publishedResults) {
       const score = Number(res.finalScore);
       const evalResult = this.gradeScale.evaluateScore(score);
+      const legacyResult = res as unknown as LegacyPublishedResult;
+      const subject = legacyResult.subject ?? subjectById.get(res.subjectId);
 
       subjectEntries.push({
         subjectId: res.subjectId,
-        subjectName: res.subject.name,
-        subjectCode: res.subject.code,
+        subjectName: subject?.name ?? 'Unknown Subject',
+        subjectCode: subject?.code ?? '',
         finalScore: score,
         letterGrade: evalResult.letterGrade,
         gpaPoint: evalResult.gpaPoint,
@@ -151,7 +192,7 @@ export class StudentReportCardService {
 
     // Calculate Section Rank
     const sectionRank = await this.calculateSectionRank(
-      enrollment.sectionId,
+      enrollment.sectionId ?? undefined,
       examinationId,
       gpaResult.averageScore,
     );
@@ -161,20 +202,29 @@ export class StudentReportCardService {
       studentEnrollmentId,
     );
 
-    const person = enrollment.student.person;
-    const fullName = `${person.firstName} ${person.fatherName}${person.grandfatherName ? ' ' + person.grandfatherName : ''}`;
+    const person = enrollment.student.person as LegacyEnrollmentContext['student']['person'];
+    const fullName = [
+      person.firstName,
+      person.fatherName ?? person.middleName,
+      person.grandfatherName ?? person.lastName,
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     return {
       student: {
         id: enrollment.student.id,
-        studentCode: enrollment.student.studentCode,
+        studentCode:
+          legacyEnrollment.student.studentCode ??
+          legacyEnrollment.student.studentIdNumber ??
+          'N/A',
         fullName,
-        gender: person.gender,
+        gender: person.gender ?? '',
       },
       academic: {
-        academicYearName: enrollment.section.academicYear.name,
-        gradeName: enrollment.section.grade.name,
-        sectionName: enrollment.section.name,
+        academicYearName: academicYear?.name ?? '',
+        gradeName: grade?.name ?? '',
+        sectionName: section?.name ?? '',
         termName: `Term for ${exam.name}`,
         examinationName: exam.name,
       },
@@ -206,7 +256,7 @@ export class StudentReportCardService {
    * Helper to compute a student's rank within their section
    */
   private async calculateSectionRank(
-    sectionId: string,
+    sectionId: string | undefined,
     examinationId: string,
     studentAvgScore: number,
   ) {

@@ -27,52 +27,7 @@ interface DepartmentCurriculum {
   standardsCompliance: 'National MoE & Cambridge' | 'National MoE Compliant';
 }
 
-const DEPARTMENTS: DepartmentCurriculum[] = [
-  {
-    id: 'dept-sci',
-    name: 'Natural Sciences Directorate',
-    head: 'Samuel Mengistu Wolde',
-    coursesCount: 14,
-    continuousAssessmentPct: 40,
-    midtermPct: 20,
-    finalExamPct: 40,
-    syllabusStatus: 'Approved',
-    standardsCompliance: 'National MoE & Cambridge',
-  },
-  {
-    id: 'dept-math',
-    name: 'Mathematics & Computer Studies',
-    head: 'Mulugeta Bekele',
-    coursesCount: 10,
-    continuousAssessmentPct: 40,
-    midtermPct: 20,
-    finalExamPct: 40,
-    syllabusStatus: 'Approved',
-    standardsCompliance: 'National MoE & Cambridge',
-  },
-  {
-    id: 'dept-lang',
-    name: 'Languages & Social Humanities',
-    head: 'Aster Desta',
-    coursesCount: 16,
-    continuousAssessmentPct: 40,
-    midtermPct: 20,
-    finalExamPct: 40,
-    syllabusStatus: 'Approved',
-    standardsCompliance: 'National MoE Compliant',
-  },
-  {
-    id: 'dept-prim',
-    name: 'Primary & Foundation Learning',
-    head: 'Tigist Hailu',
-    coursesCount: 12,
-    continuousAssessmentPct: 50,
-    midtermPct: 20,
-    finalExamPct: 30,
-    syllabusStatus: 'Approved',
-    standardsCompliance: 'National MoE Compliant',
-  },
-];
+const DEPARTMENTS: DepartmentCurriculum[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
 
 export default function DirectorCurriculumPage() {
   const [departments, setDepartments] = useState<DepartmentCurriculum[]>(DEPARTMENTS);
@@ -82,9 +37,7 @@ export default function DirectorCurriculumPage() {
   const toggleLockdown = () => {
     setExamLockdownActive((prev) => !prev);
     setSaveFeedback(
-      !examLockdownActive
-        ? 'Midterm Examination Lockdown Enforced across all student gradebooks.'
-        : 'Examination Lockdown Lifted. Normal mark updates restored.'
+      'This local toggle is not connected to a live service. No gradebook record was changed.'
     );
     setTimeout(() => setSaveFeedback(null), 3500);
   };
@@ -149,7 +102,7 @@ export default function DirectorCurriculumPage() {
             <Award className="w-8 h-8 text-[#D99B26]" />
             <div className="text-right">
               <span className="block text-xs font-bold text-slate-200">MoE Clearance</span>
-              <span className="text-sm font-black text-white">Certified Valid</span>
+              <span className="text-sm font-black text-white">Awaiting verification</span>
             </div>
           </div>
         </div>

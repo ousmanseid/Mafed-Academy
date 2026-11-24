@@ -1,53 +1,23 @@
-import { NextResponse } from 'next/server';
-import { INITIAL_ACADEMIC_TERMS } from '@/lib/admin-data';
+/**
+ * ZERO-MOCK: academic calendar / term data is proxied from the authoritative
+ * NestJS academics service. No fixture data is served from this route.
+ */
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
-export async function GET() {
-  return NextResponse.json({
-    success: true,
-    data: INITIAL_ACADEMIC_TERMS,
-    total: INITIAL_ACADEMIC_TERMS.length,
-  });
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/academics/years/current${q ? `?${q}` : ''}`);
 }
 
-/**
- * MOD-01: Academic calendar and term milestone handler
- */
 export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const { termCode, termName, academicYearEthiopic, academicYearGregorian, startDate, endDate, examStartDate, examEndDate } = body;
-
-    if (!termCode || !termName || !startDate || !endDate) {
-      return NextResponse.json(
-        { success: false, message: 'termCode, termName, startDate, and endDate are mandatory.' },
-        { status: 400 }
-      );
-    }
-
-    const newTerm = {
-      id: `term-${Date.now()}`,
-      termCode,
-      termName,
-      academicYearEthiopic: academicYearEthiopic || '2017 E.C.',
-      academicYearGregorian: academicYearGregorian || '2025/2026',
-      startDate,
-      endDate,
-      examStartDate: examStartDate || startDate,
-      examEndDate: examEndDate || endDate,
-      status: 'UPCOMING',
-      currentWeek: 0,
-      totalWeeks: 18,
-    };
-
-    return NextResponse.json({
-      success: true,
-      message: `Academic term ${termCode} configured in the 2017 E.C. calendar.`,
-      data: newTerm,
-    });
-  } catch (error) {
-    return NextResponse.json(
-      { success: false, message: 'Internal server error processing academic calendar.' },
-      { status: 500 }
-    );
-  }
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/academics/terms${q ? `?${q}` : ''}`, {
+    method: 'POST',
+    headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+    body: await request.text(),
+  });
 }

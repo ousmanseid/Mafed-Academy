@@ -25,14 +25,8 @@ interface ChatMessage {
   timestamp: string;
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'k-1',
-    sender: 'keleme',
-    text: 'Greetings, Yared. I am Keleme AI, your institutional financial compliance and bursary intelligence co-pilot. How may I assist you with fee structuring, Telebirr/CBE reconciliation, or ERCA regulatory reporting today?',
-    timestamp: 'Just now',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_MESSAGES: ChatMessage[] = [];
 
 const PRESET_QUERIES = [
   'What are the mandatory approval rules for changing tuition fee tariffs under BR-023?',
@@ -47,7 +41,7 @@ export default function KelemeFinanceAdvisorPage() {
   const [inputQuery, setInputQuery] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string) => {
     if (!text.trim()) return;
 
     const userMsg: ChatMessage = {
@@ -61,36 +55,33 @@ export default function KelemeFinanceAdvisorPage() {
     setInputQuery('');
     setLoading(true);
 
-    setTimeout(() => {
-      let reply = '';
-      const lower = text.toLowerCase();
-
-      if (lower.includes('br-023') || lower.includes('tariff') || lower.includes('director approval')) {
-        reply =
-          'Under business rule BR-023 and workflow WF-14, any modification or creation of fee structures (tuition, registration, lab & tech fees) drafted by the Accountant must be formally reviewed and approved by the School Director before becoming active. Unilateral enactment is prohibited by institutional policy.';
-      } else if (lower.includes('p-6') || lower.includes('deposit slip') || lower.includes('br-007') || lower.includes('balance')) {
-        reply =
-          'Under policy P-6 and rule BR-007, payments in "Initiated" or "Pending" status (including unverified bank deposit slips) NEVER reduce the student’s outstanding balance. Balances are only credited after either: (1) a cryptographically signed webhook confirmation from Telebirr/CBE-Birr, or (2) manual verification of physical deposit evidence by the Accountant.';
-      } else if (lower.includes('br-026') || lower.includes('installment') || lower.includes('10')) {
-        reply =
-          'Under business rule BR-026, all annual tuition fees are divided into strictly 10 equal monthly installment periods matching the Ethiopian academic calendar (Meskerem through Sene). Invoices are generated monthly on the 25th with due dates on the 10th of each subsequent month.';
-      } else if (lower.includes('refund') || lower.includes('d-55') || lower.includes('threshold') || lower.includes('co-approval')) {
-        reply =
-          'Under decision D-55 and rule BR-025, any refund disbursement or credit adjustment exceeding ETB 500 requires mandatory dual authorization: submission by the Chief Accountant and countersignature by the School Director (Dr. Girma Haile Mekonnen).';
-      } else {
-        reply = `Under MAFED institutional finance policy (MOD-10 & WF-07), all student fee obligations and collections are tracked in Ethiopian Birr (ETB). The Chief Accountant manages invoice generation, payment allocation, and official receipt issuance, with audit trails maintained for all ledger entries.`;
-      }
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: text }),
+      });
+      const data = await res.json();
 
       const kelemeMsg: ChatMessage = {
         id: `k-${Date.now()}`,
         sender: 'keleme',
-        text: reply,
+        text: data.answerText || data.answer || 'Assistant unavailable',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       setMessages((prev) => [...prev, kelemeMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: `k-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setLoading(false);
-    }, 800);
+    }
   };
 
   return (

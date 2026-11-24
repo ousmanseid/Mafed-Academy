@@ -33,7 +33,7 @@ export async function POST(request: Request) {
         docId,
         status: decision,
         rejectionReason: decision === 'Rejected' ? rejectionReason : undefined,
-        verifiedBy: verifiedBy || 'Biruk Worku Tesfaye',
+        verifiedBy: verifiedBy || 'Officer not identified',
         verifiedAt: new Date().toISOString().split('T')[0],
       },
     });

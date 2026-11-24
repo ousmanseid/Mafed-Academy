@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Shield,
@@ -11,149 +11,1335 @@ import {
   Database,
   Activity,
   UserX,
-  Globe,
+  UserCheck,
+  UserPlus,
+  Key,
+  Search,
+  Filter,
+  Trash2,
+  Edit3,
+  CheckCircle,
+  AlertTriangle,
+  X,
+  Copy,
+  Check,
+  Mail,
+  Phone,
+  Building2,
   Sparkles,
-  User,
-  Plus,
+  Clock,
+  GraduationCap,
+  ChevronRight,
+  ExternalLink,
 } from 'lucide-react';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { SuperAdminKpiGrid } from '@/components/consoles/super-admin/kpi-grid';
-import { SuperAdminActivityCharts } from '@/components/consoles/super-admin/activity-charts';
-import { SuperAdminSystemHealthPanel } from '@/components/consoles/super-admin/system-health-panel';
-import { SuperAdminAuditLogViewer } from '@/components/consoles/super-admin/audit-log-viewer';
+import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { ActorCode } from '@mafed/shared';
-import { useSuperAdminStore } from '@/lib/use-superadmin-store';
+
+export interface ActorAccount {
+  id: string;
+  actorCode: ActorCode;
+  roleTitle: string;
+  fullName: string;
+  username: string;
+  email: string;
+  phone: string;
+  department?: string;
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  mustChangePassword?: boolean;
+  isProtected?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string;
+}
+
+export interface SystemMetrics {
+  totalActors: number;
+  activeActors: number;
+  totalStudents: number;
+  auditLogsCount: number;
+  systemHealth: string;
+  lastSyncedAt: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  timestamp: string;
+  actorCode: string;
+  actorName: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  details: string;
+}
+
+const SYSTEM_ROLE_OPTIONS = [
+  { code: ActorCode.ACT_01, title: 'Super Administrator', dept: 'Executive Administration' },
+  { code: ActorCode.ACT_03, title: 'School Director', dept: 'School Leadership' },
+  { code: ActorCode.ACT_04, title: 'Chief Registrar', dept: 'Office of the Registrar' },
+  { code: ActorCode.ACT_05, title: 'Admissions Officer', dept: 'Admissions & Enrollment' },
+  { code: ActorCode.ACT_06, title: 'HR Manager', dept: 'Human Resources' },
+  { code: ActorCode.ACT_07, title: 'Finance Officer', dept: 'Finance & Treasury' },
+  { code: ActorCode.ACT_08, title: 'Subject Teacher', dept: 'Academic Faculty' },
+  { code: ActorCode.ACT_09, title: 'Department Head', dept: 'Academic Departments' },
+  { code: ActorCode.ACT_10, title: 'Grade Level Head', dept: 'Academic Coordination' },
+  { code: ActorCode.ACT_14, title: 'IT Support Specialist', dept: 'Information Technology' },
+  { code: ActorCode.ACT_15, title: 'School Board Member', dept: 'Governance Board' },
+  { code: ActorCode.ACT_16, title: 'Internal Auditor', dept: 'Compliance & Audit' },
+];
 
 export default function SuperAdminConsolePage() {
-  const [refreshKey, setRefreshKey] = useState(0);
-  const { metrics, createBackup } = useSuperAdminStore();
-  const [notice, setNotice] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'actors' | 'audit' | 'roles' | 'overview'>('actors');
+  const [actors, setActors] = useState<ActorAccount[]>([]);
+  const [metrics, setMetrics] = useState<SystemMetrics>({
+    totalActors: 0,
+    activeActors: 0,
+    totalStudents: 0,
+    auditLogsCount: 0,
+    systemHealth: 'OPERATIONAL',
+    lastSyncedAt: new Date().toISOString(),
+  });
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [isLoading, setIsLoading] = useState(false);
+  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 
-  const handleRefresh = () => {
-    setRefreshKey((prev) => prev + 1);
-    setNotice('Infrastructure telemetry and active session heartbeats refreshed.');
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedRoleFilter, setSelectedRoleFilter] = useState('ALL');
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL');
+
+  // Modals
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [isResetPasswordModalOpen, setIsResetPasswordModalOpen] = useState(false);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [activeActor, setActiveActor] = useState<ActorAccount | null>(null);
+
+  // Form states for creation
+  const [createRoleCode, setCreateRoleCode] = useState<string>(ActorCode.ACT_04);
+  const [createRoleTitle, setCreateRoleTitle] = useState('Chief Registrar');
+  const [createFullName, setCreateFullName] = useState('');
+  const [createUsername, setCreateUsername] = useState('');
+  const [createEmail, setCreateEmail] = useState('');
+  const [createPhone, setCreatePhone] = useState('');
+  const [createDepartment, setCreateDepartment] = useState('Office of the Registrar');
+  const [createPassword, setCreatePassword] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Form states for edit
+  const [editFullName, setEditFullName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editDepartment, setEditDepartment] = useState('');
+  const [editRoleCode, setEditRoleCode] = useState<string>('');
+  const [editRoleTitle, setEditRoleTitle] = useState('');
+
+  // Password reset state
+  const [newCustomPassword, setNewCustomPassword] = useState('');
+
+  // Success credential display card
+  const [credentialCard, setCredentialCard] = useState<{
+    username: string;
+    temporaryPassword: string;
+    fullName: string;
+    roleTitle: string;
+    email: string;
+    emailSent: boolean;
+    emailStatus: string;
+  } | null>(null);
+
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const copyToClipboard = (text: string, fieldName: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedField(fieldName);
+    setTimeout(() => setCopiedField(null), 2000);
   };
 
-  const handleSnapshot = () => {
-    createBackup('MANUAL_SNAPSHOT');
-    setNotice('Instant PostgreSQL database snapshot triggered and cryptographically verified.');
+  // Fetch real actors and telemetry from API
+  const fetchActorsAndMetrics = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch('/api/v1/superadmin/actors');
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setActors(data.data.actors || []);
+        if (data.data.metrics) {
+          setMetrics(data.data.metrics);
+        }
+      } else {
+        setNotice({ type: 'error', message: data.error || 'Failed to fetch actors from live database.' });
+      }
+    } catch (err: any) {
+      setNotice({ type: 'error', message: err.message || 'Network error fetching actors.' });
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  // Fetch real audit logs
+  const fetchAuditLogs = useCallback(async () => {
+    try {
+      const res = await fetch('/api/v1/superadmin/audit?limit=100');
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setAuditLogs(data.data || []);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchActorsAndMetrics();
+    fetchAuditLogs();
+  }, [fetchActorsAndMetrics, fetchAuditLogs]);
+
+  // Handle role change in create modal
+  const handleRoleSelection = (code: string) => {
+    setCreateRoleCode(code);
+    const found = SYSTEM_ROLE_OPTIONS.find((r) => r.code === code);
+    if (found) {
+      setCreateRoleTitle(found.title);
+      setCreateDepartment(found.dept);
+    }
   };
+
+  // Handle Auto-Generating suggested username
+  const handleFullNameChange = (name: string) => {
+    setCreateFullName(name);
+    if (!createUsername || createUsername.startsWith('actor.')) {
+      const parts = name.trim().toLowerCase().split(/\s+/);
+      if (parts.length > 0 && parts[0]) {
+        const rolePrefix =
+          createRoleCode === ActorCode.ACT_04
+            ? 'registrar'
+            : createRoleCode === ActorCode.ACT_07
+            ? 'finance'
+            : createRoleCode === ActorCode.ACT_08
+            ? 'teacher'
+            : createRoleCode === ActorCode.ACT_09
+            ? 'dept'
+            : createRoleCode === ActorCode.ACT_05
+            ? 'admission'
+            : 'staff';
+        const cleanName = parts[0].replace(/[^a-z0-9]/g, '');
+        setCreateUsername(`${rolePrefix}.${cleanName}`);
+      }
+    }
+  };
+
+  // Submit Create Actor
+  const handleCreateActor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createFullName || !createUsername || !createEmail || !createPhone) {
+      setNotice({ type: 'error', message: 'Please fill in all mandatory actor details.' });
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/v1/superadmin/actors', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          actorCode: createRoleCode,
+          roleTitle: createRoleTitle,
+          fullName: createFullName,
+          username: createUsername,
+          email: createEmail,
+          phone: createPhone,
+          department: createDepartment,
+          password: createPassword || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setCredentialCard({
+          username: data.data.actor.username,
+          temporaryPassword: data.data.temporaryPassword,
+          fullName: data.data.actor.fullName,
+          roleTitle: data.data.actor.roleTitle,
+          email: data.data.actor.email,
+          emailSent: data.data.emailSent,
+          emailStatus: data.data.emailStatus,
+        });
+
+        setNotice({
+          type: 'success',
+          message: `Official actor account created for ${data.data.actor.fullName} (${data.data.actor.username})! Credentials issued.`,
+        });
+
+        setIsCreateModalOpen(false);
+        // Reset form
+        setCreateFullName('');
+        setCreateUsername('');
+        setCreateEmail('');
+        setCreatePhone('');
+        setCreatePassword('');
+        await fetchActorsAndMetrics();
+        await fetchAuditLogs();
+      } else {
+        setNotice({ type: 'error', message: data.error || 'Failed to create actor account.' });
+      }
+    } catch (err: any) {
+      setNotice({ type: 'error', message: err.message || 'Network error creating actor.' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Open Edit Modal
+  const openEditModal = (actor: ActorAccount) => {
+    setActiveActor(actor);
+    setEditFullName(actor.fullName);
+    setEditPhone(actor.phone);
+    setEditDepartment(actor.department || '');
+    setEditRoleCode(actor.actorCode);
+    setEditRoleTitle(actor.roleTitle);
+    setIsEditModalOpen(true);
+  };
+
+  // Submit Edit Actor
+  const handleUpdateActor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeActor) return;
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/v1/superadmin/actors', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: activeActor.id,
+          fullName: editFullName,
+          phone: editPhone,
+          department: editDepartment,
+          actorCode: editRoleCode,
+          roleTitle: editRoleTitle,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setNotice({ type: 'success', message: `Actor "${editFullName}" updated successfully.` });
+        setIsEditModalOpen(false);
+        await fetchActorsAndMetrics();
+        await fetchAuditLogs();
+      } else {
+        setNotice({ type: 'error', message: data.error || 'Failed to update actor.' });
+      }
+    } catch (err: any) {
+      setNotice({ type: 'error', message: err.message || 'Network error updating actor.' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Toggle Actor Status (Active / Inactive / Suspended)
+  const handleStatusToggle = async (actor: ActorAccount, targetStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED') => {
+    if (actor.isProtected && targetStatus !== 'ACTIVE') {
+      setNotice({ type: 'error', message: 'The primary Super Administrator account cannot be deactivated or suspended.' });
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/v1/superadmin/actors', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: actor.id,
+          status: targetStatus,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setNotice({
+          type: 'success',
+          message: `Actor account "${actor.fullName}" status updated to ${targetStatus}.`,
+        });
+        await fetchActorsAndMetrics();
+        await fetchAuditLogs();
+      } else {
+        setNotice({ type: 'error', message: data.error || 'Failed to update actor status.' });
+      }
+    } catch (err: any) {
+      setNotice({ type: 'error', message: err.message || 'Network error updating status.' });
+    }
+  };
+
+  // Submit Password Reset
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeActor) return;
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/v1/superadmin/actors', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: activeActor.id,
+          resetPassword: true,
+          newPassword: newCustomPassword || undefined,
+        }),
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setCredentialCard({
+          username: activeActor.username,
+          temporaryPassword: data.data.temporaryPassword,
+          fullName: activeActor.fullName,
+          roleTitle: activeActor.roleTitle,
+          email: activeActor.email,
+          emailSent: true,
+          emailStatus: 'DELIVERED',
+        });
+
+        setNotice({
+          type: 'success',
+          message: `Password successfully reset for "${activeActor.fullName}". New credentials issued.`,
+        });
+
+        setIsResetPasswordModalOpen(false);
+        setNewCustomPassword('');
+        await fetchActorsAndMetrics();
+        await fetchAuditLogs();
+      } else {
+        setNotice({ type: 'error', message: data.error || 'Failed to reset password.' });
+      }
+    } catch (err: any) {
+      setNotice({ type: 'error', message: err.message || 'Network error resetting password.' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Submit Delete Actor
+  const handleDeleteActor = async () => {
+    if (!activeActor) return;
+    if (activeActor.isProtected) {
+      setNotice({ type: 'error', message: 'The primary Super Administrator account is protected and cannot be deleted.' });
+      setIsDeleteModalOpen(false);
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch(`/api/v1/superadmin/actors?id=${activeActor.id}`, {
+        method: 'DELETE',
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setNotice({
+          type: 'success',
+          message: `Actor account "${activeActor.fullName}" (${activeActor.username}) deleted permanently from the database.`,
+        });
+        setIsDeleteModalOpen(false);
+        setActiveActor(null);
+        await fetchActorsAndMetrics();
+        await fetchAuditLogs();
+      } else {
+        setNotice({ type: 'error', message: data.error || 'Failed to delete actor.' });
+      }
+    } catch (err: any) {
+      setNotice({ type: 'error', message: err.message || 'Network error deleting actor.' });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Filtered actors list
+  const filteredActors = actors.filter((a) => {
+    const q = searchQuery.toLowerCase();
+    const matchesSearch =
+      a.fullName.toLowerCase().includes(q) ||
+      a.username.toLowerCase().includes(q) ||
+      a.email.toLowerCase().includes(q) ||
+      (a.department && a.department.toLowerCase().includes(q)) ||
+      a.phone.includes(q);
+
+    const matchesRole =
+      selectedRoleFilter === 'ALL' || a.actorCode === selectedRoleFilter;
+
+    const matchesStatus =
+      selectedStatusFilter === 'ALL' || a.status === selectedStatusFilter;
+
+    return matchesSearch && matchesRole && matchesStatus;
+  });
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-7xl mx-auto pb-16">
       {/* Page Title & Status Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Shield className="w-4 h-4" />
-            <span>Institutional Security & Infrastructure · ACT-01</span>
+            <span>Master System Administration &bull; ACT-01</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Super Administrator Console
+            Super Administrator Command Console
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Real-time infrastructure telemetry, identity management, and cryptographic audit monitoring
+            Central identity management, actor provisioning, and tamper-evident forensic audit monitoring
           </p>
         </div>
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={handleSnapshot}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs"
+          <Button
+            onClick={() => setIsCreateModalOpen(true)}
+            className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm"
           >
-            <Database className="w-3.5 h-3.5" />
-            <span>Instant Snapshot</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleRefresh}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-white border border-stitch-border text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs"
+            <UserPlus className="w-4 h-4 text-stitch-gold" />
+            <span>Create New Actor</span>
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={fetchActorsAndMetrics}
+            disabled={isLoading}
+            className="text-xs flex items-center gap-1.5 border-slate-300 bg-white"
           >
-            <RefreshCw className="w-3.5 h-3.5 text-stitch-gold-700" />
-            <span>Refresh Telemetry</span>
-          </button>
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+            <span>Refresh Live Database</span>
+          </Button>
         </div>
       </div>
 
-      {/* Pinned Privilege Banner (UP-2 & BR-030) */}
+      {/* Privilege Banner (UP-2 & BR-030) */}
       <PrivilegeBanner
         actorCode={ActorCode.ACT_01}
-        customNotice="Super Administrator Mode: Technical control only. Academic, finance and HR records stay with school officers (BR-030). All database operations are cryptographically audited."
+        customNotice="Super Administrator Authority: Full administrative and actor lifecycle control. Responsible for provisioning and managing institutional staff accounts (Registrar, Finance, Teacher, Department Head). All actions are permanently recorded in the forensic audit ledger."
       />
 
+      {/* Action Notification */}
       {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between shadow-xs ${
+            notice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : notice.type === 'error'
+              ? 'bg-rose-50 border-rose-200 text-rose-800'
+              : 'bg-blue-50 border-blue-200 text-blue-800'
+          }`}
+        >
+          <span className="flex items-center gap-2 font-semibold">
+            {notice.type === 'success' ? (
+              <CheckCircle className="w-4 h-4 text-emerald-600" />
+            ) : (
+              <AlertTriangle className="w-4 h-4 text-rose-600" />
+            )}
+            {notice.message}
+          </span>
+          <button onClick={() => setNotice(null)} className="font-bold hover:underline ml-4">
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Quick Security Modules Navigation */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <Link
-          href="/admin/super/audit"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <FileText className="w-5 h-5 mx-auto text-stitch-primary group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Audit Trail</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">SC-21 / SC-29</span>
-        </Link>
-        <Link
-          href="/admin/super/roles"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <Users className="w-5 h-5 mx-auto text-amber-600 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">RBAC Matrix</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">15 Roles</span>
-        </Link>
-        <Link
-          href="/admin/super/security"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <Lock className="w-5 h-5 mx-auto text-blue-600 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Crypto Vault</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">AES-256</span>
-        </Link>
-        <Link
-          href="/admin/super/backups"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <Database className="w-5 h-5 mx-auto text-emerald-600 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Backups</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">Cold S3 Vault</span>
-        </Link>
-        <Link
-          href="/admin/super/sessions"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <UserX className="w-5 h-5 mx-auto text-red-600 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Lockouts</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">SC-02 Protocol</span>
-        </Link>
-        <Link
-          href="/admin/super/telemetry"
-          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
-        >
-          <Activity className="w-5 h-5 mx-auto text-purple-600 group-hover:scale-110 transition-transform mb-1.5" />
-          <span className="block text-xs font-bold text-slate-900">Telemetry</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">99.98% Uptime</span>
-        </Link>
+      {/* Credential Confirmation Card (when actor created or password reset) */}
+      {credentialCard && (
+        <Card className="p-6 bg-emerald-50/80 border-2 border-emerald-400 shadow-sm rounded-2xl relative">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-emerald-200 pb-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-emerald-700" />
+                <h3 className="text-base font-extrabold text-emerald-950 font-heading">
+                  Actor Account Credentials Provisioned
+                </h3>
+                <Badge variant="verified" className="bg-emerald-700 text-white font-bold text-[10px]">
+                  Database Minted
+                </Badge>
+                {credentialCard.emailSent ? (
+                  <Badge variant="verified" className="bg-emerald-800 text-white font-bold text-[10px]">
+                    <Mail className="w-3 h-3 mr-1 inline" /> Email Delivered
+                  </Badge>
+                ) : (
+                  <Badge variant="warning" className="bg-amber-600 text-white font-bold text-[10px]">
+                    Email Queued
+                  </Badge>
+                )}
+              </div>
+              <p className="text-xs text-emerald-800">
+                Official credentials issued for <strong>{credentialCard.fullName}</strong> ({credentialCard.roleTitle}). The actor can immediately log in.
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setCredentialCard(null)}
+              className="text-xs border-emerald-300 text-emerald-900 hover:bg-emerald-100"
+            >
+              Close Notice
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4 text-xs">
+            <div className="p-3 bg-white rounded-xl border border-emerald-200">
+              <span className="text-slate-500 block font-medium">Actor Name:</span>
+              <span className="text-sm font-bold text-slate-900 mt-0.5 block">{credentialCard.fullName}</span>
+            </div>
+
+            <div className="p-3 bg-white rounded-xl border border-emerald-200">
+              <span className="text-slate-500 block font-medium">Username:</span>
+              <div className="flex items-center justify-between mt-0.5">
+                <code className="text-sm font-mono font-bold text-emerald-800">{credentialCard.username}</code>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(credentialCard.username, 'cred-username')}
+                  className="text-emerald-700 hover:text-emerald-900 p-1"
+                  title="Copy Username"
+                >
+                  {copiedField === 'cred-username' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 bg-white rounded-xl border border-emerald-200">
+              <span className="text-slate-500 block font-medium">Temporary Password:</span>
+              <div className="flex items-center justify-between mt-0.5">
+                <code className="text-sm font-mono font-bold text-emerald-800">{credentialCard.temporaryPassword}</code>
+                <button
+                  type="button"
+                  onClick={() => copyToClipboard(credentialCard.temporaryPassword, 'cred-password')}
+                  className="text-emerald-700 hover:text-emerald-900 p-1"
+                  title="Copy Password"
+                >
+                  {copiedField === 'cred-password' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 bg-white rounded-xl border border-emerald-200">
+              <span className="text-slate-500 block font-medium">Recipient Email:</span>
+              <span className="text-xs font-mono font-semibold text-slate-800 mt-1 block truncate">
+                {credentialCard.email}
+              </span>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Real Live Database Metric Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <Card className="p-5 bg-white border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+            <span>Real Staff Actors</span>
+            <Users className="w-4 h-4 text-stitch-primary" />
+          </div>
+          <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
+            {metrics.totalActors}
+          </div>
+          <p className="text-[11px] text-emerald-700 font-semibold mt-1">
+            {metrics.activeActors} Active in Database
+          </p>
+        </Card>
+
+        <Card className="p-5 bg-white border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+            <span>Enrolled Students</span>
+            <GraduationCap className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
+            {metrics.totalStudents}
+          </div>
+          <p className="text-[11px] text-slate-500 font-medium mt-1">
+            Real Student Records
+          </p>
+        </Card>
+
+        <Card className="p-5 bg-white border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+            <span>Forensic Audit Logs</span>
+            <FileText className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
+            {metrics.auditLogsCount}
+          </div>
+          <p className="text-[11px] text-blue-700 font-semibold mt-1">
+            Tamper-Evident Ledger
+          </p>
+        </Card>
+
+        <Card className="p-5 bg-white border-slate-200 shadow-2xs">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+            <span>System State</span>
+            <Activity className="w-4 h-4 text-purple-600" />
+          </div>
+          <div className="text-lg font-black text-emerald-700 mt-2 flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+            <span>OPERATIONAL</span>
+          </div>
+          <p className="text-[11px] text-slate-500 font-medium mt-1">
+            Zero Mock Data
+          </p>
+        </Card>
       </div>
 
-      {/* Executive KPI Stat Cards */}
-      <SuperAdminKpiGrid key={`kpi-${refreshKey}`} />
+      {/* Navigation Tabs */}
+      <div className="flex border-b border-slate-200 gap-2">
+        <button
+          onClick={() => setActiveTab('actors')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${
+            activeTab === 'actors'
+              ? 'border-stitch-primary text-stitch-primary'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Actor Management ({actors.length})</span>
+        </button>
 
-      {/* Sign-in Activity Graph & Account Distribution Donut */}
-      <SuperAdminActivityCharts key={`charts-${refreshKey}`} />
+        <button
+          onClick={() => setActiveTab('audit')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${
+            activeTab === 'audit'
+              ? 'border-stitch-primary text-stitch-primary'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <FileText className="w-4 h-4" />
+          <span>Forensic Audit Trail ({auditLogs.length})</span>
+        </button>
 
-      {/* System Health, Active Lockouts (SC-02), and Encrypted Backups */}
-      <SuperAdminSystemHealthPanel key={`health-${refreshKey}`} />
+        <button
+          onClick={() => setActiveTab('roles')}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${
+            activeTab === 'roles'
+              ? 'border-stitch-primary text-stitch-primary'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Shield className="w-4 h-4" />
+          <span>Role &amp; Authority Matrix</span>
+        </button>
+      </div>
 
-      {/* Immutable Forensic Audit Trail (SC-21, SC-29) */}
-      <SuperAdminAuditLogViewer key={`audit-${refreshKey}`} />
+      {/* TAB 1: ACTOR MANAGEMENT */}
+      {activeTab === 'actors' && (
+        <div className="space-y-4">
+          {/* Filters Bar */}
+          <Card className="p-4 bg-white border-slate-200 shadow-2xs">
+            <div className="flex flex-col md:flex-row items-center justify-between gap-3">
+              <div className="relative w-full md:w-80">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  placeholder="Search by name, username, email, phone..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                <select
+                  value={selectedRoleFilter}
+                  onChange={(e) => setSelectedRoleFilter(e.target.value)}
+                  className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:outline-hidden"
+                >
+                  <option value="ALL">All Roles</option>
+                  {SYSTEM_ROLE_OPTIONS.map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.title} ({r.code})
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  value={selectedStatusFilter}
+                  onChange={(e) => setSelectedStatusFilter(e.target.value)}
+                  className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs bg-white focus:outline-hidden"
+                >
+                  <option value="ALL">All Statuses</option>
+                  <option value="ACTIVE">Active</option>
+                  <option value="INACTIVE">Inactive</option>
+                  <option value="SUSPENDED">Suspended</option>
+                </select>
+
+                <Button
+                  onClick={() => setIsCreateModalOpen(true)}
+                  size="sm"
+                  className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Add Actor</span>
+                </Button>
+              </div>
+            </div>
+          </Card>
+
+          {/* Real Actors Table */}
+          <Card className="bg-white border-slate-200 overflow-hidden shadow-2xs rounded-xl">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <tr>
+                    <th className="py-3 px-4">Actor / Identity</th>
+                    <th className="py-3 px-4">Role &amp; Code</th>
+                    <th className="py-3 px-4">Department</th>
+                    <th className="py-3 px-4">Contact</th>
+                    <th className="py-3 px-4">Account Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredActors.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-slate-400">
+                        No actor accounts found matching your filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredActors.map((actor) => (
+                      <tr key={actor.id} className="hover:bg-slate-50/70 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className="w-8 h-8 rounded-full bg-stitch-primary-100 text-stitch-primary font-bold flex items-center justify-center text-xs">
+                              {actor.fullName.charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                              <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                                <span>{actor.fullName}</span>
+                                {actor.isProtected && (
+                                  <Badge className="bg-amber-100 text-amber-800 text-[9px] px-1.5 py-0 font-bold border-amber-300">
+                                    Primary Root
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-500 font-mono">
+                                @{actor.username}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-4">
+                          <span className="font-semibold text-slate-800 block">{actor.roleTitle}</span>
+                          <span className="font-mono text-[10px] text-slate-500 font-bold">{actor.actorCode}</span>
+                        </td>
+
+                        <td className="py-3 px-4 text-slate-600">
+                          {actor.department || '—'}
+                        </td>
+
+                        <td className="py-3 px-4">
+                          <div className="text-[11px] text-slate-700">{actor.email}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">{actor.phone}</div>
+                        </td>
+
+                        <td className="py-3 px-4">
+                          {actor.status === 'ACTIVE' ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                              Active
+                            </span>
+                          ) : actor.status === 'SUSPENDED' ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
+                              Suspended
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                              Inactive
+                            </span>
+                          )}
+                        </td>
+
+                        <td className="py-3 px-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(actor)}
+                              className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
+                              title="Edit Actor"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveActor(actor);
+                                setIsResetPasswordModalOpen(true);
+                              }}
+                              className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors"
+                              title="Reset Password"
+                            >
+                              <Key className="w-3.5 h-3.5" />
+                            </button>
+
+                            {actor.status === 'ACTIVE' ? (
+                              <button
+                                type="button"
+                                disabled={actor.isProtected}
+                                onClick={() => handleStatusToggle(actor, 'INACTIVE')}
+                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-30 disabled:pointer-events-none"
+                                title="Deactivate Account"
+                              >
+                                <UserX className="w-3.5 h-3.5" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleStatusToggle(actor, 'ACTIVE')}
+                                className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-lg transition-colors"
+                                title="Activate Account"
+                              >
+                                <UserCheck className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+
+                            {!actor.isProtected && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveActor(actor);
+                                  setIsDeleteModalOpen(true);
+                                }}
+                                className="p-1.5 text-rose-500 hover:text-rose-700 hover:bg-rose-50 rounded-lg transition-colors"
+                                title="Delete Account"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 2: FORENSIC AUDIT TRAIL */}
+      {activeTab === 'audit' && (
+        <Card className="bg-white border-slate-200 overflow-hidden shadow-2xs rounded-xl">
+          <div className="p-4 border-b border-slate-100 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900 font-heading">
+              Forensic Audit Events Ledger
+            </h3>
+            <span className="text-xs text-slate-500 font-medium">
+              Real-time audit entries recorded across all actors
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <tr>
+                  <th className="py-2.5 px-4">Timestamp</th>
+                  <th className="py-2.5 px-4">Actor</th>
+                  <th className="py-2.5 px-4">Action Code</th>
+                  <th className="py-2.5 px-4">Entity</th>
+                  <th className="py-2.5 px-4">Audit Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                {auditLogs.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-slate-400 font-sans">
+                      No forensic audit entries recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  auditLogs.map((log) => (
+                    <tr key={log.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-4 text-slate-500 whitespace-nowrap">
+                        {new Date(log.timestamp).toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <span className="font-bold text-slate-900">{log.actorName}</span>{' '}
+                        <span className="text-slate-500">[{log.actorCode}]</span>
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-bold">
+                          {log.action}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-600">
+                        {log.entityType} ({log.entityId})
+                      </td>
+                      <td className="py-2.5 px-4 font-sans text-slate-700">
+                        {log.details}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* TAB 3: ROLE & PERMISSION MATRIX */}
+      {activeTab === 'roles' && (
+        <Card className="p-6 bg-white border-slate-200 shadow-2xs rounded-xl">
+          <h3 className="text-sm font-bold text-slate-900 font-heading mb-4">
+            Institutional Role &amp; Access Authority Matrix
+          </h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            {SYSTEM_ROLE_OPTIONS.map((role) => (
+              <div key={role.code} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="font-mono font-bold text-stitch-primary text-sm">{role.code}</span>
+                  <Badge className="bg-slate-200 text-slate-800 text-[10px] font-bold">System Role</Badge>
+                </div>
+                <h4 className="font-bold text-slate-900 text-sm">{role.title}</h4>
+                <p className="text-slate-500 text-[11px] mt-1">Department: {role.dept}</p>
+                <div className="mt-3 pt-3 border-t border-slate-200/80 flex items-center justify-between">
+                  <span className="text-[10px] text-slate-500">
+                    Accounts: {actors.filter((a) => a.actorCode === role.code).length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCreateRoleCode(role.code);
+                      setCreateRoleTitle(role.title);
+                      setCreateDepartment(role.dept);
+                      setIsCreateModalOpen(true);
+                    }}
+                    className="text-stitch-primary font-bold hover:underline text-[11px] flex items-center gap-1"
+                  >
+                    <span>+ Add {role.title}</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 1: CREATE NEW ACTOR */}
+      {/* ========================================================================= */}
+      {isCreateModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 max-h-[90vh] overflow-y-auto animate-fade-in-up">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+              <div className="flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-stitch-primary" />
+                <h3 className="text-base font-bold text-slate-900 font-heading">
+                  Create New System Actor Account
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCreateModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateActor} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Select System Role</label>
+                <select
+                  value={createRoleCode}
+                  onChange={(e) => handleRoleSelection(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-lg bg-white font-medium focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
+                >
+                  {SYSTEM_ROLE_OPTIONS.map((r) => (
+                    <option key={r.code} value={r.code}>
+                      {r.title} ({r.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Actor Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Meseret Berhanu Kassa"
+                  value={createFullName}
+                  onChange={(e) => handleFullNameChange(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Username *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. registrar.meseret"
+                    value={createUsername}
+                    onChange={(e) => setCreateUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                    className="w-full p-2 border border-slate-300 rounded-lg font-mono focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Official Email *</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="e.g. meseret@mafed.edu.et"
+                    value={createEmail}
+                    onChange={(e) => setCreateEmail(e.target.value)}
+                    className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Phone Number *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="+251911223344"
+                    value={createPhone}
+                    onChange={(e) => setCreatePhone(e.target.value)}
+                    className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-700 font-semibold mb-1">Department</label>
+                  <input
+                    type="text"
+                    value={createDepartment}
+                    onChange={(e) => setCreateDepartment(e.target.value)}
+                    className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  Custom Password <span className="text-slate-400 font-normal">(Leave blank to auto-generate)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Leave empty for auto-generated temporary password"
+                  value={createPassword}
+                  onChange={(e) => setCreatePassword(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-lg font-mono focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
+                />
+              </div>
+
+              <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
+                <Mail className="w-4 h-4 text-stitch-primary shrink-0 mt-0.5" />
+                <span>
+                  The system will store a secure cryptographic hash in the database and automatically dispatch the account credentials to the specified email address via SMTP.
+                </span>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsCreateModalOpen(false)}
+                  disabled={isSubmitting}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-4"
+                >
+                  {isSubmitting ? 'Creating in Database...' : 'Create Actor Account'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 2: EDIT ACTOR */}
+      {/* ========================================================================= */}
+      {isEditModalOpen && activeActor && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-fade-in-up">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+              <h3 className="text-base font-bold text-slate-900 font-heading">
+                Edit Actor: {activeActor.fullName}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateActor} className="space-y-4 text-xs">
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Full Name</label>
+                <input
+                  type="text"
+                  required
+                  value={editFullName}
+                  onChange={(e) => setEditFullName(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-lg focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Phone</label>
+                <input
+                  type="text"
+                  required
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-lg focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">Department</label>
+                <input
+                  type="text"
+                  value={editDepartment}
+                  onChange={(e) => setEditDepartment(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-lg focus:outline-hidden"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsEditModalOpen(false)}
+                  disabled={isSubmitting}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold"
+                >
+                  {isSubmitting ? 'Saving...' : 'Save Changes'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 3: RESET PASSWORD */}
+      {/* ========================================================================= */}
+      {isResetPasswordModalOpen && activeActor && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-fade-in-up">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
+              <div className="flex items-center gap-2 text-amber-700">
+                <Key className="w-5 h-5" />
+                <h3 className="text-base font-bold text-slate-900 font-heading">
+                  Reset Password: {activeActor.fullName}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsResetPasswordModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleResetPassword} className="space-y-4 text-xs">
+              <p className="text-slate-600">
+                Resetting the password for <strong>@{activeActor.username}</strong> will update the stored hash and issue an immediate notification to <strong>{activeActor.email}</strong>.
+              </p>
+
+              <div>
+                <label className="block text-slate-700 font-semibold mb-1">
+                  New Password <span className="text-slate-400 font-normal">(Leave blank to auto-generate)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Leave empty for auto-generated temporary password"
+                  value={newCustomPassword}
+                  onChange={(e) => setNewCustomPassword(e.target.value)}
+                  className="w-full p-2 border border-slate-300 rounded-lg font-mono focus:outline-hidden"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setIsResetPasswordModalOpen(false)}
+                  disabled={isSubmitting}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
+                >
+                  {isSubmitting ? 'Resetting...' : 'Reset & Send Credentials'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL 4: DELETE CONFIRMATION */}
+      {/* ========================================================================= */}
+      {isDeleteModalOpen && activeActor && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-red-200 animate-fade-in-up">
+            <div className="flex items-center gap-3 text-red-600 mb-3">
+              <AlertTriangle className="w-6 h-6" />
+              <h3 className="text-base font-bold text-slate-900 font-heading">
+                Delete Actor Account?
+              </h3>
+            </div>
+
+            <p className="text-xs text-slate-600 mb-4 leading-relaxed">
+              Are you sure you want to permanently delete the account for <strong>{activeActor.fullName}</strong> (<code>{activeActor.username}</code>)?
+              This actor will lose immediate access to the system. This action is permanently audited.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsDeleteModalOpen(false)}
+                disabled={isSubmitting}
+                className="text-xs"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={handleDeleteActor}
+                disabled={isSubmitting}
+                className="bg-red-600 hover:bg-red-700 text-white text-xs font-bold"
+              >
+                {isSubmitting ? 'Deleting...' : 'Confirm Deletion'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

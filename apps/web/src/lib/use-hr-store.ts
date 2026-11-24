@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useCallback } from 'react';
 import {
   HrOfficerProfile,
@@ -9,16 +11,33 @@ import {
   LeaveRequestItem,
   CredentialAuditItem,
   HrMetrics,
-  INITIAL_HR_OFFICER_PROFILE,
-  INITIAL_EMPLOYEES,
-  INITIAL_VACANCIES,
-  INITIAL_CANDIDATES,
-  INITIAL_LEAVE_REQUESTS,
-  INITIAL_CREDENTIAL_AUDITS,
-  INITIAL_HR_METRICS,
 } from './hr-data';
 
 const STORAGE_PREFIX = 'mafed_hr_';
+
+const EMPTY_HR_OFFICER_PROFILE: HrOfficerProfile = {
+  id: '',
+  fullName: '',
+  staffId: '',
+  roleTitle: '',
+  email: '',
+  phone: '',
+  officeLocation: '',
+  tenureStartYear: '',
+  department: '',
+  authorityStatement: '',
+};
+
+const EMPTY_HR_METRICS: HrMetrics = {
+  totalStaffCount: 0,
+  fullTimeCount: 0,
+  contractCount: 0,
+  activeVacanciesCount: 0,
+  pendingLeavesCount: 0,
+  pendingDirectorHiringCount: 0,
+  facultyRetentionPct: 0,
+  monthlyPayrollEtb: 0,
+};
 
 function getStored<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -41,31 +60,31 @@ function setStored<T>(key: string, val: T): void {
 
 export function useHrStore() {
   const [profile, setProfileState] = useState<HrOfficerProfile>(() =>
-    getStored('profile', INITIAL_HR_OFFICER_PROFILE)
+    getStored('profile', EMPTY_HR_OFFICER_PROFILE)
   );
 
   const [employees, setEmployeesState] = useState<EmployeeRecord[]>(() =>
-    getStored('employees', INITIAL_EMPLOYEES)
+    getStored<EmployeeRecord[]>('employees', [])
   );
 
   const [vacancies, setVacanciesState] = useState<JobVacancyItem[]>(() =>
-    getStored('vacancies', INITIAL_VACANCIES)
+    getStored<JobVacancyItem[]>('vacancies', [])
   );
 
   const [candidates, setCandidatesState] = useState<CandidateApplication[]>(() =>
-    getStored('candidates', INITIAL_CANDIDATES)
+    getStored<CandidateApplication[]>('candidates', [])
   );
 
   const [leaves, setLeavesState] = useState<LeaveRequestItem[]>(() =>
-    getStored('leaves', INITIAL_LEAVE_REQUESTS)
+    getStored<LeaveRequestItem[]>('leaves', [])
   );
 
   const [credentials, setCredentialsState] = useState<CredentialAuditItem[]>(() =>
-    getStored('credentials', INITIAL_CREDENTIAL_AUDITS)
+    getStored<CredentialAuditItem[]>('credentials', [])
   );
 
   const [metrics, setMetricsState] = useState<HrMetrics>(() =>
-    getStored('metrics', INITIAL_HR_METRICS)
+    getStored('metrics', EMPTY_HR_METRICS)
   );
 
   const setLeaves = useCallback(

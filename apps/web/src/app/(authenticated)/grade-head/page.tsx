@@ -34,6 +34,7 @@ export default function HeadOfGradeConsolePage() {
     attendanceInterventions,
     houses,
     metrics,
+    profile,
     updateCaseStatus,
     escalateToDirector,
     logDisciplinaryCase,
@@ -68,7 +69,7 @@ export default function HeadOfGradeConsolePage() {
       incidentType: newIncidentType,
       severity: newSeverity,
       status: 'OPEN',
-      reportedBy: 'Bethlehem Assefa (Head of Grade 11)',
+      reportedBy: profile.fullName || 'Head of Grade (not identified)',
       details: newDetails || 'Logged via Head of Grade Console.',
     });
     setShowLogModal(false);
@@ -76,7 +77,7 @@ export default function HeadOfGradeConsolePage() {
     setNewStudentId('');
     setNewIncidentType('');
     setNewDetails('');
-    setNotice('New cohort pastoral/disciplinary incident registered successfully.');
+    setNotice('Incident recorded locally (not connected to a live service).');
   };
 
   return (

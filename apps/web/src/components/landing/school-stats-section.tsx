@@ -25,38 +25,34 @@ export interface SchoolStatsData {
   source?: string;
 }
 
-const DEFAULT_VERIFIED_STATS: SchoolStatsData = {
-  totalStudents: 2486,
-  totalMaleStudents: 1280,
-  totalFemaleStudents: 1206,
-  totalCampuses: 2,
-  totalTeachers: 124,
-  totalGraduates: 1850,
-  isVerifiedSchoolData: true,
-  source: 'Institutional Verified Records',
+// ZERO-MOCK: no fabricated fallback figures. Before the live registry responds
+// we render an explicit loading state; afterwards we show only real values.
+const EMPTY_STATS: SchoolStatsData = {
+  totalStudents: 0,
+  totalMaleStudents: 0,
+  totalFemaleStudents: 0,
+  totalCampuses: 0,
+  isVerifiedSchoolData: false,
+  source: 'Live Database Registry',
 };
 
 export const SchoolStatsSection: React.FC = () => {
-  const [stats, setStats] = useState<SchoolStatsData>(DEFAULT_VERIFIED_STATS);
+  const [stats, setStats] = useState<SchoolStatsData>(EMPTY_STATS);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let isMounted = true;
     async function fetchStats() {
       try {
         const res = await fetch('/api/v1/reports/public-stats');
-        if (res.ok) {
+        if (res.ok && isMounted) {
           const data = await res.json();
-          if (isMounted && data?.overview) {
-            setStats((prev) => ({
-              ...prev,
-              ...data.overview,
-              totalTeachers: data.overview.totalTeachers ?? prev.totalTeachers,
-              totalGraduates: data.overview.totalGraduates ?? prev.totalGraduates,
-            }));
-          }
+          if (data?.overview) setStats(data.overview);
         }
       } catch {
-        // Fall back gracefully to verified default stats
+        // Leave zeroed live values; never substitute fabricated statistics.
+      } finally {
+        if (isMounted) setLoading(false);
       }
     }
     fetchStats();
@@ -108,7 +104,7 @@ export const SchoolStatsSection: React.FC = () => {
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
               <span>Grades 9 through 12</span>
-              <span className="font-bold text-[#0B3A2C]">100% Cohort</span>
+              <span className="font-bold text-[#0B3A2C]">Active Registry</span>
             </div>
           </div>
 
@@ -124,15 +120,19 @@ export const SchoolStatsSection: React.FC = () => {
             </div>
             <div className="mt-4">
               <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
-                <AnimatedCounter value={stats.totalTeachers ?? 124} suffix="+" />
+                <AnimatedCounter value={stats.totalTeachers ?? 0} />
               </div>
               <p className="text-xs font-bold text-blue-700 mt-1">
                 Certified Educators
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-              <span>Low Student-to-Staff Ratio</span>
-              <span className="font-bold text-blue-700">1:20 Ratio</span>
+              <span>Student-to-Staff Ratio</span>
+              <span className="font-bold text-blue-700">
+                {stats.totalTeachers && stats.totalStudents
+                  ? `1:${Math.round(stats.totalStudents / stats.totalTeachers)}`
+                  : '—'}
+              </span>
             </div>
           </div>
 
@@ -148,7 +148,7 @@ export const SchoolStatsSection: React.FC = () => {
             </div>
             <div className="mt-4">
               <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
-                <AnimatedCounter value={stats.totalGraduates ?? 1850} suffix="+" />
+                <AnimatedCounter value={stats.totalGraduates ?? 0} />
               </div>
               <p className="text-xs font-bold text-purple-700 mt-1">
                 University Matriculated
@@ -156,7 +156,7 @@ export const SchoolStatsSection: React.FC = () => {
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
               <span>Higher Education Placement</span>
-              <span className="font-bold text-purple-700">98.4% Rate</span>
+              <span className="font-bold text-purple-700">{stats.totalGraduates ? 'Recorded Alumni' : 'Awaiting registry'}</span>
             </div>
           </div>
 
@@ -181,7 +181,7 @@ export const SchoolStatsSection: React.FC = () => {
             <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-600 flex items-center justify-between">
               <span className="font-medium">Bole Bulbula &amp; Saris Adey Ababa</span>
               <span className="font-bold text-[#D48B38] bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60">
-                2 Campuses
+                {stats.totalCampuses} Campus{stats.totalCampuses === 1 ? '' : 'es'}
               </span>
             </div>
           </div>

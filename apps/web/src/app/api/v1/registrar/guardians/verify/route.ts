@@ -34,7 +34,7 @@ export async function POST(req: Request) {
         linkId,
         decision,
         status: isApproved ? 'Verified' : 'Rejected',
-        verifiedBy: 'Meseret Berhanu Kassa · Registrar (ACT-04)',
+        verifiedBy: 'Registrar not identified',
         verifiedAt: new Date().toISOString(),
         notes: notes || 'Verified against municipal civil registry affidavit.',
         accessGranted: isApproved,

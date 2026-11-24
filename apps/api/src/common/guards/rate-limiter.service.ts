@@ -43,7 +43,7 @@ export class RateLimiterService {
     timestamps = timestamps.filter((t) => t > windowStart);
 
     if (timestamps.length >= limit) {
-      const oldestHit = timestamps[0];
+      const oldestHit = timestamps[0] ?? now;
       const resetSeconds = Math.max(1, Math.ceil((oldestHit + windowSec * 1000 - now) / 1000));
       return {
         isAllowed: false,

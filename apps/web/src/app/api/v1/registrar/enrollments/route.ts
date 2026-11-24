@@ -73,7 +73,7 @@ export async function POST(req: Request) {
     }
 
     const result = workflowEngine.registrarConfirmEnrollment(applicationNumber, {
-      registrarName: registrarName || 'Meseret Berhanu Kassa (ACT-04)',
+      registrarName: registrarName || 'Registrar not identified',
       academicYear: academicYear || '2017 E.C. (2026/2027)',
       confirmedGrade,
       confirmedSection,

@@ -25,7 +25,7 @@ export default function AdmissionsCampaignsPage() {
   const handleToggleStatus = (campaignId: string, currentStatus: string) => {
     const nextStatus = currentStatus === 'Active' ? 'Closed' : 'Active';
     updateCampaignStatus(campaignId, nextStatus);
-    setFeedback(`Campaign status transitioned to ${nextStatus}. Public portal reflects update.`);
+    setFeedback(`Campaign: this action is not connected to a live service. No status was changed.`);
     setTimeout(() => setFeedback(null), 3500);
   };
 

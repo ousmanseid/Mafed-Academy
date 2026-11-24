@@ -9,6 +9,16 @@ import { GET as studentMeGet } from '../src/app/api/v1/students/me/route';
 import { NextRequest } from 'next/server';
 import { ActorCode } from '@mafed/shared';
 
+// Students activate their minted account with a personal password via the real
+// activation link. No deterministic/demo credential is ever asserted.
+const ACTIVATION_PASSWORD = 'Student!Activate2026';
+
+function activateFromUrl(activationUrl: string) {
+  const token = new URL(activationUrl).searchParams.get('token');
+  if (!token) throw new Error('Activation URL did not contain a token.');
+  return workflowEngine.activateStudentAccount(token, ACTIVATION_PASSWORD);
+}
+
 describe('End-to-End: Three Distinct Student Registrations, Credentials & Profile Isolation', () => {
   it('TEST 1: Registers Student A, mints credentials, dispatches email, and authenticates', async () => {
     // 1. Direct registration of Student A (Tewodros Kassahun Bekele)
@@ -50,15 +60,18 @@ describe('End-to-End: Three Distinct Student Registrations, Credentials & Profil
     expect(studentAEmail).toBeDefined();
     expect(studentAEmail?.plainTextPreview).toContain('Tewodros Kassahun Bekele');
     expect(studentAEmail?.plainTextPreview).toContain('student.tewodros');
-    expect(studentAEmail?.plainTextPreview).toContain('Mafed@Tewodros2026!');
+    // ZERO-MOCK: the dispatched temporary password is random, never name-derived.
+    expect(studentAEmail?.plainTextPreview).toMatch(/Temporary Password: MfAa1!/);
+    expect(studentAEmail?.plainTextPreview).not.toContain('Mafed@');
 
-    // 3. Login as Student A
+    // 3. Activate the account with a personal password, then log in.
+    expect(activateFromUrl(body.data.activationUrl).success).toBe(true);
     const loginReq = new Request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         identifier: 'student.tewodros',
-        password: 'Mafed@Tewodros2026!',
+        password: ACTIVATION_PASSWORD,
       }),
     });
 
@@ -111,13 +124,14 @@ describe('End-to-End: Three Distinct Student Registrations, Credentials & Profil
     expect(body.success).toBe(true);
     expect(body.data.accountUsername).toBe('student.bethlehem');
 
-    // 2. Login as Student B
+    // 2. Activate then login as Student B
+    activateFromUrl(body.data.activationUrl);
     const loginReq = new Request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         identifier: 'student.bethlehem',
-        password: 'Mafed@Bethlehem2026!',
+        password: ACTIVATION_PASSWORD,
       }),
     });
 
@@ -172,13 +186,14 @@ describe('End-to-End: Three Distinct Student Registrations, Credentials & Profil
     expect(body.data.accountUsername).not.toBe('student.tewodros');
     expect(body.data.accountUsername).toBe('student.tewodros.assefa');
 
-    // 2. Login as Student C
+    // 2. Activate then login as Student C
+    activateFromUrl(body.data.activationUrl);
     const loginReq = new Request('http://localhost:3000/api/v1/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         identifier: 'student.tewodros.assefa',
-        password: 'Mafed@Tewodros2026!',
+        password: ACTIVATION_PASSWORD,
       }),
     });
 

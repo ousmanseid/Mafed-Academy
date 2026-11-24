@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useCallback } from 'react';
 import {
   AdmissionsOfficerProfile,
@@ -9,16 +11,36 @@ import {
   EntranceExamScheduleItem,
   TransferClearanceItem,
   AdmissionsMetrics,
-  INITIAL_ADMISSIONS_OFFICER_PROFILE,
-  INITIAL_ADMISSION_CAMPAIGNS,
-  INITIAL_APPLICANT_DOSSIERS,
-  INITIAL_DOCUMENT_VERIFICATIONS,
-  INITIAL_ENTRANCE_EXAMS,
-  INITIAL_TRANSFER_CLEARANCES,
-  INITIAL_ADMISSIONS_METRICS,
 } from './admissions-data';
 
 const STORAGE_PREFIX = 'mafed_admissions_';
+
+const EMPTY_ADMISSIONS_OFFICER_PROFILE: AdmissionsOfficerProfile = {
+  id: '',
+  fullName: '',
+  staffId: '',
+  roleTitle: '',
+  email: '',
+  phone: '',
+  officeLocation: '',
+  tenureStartYear: '',
+  department: '',
+  activeCampaignRef: '',
+  authorityStatement: '',
+};
+
+const EMPTY_ADMISSIONS_METRICS: AdmissionsMetrics = {
+  totalApplications: 0,
+  submittedAwaitingTriage: 0,
+  documentsUnderReview: 0,
+  readyForDecision: 0,
+  offersExtended: 0,
+  offersAccepted: 0,
+  waitingListCount: 0,
+  rejectedCount: 0,
+  seatCapacityTotal: 0,
+  seatUtilizationPct: 0,
+};
 
 function getStored<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -41,31 +63,31 @@ function setStored<T>(key: string, val: T): void {
 
 export function useAdmissionsStore() {
   const [profile, setProfileState] = useState<AdmissionsOfficerProfile>(() =>
-    getStored('profile', INITIAL_ADMISSIONS_OFFICER_PROFILE)
+    getStored('profile', EMPTY_ADMISSIONS_OFFICER_PROFILE)
   );
 
   const [campaigns, setCampaignsState] = useState<AdmissionCampaignItem[]>(() =>
-    getStored('campaigns', INITIAL_ADMISSION_CAMPAIGNS)
+    getStored<AdmissionCampaignItem[]>('campaigns', [])
   );
 
   const [applicants, setApplicantsState] = useState<ApplicantDossierItem[]>(() =>
-    getStored('applicants', INITIAL_APPLICANT_DOSSIERS)
+    getStored<ApplicantDossierItem[]>('applicants', [])
   );
 
   const [documents, setDocumentsState] = useState<DocumentVerificationItem[]>(() =>
-    getStored('documents', INITIAL_DOCUMENT_VERIFICATIONS)
+    getStored<DocumentVerificationItem[]>('documents', [])
   );
 
   const [exams, setExamsState] = useState<EntranceExamScheduleItem[]>(() =>
-    getStored('exams', INITIAL_ENTRANCE_EXAMS)
+    getStored<EntranceExamScheduleItem[]>('exams', [])
   );
 
   const [transfers, setTransfersState] = useState<TransferClearanceItem[]>(() =>
-    getStored('transfers', INITIAL_TRANSFER_CLEARANCES)
+    getStored<TransferClearanceItem[]>('transfers', [])
   );
 
   const [metrics, setMetricsState] = useState<AdmissionsMetrics>(() =>
-    getStored('metrics', INITIAL_ADMISSIONS_METRICS)
+    getStored('metrics', EMPTY_ADMISSIONS_METRICS)
   );
 
   const setApplicants = useCallback(

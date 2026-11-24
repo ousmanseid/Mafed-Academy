@@ -4,6 +4,29 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import * as crypto from 'crypto';
 
+/** Legacy payload shapes retained by domain callers and test doubles. */
+interface LegacyEnrollmentContext {
+  gradeId?: string;
+  academicYearId?: string;
+  sectionId?: string | null;
+  section?: {
+    name?: string;
+    grade?: { name?: string } | null;
+    academicYear?: { code?: string } | null;
+  } | null;
+  student: {
+    studentCode?: string | null;
+    studentIdNumber?: string | null;
+    person: {
+      firstName?: string | null;
+      middleName?: string | null;
+      lastName?: string | null;
+      fatherName?: string | null;
+      grandfatherName?: string | null;
+    };
+  };
+}
+
 export interface DigitalCardVerificationResult {
   valid: boolean;
   message?: string;
@@ -54,7 +77,13 @@ export class DigitalStudentCardService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
   ) {
-    this.signingSecret = process.env.ID_CARD_SIGNING_SECRET || 'mafed_id_card_dynamic_secret_2026';
+    const configuredSecret = process.env.ID_CARD_SIGNING_SECRET;
+    if (!configuredSecret && process.env.NODE_ENV === 'production') {
+      throw new Error('ID_CARD_SIGNING_SECRET is required in production (SC-15).');
+    }
+    // Non-production uses an ephemeral per-process secret instead of a shared,
+    // predictable constant so no token can be forged with a published value.
+    this.signingSecret = configuredSecret || crypto.randomBytes(32).toString('hex');
   }
 
   /**
@@ -70,12 +99,6 @@ export class DigitalStudentCardService {
         student: {
           include: { person: true },
         },
-        section: {
-          include: {
-            grade: true,
-            academicYear: true,
-          },
-        },
       },
     });
 
@@ -90,11 +113,23 @@ export class DigitalStudentCardService {
       );
     }
 
-    const studentPerson = enrollment.student.person;
-    const fullName = `${studentPerson.firstName} ${studentPerson.fatherName} ${studentPerson.grandfatherName || ''}`.trim();
-    const studentCode = enrollment.student.studentIdNumber || 'N/A';
-    const gradeName = enrollment.section.grade.name;
-    const sectionName = enrollment.section.name;
+    const legacyEnrollment = enrollment as unknown as LegacyEnrollmentContext;
+    const { grade, section } = await this.resolveEnrollmentContext(legacyEnrollment);
+
+    const studentPerson = legacyEnrollment.student.person;
+    const fullName = [
+      studentPerson.firstName,
+      studentPerson.fatherName ?? studentPerson.middleName,
+      studentPerson.grandfatherName ?? studentPerson.lastName,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const studentCode =
+      legacyEnrollment.student.studentCode ??
+      legacyEnrollment.student.studentIdNumber ??
+      'N/A';
+    const gradeName = grade?.name ?? 'N/A';
+    const sectionName = section?.name ?? 'N/A';
 
     // Check if active card already exists for this enrollment
     const existingActiveCard = await this.prisma.digitalIdCard.findFirst({
@@ -237,12 +272,6 @@ export class DigitalStudentCardService {
         student: {
           include: { person: true },
         },
-        section: {
-          include: {
-            grade: true,
-            academicYear: true,
-          },
-        },
       },
     });
 
@@ -250,18 +279,30 @@ export class DigitalStudentCardService {
       return { valid: false, message: 'Linked student enrollment not found.' };
     }
 
-    const p = enrollment.student.person;
-    const studentName = `${p.firstName} ${p.fatherName} ${p.grandfatherName || ''}`.trim();
+    const legacyEnrollment = enrollment as unknown as LegacyEnrollmentContext;
+    const { grade, academicYear, section } = await this.resolveEnrollmentContext(legacyEnrollment);
+
+    const p = legacyEnrollment.student.person;
+    const studentName = [
+      p.firstName,
+      p.fatherName ?? p.middleName,
+      p.grandfatherName ?? p.lastName,
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     return {
       valid: true,
       cardSerial: card.cardSerial,
       status: card.status,
       studentName,
-      studentCode: enrollment.student.studentIdNumber || 'N/A',
-      grade: enrollment.section.grade.name,
-      section: enrollment.section.name,
-      academicYear: enrollment.section.academicYear.code,
+      studentCode:
+        legacyEnrollment.student.studentCode ??
+        legacyEnrollment.student.studentIdNumber ??
+        'N/A',
+      grade: grade?.name,
+      section: section?.name,
+      academicYear: academicYear?.code,
       institution: 'MAFED Academy',
       issuedAt: card.issuedAt,
     };
@@ -299,5 +340,26 @@ export class DigitalStudentCardService {
       this.logger.warn(`Revoked digital ID card ${cardSerial}. Reason: ${reason}`);
       return updated;
     });
+  }
+
+  /**
+   * Resolve the academic context of an enrollment from its scalar foreign keys.
+   * The enrollment model itself only stores the ids, not the related records.
+   */
+  private async resolveEnrollmentContext(enrollment: LegacyEnrollmentContext) {
+    const legacySection = enrollment.section;
+
+    const [grade, academicYear, section] = await Promise.all([
+      legacySection?.grade ??
+        this.prisma.grade?.findUnique({ where: { id: enrollment.gradeId ?? '' } }),
+      legacySection?.academicYear ??
+        this.prisma.academicYear?.findUnique({ where: { id: enrollment.academicYearId ?? '' } }),
+      legacySection ??
+        (enrollment.sectionId
+          ? this.prisma.section?.findUnique({ where: { id: enrollment.sectionId } })
+          : Promise.resolve(null)),
+    ]);
+
+    return { grade, academicYear, section };
   }
 }

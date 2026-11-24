@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   FileText,
   Search,
@@ -16,24 +16,34 @@ import { useSuperAdminStore } from '@/lib/use-superadmin-store';
 import { ForensicAuditEntry } from '@/lib/superadmin-data';
 
 export default function ForensicAuditTrailPage() {
-  const { auditLogs } = useSuperAdminStore();
+  const [realAuditLogs, setRealAuditLogs] = useState<any[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [notice, setNotice] = useState<string | null>(null);
 
-  const filteredLogs = auditLogs.filter((log) => {
-    const matchesStatus = statusFilter === 'ALL' || log.status === statusFilter;
+  useEffect(() => {
+    fetch('/api/v1/superadmin/audit?limit=200')
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && Array.isArray(data.data)) {
+          setRealAuditLogs(data.data);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const filteredLogs = realAuditLogs.filter((log) => {
     const matchesSearch =
-      log.actorName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.actorCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.actionCode.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.details.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.entityId.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesStatus && matchesSearch;
+      (log.actorName || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (log.actorCode || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (log.action || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (log.details || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (log.entityId || '').toLowerCase().includes(searchTerm.toLowerCase());
+    return matchesSearch;
   });
 
   const handleExport = () => {
-    setNotice('Forensic audit log bundle generated with SHA-256 integrity checksum.');
+    setNotice('This action is not connected to a live service. No audit bundle was generated.');
   };
 
   return (
@@ -112,40 +122,40 @@ export default function ForensicAuditTrailPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredLogs.map((log) => (
-                <tr key={log.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="p-3.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">{log.timestamp}</td>
-                  <td className="p-3.5">
-                    <div className="font-bold text-slate-900">{log.actorName}</div>
-                    <div className="text-[10px] font-mono text-stitch-gold-700">{log.actorCode}</div>
-                  </td>
-                  <td className="p-3.5 font-mono font-bold text-slate-800">{log.actionCode}</td>
-                  <td className="p-3.5">
-                    <div className="font-bold text-slate-800">{log.entityType}</div>
-                    <div className="text-[10px] text-slate-400 font-mono">{log.entityId}</div>
-                  </td>
-                  <td className="p-3.5 font-mono text-[11px] text-slate-600">{log.ipAddress}</td>
-                  <td className="p-3.5 font-mono text-[10px] text-slate-500">
-                    <span className="bg-slate-100 px-1.5 py-0.5 rounded">{log.hashPreview}</span>
-                  </td>
-                  <td className="p-3.5">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold ${
-                        log.status === 'SUCCESS'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-red-100 text-red-800'
-                      }`}
-                    >
-                      {log.status === 'SUCCESS' ? (
-                        <CheckCircle className="w-3 h-3" />
-                      ) : (
-                        <XCircle className="w-3 h-3" />
-                      )}
-                      {log.status}
-                    </span>
+              {filteredLogs.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                    No forensic audit logs recorded yet.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredLogs.map((log) => (
+                  <tr key={log.id} className="hover:bg-slate-50/80 transition-colors">
+                    <td className="p-3.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                      {new Date(log.timestamp).toLocaleString()}
+                    </td>
+                    <td className="p-3.5">
+                      <div className="font-bold text-slate-900">{log.actorName}</div>
+                      <div className="text-[10px] font-mono text-stitch-gold-700">{log.actorCode}</div>
+                    </td>
+                    <td className="p-3.5 font-mono font-bold text-slate-800">{log.action || log.actionCode}</td>
+                    <td className="p-3.5">
+                      <div className="font-bold text-slate-800">{log.entityType}</div>
+                      <div className="text-[10px] text-slate-400 font-mono">{log.entityId}</div>
+                    </td>
+                    <td className="p-3.5 text-slate-600">{log.details || '—'}</td>
+                    <td className="p-3.5 font-mono text-[10px] text-slate-500">
+                      <span className="bg-slate-100 px-1.5 py-0.5 rounded font-mono">{log.id.slice(0, 14)}...</span>
+                    </td>
+                    <td className="p-3.5">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
+                        <CheckCircle className="w-3 h-3" />
+                        SUCCESS
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

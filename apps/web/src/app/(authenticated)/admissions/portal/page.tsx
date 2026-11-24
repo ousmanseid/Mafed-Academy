@@ -36,6 +36,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useAdmissionStatus } from '@/lib/admissions';
+import { useAdmissionsStore } from '@/lib/use-admissions-store';
 
 interface ApplicationItem {
   id: string;
@@ -85,6 +86,7 @@ interface ApplicationItem {
 
 export default function AdmissionOfficerConsolePage() {
   const { isOpen: isAdmissionOpen, setAdmissionStatus } = useAdmissionStatus();
+  const { profile } = useAdmissionsStore();
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [filterText, setFilterText] = useState('');
@@ -136,7 +138,7 @@ export default function AdmissionOfficerConsolePage() {
         body: JSON.stringify({
           applicationNumber: app.applicationNumber,
           action: 'APPROVE',
-          officerName: 'Biruk Worku Tesfaye (ACT-05)',
+          officerName: profile.fullName || 'Officer not identified',
           notes: 'Prerequisites, identity, and eligibility verified compliant by Admission Officer.',
         }),
       });
@@ -170,7 +172,7 @@ export default function AdmissionOfficerConsolePage() {
         body: JSON.stringify({
           applicationNumber: app.applicationNumber,
           action: 'VERIFY_MARKS',
-          officerName: 'Biruk Worku Tesfaye (ACT-05)',
+          officerName: profile.fullName || 'Officer not identified',
           verified: true,
           notes: 'Candidate subject marks verified side-by-side with official Ministry certificate.',
         }),
@@ -200,7 +202,7 @@ export default function AdmissionOfficerConsolePage() {
         body: JSON.stringify({
           applicationNumber: selectedApp.applicationNumber,
           action: 'WAITLIST',
-          officerName: 'Biruk Worku Tesfaye (ACT-05)',
+          officerName: profile.fullName || 'Officer not identified',
           notes:
             modalReason.trim() ||
             'Candidate placed on Official Admissions Waitlist pending capacity expansion.',
@@ -235,7 +237,7 @@ export default function AdmissionOfficerConsolePage() {
         body: JSON.stringify({
           applicationNumber: selectedApp.applicationNumber,
           action: 'REQUEST_CORRECTION',
-          officerName: 'Biruk Worku Tesfaye (ACT-05)',
+          officerName: profile.fullName || 'Officer not identified',
           correctionNotes: modalReason.trim(),
         }),
       });
@@ -272,7 +274,7 @@ export default function AdmissionOfficerConsolePage() {
         body: JSON.stringify({
           applicationNumber: selectedApp.applicationNumber,
           action: 'REJECT',
-          officerName: 'Biruk Worku Tesfaye (ACT-05)',
+          officerName: profile.fullName || 'Officer not identified',
           reason: modalReason.trim(),
         }),
       });
@@ -347,7 +349,7 @@ export default function AdmissionOfficerConsolePage() {
             Admission Office Console
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Officer: Biruk Worku Tesfaye · Authority: Document Verification, Candidate Review &amp;
+            Officer: Awaiting assignment · Authority: Document Verification, Candidate Review &amp;
             Admission Decisions
           </p>
         </div>
@@ -678,7 +680,7 @@ export default function AdmissionOfficerConsolePage() {
               <div className="sm:col-span-2">
                 <span className="text-slate-500 block font-semibold">Residential Address:</span>
                 <span className="font-semibold text-slate-800">
-                  {selectedApp.residentialAddress || 'Addis Ababa, Ethiopia'}
+                  {selectedApp.residentialAddress || 'N/A'}
                 </span>
               </div>
               <div>
@@ -738,7 +740,7 @@ export default function AdmissionOfficerConsolePage() {
                 {selectedApp.marksVerifiedAt ? (
                   <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
                     <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-                    Verified by {selectedApp.marksVerifiedBy || 'Biruk Worku Tesfaye (ACT-05)'}
+                    Verified by {selectedApp.marksVerifiedBy || 'Officer not identified'}
                   </span>
                 ) : (
                   <Button
@@ -787,7 +789,7 @@ export default function AdmissionOfficerConsolePage() {
                 </div>
               ) : (
                 <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center justify-between">
-                  <span>Candidate Average: <strong>{selectedApp.previousGradeAverage || '88.5%'}</strong></span>
+                  <span>Candidate Average: <strong>{selectedApp.previousGradeAverage || 'N/A'}</strong></span>
                   <span className="text-slate-400 italic">Individual subject breakdown verified on certificate.</span>
                 </div>
               )}
@@ -798,7 +800,7 @@ export default function AdmissionOfficerConsolePage() {
                   <div>
                     <span className="text-emerald-700 block font-medium">Submitted Payment Slip / Reference:</span>
                     <span className="font-bold font-mono text-sm">{selectedApp.paymentReference}</span>
-                    <span className="text-[11px] text-emerald-800 block capitalize">Channel: {selectedApp.paymentMethod || 'CBE Birr'}</span>
+                    <span className="text-[11px] text-emerald-800 block capitalize">Channel: {selectedApp.paymentMethod || 'N/A'}</span>
                   </div>
                   <span className="px-2.5 py-1 rounded-md bg-emerald-100 font-bold font-mono text-emerald-900">
                     ETB {selectedApp.paymentRequiredEtb.toLocaleString()}

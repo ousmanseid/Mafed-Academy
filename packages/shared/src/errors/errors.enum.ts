@@ -23,9 +23,13 @@ export enum ApiErrorCode {
 
 export interface ApiErrorDetail {
   field?: string;
-  issue: string;
+  /** Zod's native issue description. */
+  issue?: string;
+  /** Human-readable detail message used by the API error envelope. */
+  message?: string;
   code?: string;
 }
+
 
 export interface ApiErrorPayload {
   code: ApiErrorCode;

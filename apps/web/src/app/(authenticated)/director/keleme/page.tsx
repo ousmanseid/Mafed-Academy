@@ -23,14 +23,8 @@ interface ChatMessage {
   timestamp: string;
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'm1',
-    sender: 'keleme',
-    text: 'Good day, Dr. Girma Haile Mekonnen. I am Keleme, grounded institutional intelligence advisor for the School Director office (ACT-03). I have verified access to MAFED academic policies, Federal MoE directives, faculty tenure rosters, and institutional finance metrics. How may I support executive decision-making today?',
-    timestamp: 'Just now',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_MESSAGES: ChatMessage[] = [];
 
 const SUGGESTED_QUERIES = [
   'Audit MoE assessment policy compliance (40/20/40 rule)',
@@ -44,7 +38,7 @@ export default function DirectorKelemePage() {
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
 
-  const handleSend = (textToSend?: string) => {
+  const handleSend = async (textToSend?: string) => {
     const query = textToSend || inputText;
     if (!query.trim()) return;
 
@@ -59,34 +53,33 @@ export default function DirectorKelemePage() {
     if (!textToSend) setInputText('');
     setIsThinking(true);
 
-    setTimeout(() => {
-      let reply = '';
-      const lower = query.toLowerCase();
-
-      if (lower.includes('moe') || lower.includes('40/20/40') || lower.includes('assessment')) {
-        reply =
-          '**Institutional Assessment Directive Verification (MOD-09 / MoE 2026/A-4):**\n\nAll secondary curricula currently maintain the mandated 40% Continuous Assessment, 20% Midterm Assessment, and 40% Final Examination formula across Grade 9-12 classrooms. No unauthorized modifications detected. Examination lockdowns are ready for enforcement upon your executive decree.';
-      } else if (lower.includes('parity') || lower.includes('campus') || lower.includes('gender')) {
-        reply =
-          '**Campus Equity & Gender Parity Telemetry:**\n\nConsolidated enrollment stands at 1,240 scholars (840 Bole Bulbula HQ, 400 Saris Campus). Gender distribution is 642 Male (51.8%) and 598 Female (48.2%), representing a balanced Parity Index of 0.93. Both campuses fully exceed the Federal Ministry of Education National Equity standard.';
-      } else if (lower.includes('faculty') || lower.includes('tenure') || lower.includes('sabbatical')) {
-        reply =
-          '**Faculty Governance & Sabbatical Review:**\n\nThere are 78 appointed instructional faculty members across 4 academic directorates. Institutional retention is 94% with an average tenure of 6.2 years. Current pending sabbatical petition APL-2026-003 for Senior Lecturer Kidanemariam Tesfaye satisfies all institutional criteria under BR-022, with certified substitute coverage allocated.';
-      } else {
-        reply =
-          '**Executive Intelligence Synthesis:**\n\nI have evaluated institutional records across both campuses. The current academic term operates at 94.2% student attendance and 98.4% faculty attendance. Financial collection progress has reached 92.8% of the annual target (14.84M ETB). No unresolved security or severe non-compliance tickets are active.';
-      }
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: query }),
+      });
+      const data = await res.json();
 
       const botMsg: ChatMessage = {
         id: `msg-resp-${Date.now()}`,
         sender: 'keleme',
-        text: reply,
+        text: data.answerText || data.answer || 'Assistant unavailable',
         timestamp: 'Just now',
       };
 
       setMessages((prev) => [...prev, botMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: `msg-resp-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: 'Just now',
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setIsThinking(false);
-    }, 700);
+    }
   };
 
   return (

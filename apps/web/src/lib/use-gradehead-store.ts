@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   GradeHeadProfile,
@@ -10,17 +12,34 @@ import {
   HousePointsItem,
   ParentConferenceItem,
   GradeHeadMetrics,
-  INITIAL_GRADE_HEAD_PROFILE,
-  INITIAL_DISCIPLINARY_CASES,
-  INITIAL_COHORT_SECTIONS,
-  INITIAL_ACADEMIC_PROBATION,
-  INITIAL_ATTENDANCE_INTERVENTIONS,
-  INITIAL_HOUSE_POINTS,
-  INITIAL_PARENT_CONFERENCES,
-  INITIAL_GRADE_HEAD_METRICS,
 } from './gradehead-data';
 
 const STORAGE_KEY = 'mafed_gradehead_store_v1';
+
+const EMPTY_GRADE_HEAD_PROFILE: GradeHeadProfile = {
+  id: '',
+  fullName: '',
+  staffId: '',
+  roleTitle: '',
+  email: '',
+  phone: '',
+  officeLocation: '',
+  assignedGrade: '',
+  cohortSections: [],
+  totalCohortStudents: 0,
+  academicYear: '',
+  authorityStatement: '',
+};
+
+const EMPTY_GRADE_HEAD_METRICS: GradeHeadMetrics = {
+  totalStudents: 0,
+  totalSections: 0,
+  averageCohortAttendance: 0,
+  activeProbationCount: 0,
+  openDisciplinaryCases: 0,
+  scheduledConferences: 0,
+  cohortGpa: 0,
+};
 
 interface GradeHeadStoreState {
   profile: GradeHeadProfile;
@@ -35,14 +54,14 @@ interface GradeHeadStoreState {
 
 export function useGradeHeadStore() {
   const [state, setState] = useState<GradeHeadStoreState>({
-    profile: INITIAL_GRADE_HEAD_PROFILE,
-    cases: INITIAL_DISCIPLINARY_CASES,
-    sections: INITIAL_COHORT_SECTIONS,
-    probationList: INITIAL_ACADEMIC_PROBATION,
-    attendanceInterventions: INITIAL_ATTENDANCE_INTERVENTIONS,
-    houses: INITIAL_HOUSE_POINTS,
-    conferences: INITIAL_PARENT_CONFERENCES,
-    metrics: INITIAL_GRADE_HEAD_METRICS,
+    profile: EMPTY_GRADE_HEAD_PROFILE,
+    cases: [],
+    sections: [],
+    probationList: [],
+    attendanceInterventions: [],
+    houses: [],
+    conferences: [],
+    metrics: EMPTY_GRADE_HEAD_METRICS,
   });
 
   const [isLoaded, setIsLoaded] = useState(false);

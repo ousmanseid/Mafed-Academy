@@ -43,7 +43,7 @@ export default function SubmissionsGradingPage() {
     if (!selectedSubId) return;
     gradeSubmission(selectedSubId, gradeInput, feedbackInput);
     setSelectedSubId(null);
-    setToast('Student submission evaluated and feedback recorded.');
+    setToast('Student submission recorded locally as evaluated (not connected to a live service).');
     setTimeout(() => setToast(null), 4000);
   };
 

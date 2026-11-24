@@ -114,7 +114,7 @@ export default function SchoolDirectorConsolePage() {
               <span className="text-2xl font-extrabold text-slate-900 font-heading">
                 {metrics.totalEnrollment.toLocaleString()}
               </span>
-              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">99.2% Cap</span>
+              <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Awaiting capacity data</span>
             </div>
             <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
               <span>Bole ({metrics.boleCampusEnrollment}) • Saris ({metrics.sarisCampusEnrollment})</span>
@@ -165,7 +165,7 @@ export default function SchoolDirectorConsolePage() {
               <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">On Target</span>
             </div>
             <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-              <span>ETB 14.8M / 16.0M Budget</span>
+              <span>Awaiting live budget data</span>
               <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-stitch-primary transition-colors" />
             </div>
           </Card>

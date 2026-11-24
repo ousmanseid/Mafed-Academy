@@ -20,27 +20,15 @@ interface ChatMessage {
   suggestions?: string[];
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'msg-01',
-    sender: 'keleme',
-    text: 'Selam Almaz! I am Keleme, your AI Operational & Master Timetabling Copilot. I can assist you with optimizing the 32-section weekly bell schedule, room allocation conflict checks, drafting broadcast notices (MOD-13), and validating 2017 E.C. Ethiopian educational calendar milestones. How may I assist school operations today?',
-    timestamp: '09:00 AM',
-    suggestions: [
-      'Check for room allocation conflicts between STEM Labs and ICT Centers',
-      'Draft emergency weather broadcast notice for school community',
-      'Optimize Section 11-A vs 11-B chemistry lab rotation slots',
-      'Verify 2017 E.C. Semester I examination window compliance',
-    ],
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_MESSAGES: ChatMessage[] = [];
 
 export default function KelemeOperationsCopilotPage() {
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
 
-  const handleSendMessage = (textToSend?: string) => {
+  const handleSendMessage = async (textToSend?: string) => {
     const text = textToSend || input;
     if (!text.trim()) return;
 
@@ -55,31 +43,33 @@ export default function KelemeOperationsCopilotPage() {
     setInput('');
     setIsTyping(true);
 
-    setTimeout(() => {
-      let replyText =
-        'Under MAFED Operational Protocols (MOD-01, MOD-04, MOD-10), school operations are harmonized with Ministry standards and campus facility allocations.';
-
-      if (text.toLowerCase().includes('conflict') || text.toLowerCase().includes('room') || text.toLowerCase().includes('lab')) {
-        replyText =
-          '**Master Timetable Parity Audit (MOD-04):**\n1. All 42 operational venues across secondary blocks currently exhibit 0 time overlaps.\n2. Lab STEM-01 (Chemistry) has double-period allocations reserved on Tuesday mornings (11-A) and Thursday afternoons (11-B).\n3. Turing ICT Center has 1 open slot on Wednesday Period 4 for ad-hoc coding workshops.';
-      } else if (text.toLowerCase().includes('broadcast') || text.toLowerCase().includes('emergency') || text.toLowerCase().includes('notice')) {
-        replyText =
-          '**Draft Multi-Channel Broadcast Notice (MOD-13):**\n*Headline:* Scheduled Campus Logistics & Safety Announcement\n*Target Audience:* ALL (Students, Parents, Faculty)\n*Message Body:* "Please be advised that all afternoon extracurricular sessions and library study halls will conclude at 16:30 today to facilitate scheduled campus facility inspections. Regular instructional schedules resume tomorrow at 08:30."';
-      } else if (text.toLowerCase().includes('calendar') || text.toLowerCase().includes('exam') || text.toLowerCase().includes('2017')) {
-        replyText =
-          '**2017 E.C. Academic Calendar Verification:**\nSemester I regular sessions encompass 18 instructional weeks (Meskerem 5 to Tir 22). The official midterm assessment block is scheduled for Week 9, followed by the comprehensive examination window from Tir 7 to Tir 18 (Jan 15–26, 2026). All dates align with MOE directive guidelines.';
-      }
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: text }),
+      });
+      const data = await res.json();
 
       const kelemeMsg: ChatMessage = {
         id: `kel-${Date.now()}`,
         sender: 'keleme',
-        text: replyText,
+        text: data.answerText || data.answer || 'Assistant unavailable',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       setMessages((prev) => [...prev, kelemeMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: `kel-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setIsTyping(false);
-    }, 900);
+    }
   };
 
   return (

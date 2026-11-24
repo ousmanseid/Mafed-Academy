@@ -28,15 +28,16 @@ export default function StudentInvoicesPage() {
   const [showModal, setShowModal] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // ZERO-MOCK: fabricated records removed; live data hydration pending.
   const [formData, setFormData] = useState({
-    studentCode: 'STD-2026-0099',
-    studentName: 'Hirut Girma Tadesse',
-    gradeLevel: 'Grade 10-A',
-    guardianName: 'Girma Tadesse',
-    guardianPhone: '+251 91 567 8901',
-    totalDueEtb: 4500,
-    periodMonth: 'Hidar 2017 / Dec 2026',
-    dueDate: '2026-12-10',
+    studentCode: '',
+    studentName: '',
+    gradeLevel: '',
+    guardianName: '',
+    guardianPhone: '',
+    totalDueEtb: 0,
+    periodMonth: '',
+    dueDate: '',
   });
 
   const filteredInvoices = invoices.filter((inv) => {
@@ -54,7 +55,7 @@ export default function StudentInvoicesPage() {
     e.preventDefault();
     const created = generateStudentInvoice(formData);
     setShowModal(false);
-    setFeedback(`Invoice ${created.invoiceNumber} generated for ${created.studentName} (UC-30, IC-12).`);
+    setFeedback(`Invoice ${created.invoiceNumber} recorded locally for ${created.studentName} (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 5000);
   };
 

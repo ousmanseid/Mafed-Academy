@@ -20,7 +20,7 @@ export default function AccountLockoutsPage() {
 
   const handleUnlock = (lockoutId: string, username: string) => {
     releaseLockout(lockoutId);
-    setNotice(`Account lockout released for ${username}. User may re-authenticate.`);
+    setNotice(`Account ${username}: this action is not connected to a live service. No lockout was changed.`);
   };
 
   return (

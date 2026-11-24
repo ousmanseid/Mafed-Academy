@@ -39,9 +39,14 @@ export default function SchoolBoardConsolePage() {
     exportBoardPack,
   } = useBoardStore();
 
-  const currentFiduciary = fiduciary[0]!;
+  const currentFiduciary = fiduciary[0];
   const pendingExpulsionsCount = expulsions.filter((e) => e.boardDecision === 'PENDING_RATIFICATION').length;
   const ratifiedResolutionsCount = resolutions.filter((r) => r.status === 'RATIFIED').length;
+  const fiscalSolvency = `ETB ${((currentFiduciary?.netOperatingSurplusEtb ?? 0) / 1_000_000).toFixed(1)}M`;
+  const academicQuality = benchmarks[0]?.currentValue || '—';
+  const accreditationStanding = accreditation.regulatoryBody
+    ? accreditation.standing.replace(/_/g, ' ')
+    : '—';
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -93,7 +98,7 @@ export default function SchoolBoardConsolePage() {
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Academic Quality</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">98.6%</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">{academicQuality}</span>
             <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">MoE Benchmark</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
@@ -108,8 +113,8 @@ export default function SchoolBoardConsolePage() {
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Fiscal Solvency (ETB)</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">ETB 14.8M</span>
-            <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">+8.4% YoY</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">{fiscalSolvency}</span>
+            <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">Awaiting live data</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
             <span>Operating surplus on target</span>
@@ -123,8 +128,8 @@ export default function SchoolBoardConsolePage() {
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Accreditation</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">Level 4</span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Excellence</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">{accreditationStanding}</span>
+            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Standing</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
             <span>Addis Ababa Education Bureau</span>
@@ -138,8 +143,8 @@ export default function SchoolBoardConsolePage() {
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Capacity Utilization</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">99.2%</span>
-            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">1,240 / 1,250</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">—</span>
+            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">Awaiting live enrollment data</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
             <span>Bole Campus Infrastructure</span>
@@ -159,15 +164,15 @@ export default function SchoolBoardConsolePage() {
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
           {[
-            { title: 'Fiduciary & Solvency', href: '/board/fiduciary', desc: 'Audited ETB balance sheets', icon: DollarSign, badge: 'ETB 14.8M' },
-            { title: 'Academic Benchmarks', href: '/board/academics', desc: 'MoE Grade 12 cutoffs', icon: Award, badge: '98.6% MoE' },
+            { title: 'Fiduciary & Solvency', href: '/board/fiduciary', desc: 'Audited ETB balance sheets', icon: DollarSign, badge: fiscalSolvency },
+            { title: 'Academic Benchmarks', href: '/board/academics', desc: 'MoE Grade 12 cutoffs', icon: Award, badge: academicQuality },
             { title: 'Resolutions & Minutes', href: '/board/governance', desc: 'Quorum votes & filings', icon: FileText, badge: `${ratifiedResolutionsCount} Ratified` },
             { title: 'Policy Ratification', href: '/board/policies', desc: 'Tuition tariff BR-023 approval', icon: CheckCircle, badge: 'BR-023' },
             { title: 'Expulsion Ratifications', href: '/board/expulsions', desc: 'Statutory Level 3 reviews', icon: ShieldAlert, badge: `${pendingExpulsionsCount} Pending` },
-            { title: 'Capital Projects', href: '/board/strategic', desc: 'STEM Phase 2 & Solar Grid', icon: Building, badge: '2 Projects' },
-            { title: 'Accreditation Standing', href: '/board/accreditation', desc: 'MoE Level 4 Excellence cert', icon: Shield, badge: 'Level 4' },
+            { title: 'Capital Projects', href: '/board/strategic', desc: 'STEM Phase 2 & Solar Grid', icon: Building, badge: `${projects.length} Projects` },
+            { title: 'Accreditation Standing', href: '/board/accreditation', desc: 'MoE accreditation certificate', icon: Shield, badge: accreditationStanding },
             { title: 'Keleme Board Copilot', href: '/board/keleme', desc: 'AI scenario & fiscal forecasts', icon: Sparkles, badge: 'MOD-16' },
-            { title: 'Trustee Dossier', href: '/board/profile', desc: 'Ato Kassahun Belayneh profile', icon: User, badge: 'Trustee' },
+            { title: 'Trustee Dossier', href: '/board/profile', desc: 'Trustee profile & statutory declarations', icon: User, badge: 'Trustee' },
           ].map((m) => {
             const Icon = m.icon;
             return (
@@ -220,25 +225,25 @@ export default function SchoolBoardConsolePage() {
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
               <span className="text-slate-600 font-medium">Gross Tuition & Admissions Revenue</span>
               <span className="font-bold text-slate-900 font-mono">
-                ETB {(currentFiduciary.grossTuitionRevenueEtb).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                ETB {(currentFiduciary?.grossTuitionRevenueEtb ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </span>
             </div>
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
               <span className="text-slate-600 font-medium">Faculty & Pedagogical Payroll</span>
               <span className="font-bold text-slate-900 font-mono">
-                ETB {(currentFiduciary.facultyPayrollEtb).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                ETB {(currentFiduciary?.facultyPayrollEtb ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </span>
             </div>
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
               <span className="text-slate-600 font-medium">Campus Operations & STEM Lab Infrastructure</span>
               <span className="font-bold text-slate-900 font-mono">
-                ETB {(currentFiduciary.campusOperationsEtb).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                ETB {(currentFiduciary?.campusOperationsEtb ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </span>
             </div>
             <div className="flex items-center justify-between p-3 rounded-lg bg-emerald-50 border border-emerald-100">
               <span className="text-emerald-900 font-bold">Net Operating Reserve</span>
               <span className="font-bold text-emerald-700 font-mono">
-                ETB {(currentFiduciary.netOperatingSurplusEtb).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                ETB {(currentFiduciary?.netOperatingSurplusEtb ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
               </span>
             </div>
           </div>
@@ -267,7 +272,7 @@ export default function SchoolBoardConsolePage() {
                 <span className="font-bold text-slate-800">Natural Sciences STEM Stream</span>
                 <span className="block text-[10px] text-slate-400">Physics, Chemistry, Biology, Advanced Math</span>
               </div>
-              <span className="font-bold text-stitch-primary font-mono">680 Students (54.8%)</span>
+              <span className="font-bold text-slate-400 font-mono">— awaiting live enrollment data</span>
             </div>
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
@@ -275,7 +280,7 @@ export default function SchoolBoardConsolePage() {
                 <span className="font-bold text-slate-800">Social Sciences Stream</span>
                 <span className="block text-[10px] text-slate-400">Economics, Geography, History, English</span>
               </div>
-              <span className="font-bold text-stitch-primary font-mono">240 Students (19.4%)</span>
+              <span className="font-bold text-slate-400 font-mono">— awaiting live enrollment data</span>
             </div>
 
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
@@ -283,13 +288,13 @@ export default function SchoolBoardConsolePage() {
                 <span className="font-bold text-slate-800">Foundation Secondary (Grades 9 & 10)</span>
                 <span className="block text-[10px] text-slate-400">National standard general secondary curriculum</span>
               </div>
-              <span className="font-bold text-stitch-primary font-mono">320 Students (25.8%)</span>
+              <span className="font-bold text-slate-400 font-mono">— awaiting live enrollment data</span>
             </div>
 
             <div className="p-3 rounded-lg bg-stitch-surface border border-stitch-border flex items-center gap-2 text-slate-700">
               <Shield className="w-4 h-4 text-stitch-gold shrink-0" />
               <span className="text-[11px] font-semibold">
-                Accreditation: Ministry of Education & Addis Ababa Education Bureau Certified
+                Accreditation: {accreditation.regulatoryBody || 'No verified accreditation record on file'}
               </span>
             </div>
           </div>

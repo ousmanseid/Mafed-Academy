@@ -3,6 +3,10 @@ import { workflowEngine } from '../../src/lib/server/workflow-engine';
 import { ActorCode } from '@mafed/shared';
 
 describe('MAFED School Management System — Three Student Workflows & Actor Integration', () => {
+  const testAdmissionsOfficer = 'Test Admissions Officer (ACT-05)';
+  const testFinanceOfficer = 'Test Finance Officer (ACT-07)';
+  const testRegistrar = 'Test Registrar (ACT-04)';
+
   beforeEach(() => {
     workflowEngine.resetState();
   });
@@ -52,13 +56,13 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       // Step 2: Admission Officer reviews dossier, verifies documents, clicks "Send to Finance"
       const approvedByAdmission = workflowEngine.admissionApproveAndSendToFinance(
         newApp.applicationNumber,
-        'Biruk Worku Tesfaye (ACT-05)',
+        testAdmissionsOfficer,
         'Academic prerequisites and Grade 8 certificate verified authentic.'
       );
 
       // Verify Step 2 Output
       expect(approvedByAdmission.status).toBe('Approved by Admission — Awaiting Finance');
-      expect(approvedByAdmission.admissionReviewedBy).toContain('Biruk Worku Tesfaye');
+      expect(approvedByAdmission.admissionReviewedBy).toContain(testAdmissionsOfficer);
 
       // Verify notification sent to Finance Officer
       const financeNotifs = workflowEngine.getNotifications(ActorCode.ACT_07);
@@ -68,7 +72,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       const financeApproved = workflowEngine.financeVerifyPaymentAndSendToRegistrar(
         newApp.applicationNumber,
         {
-          officerName: 'Yared Shimelis Fekadu (ACT-07)',
+          officerName: testFinanceOfficer,
           paymentMethod: 'CBE_BIRR',
           paymentReference: 'TXN-CBE-994411',
           amountPaidEtb: 5750,
@@ -80,7 +84,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       expect(financeApproved.status).toBe('Finance Approved — Awaiting Registration');
       expect(financeApproved.receiptNumber).toMatch(/^REC-2026-\d{5}$/);
       expect(financeApproved.paymentMethod).toBe('CBE_BIRR');
-      expect(financeApproved.paymentVerifiedBy).toContain('Yared Shimelis Fekadu');
+      expect(financeApproved.paymentVerifiedBy).toContain(testFinanceOfficer);
 
       // Verify notification sent to Registrar
       const registrarNotifs = workflowEngine.getNotifications(ActorCode.ACT_04);
@@ -88,7 +92,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
 
       // Step 4: Registrar confirms grade, section, assigns Student ID, and mints credentials
       const enrollmentResult = workflowEngine.registrarConfirmEnrollment(newApp.applicationNumber, {
-        registrarName: 'Meseret Berhanu Kassa (ACT-04)',
+        registrarName: testRegistrar,
         academicYear: '2017 E.C. (2026/2027)',
         confirmedGrade: 'Grade 9',
         confirmedSection: 'Section 9-B',
@@ -101,7 +105,10 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       expect(enrollmentResult.studentMaster.currentGrade).toBe('Grade 9');
       expect(enrollmentResult.studentMaster.currentSection).toBe('Section 9-B');
       expect(enrollmentResult.accountUsername).toBe('student.dagmawi');
-      expect(enrollmentResult.temporaryPassword).toBe('Mafed@Dagmawi2026!');
+      // ZERO-MOCK: credentials are random, policy-compliant, and never name-derived.
+      expect(enrollmentResult.temporaryPassword).toMatch(/^MfAa1!/);
+      expect(enrollmentResult.temporaryPassword.length).toBeGreaterThanOrEqual(20);
+      expect(enrollmentResult.temporaryPassword.toLowerCase()).not.toContain('dagmawi');
 
       // Step 5: Dynamic Authentication Integration — Scholar can immediately log in!
       const authAttempt = workflowEngine.authenticate(
@@ -116,7 +123,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       // Also authenticate using newly assigned Student ID
       const authByIdAttempt = workflowEngine.authenticate(
         enrollmentResult.studentMaster.studentId,
-        'Mafed@Dagmawi2026!'
+        enrollmentResult.temporaryPassword
       );
       expect(authByIdAttempt.success).toBe(true);
       expect(authByIdAttempt.user?.name).toBe('Dagmawi Girma Tadesse');
@@ -143,7 +150,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       // Admission officer requests correction
       const correctedApp = workflowEngine.admissionRequestCorrection(
         app.applicationNumber,
-        'Biruk Worku Tesfaye (ACT-05)',
+        testAdmissionsOfficer,
         'Birth certificate image is blurry. Please upload legible scanned copy.'
       );
 
@@ -164,19 +171,52 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
   // ==========================================================================
   describe('Student Type 2: Returning / Previous MAFED Student', () => {
     it('executes re-enrollment preserving existing Student ID, historical records, and credentials', () => {
-      // Step 1: Identify previous student by Student ID (seed student Kaleb Petros)
-      const searchResults = workflowEngine.searchPreviousStudents('STU-2025-0012');
+      // Step 0: Create the historical student through the REAL workflow. No demo seed records.
+      const seedApp = workflowEngine.submitApplication({
+        pathway: 'NEW',
+        studentFullName: 'Kaleb Petros Yohannes',
+        gender: 'MALE',
+        dateOfBirth: '2009-04-11',
+        birthCertificateNumber: 'BC-AA-2009-2210',
+        residentialAddress: 'Yeka Sub-City, Addis Ababa',
+        guardianFullName: 'Petros Yohannes',
+        guardianRelationship: 'Father',
+        guardianPhone: '+251911000111',
+        guardianEmail: 'petros.yohannes@gmail.com',
+        academicYear: '2016 E.C. (2025/2026)',
+        targetGrade: 'Grade 10',
+        streamPreference: 'Foundation Secondary',
+        documents: [],
+      });
+      workflowEngine.admissionApproveAndSendToFinance(
+        seedApp.applicationNumber,
+        testAdmissionsOfficer,
+        'Verified.'
+      );
+      workflowEngine.financeVerifyPaymentAndSendToRegistrar(seedApp.applicationNumber, {
+        officerName: testFinanceOfficer,
+        paymentMethod: 'CBE_BIRR',
+        paymentReference: 'TXN-SEED-1001',
+        amountPaidEtb: 5750,
+        financeNotes: 'Verified.',
+      });
+      const seedEnrollment = workflowEngine.registrarConfirmEnrollment(seedApp.applicationNumber, {
+        registrarName: testRegistrar,
+        academicYear: '2016 E.C. (2025/2026)',
+        confirmedGrade: 'Grade 10',
+        confirmedSection: 'Section 10-A',
+      });
+
+      // Step 1: Identify the previous student by Student ID
+      const searchResults = workflowEngine.searchPreviousStudents(seedEnrollment.studentMaster.studentId);
       expect(searchResults.length).toBeGreaterThan(0);
 
-      const previousStudent = searchResults[0];
-      expect(previousStudent.studentId).toBe('STU-2025-0012');
+      const previousStudent = searchResults[0]!;
+      expect(previousStudent.studentId).toBe(seedEnrollment.studentMaster.studentId);
       expect(previousStudent.fullName).toBe('Kaleb Petros Yohannes');
       expect(previousStudent.currentGrade).toBe('Grade 10');
-      expect(previousStudent.account.username).toBe('student.kaleb');
-
-      // STRICT RULES CHECK:
-      // Must have prior academic enrollment history preserved
-      expect(previousStudent.enrollmentHistory.length).toBe(2);
+      expect(previousStudent.account.username).toBe(seedEnrollment.accountUsername);
+      expect(previousStudent.enrollmentHistory.length).toBe(1);
       expect(previousStudent.paymentHistory.length).toBe(1);
 
       // Step 2: Initiate current academic year roll-forward (Grade 10 -> Grade 11)
@@ -184,16 +224,16 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
         previousStudent.studentId,
         '2017 E.C. (2026/2027)',
         'Grade 11',
-        'Meseret Berhanu Kassa (ACT-04)'
+        testRegistrar
       );
 
       expect(returningCase.status).toBe('Awaiting Payment');
       expect(returningCase.oneMonthTuitionFeeEtb).toBe(4500); // 1-month tuition
-      expect(returningCase.studentId).toBe('STU-2025-0012');
+      expect(returningCase.studentId).toBe(previousStudent.studentId);
 
       // Step 3: Finance Officer records and verifies 1-month tuition payment
       const paymentResult = workflowEngine.financePayReturningStudent(returningCase.caseId, {
-        officerName: 'Yared Shimelis Fekadu (ACT-07)',
+        officerName: testFinanceOfficer,
         paymentMethod: 'TELEBIRR',
         paymentReference: 'TXN-TB-998822',
         amountPaidEtb: 4500,
@@ -202,8 +242,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       expect(paymentResult.returningCase.status).toBe('Awaiting Registrar Confirmation');
       expect(paymentResult.receiptNumber).toMatch(/^REC-2026-\d{5}$/);
 
-      // Verify payment appended to existing student payment history without modifying student ID
-      const updatedStudentAfterPay = workflowEngine.getStudentById('STU-2025-0012')!;
+      const updatedStudentAfterPay = workflowEngine.getStudentById(previousStudent.studentId)!;
       expect(updatedStudentAfterPay.paymentHistory.length).toBe(2);
       expect(updatedStudentAfterPay.paymentHistory[0].receiptNumber).toBe(paymentResult.receiptNumber);
 
@@ -211,7 +250,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       const confirmResult = workflowEngine.registrarConfirmReturningStudentEnrollment(
         returningCase.caseId,
         {
-          registrarName: 'Meseret Berhanu Kassa (ACT-04)',
+          registrarName: testRegistrar,
           confirmedSection: 'Section 11-A',
         }
       );
@@ -224,18 +263,18 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       expect(confirmResult.student.currentAcademicYear).toBe('2017 E.C. (2026/2027)');
 
       // STRICT RULES COMPLIANCE VERIFICATION:
-      // 1. Student ID must NOT have changed
-      expect(confirmResult.student.studentId).toBe('STU-2025-0012');
-      // 2. Account username must remain identical
-      expect(confirmResult.student.account.username).toBe('student.kaleb');
-      // 3. Previous academic history must be preserved (now 3 terms total)
-      expect(confirmResult.student.enrollmentHistory.length).toBe(3);
+      expect(confirmResult.student.studentId).toBe(previousStudent.studentId);
+      expect(confirmResult.student.account.username).toBe(seedEnrollment.accountUsername);
+      expect(confirmResult.student.enrollmentHistory.length).toBe(2);
       expect(confirmResult.student.enrollmentHistory[0].grade).toBe('Grade 11');
       expect(confirmResult.student.enrollmentHistory[0].status).toBe('Active');
       expect(confirmResult.student.enrollmentHistory[1].status).toBe('Completed');
 
-      // 4. Student can continue logging in with their existing account
-      const authResult = workflowEngine.authenticate('student.kaleb', 'Mafed@Kaleb2026!');
+      // Existing credentials remain valid after re-enrollment
+      const authResult = workflowEngine.authenticate(
+        seedEnrollment.accountUsername,
+        seedEnrollment.temporaryPassword
+      );
       expect(authResult.success).toBe(true);
       expect(authResult.user?.name).toBe('Kaleb Petros Yohannes');
     });
@@ -295,7 +334,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       // Step 2: Admission Officer reviews transfer credentials and eligibility
       const admissionApproved = workflowEngine.admissionApproveAndSendToFinance(
         transferApp.applicationNumber,
-        'Biruk Worku Tesfaye (ACT-05)',
+        testAdmissionsOfficer,
         'Cathedral clearance letter, transcripts, and Grade 10 national exam scores validated.'
       );
 
@@ -305,7 +344,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       const financeApproved = workflowEngine.financeVerifyPaymentAndSendToRegistrar(
         transferApp.applicationNumber,
         {
-          officerName: 'Yared Shimelis Fekadu (ACT-07)',
+          officerName: testFinanceOfficer,
           paymentMethod: 'BANK_TRANSFER',
           paymentReference: 'SLIP-CBE-771234',
           amountPaidEtb: 6250,
@@ -320,7 +359,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       const registrarResult = workflowEngine.registrarConfirmEnrollment(
         transferApp.applicationNumber,
         {
-          registrarName: 'Meseret Berhanu Kassa (ACT-04)',
+          registrarName: testRegistrar,
           academicYear: '2017 E.C. (2026/2027)',
           confirmedGrade: 'Grade 11',
           confirmedSection: 'Section 11-B',
@@ -369,7 +408,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       // Attempt to jump directly to finance approval without admission review
       expect(() =>
         workflowEngine.financeVerifyPaymentAndSendToRegistrar(rawApp.applicationNumber, {
-          officerName: 'Yared',
+          officerName: testFinanceOfficer,
           paymentMethod: 'CBE_BIRR',
           paymentReference: 'TXN-INVALID',
           amountPaidEtb: 5750,
@@ -397,13 +436,13 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       // Approve admission only
       workflowEngine.admissionApproveAndSendToFinance(
         rawApp.applicationNumber,
-        'Biruk Worku Tesfaye'
+        testAdmissionsOfficer
       );
 
       // Attempt to register student without finance clearance
       expect(() =>
         workflowEngine.registrarConfirmEnrollment(rawApp.applicationNumber, {
-          registrarName: 'Meseret',
+          registrarName: testRegistrar,
           academicYear: '2017 E.C.',
           confirmedGrade: 'Grade 9',
           confirmedSection: 'Section 9-A',
@@ -430,11 +469,11 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       });
 
       // 2. Admission Approve
-      workflowEngine.admissionApproveAndSendToFinance(app.applicationNumber, 'Biruk Worku Tesfaye');
+      workflowEngine.admissionApproveAndSendToFinance(app.applicationNumber, testAdmissionsOfficer);
 
       // 3. Finance Verify
       workflowEngine.financeVerifyPaymentAndSendToRegistrar(app.applicationNumber, {
-        officerName: 'Yared Shimelis Fekadu',
+        officerName: testFinanceOfficer,
         paymentMethod: 'CBE_BIRR',
         paymentReference: 'TXN-AUD-001',
         amountPaidEtb: 5750,
@@ -442,7 +481,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
 
       // 4. Registrar Enroll
       workflowEngine.registrarConfirmEnrollment(app.applicationNumber, {
-        registrarName: 'Meseret Berhanu Kassa',
+        registrarName: testRegistrar,
         academicYear: '2017 E.C.',
         confirmedGrade: 'Grade 9',
         confirmedSection: 'Section 9-A',
@@ -472,7 +511,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
         targetGrade: 'Grade 9',
         targetSection: 'Section 9-A',
         paymentOption: 'PAID',
-        registrarName: 'Meseret Berhanu Kassa (ACT-04)',
+        registrarName: testRegistrar,
       });
 
       expect(directResult.studentMaster.studentId).toMatch(/^STU-2026-\d{4}$/);
@@ -519,9 +558,9 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
       });
 
       // 2. Admission and Finance clearances
-      workflowEngine.admissionApproveAndSendToFinance(transferApp.applicationNumber, 'Biruk Worku Tesfaye');
+      workflowEngine.admissionApproveAndSendToFinance(transferApp.applicationNumber, testAdmissionsOfficer);
       workflowEngine.financeVerifyPaymentAndSendToRegistrar(transferApp.applicationNumber, {
-        officerName: 'Yared Shimelis Fekadu',
+        officerName: testFinanceOfficer,
         paymentMethod: 'CBE_BIRR',
         paymentReference: 'TXN-MAR-001',
         amountPaidEtb: 6250,
@@ -529,7 +568,7 @@ describe('MAFED School Management System — Three Student Workflows & Actor Int
 
       // 3. Registrar registers with multiple prior academic years (Grade 9 and Grade 10)
       const enrollResult = workflowEngine.registrarConfirmEnrollment(transferApp.applicationNumber, {
-        registrarName: 'Meseret Berhanu Kassa',
+        registrarName: testRegistrar,
         academicYear: '2017 E.C. (2026/2027)',
         confirmedGrade: 'Grade 11',
         confirmedSection: 'Section 11-A',

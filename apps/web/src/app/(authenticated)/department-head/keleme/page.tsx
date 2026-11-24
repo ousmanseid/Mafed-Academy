@@ -24,14 +24,8 @@ interface ChatMessage {
   timestamp: string;
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'k-1',
-    sender: 'keleme',
-    text: 'Greetings, Department Head Samuel. I am Keleme AI, your academic leadership and curricular moderation co-pilot. I can assist you with statistical outlier detection in Continuous Assessment marks, Ethiopian MOE syllabus pacing reviews, or lesson plan evaluation rubrics. How may I assist your department today?',
-    timestamp: 'Just now',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_MESSAGES: ChatMessage[] = [];
 
 const PRESET_QUERIES = [
   'What are the mandatory validation checks for certifying a mark batch under BR-005?',
@@ -46,7 +40,7 @@ export default function KelemeDeptHeadAdvisorPage() {
   const [inputQuery, setInputQuery] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string) => {
     if (!text.trim()) return;
 
     const userMsg: ChatMessage = {
@@ -60,37 +54,33 @@ export default function KelemeDeptHeadAdvisorPage() {
     setInputQuery('');
     setLoading(true);
 
-    setTimeout(() => {
-      let reply = '';
-      const lower = text.toLowerCase();
-
-      if (lower.includes('br-005') || lower.includes('moderation') || lower.includes('certifying')) {
-        reply =
-          'Under business rule BR-005 and workflow WF-06, Department Heads must verify:\n1. 100% adherence to the 20/30/50 weighting split.\n2. Normal statistical distribution (Gaussian curve without anomalous clusterings).\n3. Zero missing student scores on the official enrolled roster.\nOnce certified as VERIFIED, the batch is sealed and routed to Head of Grade (ACT-10) and Registrar (ACT-04).';
-      } else if (lower.includes('20/30/50') || lower.includes('weighting') || lower.includes('continuous assessment')) {
-        reply =
-          'Under Ethiopian MOE secondary framework guidelines:\n- Formative Continuous Assessment (Assignments, Quizzes, Classwork): 20%\n- Midterm Summative Examination: 30%\n- Final Cumulative Examination: 50%\nTotal marks must equal 100%. Any batch deviating from this distribution must be returned for teacher revision.';
-      } else if (lower.includes('bimodal') || lower.includes('chemistry') || lower.includes('distribution')) {
-        reply =
-          'A bimodal distribution indicates that students separated into high-mastery and low-mastery groups. Recommended steps:\n1. Run item difficulty analysis on question-level response data.\n2. Inquire whether lab apparatus availability affected Section A.\n3. Recommend that instructor Kidanemariam offer targeted remedial workshops before final marks are sealed.';
-      } else if (lower.includes('lesson plan') || lower.includes('mod-06') || lower.includes('criteria')) {
-        reply =
-          'Under module MOD-06, evaluate lesson plans against:\n1. Explicit alignment with Ethiopian MOE standard codes.\n2. Clear 3-part pedagogical arc: Hook/Diagnostic (10 min), Core Guided Practice (25 min), Exit Ticket (10 min).\n3. Contextualization to Ethiopian science & engineering challenges.\n4. Laboratory safety and waste protocols.';
-      } else {
-        reply =
-          'Under MAFED academic governance, the Department Head possesses full authority over STEM curriculum pacing, marks moderation, and instructional mentorship across Mathematics, Physics, Chemistry, and Biology.';
-      }
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: text }),
+      });
+      const data = await res.json();
 
       const kelemeMsg: ChatMessage = {
         id: `k-${Date.now()}`,
         sender: 'keleme',
-        text: reply,
+        text: data.answerText || data.answer || 'Assistant unavailable',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       setMessages((prev) => [...prev, kelemeMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: `k-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setLoading(false);
-    }, 800);
+    }
   };
 
   return (

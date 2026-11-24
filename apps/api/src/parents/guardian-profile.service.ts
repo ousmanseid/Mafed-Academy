@@ -159,11 +159,6 @@ export class GuardianProfileService {
             person: true,
             enrollments: {
               where: { status: 'Active' },
-              include: {
-                grade: true,
-                stream: true,
-                section: true,
-              },
             },
           },
         },

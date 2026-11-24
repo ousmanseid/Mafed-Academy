@@ -21,27 +21,15 @@ interface ChatMessage {
   suggestions?: string[];
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'msg-01',
-    sender: 'keleme',
-    text: 'Selam Bethlehem! I am Keleme, your AI Pastoral & Grade 11 Behavioral Advisor. I can assist you with restorative justice hearing frameworks, chronic absenteeism triage under BR-010, at-risk GPA interventions, and drafting parent conference compacts. How may I support the Grade 11 cohort today?',
-    timestamp: '09:00 AM',
-    suggestions: [
-      'Draft Level 2 parent conference summons script for Blen Tesfaye',
-      'Analyze Grade 11-C chronic attendance anomalies (BR-010)',
-      'Prepare restorative counseling questions for lab safety violation',
-      'Generate academic recovery checklist for GPA < 2.0 students',
-    ],
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_MESSAGES: ChatMessage[] = [];
 
 export default function KelemePastoralAdvisorPage() {
   const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
 
-  const handleSendMessage = (textToSend?: string) => {
+  const handleSendMessage = async (textToSend?: string) => {
     const text = textToSend || input;
     if (!text.trim()) return;
 
@@ -56,31 +44,33 @@ export default function KelemePastoralAdvisorPage() {
     setInput('');
     setIsTyping(true);
 
-    setTimeout(() => {
-      let replyText =
-        'Under MAFED Academy Pastoral Protocols (MOD-09, WF-08, BR-016), restorative intervention begins with establishing accountability while preserving student dignity. I have formulated an evidence-backed pastoral action framework aligned with Ethiopian secondary education standards.';
-
-      if (text.toLowerCase().includes('parent') || text.toLowerCase().includes('conference')) {
-        replyText =
-          '**Parent Conference Framework (MOD-11):**\n1. State objective observations first (dates, incidents, attendance metrics) without accusatory language.\n2. Inquire into home environment and external stressors.\n3. Present the 3-step restorative compact: structured study/reflection, daily sign-off by guardian, and bi-weekly counselor check-ins.\n4. Both guardian and student must sign the MAFED Pastoral Conduct Pledge.';
-      } else if (text.toLowerCase().includes('attendance') || text.toLowerCase().includes('br-010')) {
-        replyText =
-          '**BR-010 Chronic Absenteeism Protocol:**\nStudents with absence rates >15% (e.g. 9+ unexcused days in Grade 11-C) must receive an immediate formal summons. Under BR-010, failure to resolve unexcused absences within 5 business days triggers an automatic academic probation flag and loss of semester examination eligibility.';
-      } else if (text.toLowerCase().includes('safety') || text.toLowerCase().includes('lab')) {
-        replyText =
-          '**Laboratory Safety & Disciplinary Review (MOD-09 Level 3):**\nUnexcused lab presence and safety non-compliance constitutes an immediate hazard to students and faculty. Head of Grade authority includes conducting the initial inquiry and recommending up to 3 days suspension. Escalation must be transmitted to School Director (ACT-03) for formal suspension execution under BR-016.';
-      }
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: text }),
+      });
+      const data = await res.json();
 
       const kelemeMsg: ChatMessage = {
         id: `kel-${Date.now()}`,
         sender: 'keleme',
-        text: replyText,
+        text: data.answerText || data.answer || 'Assistant unavailable',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       setMessages((prev) => [...prev, kelemeMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: `kel-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setIsTyping(false);
-    }, 900);
+    }
   };
 
   return (

@@ -36,14 +36,15 @@ export default function PaymentVerificationDeskPage() {
   const [auditNote, setAuditNote] = useState('');
   const [showDirectPayModal, setShowDirectPayModal] = useState(false);
 
+  // ZERO-MOCK: fabricated records removed; live data hydration pending.
   const [directForm, setDirectForm] = useState({
-    studentCode: 'STD-2026-0042',
-    studentName: 'Selamawit Tadesse',
-    gradeLevel: 'Grade 10-B',
-    amountEtb: 4500,
+    studentCode: '',
+    studentName: '',
+    gradeLevel: '',
+    amountEtb: 0,
     channel: 'TELEBIRR' as const,
-    transactionRef: 'TLB-88392100',
-    allocatedObligation: 'Tikimt 2017 Tuition Installment',
+    transactionRef: '',
+    allocatedObligation: '',
   });
 
   const filteredTransactions = transactions.filter((t) => {
@@ -60,7 +61,7 @@ export default function PaymentVerificationDeskPage() {
   const handleConfirmVerify = () => {
     if (!verifyModalId) return;
     verifyPaymentSlip(verifyModalId, auditNote || 'Verified against bank transaction evidence.');
-    setFeedback(`Transaction verified successfully. Student ledger balance updated.`);
+    setFeedback(`Transaction recorded as verified locally (not connected to a live service).`);
     setVerifyModalId(null);
     setAuditNote('');
     setTimeout(() => setFeedback(null), 4000);
@@ -68,7 +69,7 @@ export default function PaymentVerificationDeskPage() {
 
   const handleConfirmReject = (id: string) => {
     rejectPaymentSlip(id, 'Unverified bank deposit slip or fraudulent reference.');
-    setFeedback(`Transaction rejected and flagged in finance audit trail.`);
+    setFeedback(`Transaction marked rejected locally (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 4000);
   };
 
@@ -76,7 +77,7 @@ export default function PaymentVerificationDeskPage() {
     e.preventDefault();
     const created = recordDirectPayment(directForm);
     setShowDirectPayModal(false);
-    setFeedback(`Receipt ${created.receiptNumber} issued for ETB ${created.amountEtb.toLocaleString()}.`);
+    setFeedback(`Receipt ${created.receiptNumber} recorded locally for ETB ${created.amountEtb.toLocaleString()} (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 4000);
   };
 

@@ -8,6 +8,7 @@ import {
   HttpStatus,
   UseGuards,
   HttpCode,
+  ForbiddenException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { PasswordService } from './password.service.js';
@@ -95,7 +96,7 @@ export class AuthController {
     // 3. Find user in database by username or email with roles and permissions
     const user = await this.prisma.userAccount.findFirst({
       where: {
-        OR: [{ username: identifier }, { person: { email: identifier } }],
+        OR: [{ username: identifier }, { person: { primaryEmail: identifier } }],
       },
       include: {
         person: true,
@@ -141,9 +142,12 @@ export class AuthController {
     const userRoles = (user as any).userRoles || [];
     const primaryRole = userRoles[0]?.role;
     const actorCode =
-      (primaryRole?.code as ActorCode) ||
-      ((user as any).actorCode as ActorCode) ||
-      ActorCode.ACT_01;
+      (primaryRole?.code as ActorCode) || ((user as any).actorCode as ActorCode);
+    if (!actorCode) {
+      // ZERO-MOCK / SC-01: never silently promote an unassigned account to
+      // Super Admin. An account without a role is not allowed to sign in.
+      throw new ForbiddenException('This account has no assigned institutional role. Contact IT Support.');
+    }
     const roleTitle = primaryRole?.name || 'Institutional Staff';
     const roles =
       userRoles.length > 0
@@ -159,7 +163,7 @@ export class AuthController {
     const firstName = user.person?.firstName || '';
     const lastName = user.person?.lastName || '';
     const fullName = (firstName || lastName) ? `${firstName} ${lastName}`.trim() : user.username;
-    const userEmail = user.email || user.person?.primaryEmail || `${user.username}@mafed.edu.et`;
+    const userEmail = user.email || user.person?.primaryEmail || '';
 
     if (user.mfaEnabled) {
       // Create partial session requiring MFA verification

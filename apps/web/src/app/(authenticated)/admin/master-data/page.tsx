@@ -57,7 +57,7 @@ export default function AcademicMasterDataPage() {
     setCourseCode('');
     setTitle('');
     setDepartmentLead('');
-    setNotice(`Course ${courseCode} (${title}) added to the institutional master catalog.`);
+    setNotice(`Course ${courseCode}: this action is not connected to a live service. No catalog record was created.`);
   };
 
   return (

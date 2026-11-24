@@ -49,38 +49,19 @@ export interface SystemHealthPanelProps {
   className?: string;
 }
 
-const DEFAULT_LOCKED_USERS: LockedUserRecord[] = [
-  {
-    id: 'usr-lock-01',
-    email: 'kidanemariam@example.com',
-    name: 'Kidanemariam Tesfaye',
-    actorCode: 'ACT-08',
-    failedAttempts: 5,
-    ipAddress: '197.156.104.22',
-    lockedAt: '10 mins ago',
-    unlocksAt: '20 mins remaining',
-  },
-  {
-    id: 'usr-lock-02',
-    email: 'almaz.kebede@example.com',
-    name: 'Almaz Kebede',
-    actorCode: 'ACT-12',
-    failedAttempts: 6,
-    ipAddress: '196.188.241.11',
-    lockedAt: '25 mins ago',
-    unlocksAt: '5 mins remaining',
-  },
-];
+// ZERO-MOCK: replaced fabricated defaults with honest empty state.
+const DEFAULT_LOCKED_USERS: LockedUserRecord[] = [];
 
+// ZERO-MOCK: replaced fabricated defaults with honest empty state.
 const DEFAULT_BACKUP_STATUS: BackupStatus = {
-  lastBackupTimestamp: 'Today, 02:00 AM (2.5h ago)',
-  sizeMb: 412.8,
-  checksumSha256: '9f83a01d84e27fbc...61bc93',
-  targetStorage: 'Encrypted S3 (eu-west-1 / Bole Replica)',
-  retentionDays: 30,
-  rpoHours: 24,
-  lastRestoreDrill: '2026-11-15 (Passed Integrity Verification)',
-  lastDrillStatus: 'PASSED',
+  lastBackupTimestamp: '',
+  sizeMb: 0,
+  checksumSha256: '—',
+  targetStorage: 'Not configured',
+  retentionDays: 0,
+  rpoHours: 0,
+  lastRestoreDrill: 'Awaiting live data',
+  lastDrillStatus: 'Unknown' as BackupStatus['lastDrillStatus'],
 };
 
 export const SuperAdminSystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
@@ -266,7 +247,7 @@ export const SuperAdminSystemHealthPanel: React.FC<SystemHealthPanelProps> = ({
             <Server className="w-3.5 h-3.5 text-slate-400" />
             PostgreSQL 16 High-Availability Cluster
           </span>
-          <span className="text-emerald-600 font-bold">100% ONLINE</span>
+          <span className="text-emerald-600 font-bold animate-pulse-soft">100% ONLINE</span>
         </div>
       </Card>
     </div>

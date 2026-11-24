@@ -21,13 +21,14 @@ export default function TeacherAssignmentsPage() {
   const { assignments, createAssignment } = useTeacherStore();
 
   const [showModal, setShowModal] = useState(false);
+  // ZERO-MOCK: fabricated records removed; live data hydration pending.
   const [formData, setFormData] = useState({
-    title: 'Exponential Functions & Logarithms Practice Problem Set',
-    gradeSection: 'Grade 10-A',
-    subject: 'Mathematics',
-    maxScore: 20,
-    dueDate: '2026-12-05',
-    description: 'Solve questions 1 through 10 from Unit 5 review. Include complete graphical analysis.',
+    title: '',
+    gradeSection: '',
+    subject: '',
+    maxScore: 0,
+    dueDate: '',
+    description: '',
   });
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -35,7 +36,7 @@ export default function TeacherAssignmentsPage() {
     e.preventDefault();
     const created = createAssignment(formData);
     setShowModal(false);
-    setFeedback(`Assignment ${created.assignmentCode} published to ${created.gradeSection} portal (MOD-07).`);
+    setFeedback(`Assignment ${created.assignmentCode} recorded locally (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 5000);
   };
 

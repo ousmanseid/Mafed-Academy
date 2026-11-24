@@ -17,7 +17,7 @@ import { useAdminStore } from '@/lib/use-admin-store';
 import { AnnouncementItem } from '@/lib/admin-data';
 
 export default function AnnouncementsManagementPage() {
-  const { announcements, publishAnnouncement, updateAnnouncementStatus } = useAdminStore();
+  const { announcements, profile, publishAnnouncement, updateAnnouncementStatus } = useAdminStore();
   const [searchTerm, setSearchTerm] = useState('');
   const [audienceFilter, setAudienceFilter] = useState('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
@@ -48,7 +48,7 @@ export default function AnnouncementsManagementPage() {
       audience,
       priority,
       pinned,
-      publishedBy: 'Almaz Tadesse Bekele (ACT-02)',
+      publishedBy: profile.fullName || 'Publisher not identified',
       status: 'PUBLISHED',
     });
 
@@ -56,12 +56,12 @@ export default function AnnouncementsManagementPage() {
     setTitle('');
     setContent('');
     setPinned(false);
-    setNotice(`Official announcement "${title}" broadcast successfully across channels.`);
+    setNotice('This action is not connected to a live service. No announcement was broadcast.');
   };
 
   const handleArchive = (id: string) => {
     updateAnnouncementStatus(id, 'ARCHIVED');
-    setNotice(`Announcement ${id} moved to archive.`);
+    setNotice(`Announcement ${id}: this action is not connected to a live service. No record was archived.`);
   };
 
   return (

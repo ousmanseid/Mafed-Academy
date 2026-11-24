@@ -28,13 +28,13 @@ export default function AdmissionsDecisionsPage() {
   const handleAccept = (appId: string) => {
     decideAdmissionOutcome(appId, 'Accepted', 'Academic eligibility, entrance score, and capacity confirmed.');
     issueOffer(appId);
-    setFeedback(`Admission accepted and offer issued for candidate ${appId} (IC-10 seat reservation).`);
+    setFeedback(`Candidate ${appId}: this action is not connected to a live service. No offer was issued.`);
     setTimeout(() => setFeedback(null), 3500);
   };
 
   const handleWaitlist = (appId: string) => {
     decideAdmissionOutcome(appId, 'WaitingList', 'Candidate placed on official waiting list pending seat opening.');
-    setFeedback(`Candidate ${appId} placed on official Admissions Waiting List.`);
+    setFeedback(`Candidate ${appId}: this action is not connected to a live service. No waitlist record was created.`);
     setTimeout(() => setFeedback(null), 3500);
   };
 
@@ -46,7 +46,7 @@ export default function AdmissionsDecisionsPage() {
     }
 
     decideAdmissionOutcome(appId, 'Rejected', rejectionReason);
-    setFeedback(`Admission decision REJECTED for candidate ${appId}. Reason recorded in compliance ledger.`);
+    setFeedback(`Candidate ${appId}: this action is not connected to a live service. No rejection was recorded.`);
     setRejectingAppId(null);
     setRejectionReason('');
     setErrorMsg(null);

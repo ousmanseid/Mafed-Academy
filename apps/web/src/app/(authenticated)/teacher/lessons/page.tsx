@@ -47,7 +47,7 @@ export default function LessonPlansSyllabusPage() {
     });
 
     setShowModal(false);
-    setFeedback(`Lesson Plan ${created.lessonCode} drafted and submitted for Department Head review (MOD-06).`);
+    setFeedback(`Lesson Plan ${created.lessonCode} recorded locally (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 5000);
   };
 

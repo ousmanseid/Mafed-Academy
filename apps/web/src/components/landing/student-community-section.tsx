@@ -21,25 +21,26 @@ export interface StreamCommunityData {
   };
 }
 
-const DEFAULT_STREAM_DATA: StreamCommunityData = {
+// ZERO-MOCK: stream composition comes only from the live enrollment registry.
+const EMPTY_STREAM_DATA: StreamCommunityData = {
   naturalScience: {
     name: 'Natural Science (STEM)',
-    total: 642,
-    male: 338,
-    female: 304,
-    keyFocus: ['Advanced Physics', 'Chemistry', 'Biology', 'Technical Drawing', 'ICT & Algorithms'],
+    total: 0,
+    male: 0,
+    female: 0,
+    keyFocus: [],
   },
   socialScience: {
     name: 'Social Science (Humanities & Business)',
-    total: 588,
-    male: 284,
-    female: 304,
-    keyFocus: ['Economics', 'History', 'Geography', 'Business & Accounting', 'Sociology & English'],
+    total: 0,
+    male: 0,
+    female: 0,
+    keyFocus: [],
   },
 };
 
 export const StudentCommunitySection: React.FC = () => {
-  const [streamData, setStreamData] = useState<StreamCommunityData>(DEFAULT_STREAM_DATA);
+  const [streamData, setStreamData] = useState<StreamCommunityData>(EMPTY_STREAM_DATA);
 
   useEffect(() => {
     let isMounted = true;

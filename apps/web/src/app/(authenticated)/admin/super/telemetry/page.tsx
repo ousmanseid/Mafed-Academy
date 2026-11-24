@@ -19,7 +19,7 @@ export default function SystemTelemetryPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const handlePing = () => {
-    setNotice('All service health probes returned HTTP 200 / Heartbeat OK. Average cluster latency: 18ms.');
+    setNotice('This action is not connected to a live service. No health probe was run.');
   };
 
   return (
@@ -83,7 +83,7 @@ export default function SystemTelemetryPage() {
           <div className="mt-1 text-2xl font-extrabold text-stitch-gold-700 font-heading">
             {metrics.auditEventsLoggedTotal.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">100% Merkle sealed</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Awaiting live audit data</div>
         </Card>
       </div>
 

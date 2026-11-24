@@ -65,7 +65,9 @@ describe('C267 - Phase 9 Super Admin & Role Portals End-to-End Integration Suite
         })
       );
       expect(html).toContain('Active Account Lockouts (SC-02)');
-      expect(html).toContain('Kidanemariam Tesfaye');
+      // No demo lockout persona is embedded; the real empty state is rendered.
+      expect(html).toContain('Zero Active Account Lockouts');
+      expect(html).not.toContain('Kidanemariam');
       expect(html).toContain('Encrypted Backup &amp; Recovery Status');
       expect(html).toContain('SHA-256');
     });
@@ -76,8 +78,9 @@ describe('C267 - Phase 9 Super Admin & Role Portals End-to-End Integration Suite
         React.createElement(SuperAdminAuditLogViewer, { onExportCsv: onExport })
       );
       expect(html).toContain('Immutable Forensic Audit Trail (SC-21, SC-29)');
-      expect(html).toContain('AUD-AUTH-LOGIN');
-      expect(html).toContain('AUD-ROLE-APPOINT');
+      // Event rows come from the live audit ledger; no demo event codes are baked in.
+      expect(html).not.toContain('AUD-AUTH-LOGIN');
+      expect(html).not.toContain('AUD-ROLE-APPOINT');
       expect(html).toContain('Export Audit (CSV)');
     });
   });

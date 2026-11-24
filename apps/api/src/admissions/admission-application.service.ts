@@ -15,8 +15,8 @@ export interface SubmitApplicationDto {
     firstName: string;
     middleName: string;
     lastName: string;
-    gender: 'Male' | 'Female';
-    dateOfBirth?: Date;
+    gender: 'Male' | 'Female' | 'MALE' | 'FEMALE';
+    dateOfBirth?: Date | string;
     primaryPhone: string;
     primaryEmail?: string;
   };

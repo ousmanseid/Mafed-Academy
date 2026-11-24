@@ -24,7 +24,7 @@ export default function HrLeavesPage() {
 
   const handleApprove = (leaveId: string) => {
     approveLeaveRequest(leaveId);
-    setFeedback(`Leave request ${leaveId} officially approved. Homeroom substitute timetable activated.`);
+    setFeedback(`Leave request ${leaveId} recorded locally as approved (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 3000);
   };
 

@@ -25,7 +25,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       message:
-        'Ward link request submitted successfully. Queued for Registrar verification (Meseret Berhanu). Notification will be sent upon review.',
+        'Ward link request recorded locally. Queued for Registrar verification (Awaiting assignment). Notification will be sent upon review.',
       data: {
         requestId: newRequestId,
         studentCode: studentCode.trim().toUpperCase(),

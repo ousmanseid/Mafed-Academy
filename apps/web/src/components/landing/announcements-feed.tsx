@@ -20,52 +20,6 @@ export interface AnnouncementItem {
   pinned?: boolean;
 }
 
-const sampleAnnouncements: AnnouncementItem[] = [
-  {
-    id: 'ann-01',
-    title: '2026/2027 Secondary School Admissions Officially Open',
-    titleAmharic: 'የ 2017/2018 የትምህርት ዘመን የሁለተኛ ደረጃ ምዝገባ በይፋ ተጀመረ',
-    category: 'Admissions',
-    publishedAt: '2026-11-01',
-    excerpt:
-      'Online applications for Grades 9 through 12 are now being received. Prospective applicants must submit transcripts and valid identification.',
-    excerptAmharic:
-      'ከ 9ኛ እስከ 12ኛ ክፍል አዲስ ተማሪዎች ምዝገባ ተጀምሯል። አመልካቾች አስፈላጊ ማስረጃዎችን በኦንላይን ማስገባት ይችላሉ።',
-    content:
-      'MAFED Academy announces the commencement of admission applications for the upcoming academic year. Both Natural Science and Social Science tracks have limited cohort capacities to preserve low student-to-teacher ratios. Parents and applicants are advised to submit early to ensure document verification before entrance assessment dates.',
-    targetAudience: 'PUBLIC',
-    pinned: true,
-  },
-  {
-    id: 'ann-02',
-    title: 'MoE Approved 2026/2027 Academic Calendar Released',
-    titleAmharic: 'በትምህርት ሚኒስቴር የፀደቀው የ 2017/2018 የትምህርት ካላንደር ይፋ ሆነ',
-    category: 'Academic',
-    publishedAt: '2026-10-25',
-    excerpt:
-      'The approved academic calendar features 2 full semesters, mid-term assessment intervals, and national examination windows.',
-    excerptAmharic:
-      'የፀደቀው የትምህርት ካላንደር ሁለት ወሰነ ትምህርቶችን፣ የምዘና ጊዜያትን እና የሀገር አቀፍ ፈተና ቀናትን ያካትታል።',
-    content:
-      'Semester 1 begins in Meskerem (September) and concludes in Tir (January), followed immediately by comprehensive evaluation and report card issuance. School breaks, national holiday observances, and parent-teacher conference schedules are detailed in the official calendar document.',
-    targetAudience: 'PUBLIC',
-  },
-  {
-    id: 'ann-03',
-    title: 'Digital Student ID Card Issuance & Security Guidelines',
-    titleAmharic: 'የተማሪዎች ዲጂታል መታወቂያ አሰጣጥ እና የደህንነት መመሪያ',
-    category: 'Policy',
-    publishedAt: '2026-10-15',
-    excerpt:
-      'The administrative office has published updated security guidelines for digital student credentials and active campus enrollment.',
-    excerptAmharic:
-      'አስተዳደሩ ለተማሪዎች ዲጂታል መታወቂያ እና የካምፓስ ምዝገባ የተሻሻለ የደህንነት መመሪያ አውጥቷል።',
-    content:
-      'All students must carry their official institutional identification cards while on campus grounds. Digital credentials feature cryptographic QR codes verified against active enrollment status. Lost or damaged cards should be reported immediately to the Registrar Desk.',
-    targetAudience: 'PARENTS',
-  },
-];
-
 export interface AnnouncementsFeedProps {
   currentLang?: 'en' | 'am';
   announcements?: AnnouncementItem[];
@@ -74,7 +28,7 @@ export interface AnnouncementsFeedProps {
 
 export const AnnouncementsFeed: React.FC<AnnouncementsFeedProps> = ({
   currentLang = 'en',
-  announcements = sampleAnnouncements,
+  announcements = [],
   state = 'success',
 }) => {
   const [items, setItems] = useState<AnnouncementItem[]>(announcements);
@@ -106,7 +60,7 @@ export const AnnouncementsFeed: React.FC<AnnouncementsFeedProps> = ({
           }
         }
       } catch {
-        // Keep sample announcements
+        // Leave the feed empty; no fabricated fallback is permitted.
       }
     }
     fetchAnnouncements();

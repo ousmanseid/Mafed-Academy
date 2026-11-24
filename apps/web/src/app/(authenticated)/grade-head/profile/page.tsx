@@ -28,7 +28,7 @@ export default function HeadOfGradeProfilePage() {
     e.preventDefault();
     updateProfile({ phone, email, officeLocation });
     setIsEditing(false);
-    setNotice('Profile contact information updated successfully.');
+    setNotice('Profile contact information updated locally (not connected to a live service).');
   };
 
   return (

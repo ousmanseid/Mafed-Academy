@@ -28,7 +28,7 @@ export default function AdministratorProfilePage() {
     e.preventDefault();
     updateProfile({ phone, email, officeLocation });
     setIsEditing(false);
-    setNotice('Administrator contact credentials updated successfully.');
+    setNotice('This action is not connected to a live service. No live record was updated.');
   };
 
   return (
@@ -61,7 +61,7 @@ export default function AdministratorProfilePage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100">
           <div className="flex items-center gap-4">
             <div className="w-16 h-16 rounded-2xl bg-[#08261E] border border-white/20 text-[#D99B26] flex items-center justify-center font-serif font-black text-2xl shadow-md">
-              A
+              {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'N/A'}
             </div>
             <div>
               <div className="flex items-center gap-2">

@@ -14,20 +14,20 @@ import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode } from '@mafed/shared';
 import {
   InstitutionalPolicyService,
-  ScheduleMeetingDto,
-  RecordGovernanceDecisionDto,
+  type ScheduleMeetingDto,
+  type RecordGovernanceDecisionDto,
 } from './institutional-policy.service.js';
 import {
   DisciplinaryCaseService,
-  RecordDisciplinaryCaseDto,
-  DisciplinarySeverity,
-  DisciplinaryStatus,
+  type RecordDisciplinaryCaseDto,
+  type DisciplinarySeverity,
+  type DisciplinaryStatus,
 } from './disciplinary-case.service.js';
 import {
   AccountRestrictionService,
-  ApplyAccountRestrictionDto,
-  SubmitAppealDto,
-  ReviewAppealDto,
+  type ApplyAccountRestrictionDto,
+  type SubmitAppealDto,
+  type ReviewAppealDto,
 } from './account-restriction.service.js';
 
 /**

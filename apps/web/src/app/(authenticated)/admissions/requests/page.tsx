@@ -29,34 +29,8 @@ interface ApplicantInquiry {
   officerResponse?: string;
 }
 
-const INITIAL_INQUIRIES: ApplicantInquiry[] = [
-  {
-    id: 'inq-01',
-    ticketNumber: 'INQ-2026-081',
-    senderName: 'Yohannes Mekonnen',
-    senderEmail: 'yohannes.m@gmail.com',
-    senderPhone: '+251 91 123 4567',
-    subject: 'Transportation Route Availability for Saris Campus Grade 9 Scholar',
-    receivedAt: 'Today, 09:15 AM',
-    status: 'Open',
-    message:
-      'We received our offer for Abel. Could admissions confirm if the morning school bus route picks up at Bole Bulbula Ring Road?',
-  },
-  {
-    id: 'inq-02',
-    ticketNumber: 'INQ-2026-078',
-    senderName: 'Fikru Kassaye',
-    senderEmail: 'fikru.k@outlook.com',
-    senderPhone: '+251 91 345 6789',
-    subject: 'Resubmission of Sandford Grade 9 Conduct Certificate',
-    receivedAt: 'Yesterday, 03:00 PM',
-    status: 'Responded',
-    message:
-      'I have obtained the embossed conduct certificate from Sandford administration. Should I upload it or hand-deliver it to the admissions office?',
-    officerResponse:
-      'You may upload the scan directly through your applicant dashboard or submit a physical certified copy to the Bole HQ admissions counter.',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_INQUIRIES: ApplicantInquiry[] = [];
 
 export default function AdmissionsRequestsPage() {
   const [inquiries, setInquiries] = useState<ApplicantInquiry[]>(INITIAL_INQUIRIES);
@@ -79,7 +53,7 @@ export default function AdmissionsRequestsPage() {
       )
     );
 
-    setFeedback(`Formal reply sent to applicant via SMS and email.`);
+    setFeedback('This action is not connected to a live service. No reply was sent.');
     setActiveInquiry(null);
     setReplyText('');
     setTimeout(() => setFeedback(null), 3000);

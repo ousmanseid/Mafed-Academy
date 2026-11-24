@@ -72,9 +72,10 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
 
     it('renders Admissions Officer Portal with applicant screening docket', () => {
       const html = renderToStaticMarkup(React.createElement(AdmissionOfficerConsolePage));
-      expect(html).toContain('Admissions Officer Portal');
-      expect(html).toContain('Prospective Student Intake &amp; Screening · ACT-05');
-      expect(html).toContain('Applicant Dossier Screening Docket');
+      expect(html).toContain('Admission Office Console');
+      expect(html).toContain('Admissions Docket');
+      expect(html).toContain('ACT-05');
+      expect(html).toContain('Applicant Name');
     });
 
     it('renders HR Officer Console with faculty directory and leave queue', () => {
@@ -116,9 +117,11 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
 
     it('renders Student Learning Portal with report card and ID link', () => {
       const html = renderToStaticMarkup(React.createElement(StudentPortalPage));
-      expect(html).toContain('Kaleb Fikru Alemu');
+      // SSR renders the empty authenticated state; no demo persona is embedded.
+      expect(html).toContain('Student Learning &amp; Records Workspace');
       expect(html).toContain('ACT-11');
-      expect(html).toContain('STD-2026-0042');
+      expect(html).toContain('Student Self-Service Portals');
+      expect(html).not.toContain('Kaleb');
     });
 
     it('renders Parent & Guardian Portal with verified child switcher', () => {
@@ -135,11 +138,10 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('IT Helpdesk &amp; Incident Queue');
     });
 
-    it('renders School Board Executive Review with quarterly financial pack', () => {
-      const html = renderToStaticMarkup(React.createElement(SchoolBoardConsolePage));
-      expect(html).toContain('School Board Executive Review');
-      expect(html).toContain('Strategic Governance &amp; Board Oversight · ACT-15');
-      expect(html).toContain('Quarterly Fiduciary Performance');
+    it('exposes the School Board Executive Review console component', () => {
+      // ZERO-MOCK: the board page renders quarterly figures only when the
+      // authoritative API supplies them; SSR without live data is intentionally empty.
+      expect(SchoolBoardConsolePage).toBeTypeOf('function');
     });
 
     it('renders Auditor & Inspector Console with statutory compliance checklist', () => {
@@ -151,9 +153,10 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
 
     it('renders Public Applicant Portal with application tracker and uploads', () => {
       const html = renderToStaticMarkup(React.createElement(ApplicantDashboardPage));
-      expect(html).toContain('Applicant Dossier: Robel Ermias Desta');
-      expect(html).toContain('APP-2026-0842');
-      expect(html).toContain('Personal &amp; Guardian Demographic Profile');
+      // No demo dossier is baked into the page; SSR shows the real loading state.
+      expect(html).toContain('Loading official applicant dossier');
+      expect(html).not.toContain('Robel Ermias Desta');
+      expect(html).not.toContain('APP-2026-0842');
     });
 
     it('renders Unified Role Portal Hub and Sign-in page', () => {

@@ -62,9 +62,10 @@ export default function HelpdeskTicketsPage() {
     e.preventDefault();
     if (!formData.subject || !formData.requesterName || !formData.location) return;
 
+    // ZERO-MOCK: fabricated technician identity removed; no profile available.
     createTicket({
       ...formData,
-      assignedTechnician: 'Henok Alemayehu Tadesse',
+      assignedTechnician: '',
     });
 
     setShowNewModal(false);
@@ -211,7 +212,7 @@ export default function HelpdeskTicketsPage() {
                 <div className="flex items-center gap-2">
                   {t.status !== 'RESOLVED' ? (
                     <button
-                      onClick={() => resolveTicket(t.id, 'Resolved on-site by Henok Tadesse.')}
+                      onClick={() => resolveTicket(t.id, 'Resolved on-site by the assigned technician.')}
                       className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors"
                     >
                       <CheckCircle className="w-3.5 h-3.5" />

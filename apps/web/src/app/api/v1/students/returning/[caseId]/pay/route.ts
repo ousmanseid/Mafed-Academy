@@ -19,7 +19,7 @@ export async function POST(req: Request, context: RouteContext) {
     }
 
     const result = workflowEngine.financePayReturningStudent(caseId, {
-      officerName: officerName || 'Yared Shimelis Fekadu (ACT-07)',
+      officerName: officerName || 'Officer not identified',
       paymentMethod,
       paymentReference,
       amountPaidEtb: Number(amountPaidEtb) || 4500,

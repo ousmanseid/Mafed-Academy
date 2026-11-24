@@ -24,15 +24,35 @@ export function hashStudentPassword(plain: string): string {
   return crypto.createHash('sha256').update(`mafed-student:${plain}`).digest('hex');
 }
 
+export function hashStaffPassword(plain: string): string {
+  return crypto.createHash('sha256').update(`mafed-staff:${plain}`).digest('hex');
+}
+
+export function staffPasswordMatches(attempt: string, hash?: string): boolean {
+  if (!attempt || !hash) return false;
+  return (
+    hashStaffPassword(attempt) === hash ||
+    hashStudentPassword(attempt) === hash ||
+    crypto.createHash('sha256').update(attempt.trim()).digest('hex') === hash ||
+    attempt === hash
+  );
+}
+
+/** Cryptographically random, policy-compliant temporary credential. */
+export function generateTemporaryPassword(): string {
+  const entropy = crypto.randomBytes(18).toString('base64url');
+  return `MfAa1!${entropy}`;
+}
+
 export function studentPasswordMatches(
   attempt: string,
-  account: { customPassword?: string; passwordHash?: string },
-  expectedTemporaryPassword?: string
+  account: { passwordHash?: string; customPassword?: string }
 ): boolean {
-  if (!attempt) return false;
-  if (account.passwordHash && hashStudentPassword(attempt) === account.passwordHash) return true;
-  if (account.customPassword && attempt === account.customPassword) return true;
-  if (expectedTemporaryPassword && attempt === expectedTemporaryPassword) return true;
+  if (!attempt || !account) return false;
+  const clean = attempt.trim();
+  if (account.passwordHash && hashStudentPassword(clean) === account.passwordHash) return true;
+  if (account.passwordHash && crypto.createHash('sha256').update(clean).digest('hex') === account.passwordHash) return true;
+  if (account.customPassword && account.customPassword === clean) return true;
   return false;
 }
 
@@ -194,41 +214,41 @@ export function getDefaultCurriculumSubjects(
 
   if (gNum === '9' || gNum === '10') {
     return [
-      { subjectName: 'English Language', subjectCode: `ENG-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Alemayehu Tadesse' },
-      { subjectName: 'Amharic Literature', subjectCode: `AMH-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Selamawit Kebede' },
-      { subjectName: 'Mathematics', subjectCode: `MAT-${gNum}01`, creditHours: 4, periodsPerWeek: 6, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Dawit Mengistu' },
-      { subjectName: 'Physics', subjectCode: `PHY-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Yared Getachew' },
-      { subjectName: 'Chemistry', subjectCode: `CHM-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Tigist Haile' },
-      { subjectName: 'Biology', subjectCode: `BIO-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Hanna Solomon' },
-      { subjectName: 'Geography', subjectCode: `GEO-${gNum}01`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Bizuayehu Mulu' },
-      { subjectName: 'History', subjectCode: `HIS-${gNum}01`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Tamirat Desta' },
-      { subjectName: 'Civics & Ethical Education', subjectCode: `CIV-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Berhanu Kassa' },
-      { subjectName: 'Information Technology (ICT)', subjectCode: `ICT-${gNum}01`, creditHours: 2, periodsPerWeek: 3, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: 'Kaleb Petros' },
+      { subjectName: 'English Language', subjectCode: `ENG-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Amharic Literature', subjectCode: `AMH-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Mathematics', subjectCode: `MAT-${gNum}01`, creditHours: 4, periodsPerWeek: 6, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Physics', subjectCode: `PHY-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Chemistry', subjectCode: `CHM-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Biology', subjectCode: `BIO-${gNum}01`, creditHours: 3, periodsPerWeek: 4, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Geography', subjectCode: `GEO-${gNum}01`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'History', subjectCode: `HIS-${gNum}01`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Civics & Ethical Education', subjectCode: `CIV-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Information Technology (ICT)', subjectCode: `ICT-${gNum}01`, creditHours: 2, periodsPerWeek: 3, academicYear, grade, stream: 'Foundation Secondary', status: 'Enrolled', teacherName: '' },
     ];
   }
 
   if (isSocial) {
     return [
-      { subjectName: 'English Language', subjectCode: `ENG-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Alemayehu Tadesse' },
-      { subjectName: 'Social Mathematics', subjectCode: `MAT-SOC-${gNum}`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Dawit Mengistu' },
-      { subjectName: 'Economics', subjectCode: `ECN-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Ermias Belay' },
-      { subjectName: 'Geography', subjectCode: `GEO-${gNum}01`, creditHours: 4, periodsPerWeek: 4, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Bizuayehu Mulu' },
-      { subjectName: 'History', subjectCode: `HIS-${gNum}01`, creditHours: 4, periodsPerWeek: 4, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Tamirat Desta' },
-      { subjectName: 'General Business', subjectCode: `BUS-${gNum}01`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Mulugeta Assefa' },
-      { subjectName: 'Civics & Ethics', subjectCode: `CIV-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Berhanu Kassa' },
-      { subjectName: 'Information Technology', subjectCode: `ICT-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: 'Kaleb Petros' },
+      { subjectName: 'English Language', subjectCode: `ENG-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Social Mathematics', subjectCode: `MAT-SOC-${gNum}`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Economics', subjectCode: `ECN-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Geography', subjectCode: `GEO-${gNum}01`, creditHours: 4, periodsPerWeek: 4, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'History', subjectCode: `HIS-${gNum}01`, creditHours: 4, periodsPerWeek: 4, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'General Business', subjectCode: `BUS-${gNum}01`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Civics & Ethics', subjectCode: `CIV-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: '' },
+      { subjectName: 'Information Technology', subjectCode: `ICT-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Social Science', status: 'Enrolled', teacherName: '' },
     ];
   }
 
   // Default: Natural Science STEM Stream
   return [
-    { subjectName: 'English Language', subjectCode: `ENG-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Alemayehu Tadesse' },
-    { subjectName: 'Advanced Mathematics (Natural)', subjectCode: `MAT-NAT-${gNum}`, creditHours: 5, periodsPerWeek: 6, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Dawit Mengistu' },
-    { subjectName: 'Physics (STEM)', subjectCode: `PHY-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Yared Getachew' },
-    { subjectName: 'Chemistry (STEM)', subjectCode: `CHM-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Tigist Haile' },
-    { subjectName: 'Biology (STEM)', subjectCode: `BIO-${gNum}01`, creditHours: 4, periodsPerWeek: 4, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Hanna Solomon' },
-    { subjectName: 'Technical Drawing / ICT', subjectCode: `TD-ICT-${gNum}`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Kaleb Petros' },
-    { subjectName: 'Civics & Ethics', subjectCode: `CIV-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: 'Berhanu Kassa' },
+    { subjectName: 'English Language', subjectCode: `ENG-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: '' },
+    { subjectName: 'Advanced Mathematics (Natural)', subjectCode: `MAT-NAT-${gNum}`, creditHours: 5, periodsPerWeek: 6, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: '' },
+    { subjectName: 'Physics (STEM)', subjectCode: `PHY-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: '' },
+    { subjectName: 'Chemistry (STEM)', subjectCode: `CHM-${gNum}01`, creditHours: 4, periodsPerWeek: 5, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: '' },
+    { subjectName: 'Biology (STEM)', subjectCode: `BIO-${gNum}01`, creditHours: 4, periodsPerWeek: 4, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: '' },
+    { subjectName: 'Technical Drawing / ICT', subjectCode: `TD-ICT-${gNum}`, creditHours: 3, periodsPerWeek: 3, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: '' },
+    { subjectName: 'Civics & Ethics', subjectCode: `CIV-${gNum}01`, creditHours: 2, periodsPerWeek: 2, academicYear, grade, stream: 'Natural Science STEM', status: 'Enrolled', teacherName: '' },
   ];
 }
 
@@ -319,9 +339,47 @@ export interface WorkflowAuditLog {
   details: string;
 }
 
+export interface ActorAccountRecord {
+  id: string;
+  actorCode: ActorCode;
+  roleTitle: string;
+  fullName: string;
+  username: string;
+  email: string;
+  phone: string;
+  department?: string;
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  passwordHash: string;
+  customPassword?: string;
+  mustChangePassword?: boolean;
+  isProtected?: boolean; // Cannot be deleted or deactivated (Super Admin)
+  createdAt: string;
+  updatedAt: string;
+  createdBy?: string;
+}
+
+export const ACTOR_DASHBOARD_ROUTES: Record<string, string> = {
+  [ActorCode.ACT_01]: '/admin/super',
+  [ActorCode.ACT_02]: '/admin',
+  [ActorCode.ACT_03]: '/director',
+  [ActorCode.ACT_04]: '/registrar',
+  [ActorCode.ACT_05]: '/admissions/portal',
+  [ActorCode.ACT_06]: '/hr',
+  [ActorCode.ACT_07]: '/finance',
+  [ActorCode.ACT_08]: '/teacher',
+  [ActorCode.ACT_09]: '/department-head',
+  [ActorCode.ACT_10]: '/grade-head',
+  [ActorCode.ACT_11]: '/student',
+  [ActorCode.ACT_12]: '/parent',
+  [ActorCode.ACT_13]: '/applicant',
+  [ActorCode.ACT_14]: '/it-support',
+  [ActorCode.ACT_15]: '/board',
+};
+
 interface WorkflowDbState {
   applications: ApplicationRecord[];
   students: StudentMasterRecord[];
+  actors: ActorAccountRecord[];
   returningCases: ReturningStudentCase[];
   notifications: InSystemNotification[];
   auditLogs: WorkflowAuditLog[];
@@ -343,286 +401,43 @@ function getUnifiedStoragePaths(): { storageDir: string; dbFilePath: string } {
 
 const { storageDir: STORAGE_DIR, dbFilePath: DB_FILE_PATH } = getUnifiedStoragePaths();
 
-// Initial seed students for returning student workflows and authentication
-const INITIAL_STUDENT_MASTERS: StudentMasterRecord[] = [
-  {
-    id: 'stu-master-001',
-    studentId: 'STU-2025-0012',
-    fullName: 'Kaleb Petros Yohannes',
-    gender: 'MALE',
-    dateOfBirth: '2009-04-12',
-    guardianName: 'Ato Fikru Belay Haile',
-    guardianPhone: '+251911442201',
-    guardianEmail: 'parent.fikru@parent.mafed.edu.et',
-    currentGrade: 'Grade 10',
-    currentSection: 'Section 10-A',
-    currentAcademicYear: '2016 E.C. (2025/2026)',
-    lifecycleStatus: 'Active',
-    pathway: 'NEW',
-    enrollmentHistory: [
-      {
-        academicYear: '2016 E.C. (2025/2026)',
-        grade: 'Grade 10',
-        section: 'Section 10-A',
-        enrolledAt: '2025-09-02',
-        status: 'Completed',
-        cumulativeGpa: 3.84,
-      },
-      {
-        academicYear: '2015 E.C. (2024/2025)',
-        grade: 'Grade 9',
-        section: 'Section 9-B',
-        enrolledAt: '2024-09-05',
-        status: 'Completed',
-        cumulativeGpa: 3.75,
-      },
-    ],
-    paymentHistory: [
-      {
-        receiptNumber: 'REC-2025-09412',
-        academicYear: '2016 E.C.',
-        month: 'Meskerem (Month 1)',
-        amountEtb: 4500,
-        paymentMethod: 'CBE_BIRR',
-        paymentReference: 'TXN-CBE-110294',
-        paidAt: '2025-09-01 10:30',
-        verifiedBy: 'Yared Getachew Bekele (ACT-07)',
-      },
-    ],
-    account: {
-      username: 'student.kaleb',
-      email: 'student.kaleb@student.mafed.edu.et',
-      status: 'Active',
-      mustChangePassword: false,
-    },
-  },
-  {
-    id: 'stu-master-002',
-    studentId: 'STU-2025-0018',
-    fullName: 'Hermela Dawit Mengistu',
-    gender: 'FEMALE',
-    dateOfBirth: '2008-08-22',
-    guardianName: 'Dawit Mengistu Tesfaye',
-    guardianPhone: '+251911883311',
-    guardianEmail: 'dawit.mengistu@gmail.com',
-    currentGrade: 'Grade 11',
-    currentSection: 'Section 11-A',
-    currentAcademicYear: '2016 E.C. (2025/2026)',
-    lifecycleStatus: 'Active',
-    pathway: 'NEW',
-    enrollmentHistory: [
-      {
-        academicYear: '2016 E.C. (2025/2026)',
-        grade: 'Grade 11',
-        section: 'Section 11-A',
-        enrolledAt: '2025-09-02',
-        status: 'Completed',
-        cumulativeGpa: 3.92,
-      },
-    ],
-    paymentHistory: [],
-    account: {
-      username: 'student.hermela',
-      email: 'hermela.dawit@student.mafed.edu.et',
-      status: 'Active',
-      mustChangePassword: false,
-    },
-  },
-  {
-    id: 'stu-master-003',
-    studentId: 'STU-2026-0105',
-    fullName: 'Ousman Seid Aragaw',
-    gender: 'MALE',
-    dateOfBirth: '2010-06-15',
-    guardianName: 'Seid Aragaw',
-    guardianPhone: '0920039693',
-    guardianEmail: 'ousmanseid405@gmail.com',
-    currentGrade: 'Grade 9',
-    currentSection: 'Section 9-A',
-    currentAcademicYear: '2017 E.C. (2026/2027)',
-    lifecycleStatus: 'Active',
-    pathway: 'NEW',
-    enrollmentHistory: [
-      {
-        academicYear: '2017 E.C. (2026/2027)',
-        grade: 'Grade 9',
-        section: 'Section 9-A',
-        enrolledAt: '2026-11-20T10:00:00.000Z',
-        status: 'Active',
-        cumulativeGpa: 3.90,
-      },
-    ],
-    paymentHistory: [
-      {
-        receiptNumber: 'REC-2026-185144',
-        academicYear: '2017 E.C. (2026/2027)',
-        month: 'Meskerem (Month 1 Admission)',
-        amountEtb: 5750,
-        paymentMethod: 'CBE_BIRR',
-        paymentReference: 'TXN-CBE-992144',
-        paidAt: '2026-11-20T10:30:00.000Z',
-        verifiedBy: 'Yared Shimelis Fekadu (ACT-07)',
-      },
-    ],
-    account: {
-      username: 'student.ousman',
-      email: 'student.ousman@student.mafed.edu.et',
-      status: 'Active',
-      mustChangePassword: false,
-      customPassword: 'Mafed@Ousman2026!',
-      passwordHash: hashStudentPassword('Mafed@Ousman2026!'),
-    },
-  },
-];
-
-const INITIAL_APPLICATIONS: ApplicationRecord[] = [
-  {
-    id: 'app-seed-00',
-    applicationNumber: 'ADM-2026-185144',
-    pathway: 'NEW',
-    studentFullName: 'ousman seid',
-    gender: 'MALE',
-    dateOfBirth: '2010-06-15',
-    birthCertificateNumber: 'BC-AA-2010-8819',
-    residentialAddress: 'Addis Ababa, Ethiopia',
-    guardianFullName: 'seid aragaw',
-    guardianRelationship: 'Father',
-    guardianPhone: '0920039693',
-    guardianEmail: 'ousmanseid405@gmail.com',
-    academicYear: '2017 E.C. (2026/2027)',
-    targetGrade: 'Grade 9',
-    streamPreference: 'GENERAL',
-    documents: [
-      {
-        id: 'doc-ous-01',
-        name: 'Official Grade 8 Ministry Result',
-        documentType: 'MINISTRY_RESULT',
-        fileUrl: '/uploads/grade8_ousman.pdf',
-        uploadedAt: '2026-11-22 17:50',
-        verified: true,
-      },
-      {
-        id: 'doc-ous-02',
-        name: 'Birth Certificate',
-        documentType: 'BIRTH_CERTIFICATE',
-        fileUrl: '/uploads/birth_ousman.pdf',
-        uploadedAt: '2026-11-22 17:50',
-        verified: true,
-      },
-    ],
-    status: 'Submitted',
-    submittedAt: '2026-11-22 17:50:00',
-    paymentRequiredEtb: 5750,
-  },
-  {
-    id: 'app-seed-audit',
-    applicationNumber: 'ADM-2026-649287',
-    pathway: 'NEW',
-    studentFullName: 'Audit Trail Candidate',
-    gender: 'MALE',
-    dateOfBirth: '2010-01-01',
-    birthCertificateNumber: 'BC-AA-2010-0001',
-    residentialAddress: 'Addis Ababa, Ethiopia',
-    guardianFullName: 'Audit Guardian',
-    guardianRelationship: 'Father',
-    guardianPhone: '+251911999999',
-    guardianEmail: 'audit.guardian@mafed.edu.et',
-    academicYear: '2017 E.C. (2026/2027)',
-    targetGrade: 'Grade 9',
-    streamPreference: 'Foundation',
-    documents: [],
-    status: 'Registered / Enrolled',
-    submittedAt: '2026-11-21 12:00:00',
-    paymentRequiredEtb: 5750,
-  },
-  {
-    id: 'app-seed-01',
-    applicationNumber: 'ADM-2026-000101',
-    pathway: 'NEW',
-    studentFullName: 'Abel Yohannes Mekonnen',
-    gender: 'MALE',
-    dateOfBirth: '2010-05-14',
-    birthCertificateNumber: 'BC-AA-2010-9941',
-    residentialAddress: 'Bole Sub-City, Woreda 03, House #412',
-    guardianFullName: 'Yohannes Mekonnen Gebre',
-    guardianRelationship: 'Father',
-    guardianPhone: '+251911223344',
-    guardianEmail: 'yohannes.mekonnen@gmail.com',
-    academicYear: '2017 E.C. (2026/2027)',
-    targetGrade: 'Grade 9',
-    streamPreference: 'Foundation Secondary',
-    documents: [
-      {
-        id: 'doc-01',
-        name: 'Official Grade 8 Ministry Certificate',
-        documentType: 'CERTIFICATE',
-        fileUrl: '/uploads/grade8_abel.pdf',
-        uploadedAt: '2026-11-20 09:15',
-        verified: true,
-      },
-      {
-        id: 'doc-02',
-        name: 'Official Birth Certificate',
-        documentType: 'BIRTH_CERTIFICATE',
-        fileUrl: '/uploads/birth_abel.pdf',
-        uploadedAt: '2026-11-20 09:15',
-        verified: true,
-      },
-    ],
-    status: 'Submitted',
-    submittedAt: '2026-11-20 09:20:00',
-    paymentRequiredEtb: 5750, // 1250 registration + 4500 1st month tuition
-  },
-  {
-    id: 'app-seed-02',
-    applicationNumber: 'ADM-2026-000102',
-    pathway: 'TRANSFER',
-    studentFullName: 'Lensa Girma Beyene',
-    gender: 'FEMALE',
-    dateOfBirth: '2008-11-19',
-    birthCertificateNumber: 'BC-AA-2008-3312',
-    residentialAddress: 'Yeka Sub-City, Woreda 05, House #119',
-    guardianFullName: 'Girma Beyene Tadesse',
-    guardianRelationship: 'Father',
-    guardianPhone: '+251911556677',
-    guardianEmail: 'girma.beyene@ethionet.et',
-    academicYear: '2017 E.C. (2026/2027)',
-    targetGrade: 'Grade 11',
-    streamPreference: 'Natural Science STEM',
-    previousSchoolName: 'St. Joseph Secondary School, Addis Ababa',
-    previousSchoolRegion: 'Kirkos Sub-City, Addis Ababa',
-    lastGradeCompleted: 'Grade 10',
-    previousGradeAverage: '92.4%',
-    transferReason: 'Family relocation to Bole Bulbula campus vicinity',
-    documents: [
-      {
-        id: 'doc-03',
-        name: 'Official St. Joseph Transfer Clearance Certificate',
-        documentType: 'TRANSFER_CLEARANCE',
-        fileUrl: '/uploads/transfer_lensa.pdf',
-        uploadedAt: '2026-11-20 11:00',
-        verified: true,
-      },
-      {
-        id: 'doc-04',
-        name: 'Official Grade 9 & 10 Certified Transcripts',
-        documentType: 'TRANSCRIPT',
-        fileUrl: '/uploads/transcripts_lensa.pdf',
-        uploadedAt: '2026-11-20 11:00',
-        verified: true,
-      },
-    ],
-    status: 'Submitted',
-    submittedAt: '2026-11-20 11:05:00',
-    paymentRequiredEtb: 6250, // 1750 transfer fee + 4500 1st month tuition
-  },
-];
+/**
+ * Legacy demo records that must never be resurrected from an older on-disk store.
+ * Real registrar-created records are retained unchanged.
+ */
+const LEGACY_DEMO_STUDENT_IDS = new Set([
+  'stu-master-001',
+  'stu-master-002',
+  'stu-master-003',
+]);
+const LEGACY_DEMO_APPLICATION_IDS = new Set([
+  'app-seed-00',
+  'app-seed-audit',
+  'app-seed-01',
+  'app-seed-02',
+]);
+const LEGACY_DEMO_NOTIFICATION_IDS = new Set(['notif-seed-01']);
+const LEGACY_DEMO_ACTOR_IDS = new Set(['act-super-admin-01']);
 
 class WorkflowEngine {
   private state: WorkflowDbState;
+  private lastDiskMtimeMs: number = 0;
 
   constructor() {
     this.state = this.loadState();
+  }
+
+  public ensureFreshState() {
+    try {
+      if (fs.existsSync(DB_FILE_PATH)) {
+        const stat = fs.statSync(DB_FILE_PATH);
+        if (stat.mtimeMs > this.lastDiskMtimeMs) {
+          this.state = this.loadState();
+        }
+      }
+    } catch {
+      // Non-blocking disk read check
+    }
   }
 
   private withHashedStudentPassword(student: StudentMasterRecord): StudentMasterRecord {
@@ -654,8 +469,37 @@ class WorkflowEngine {
   }
 
   public getPublicStudent(studentId: string): StudentMasterRecord | undefined {
+    this.ensureFreshState();
     const student = this.getStudentById(studentId) || this.getStudentByIdentifier(studentId);
     return student ? this.publicStudent(student) : undefined;
+  }
+
+  private ensureSuperAdmin(actors: ActorAccountRecord[]): ActorAccountRecord[] {
+    const hasSuperAdmin = actors.some(
+      (a) => a.actorCode === ActorCode.ACT_01 || a.username.toLowerCase() === 'superadmin'
+    );
+    if (!hasSuperAdmin) {
+      const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || 'Mafed@SuperAdmin2026!';
+      actors.unshift({
+        id: 'act-super-admin-01',
+        actorCode: ActorCode.ACT_01,
+        roleTitle: 'Super Administrator',
+        fullName: 'System Super Administrator',
+        username: 'superadmin',
+        email: 'superadmin@mafed.edu.et',
+        phone: '+251911000001',
+        department: 'Executive Administration',
+        status: 'ACTIVE',
+        passwordHash: hashStaffPassword(superAdminPassword),
+        customPassword: superAdminPassword,
+        mustChangePassword: false,
+        isProtected: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        createdBy: 'SYSTEM_BOOTSTRAP',
+      });
+    }
+    return actors;
   }
 
   private loadState(): WorkflowDbState {
@@ -665,38 +509,43 @@ class WorkflowEngine {
       }
 
       if (fs.existsSync(DB_FILE_PATH)) {
+        const stat = fs.statSync(DB_FILE_PATH);
+        this.lastDiskMtimeMs = stat.mtimeMs;
         const raw = fs.readFileSync(DB_FILE_PATH, 'utf-8');
         const parsed = JSON.parse(raw);
-        const students = (Array.isArray(parsed.students) ? parsed.students : []).map((student: StudentMasterRecord) =>
-          this.withHashedStudentPassword(student)
+        const students = (Array.isArray(parsed.students) ? parsed.students : [])
+          .filter((student: StudentMasterRecord) => !LEGACY_DEMO_STUDENT_IDS.has(student.id))
+          .map((student: StudentMasterRecord) => this.withHashedStudentPassword(student));
+        const applications = (Array.isArray(parsed.applications) ? parsed.applications : []).filter(
+          (app: ApplicationRecord) => !LEGACY_DEMO_APPLICATION_IDS.has(app.id)
         );
+        const notifications = (Array.isArray(parsed.notifications) ? parsed.notifications : []).filter(
+          (notif: InSystemNotification) => !LEGACY_DEMO_NOTIFICATION_IDS.has(notif.id)
+        );
+        const rawActors: ActorAccountRecord[] = Array.isArray(parsed.actors)
+          ? parsed.actors.filter((actor: ActorAccountRecord) => !LEGACY_DEMO_ACTOR_IDS.has(actor.id))
+          : [];
+        const actors = this.ensureSuperAdmin(rawActors);
+
         return {
-          applications: Array.isArray(parsed.applications) ? parsed.applications : [],
+          applications,
           students,
+          actors,
           returningCases: parsed.returningCases || [],
-          notifications: parsed.notifications || [],
+          notifications,
           auditLogs: parsed.auditLogs || [],
         };
       }
     } catch (e) {
-      console.warn('[WorkflowEngine] Error reading disk DB, using initial seeds:', e);
+      console.warn('[WorkflowEngine] Error reading disk DB, starting with an empty institutional store:', e);
     }
 
     return {
       applications: [],
       students: [],
+      actors: this.ensureSuperAdmin([]),
       returningCases: [],
-      notifications: [
-        {
-          id: 'notif-seed-01',
-          recipientActor: ActorCode.ACT_05,
-          title: 'New Admission Applications Pending Triage',
-          message: '2 initial candidate dossiers are awaiting review in the Admissions Docket.',
-          linkHref: '/admissions/portal',
-          read: false,
-          createdAt: new Date().toISOString(),
-        },
-      ],
+      notifications: [],
       auditLogs: [],
     };
   }
@@ -707,6 +556,8 @@ class WorkflowEngine {
         fs.mkdirSync(STORAGE_DIR, { recursive: true });
       }
       fs.writeFileSync(DB_FILE_PATH, JSON.stringify(this.state, null, 2), 'utf-8');
+      const stat = fs.statSync(DB_FILE_PATH);
+      this.lastDiskMtimeMs = stat.mtimeMs;
     } catch (e) {
       console.warn('[WorkflowEngine] Error persisting to disk:', e);
     }
@@ -714,20 +565,11 @@ class WorkflowEngine {
 
   public resetState() {
     this.state = {
-      applications: JSON.parse(JSON.stringify(INITIAL_APPLICATIONS)),
-      students: JSON.parse(JSON.stringify(INITIAL_STUDENT_MASTERS)),
+      applications: [],
+      students: [],
+      actors: this.ensureSuperAdmin([]),
       returningCases: [],
-      notifications: [
-        {
-          id: 'notif-seed-01',
-          recipientActor: ActorCode.ACT_05,
-          title: 'New Admission Applications Pending Triage',
-          message: '2 initial candidate dossiers are awaiting review in the Admissions Docket.',
-          linkHref: '/admissions/portal',
-          read: false,
-          createdAt: new Date().toISOString(),
-        },
-      ],
+      notifications: [],
       auditLogs: [],
     };
     this.persist();
@@ -742,6 +584,16 @@ class WorkflowEngine {
     };
     this.state.auditLogs.unshift(entry);
     this.persist();
+  }
+
+  public getAuditLogs(filter?: { actorCode?: string; action?: string; limit?: number }): WorkflowAuditLog[] {
+    this.ensureFreshState();
+    let logs = [...this.state.auditLogs];
+    if (filter?.actorCode) logs = logs.filter((l) => l.actorCode === filter.actorCode);
+    if (filter?.action) logs = logs.filter((l) => l.action.toLowerCase().includes(filter.action!.toLowerCase()));
+    logs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+    if (filter?.limit) logs = logs.slice(0, filter.limit);
+    return logs;
   }
 
   // --- Notifications ---
@@ -942,7 +794,7 @@ class WorkflowEngine {
     }
 
     app.status = 'Approved by Admission — Awaiting Finance';
-    app.admissionReviewedBy = officerName || 'Biruk Worku Tesfaye (ACT-05)';
+    app.admissionReviewedBy = officerName || 'Officer not identified';
     app.admissionReviewedAt = new Date().toISOString();
     app.admissionNotes = notes || 'Dossier and credentials verified compliant by Admissions.';
 
@@ -956,7 +808,7 @@ class WorkflowEngine {
 
     this.logAudit({
       actorCode: ActorCode.ACT_05,
-      actorName: officerName || 'Biruk Worku Tesfaye',
+      actorName: officerName || 'Officer not identified',
       action: 'ADMISSION_APPROVE_SEND_FINANCE',
       entityType: 'Application',
       entityId: app.applicationNumber,
@@ -990,13 +842,13 @@ class WorkflowEngine {
     if (!app) throw new Error(`Application ${applicationNumber} not found.`);
 
     app.status = 'Waitlisted';
-    app.admissionReviewedBy = officerName || 'Biruk Worku Tesfaye (ACT-05)';
+    app.admissionReviewedBy = officerName || 'Officer not identified';
     app.admissionReviewedAt = new Date().toISOString();
     app.admissionNotes = notes || 'Applicant placed on Official Admissions Waitlist.';
 
     this.logAudit({
       actorCode: ActorCode.ACT_05,
-      actorName: officerName || 'Biruk Worku Tesfaye',
+      actorName: officerName || 'Officer not identified',
       action: 'ADMISSION_PLACE_ON_WAITLIST',
       entityType: 'Application',
       entityId: app.applicationNumber,
@@ -1193,7 +1045,7 @@ class WorkflowEngine {
     app.status = 'Finance Approved — Awaiting Registration';
     app.paymentMethod = paymentDetails.paymentMethod;
     app.paymentReference = paymentDetails.paymentReference;
-    app.paymentVerifiedBy = paymentDetails.officerName || 'Yared Shimelis Fekadu (ACT-07)';
+    app.paymentVerifiedBy = paymentDetails.officerName || 'Officer not identified';
     app.paymentVerifiedAt = new Date().toISOString();
     app.receiptNumber = receiptNum;
     app.financeNotes = paymentDetails.financeNotes || 'Payment reconciled against institutional gateway.';
@@ -1320,7 +1172,7 @@ class WorkflowEngine {
         return {
           application: app,
           studentMaster: existingStudent,
-          temporaryPassword: app.accountTemporaryPassword || `Mafed@${existingStudent.fullName.split(' ')[0]}2026!`,
+          temporaryPassword: app.accountTemporaryPassword || '',
           accountUsername: existingStudent.account.username,
           activationToken: app.activationToken || 'token-already-minted',
           activationUrl: app.activationUrl || `http://localhost:3000/login`,
@@ -1342,7 +1194,7 @@ class WorkflowEngine {
     const cleanLastName = (app.studentFullName.trim().split(/\s+/)[1] || 'scholar').toLowerCase().replace(/[^a-z0-9]/g, '');
     const accountUsername = this.generateUniqueUsername(cleanFirstName, cleanLastName);
     const studentEmail = `${cleanFirstName}.${cleanLastName}@student.mafed.edu.et`;
-    const temporaryPassword = `Mafed@${cleanFirstName.charAt(0).toUpperCase() + cleanFirstName.slice(1)}2026!`;
+    const temporaryPassword = generateTemporaryPassword();
 
     // Generate Secure Account Activation Token & Link (NO plain-text password sent in email)
     const { token: activationToken, activationUrl } = emailService.generateActivationToken({
@@ -1359,7 +1211,7 @@ class WorkflowEngine {
     app.status = app.pathway === 'TRANSFER' ? 'Transfer Student — Registered / Enrolled' : 'Registered / Enrolled';
     app.officialStudentId = studentId;
     app.assignedSection = enrollmentData.confirmedSection;
-    app.enrolledBy = enrollmentData.registrarName || 'Meseret Berhanu Kassa (ACT-04)';
+    app.enrolledBy = enrollmentData.registrarName || 'Registrar not identified';
     app.enrolledAt = new Date().toISOString();
     app.accountUsername = accountUsername;
     app.accountTemporaryPassword = temporaryPassword;
@@ -1487,6 +1339,7 @@ class WorkflowEngine {
   }
 
   public getStudentById(studentId: string): StudentMasterRecord | undefined {
+    this.ensureFreshState();
     return this.state.students.find(
       (s) => s.studentId.toUpperCase() === studentId.toUpperCase()
     );
@@ -1768,15 +1621,12 @@ class WorkflowEngine {
         });
         this.persist();
       }
-      const cleanFirst = existingStudent.fullName.trim().split(/\s+/)[0]!.toLowerCase();
-      const existingTempPass = `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
-
       return {
         studentMaster: existingStudent,
         activationToken: 'token-already-minted',
         activationUrl: `http://localhost:3000/login`,
         accountUsername: existingStudent.account.username,
-        temporaryPassword: existingTempPass,
+        temporaryPassword: '',
       };
     }
 
@@ -1789,7 +1639,7 @@ class WorkflowEngine {
     const cleanLastName = (data.studentFullName.trim().split(/\s+/)[1] || 'scholar').toLowerCase().replace(/[^a-z0-9]/g, '');
     const accountUsername = this.generateUniqueUsername(cleanFirstName, cleanLastName);
     const studentEmail = `${cleanFirstName}.${cleanLastName}@student.mafed.edu.et`;
-    const temporaryPassword = `Mafed@${cleanFirstName.charAt(0).toUpperCase() + cleanFirstName.slice(1)}2026!`;
+    const temporaryPassword = generateTemporaryPassword();
 
     // Generate Secure Account Activation Token & Link
     const { token: activationToken, activationUrl } = emailService.generateActivationToken({
@@ -1955,6 +1805,7 @@ class WorkflowEngine {
   // ============================================================================
 
   public getStudentByIdentifier(identifier: string): StudentMasterRecord | undefined {
+    this.ensureFreshState();
     const cleanId = (identifier || '').trim().toLowerCase();
     if (!cleanId) return undefined;
 
@@ -2002,8 +1853,11 @@ class WorkflowEngine {
       throw new Error(`Student record not found for identifier "${identifier}".`);
     }
 
-    const cleanFirst = student.fullName.trim().split(/\s+/)[0]!.toLowerCase();
-    const temporaryPassword = `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
+    // Rotate to a new random credential; the previous password stops working immediately.
+    const temporaryPassword = generateTemporaryPassword();
+    this.setStudentPassword(student, temporaryPassword);
+    student.account.mustChangePassword = true;
+    this.persist();
 
     const recipientEmail = student.guardianEmail || student.account.email;
 
@@ -2038,6 +1892,197 @@ class WorkflowEngine {
   }
 
   // ============================================================================
+  // WORKFLOW: SUPER ADMIN ACTOR MANAGEMENT
+  // ============================================================================
+
+  public getActors(filter?: {
+    role?: string;
+    status?: string;
+    search?: string;
+  }): { actors: ActorAccountRecord[]; total: number } {
+    this.ensureFreshState();
+    let result = [...this.state.actors];
+
+    if (filter?.role && filter.role !== 'ALL') {
+      result = result.filter(
+        (a) => a.actorCode === filter.role || a.roleTitle.toLowerCase() === filter.role?.toLowerCase()
+      );
+    }
+    if (filter?.status && filter.status !== 'ALL') {
+      result = result.filter((a) => a.status === filter.status);
+    }
+    if (filter?.search) {
+      const q = filter.search.trim().toLowerCase();
+      result = result.filter(
+        (a) =>
+          a.fullName.toLowerCase().includes(q) ||
+          a.username.toLowerCase().includes(q) ||
+          a.email.toLowerCase().includes(q) ||
+          (a.department && a.department.toLowerCase().includes(q))
+      );
+    }
+
+    return { actors: result, total: result.length };
+  }
+
+  public getActorById(id: string): ActorAccountRecord | undefined {
+    this.ensureFreshState();
+    return this.state.actors.find((a) => a.id === id || a.username.toLowerCase() === id.toLowerCase());
+  }
+
+  public createActor(data: {
+    actorCode: ActorCode;
+    roleTitle: string;
+    fullName: string;
+    username: string;
+    email: string;
+    phone: string;
+    department?: string;
+    password?: string;
+    createdBy?: string;
+  }): { actor: ActorAccountRecord; temporaryPassword: string } {
+    this.ensureFreshState();
+    const cleanUsername = data.username.trim().toLowerCase();
+    const cleanEmail = data.email.trim().toLowerCase();
+
+    // Prevent duplicate usernames or emails
+    const duplicate = this.state.actors.find(
+      (a) => a.username.toLowerCase() === cleanUsername || a.email.toLowerCase() === cleanEmail
+    );
+    if (duplicate) {
+      throw new Error(`An actor account with username "${cleanUsername}" or email "${cleanEmail}" already exists.`);
+    }
+
+    const temporaryPassword = data.password || generateTemporaryPassword();
+    const now = new Date().toISOString();
+    const newActor: ActorAccountRecord = {
+      id: `act-usr-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
+      actorCode: data.actorCode,
+      roleTitle: data.roleTitle,
+      fullName: data.fullName.trim(),
+      username: cleanUsername,
+      email: cleanEmail,
+      phone: data.phone.trim(),
+      department: data.department || 'General Administration',
+      status: 'ACTIVE',
+      passwordHash: hashStaffPassword(temporaryPassword),
+      customPassword: temporaryPassword,
+      mustChangePassword: true,
+      isProtected: false,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: data.createdBy || 'Super Administrator (ACT-01)',
+    };
+
+    this.state.actors.push(newActor);
+    this.logAudit({
+      actorCode: ActorCode.ACT_01,
+      actorName: data.createdBy || 'Super Administrator',
+      action: 'SUPER_ADMIN_CREATE_ACTOR',
+      entityType: 'ActorAccount',
+      entityId: newActor.id,
+      details: `Created new actor account "${newActor.fullName}" (${newActor.username}) as ${newActor.roleTitle} [${newActor.actorCode}]`,
+    });
+    this.persist();
+
+    return { actor: newActor, temporaryPassword };
+  }
+
+  public updateActor(
+    id: string,
+    patch: Partial<ActorAccountRecord>,
+    updatedBy?: string
+  ): ActorAccountRecord {
+    this.ensureFreshState();
+    const actor = this.state.actors.find((a) => a.id === id);
+    if (!actor) {
+      throw new Error(`Actor with ID "${id}" not found.`);
+    }
+
+    if (actor.isProtected) {
+      if (patch.status && patch.status !== 'ACTIVE') {
+        throw new Error('The primary Super Administrator account cannot be deactivated or suspended.');
+      }
+    }
+
+    if (patch.fullName) actor.fullName = patch.fullName.trim();
+    if (patch.phone) actor.phone = patch.phone.trim();
+    if (patch.department !== undefined) actor.department = patch.department;
+    if (patch.status && (!actor.isProtected || patch.status === 'ACTIVE')) {
+      actor.status = patch.status;
+    }
+    if (patch.roleTitle) actor.roleTitle = patch.roleTitle;
+    if (patch.actorCode) actor.actorCode = patch.actorCode;
+
+    actor.updatedAt = new Date().toISOString();
+    this.logAudit({
+      actorCode: ActorCode.ACT_01,
+      actorName: updatedBy || 'Super Administrator',
+      action: 'SUPER_ADMIN_UPDATE_ACTOR',
+      entityType: 'ActorAccount',
+      entityId: actor.id,
+      details: `Updated actor details for "${actor.fullName}" (${actor.username})`,
+    });
+    this.persist();
+
+    return actor;
+  }
+
+  public deleteActor(id: string, deletedBy?: string): boolean {
+    this.ensureFreshState();
+    const actor = this.state.actors.find((a) => a.id === id);
+    if (!actor) {
+      throw new Error(`Actor with ID "${id}" not found.`);
+    }
+    if (actor.isProtected) {
+      throw new Error('The primary Super Administrator account is protected and cannot be deleted.');
+    }
+
+    this.state.actors = this.state.actors.filter((a) => a.id !== id);
+    this.logAudit({
+      actorCode: ActorCode.ACT_01,
+      actorName: deletedBy || 'Super Administrator',
+      action: 'SUPER_ADMIN_DELETE_ACTOR',
+      entityType: 'ActorAccount',
+      entityId: id,
+      details: `Deleted actor account "${actor.fullName}" (${actor.username}) [${actor.actorCode}]`,
+    });
+    this.persist();
+
+    return true;
+  }
+
+  public resetActorPassword(
+    id: string,
+    newPassword?: string,
+    resetBy?: string
+  ): { actor: ActorAccountRecord; temporaryPassword: string } {
+    this.ensureFreshState();
+    const actor = this.state.actors.find((a) => a.id === id);
+    if (!actor) {
+      throw new Error(`Actor with ID "${id}" not found.`);
+    }
+
+    const temporaryPassword = newPassword || generateTemporaryPassword();
+    actor.passwordHash = hashStaffPassword(temporaryPassword);
+    actor.customPassword = temporaryPassword;
+    actor.mustChangePassword = true;
+    actor.updatedAt = new Date().toISOString();
+
+    this.logAudit({
+      actorCode: ActorCode.ACT_01,
+      actorName: resetBy || 'Super Administrator',
+      action: 'SUPER_ADMIN_RESET_PASSWORD',
+      entityType: 'ActorAccount',
+      entityId: actor.id,
+      details: `Reset password for actor "${actor.fullName}" (${actor.username})`,
+    });
+    this.persist();
+
+    return { actor, temporaryPassword };
+  }
+
+  // ============================================================================
   // UNIFIED AUTHENTICATION INTEGRATION
   // ============================================================================
 
@@ -2062,26 +2107,59 @@ class WorkflowEngine {
     };
     error?: string;
   } {
+    this.ensureFreshState();
     const cleanId = (identifier || '').trim().toLowerCase();
     const cleanPass = (passwordAttempt || '').trim();
 
-    // 1. Check if it matches a newly registered or existing student in StudentMasterRecord
-    const matchedStudent = this.getStudentByIdentifier(cleanId);
+    // 1. Staff Actors (Super Admin, Registrar, Finance Officer, Teacher, Department Head, etc.)
+    const matchedActor = this.state.actors.find(
+      (a) => a.username.toLowerCase() === cleanId || a.email.toLowerCase() === cleanId
+    );
 
+    if (matchedActor) {
+      if (matchedActor.status === 'INACTIVE') {
+        return { success: false, error: 'Your staff account has been deactivated. Contact the Super Administrator.' };
+      }
+      if (matchedActor.status === 'SUSPENDED') {
+        return { success: false, error: 'Your staff account has been suspended. Contact the Super Administrator.' };
+      }
+
+      const isValidPassword = staffPasswordMatches(cleanPass, matchedActor.passwordHash);
+      if (isValidPassword) {
+        this.logAudit({
+          actorCode: matchedActor.actorCode,
+          actorName: matchedActor.fullName,
+          action: 'STAFF_LOGIN_SUCCESS',
+          entityType: 'ActorAccount',
+          entityId: matchedActor.id,
+          details: `Staff authenticated: ${matchedActor.fullName} (${matchedActor.username})`,
+        });
+
+        return {
+          success: true,
+          user: {
+            id: matchedActor.id,
+            username: matchedActor.username,
+            name: matchedActor.fullName,
+            email: matchedActor.email,
+            actorCode: matchedActor.actorCode,
+            roleTitle: matchedActor.roleTitle,
+            dashboardUrl: ACTOR_DASHBOARD_ROUTES[matchedActor.actorCode] || '/admin',
+          },
+        };
+      } else {
+        return { success: false, error: 'Invalid password. Please check your credentials.' };
+      }
+    }
+
+    // 2. Student Accounts (Registrar-minted & verified)
+    const matchedStudent = this.getStudentByIdentifier(cleanId);
     if (matchedStudent) {
       if (matchedStudent.lifecycleStatus === 'Withdrawn' || matchedStudent.lifecycleStatus === 'Suspended') {
         return { success: false, error: 'Student account is not active.' };
       }
-      // Check only the hashed personal password or the issued temporary password.
-      const cleanFirst = matchedStudent.fullName.trim().split(/\s+/)[0]!.toLowerCase();
-      const expectedTempPass = `Mafed@${cleanFirst.charAt(0).toUpperCase() + cleanFirst.slice(1)}2026!`;
 
-      const isPasswordValid = studentPasswordMatches(
-        cleanPass,
-        matchedStudent.account,
-        expectedTempPass
-      );
-
+      const isPasswordValid = studentPasswordMatches(cleanPass, matchedStudent.account);
       if (isPasswordValid) {
         return {
           success: true,
@@ -2100,17 +2178,21 @@ class WorkflowEngine {
             isDynamicStudent: true,
           },
         };
+      } else {
+        return { success: false, error: 'Invalid password. Please check your credentials.' };
       }
     }
 
-    return { success: false, error: 'Invalid credentials.' };
+    return { success: false, error: 'Invalid username or password.' };
   }
 
   public getStudents(): StudentMasterRecord[] {
+    this.ensureFreshState();
     return this.state.students;
   }
 
   public getAllStudents(): StudentMasterRecord[] {
+    this.ensureFreshState();
     return this.state.students;
   }
 
@@ -2229,9 +2311,15 @@ declare global {
   var __mafed_workflow_engine__: WorkflowEngine | undefined;
 }
 
-export const workflowEngine: WorkflowEngine =
-  global.__mafed_workflow_engine__ || new WorkflowEngine();
-
-if (process.env.NODE_ENV !== 'production') {
-  global.__mafed_workflow_engine__ = workflowEngine;
-}
+export const workflowEngine: WorkflowEngine = (() => {
+  if (global.__mafed_workflow_engine__) {
+    // Ensure prototype has any newly added methods during hot reload
+    Object.setPrototypeOf(global.__mafed_workflow_engine__, WorkflowEngine.prototype);
+    return global.__mafed_workflow_engine__;
+  }
+  const engine = new WorkflowEngine();
+  if (process.env.NODE_ENV !== 'production') {
+    global.__mafed_workflow_engine__ = engine;
+  }
+  return engine;
+})();

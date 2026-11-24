@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   SuperAdminProfile,
@@ -9,16 +11,33 @@ import {
   DatabaseBackupEntry,
   AccountLockoutItem,
   SystemServiceTelemetry,
-  INITIAL_SUPERADMIN_PROFILE,
-  INITIAL_SUPERADMIN_METRICS,
-  INITIAL_RBAC_ROLES,
-  INITIAL_AUDIT_LOGS,
-  INITIAL_DATABASE_BACKUPS,
-  INITIAL_ACCOUNT_LOCKOUTS,
-  INITIAL_SERVICE_TELEMETRY,
 } from './superadmin-data';
 
 const STORAGE_KEY = 'mafed_superadmin_store_v1';
+
+const EMPTY_SUPERADMIN_PROFILE: SuperAdminProfile = {
+  id: '',
+  fullName: '',
+  staffId: '',
+  roleTitle: '',
+  email: '',
+  phone: '',
+  officeLocation: '',
+  securityClearance: '',
+  academicYear: '',
+  authorityStatement: '',
+};
+
+const EMPTY_SECURITY_KPI_METRICS: SecurityKpiMetrics = {
+  systemUptimePct: 0,
+  activeSessionsCount: 0,
+  failedLogins24h: 0,
+  activeLockoutsCount: 0,
+  databaseSizeMb: 0,
+  lastBackupTimestamp: '',
+  encryptionStandard: '',
+  auditEventsLoggedTotal: 0,
+};
 
 interface SuperAdminStoreState {
   profile: SuperAdminProfile;
@@ -32,13 +51,13 @@ interface SuperAdminStoreState {
 
 export function useSuperAdminStore() {
   const [state, setState] = useState<SuperAdminStoreState>({
-    profile: INITIAL_SUPERADMIN_PROFILE,
-    metrics: INITIAL_SUPERADMIN_METRICS,
-    roles: INITIAL_RBAC_ROLES,
-    auditLogs: INITIAL_AUDIT_LOGS,
-    backups: INITIAL_DATABASE_BACKUPS,
-    lockouts: INITIAL_ACCOUNT_LOCKOUTS,
-    telemetry: INITIAL_SERVICE_TELEMETRY,
+    profile: EMPTY_SUPERADMIN_PROFILE,
+    metrics: EMPTY_SECURITY_KPI_METRICS,
+    roles: [],
+    auditLogs: [],
+    backups: [],
+    lockouts: [],
+    telemetry: [],
   });
 
   const [isLoaded, setIsLoaded] = useState(false);
@@ -77,33 +96,13 @@ export function useSuperAdminStore() {
    * SC-15: Trigger database backup snapshot
    */
   const createBackup = useCallback(
-    (backupType: DatabaseBackupEntry['backupType'] = 'MANUAL_SNAPSHOT') => {
-      persistState((prev) => {
-        const dateStr = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12);
-        const newBackup: DatabaseBackupEntry = {
-          backupId: `BKP-2026-${dateStr}`,
-          backupType,
-          sizeMb: 1421.2,
-          storageTarget: 'Cold Vault S3 (Frankfurt + Addis Disaster Replica)',
-          checksumSha256: Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
-          status: 'VERIFIED_HEALTHY',
-          createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
-          verifiedBy: 'Dr. Henok Tadesse Wolde (ACT-01)',
-        };
-
-        const updatedBackups = [newBackup, ...prev.backups];
-
-        return {
-          ...prev,
-          backups: updatedBackups,
-          metrics: {
-            ...prev.metrics,
-            lastBackupTimestamp: 'Just now',
-          },
-        };
-      });
+    (_backupType: DatabaseBackupEntry['backupType'] = 'MANUAL_SNAPSHOT') => {
+      // ZERO-MOCK: a backup cannot be fabricated in the browser. Real snapshot
+      // creation must be issued against the authoritative backup service.
+      // This local store no longer invents a size, checksum, target or verifier.
+      return false;
     },
-    [persistState]
+    []
   );
 
   /**

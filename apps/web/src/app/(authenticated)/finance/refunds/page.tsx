@@ -25,13 +25,14 @@ export default function RefundsAdjustmentsPage() {
   const [showModal, setShowModal] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // ZERO-MOCK: fabricated records removed; live data hydration pending.
   const [formData, setFormData] = useState({
-    invoiceNumber: 'INV-2026-000103',
-    studentCode: 'STD-2026-0088',
-    studentName: 'Yared Getachew Bekele',
-    amountEtb: 750,
+    invoiceNumber: '',
+    studentCode: '',
+    studentName: '',
+    amountEtb: 0,
     type: 'CREDIT_ADJUSTMENT' as const,
-    reason: 'Sibling discount credit (15% per Board Policy MOD-08).',
+    reason: '',
   });
 
   const filteredRefunds = refunds.filter((r) => {
@@ -48,9 +49,9 @@ export default function RefundsAdjustmentsPage() {
     const created = requestRefundAdjustment(formData);
     setShowModal(false);
     if (created.status === 'PENDING_DIRECTOR_COAPPROVAL') {
-      setFeedback(`Adjustment ${created.adjustmentRef} logged and routed to School Director for co-approval (D-55, BR-025).`);
+      setFeedback(`Adjustment ${created.adjustmentRef} recorded locally as pending co-approval (not connected to a live service).`);
     } else {
-      setFeedback(`Adjustment ${created.adjustmentRef} approved within Accountant delegation threshold.`);
+      setFeedback(`Adjustment ${created.adjustmentRef} recorded locally as approved (not connected to a live service).`);
     }
     setTimeout(() => setFeedback(null), 5000);
   };
@@ -94,7 +95,7 @@ export default function RefundsAdjustmentsPage() {
             Accountant possesses operational authority to log refund requests and credit adjustments. However, 
             under institutional governance decision <strong>D-55</strong> and rule <strong>BR-025</strong>, any cash refund 
             or credit adjustment exceeding <strong>ETB 500</strong> requires formal counter-signature and co-approval 
-            from the School Director (Dr. Girma Haile Mekonnen) before funds can be disbursed.
+            from the School Director (the designated approving officer) before funds can be disbursed.
           </p>
         </div>
       </div>

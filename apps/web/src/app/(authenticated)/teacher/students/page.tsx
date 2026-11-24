@@ -18,48 +18,19 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 
-const ASSIGNED_STUDENTS = [
-  {
-    code: 'STD-2026-0019',
-    name: 'Dawit Alemu Haile',
-    section: 'Grade 10-A',
-    guardian: 'Alemu Haile',
-    phone: '+251 91 123 4567',
-    attendancePct: 98,
-    caScore: 88,
-    pastoralNotes: 'Excellent analytical reasoning. Active contributor in group problem solving.',
-  },
-  {
-    code: 'STD-2026-0042',
-    name: 'Selamawit Tadesse Mengistu',
-    section: 'Grade 10-A',
-    guardian: 'Tadesse Bekele',
-    phone: '+251 91 234 5678',
-    attendancePct: 100,
-    caScore: 95,
-    pastoralNotes: 'Top mathematics student in cohort. Candidate for National Science Olympiad.',
-  },
-  {
-    code: 'STD-2026-0088',
-    name: 'Yared Getachew Bekele',
-    section: 'Grade 10-A',
-    guardian: 'Getachew Bekele',
-    phone: '+251 91 345 6789',
-    attendancePct: 88,
-    caScore: 72,
-    pastoralNotes: 'Needs assistance with quadratic factoring. Recommended for after-school tutoring.',
-  },
-  {
-    code: 'STD-2026-0104',
-    name: 'Bethlehem Solomon Assefa',
-    section: 'Grade 10-A',
-    guardian: 'Solomon Assefa',
-    phone: '+251 91 456 7890',
-    attendancePct: 94,
-    caScore: 84,
-    pastoralNotes: 'Consistent coursework submission. Good algebraic fundamentals.',
-  },
-];
+interface AssignedStudent {
+  code: string;
+  name: string;
+  section: string;
+  guardian: string;
+  phone: string;
+  attendancePct: number;
+  caScore: number;
+  pastoralNotes: string;
+}
+
+// ZERO-MOCK: fabricated records removed; live data hydration pending.
+const ASSIGNED_STUDENTS: AssignedStudent[] = [];
 
 export default function StudentPastoralNotesPage() {
   const [search, setSearch] = useState('');
@@ -118,6 +89,9 @@ export default function StudentPastoralNotesPage() {
       </div>
 
       {/* Student Cards Grid */}
+      {filtered.length === 0 && (
+        <p className="text-xs text-slate-400 text-center py-8">No student records available.</p>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {filtered.map((student) => (
           <Card key={student.code} className="p-5 border-slate-200 bg-white space-y-4">

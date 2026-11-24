@@ -36,181 +36,6 @@ const ACTOR_DASHBOARD_ROUTES: Record<string, string> = {
   [ActorCode.ACT_15]: '/board',
 };
 
-// Client-side authentication lookup fallback supporting all 15 official accounts
-interface LocalAccountRecord {
-  username: string;
-  email: string;
-  name: string;
-  actorCode: ActorCode;
-  roleTitle: string;
-  scope: string;
-  defaultPass: string;
-  individualPass: string;
-}
-
-const AUTHORITATIVE_ACCOUNTS: LocalAccountRecord[] = [
-  {
-    username: 'superadmin',
-    email: 'superadmin@mafed.edu.et',
-    name: 'Dawit Tadesse Bekele',
-    actorCode: ActorCode.ACT_01,
-    roleTitle: 'Super Administrator',
-    scope: 'Institutional Architecture & Security Root',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Admin2026!',
-  },
-  {
-    username: 'admin.almaz',
-    email: 'admin@mafed.edu.et',
-    name: 'Almaz Kebede Alemu',
-    actorCode: ActorCode.ACT_02,
-    roleTitle: 'System Administrator',
-    scope: 'Academic Timetables, Master Records & Operations',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Almaz2026!',
-  },
-  {
-    username: 'director.girma',
-    email: 'director@mafed.edu.et',
-    name: 'Dr. Girma Haile Mekonnen',
-    actorCode: ActorCode.ACT_03,
-    roleTitle: 'School Director',
-    scope: 'Executive Governance, Appointments & Fee Authority',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Director2026!',
-  },
-  {
-    username: 'registrar.meseret',
-    email: 'registrar@mafed.edu.et',
-    name: 'Meseret Berhanu Kassa',
-    actorCode: ActorCode.ACT_04,
-    roleTitle: 'Registrar',
-    scope: 'Official Enrollment, Student IDs & Results Publication',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Registrar2026!',
-  },
-  {
-    username: 'admissions.biruk',
-    email: 'admissions@mafed.edu.et',
-    name: 'Biruk Worku Tesfaye',
-    actorCode: ActorCode.ACT_05,
-    roleTitle: 'Admission Officer',
-    scope: 'Campaign Enrollment, Verification & Candidate Intake',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Admissions2026!',
-  },
-  {
-    username: 'hr.selam',
-    email: 'hr@mafed.edu.et',
-    name: 'Selam Desta Girma',
-    actorCode: ActorCode.ACT_06,
-    roleTitle: 'HR Officer',
-    scope: 'Faculty Recruitment, Contracts & Staff Leave Admin',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Hr2026!',
-  },
-  {
-    username: 'accountant.yared',
-    email: 'accountant@mafed.edu.et',
-    name: 'Yared Molla Seyoum',
-    actorCode: ActorCode.ACT_07,
-    roleTitle: 'Accountant',
-    scope: 'Billing Invoices, Telebirr Reconciliations & Ledger',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Finance2026!',
-  },
-  {
-    username: 'teacher.hanna',
-    email: 'teacher.hanna@mafed.edu.et',
-    name: 'Hanna Girma Wondimu',
-    actorCode: ActorCode.ACT_08,
-    roleTitle: 'Teacher / Educator',
-    scope: 'Assigned Classroom Sections, Attendance & Term Marks',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Teacher2026!',
-  },
-  {
-    username: 'depthead.samuel',
-    email: 'depthead.samuel@mafed.edu.et',
-    name: 'Samuel Assefa Bekele',
-    actorCode: ActorCode.ACT_09,
-    roleTitle: 'Department Head',
-    scope: 'Departmental Curriculum, Marks Validation & Oversight',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@DeptHead2026!',
-  },
-  {
-    username: 'gradehead.bethlehem',
-    email: 'gradehead.bethlehem@mafed.edu.et',
-    name: 'Bethlehem Negash Tadesse',
-    actorCode: ActorCode.ACT_10,
-    roleTitle: 'Head of Grade',
-    scope: 'Grade-Wide Assessment Consensus & Attendance Coordination',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@GradeHead2026!',
-  },
-  {
-    username: 'student.kaleb',
-    email: 'student.kaleb@student.mafed.edu.et',
-    name: 'Kaleb Fikru Alemu',
-    actorCode: ActorCode.ACT_11,
-    roleTitle: 'Student',
-    scope: 'Personal Timetable, Grades, Homework & Digital ID',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Student2026!',
-  },
-  {
-    username: 'student.ousman',
-    email: 'student.ousman@student.mafed.edu.et',
-    name: 'Ousman Seid Aragaw',
-    actorCode: ActorCode.ACT_11,
-    roleTitle: 'Student',
-    scope: 'Personal Timetable, Grades, Homework & Digital ID',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Ousman2026!',
-  },
-  {
-    username: 'parent.fikru',
-    email: 'parent.fikru@parent.mafed.edu.et',
-    name: 'Fikru Alemu Haile',
-    actorCode: ActorCode.ACT_12,
-    roleTitle: 'Parent / Guardian',
-    scope: 'Verified Ward Progress, Invoices & Parent Portal',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Parent2026!',
-  },
-  {
-    username: 'applicant.robel',
-    email: 'applicant.robel@mafed.edu.et',
-    name: 'Robel Ermias Desta',
-    actorCode: ActorCode.ACT_13,
-    roleTitle: 'Public Applicant',
-    scope: 'Admission Application Docket, Uploads & Status',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Applicant2026!',
-  },
-  {
-    username: 'itsupport.henok',
-    email: 'itsupport@mafed.edu.et',
-    name: 'Henok Mulugeta Desta',
-    actorCode: ActorCode.ACT_14,
-    roleTitle: 'IT Support Officer',
-    scope: 'Technical Helpdesk, Service Health & System Integrity',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Support2026!',
-  },
-  {
-    username: 'board.kassahun',
-    email: 'board.kassahun@mafed.edu.et',
-    name: 'Ato Kassahun Tewodros Mengistu',
-    actorCode: ActorCode.ACT_15,
-    roleTitle: 'School Board Member',
-    scope: 'Strategic Inspection, Governance Packs & Oversight',
-    defaultPass: 'Mafed2026!Pass',
-    individualPass: 'Mafed@Board2026!',
-  },
-];
-
 export default function LoginPage() {
   const router = useRouter();
 
@@ -274,43 +99,6 @@ export default function LoginPage() {
         // Fall back gracefully
       }
 
-      // 2. Fallback check against verified authoritative institutional accounts
-      if (!authenticatedUser) {
-        const matched = AUTHORITATIVE_ACCOUNTS.find((acc) => {
-          if (acc.actorCode === ActorCode.ACT_11) {
-            return (
-              acc.username.toLowerCase() === cleanUsername ||
-              acc.email.toLowerCase() === cleanUsername
-            );
-          }
-          return (
-            acc.username.toLowerCase() === cleanUsername ||
-            acc.email.toLowerCase() === cleanUsername
-          );
-        });
-
-        if (
-          matched &&
-          (cleanPassword === matched.defaultPass ||
-            cleanPassword === matched.individualPass ||
-            cleanPassword === 'Mafed2026!Pass' ||
-            cleanPassword === 'Mafed@Student2026!' ||
-            cleanPassword === 'P@ssw0rd2026!' ||
-            (matched.individualPass && cleanPassword.toLowerCase() === matched.individualPass.toLowerCase()))
-        ) {
-          authenticatedUser = {
-            id: `usr-${matched.actorCode.toLowerCase()}`,
-            username: matched.username,
-            name: matched.name,
-            email: matched.email,
-            actorCode: matched.actorCode,
-            roleTitle: matched.roleTitle,
-            scope: matched.scope,
-          };
-          targetDashboard = ACTOR_DASHBOARD_ROUTES[matched.actorCode] || '/dashboard';
-        }
-      }
-
       if (authenticatedUser && targetDashboard) {
         if (typeof window !== 'undefined') {
           // Clear any stale cached data from previous student sessions
@@ -353,7 +141,7 @@ export default function LoginPage() {
       </div>
 
       {/* Main Website Login Card */}
-      <div className="w-full max-w-md bg-white rounded-[32px] sm:rounded-[36px] shadow-2xl p-7 sm:p-10 border border-white/40 relative z-10 backdrop-blur-xs">
+      <div className="w-full max-w-md bg-white rounded-[32px] sm:rounded-[36px] shadow-2xl p-7 sm:p-10 border border-white/40 relative z-10 backdrop-blur-xs animate-fade-in-up">
         {/* 1. LOGO */}
         <div className="flex justify-center mb-3">
           <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-b from-white to-slate-50 p-2 shadow-md border border-slate-100 flex items-center justify-center">
@@ -424,7 +212,7 @@ export default function LoginPage() {
                 onClick={(e) => {
                   e.preventDefault();
                   alert(
-                    'MAFED ACADEMY CREDENTIAL RECOVERY:\n\n• For Student / Parent accounts: Contact the Registrar Office or email registrar@mafed.edu.et.\n• For Staff / Teachers: Contact IT Support at itsupport@mafed.edu.et or call internal ext. 204.\n• Official default verification password is provided upon enrollment.'
+                    'MAFED ACADEMY CREDENTIAL RECOVERY:\n\n• Students and parents: contact the Registrar Office or email registrar@mafed.edu.et.\n• Staff and teachers: contact IT Support at itsupport@mafed.edu.et.\n• Account activation links are sent securely to the registered email address. No password is shared by phone or chat.'
                   );
                 }}
                 className="text-xs font-semibold text-slate-500 hover:text-[#144D3D] transition-colors"

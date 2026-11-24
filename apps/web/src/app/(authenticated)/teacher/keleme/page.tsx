@@ -24,14 +24,8 @@ interface ChatMessage {
   timestamp: string;
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'k-1',
-    sender: 'keleme',
-    text: 'Greetings, Hanna. I am Keleme AI, your pedagogical co-pilot. I can assist you with lesson plan scaffolding aligned with the Ethiopian MOE secondary mathematics syllabus, quiz problem generation, rubric design, or assessment moderation requirements under BR-004 and BR-005. How may I support your classroom today?',
-    timestamp: 'Just now',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_MESSAGES: ChatMessage[] = [];
 
 const PRESET_QUERIES = [
   'Generate 3 practice problems on quadratic inequalities with real-world Ethiopian engineering contexts.',
@@ -46,7 +40,7 @@ export default function KelemeTeacherAdvisorPage() {
   const [inputQuery, setInputQuery] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string) => {
     if (!text.trim()) return;
 
     const userMsg: ChatMessage = {
@@ -60,37 +54,33 @@ export default function KelemeTeacherAdvisorPage() {
     setInputQuery('');
     setLoading(true);
 
-    setTimeout(() => {
-      let reply = '';
-      const lower = text.toLowerCase();
-
-      if (lower.includes('br-005') || lower.includes('moderation') || lower.includes('department head')) {
-        reply =
-          'Under business rule BR-005 and workflow WF-06, subject teachers record continuous assessment raw scores (20% Assignments, 30% Midterm, 50% Final Exam). Once submitted, the mark batch is sealed from teacher edits and routed directly to the Department Head (Samuel Wolde) for statistical distribution checks and moderation approval.';
-      } else if (lower.includes('br-010') || lower.includes('attendance') || lower.includes('15')) {
-        reply =
-          'Under business rule BR-010 and module MOD-05, teachers must record period attendance within the first 15 minutes of scheduled class time. Marking any student as ABSENT automatically triggers a real-time notification to their registered parent/guardian in the Parent Portal (ACT-12).';
-      } else if (lower.includes('calculus') || lower.includes('rate of change') || lower.includes('lesson plan')) {
-        reply =
-          'Here is a scaffolding plan for Grade 11 Calculus (45 min):\n1. Hook (5 min): Grand Ethiopian Renaissance Dam (GERD) spillway water discharge velocity v(t) = s\'(t).\n2. Direct Instruction (15 min): Deriving f\'(x) from first principles and power rule.\n3. Guided Practice (15 min): Calculating instantaneous velocity and tangent slopes.\n4. Exit Ticket (10 min): Compute rate of change of spherical reservoir volume.';
-      } else if (lower.includes('quadratic') || lower.includes('problems') || lower.includes('engineering')) {
-        reply =
-          'Here are 3 contextual problems:\n1. Parabolic Arch: The suspension bridge in Blue Nile Gorge follows y = -0.02x^2 + 1.2x. Find maximum clearance altitude.\n2. Crop Yield Optimization: Farm cooperative profit P(x) = -5x^2 + 200x - 500 ETB. Determine optimal hectarage.\n3. Projectile Ballistics: Projectile altitude h(t) = -4.9t^2 + 39.2t. Find flight time until ground impact.';
-      } else {
-        reply =
-          'Under MAFED instructional policy, classroom instruction must emphasize both rigorous mathematical derivation and active student engagement. You can submit continuous assessment marks for Grade 10-A, 10-B, or 11-STEM via your Classroom Gradebook, or assign homework tasks in the Assignments console.';
-      }
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: text }),
+      });
+      const data = await res.json();
 
       const kelemeMsg: ChatMessage = {
         id: `k-${Date.now()}`,
         sender: 'keleme',
-        text: reply,
+        text: data.answerText || data.answer || 'Assistant unavailable',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       setMessages((prev) => [...prev, kelemeMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: `k-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setLoading(false);
-    }, 800);
+    }
   };
 
   return (

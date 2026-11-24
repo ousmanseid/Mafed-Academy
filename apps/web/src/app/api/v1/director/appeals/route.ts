@@ -1,48 +1,23 @@
-import { NextResponse } from 'next/server';
-import { INITIAL_EXECUTIVE_APPEALS } from '@/lib/director-data';
+/**
+ * ZERO-MOCK: executive appeals are proxied from the authoritative NestJS
+ * governance service. No fixture data is served from this route.
+ */
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
-export async function GET() {
-  return NextResponse.json({
-    success: true,
-    data: INITIAL_EXECUTIVE_APPEALS,
-    total: INITIAL_EXECUTIVE_APPEALS.length,
-  });
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/governance/restrictions${q ? `?${q}` : ''}`);
 }
 
 export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const { ticketNumber, decision, rationale, decidedBy } = body;
-
-    if (!ticketNumber || !decision) {
-      return NextResponse.json(
-        { success: false, message: 'Ticket number and decision are required.' },
-        { status: 400 }
-      );
-    }
-
-    if (decision !== 'APPROVED' && decision !== 'REJECTED') {
-      return NextResponse.json(
-        { success: false, message: 'Decision must be APPROVED or REJECTED.' },
-        { status: 400 }
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: `Executive Appeal ${ticketNumber} resolved as ${decision}.`,
-      data: {
-        ticketNumber,
-        status: decision,
-        decisionDate: new Date().toISOString().split('T')[0],
-        decisionRationale: rationale || 'Executive decision rendered under Director authority.',
-        decidedByDirector: decidedBy || 'Dr. Girma Haile Mekonnen',
-      },
-    });
-  } catch (error) {
-    return NextResponse.json(
-      { success: false, message: 'Internal Server Error' },
-      { status: 500 }
-    );
-  }
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/governance/restrictions/appeal${q ? `?${q}` : ''}`, {
+    method: 'POST',
+    headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+    body: await request.text(),
+  });
 }

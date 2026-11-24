@@ -26,37 +26,11 @@ interface BoardScenario {
 }
 
 export default function KelemeBoardAdvisorPage() {
-  const PREBUILT_SCENARIOS: BoardScenario[] = [
-    {
-      id: 'scen-01',
-      title: 'Tuition Inflation Adjustment vs Operating Reserve Projection',
-      category: 'Fiduciary Strategy',
-      query: 'Simulate financial runway impact of an 8.5% tuition adjustment for FY2017 E.C. versus 5% baseline.',
-      analysis:
-        'An 8.5% adjustment yields an incremental ETB 1.15M in gross annual tuition receipts. This fully offsets projected 6.2% teacher payroll cost-of-living increases while maintaining net operating reserves above ETB 7.0M. Solvency margin remains in the Exemplary tier (45.9%).',
-      financialImpact: '+ETB 1,150,000 net positive annual reserve addition; zero student attrition observed historically.',
-    },
-    {
-      id: 'scen-02',
-      title: 'Phase 2 STEM Wing Capital Expenditure Financing',
-      category: 'Capital Projects',
-      query: 'Evaluate 100% operating reserve drawdown for Phase 2 construction (ETB 8.5M) versus commercial bank credit facility.',
-      analysis:
-        'With current liquid reserves of ETB 18.5M (CBE + Telebirr), a self-funded milestone drawdown of ETB 8.5M over 18 months preserves a comfortable 6-month operational cushion (ETB 10.0M) without incurring 16.5% commercial bank interest expenses.',
-      financialImpact: 'Saves an estimated ETB 1,402,500 in commercial debt service costs across the 2-year construction window.',
-    },
-    {
-      id: 'scen-03',
-      title: 'Grade 12 STEM Expansion Cohort Sizing',
-      category: 'Academic Strategy',
-      query: 'Impact of expanding Natural Sciences stream capacity by 60 seats (2 additional sections) in Grade 11/12.',
-      analysis:
-        'Requires recruitment of 2 additional senior pedagogical faculty (Physics & Chemistry). New lab equipment amortized over 4 years is fully covered by additional tuition receipts within 1.2 academic terms.',
-      financialImpact: 'Adds ETB 1,440,000 in gross annual receipts against ETB 680,000 in incremental pedagogical compensation.',
-    },
-  ];
+  const PREBUILT_SCENARIOS: BoardScenario[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
 
-  const [selectedScenario, setSelectedScenario] = useState<BoardScenario>(PREBUILT_SCENARIOS[0]!);
+  const [selectedScenario, setSelectedScenario] = useState<BoardScenario | null>(
+    PREBUILT_SCENARIOS[0] ?? null
+  );
   const [customPrompt, setCustomPrompt] = useState('');
   const [customResponse, setCustomResponse] = useState<string | null>(null);
 
@@ -65,7 +39,7 @@ export default function KelemeBoardAdvisorPage() {
     if (!customPrompt.trim()) return;
 
     setCustomResponse(
-      `Keleme Strategic Intelligence Evaluation for: "${customPrompt}"\n\n1. Institutional Fiduciary Viability: High. Current operating surplus margin of 45.9% provides adequate buffer.\n2. Accreditation & MoE Compliance: Reaffirmed under Level 4 Excellence guidelines. No adverse student-teacher ratio disruption detected.\n3. Governance Recommendation: Sponsor as a formal Ordinary Board Resolution for quorum vote at next bi-monthly session.`
+      'This simulation is not connected to a live advisory service. No analysis was generated and no record was created.'
     );
   };
 
@@ -93,7 +67,7 @@ export default function KelemeBoardAdvisorPage() {
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1.5">
             <Sparkles className="w-4 h-4 text-purple-600" />
-            <span>Keleme Executive Model Active</span>
+            <span>Keleme Advisory Interface</span>
           </span>
         </div>
       </div>
@@ -115,7 +89,7 @@ export default function KelemeBoardAdvisorPage() {
                   setCustomResponse(null);
                 }}
                 className={`w-full text-left p-4 rounded-xl border transition-all ${
-                  selectedScenario.id === s.id && !customResponse
+                  selectedScenario?.id === s.id && !customResponse
                     ? 'bg-stitch-primary text-white border-stitch-primary shadow-md'
                     : 'bg-white border-slate-200 text-slate-800 hover:border-slate-300'
                 }`}
@@ -123,7 +97,7 @@ export default function KelemeBoardAdvisorPage() {
                 <div className="flex items-center justify-between mb-1">
                   <span
                     className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      selectedScenario.id === s.id && !customResponse
+                      selectedScenario?.id === s.id && !customResponse
                         ? 'bg-white/20 text-white'
                         : 'bg-slate-100 text-slate-600'
                     }`}
@@ -135,7 +109,7 @@ export default function KelemeBoardAdvisorPage() {
                 <h4 className="font-bold text-xs">{s.title}</h4>
                 <p
                   className={`text-[11px] mt-1 line-clamp-2 ${
-                    selectedScenario.id === s.id && !customResponse ? 'text-white/80' : 'text-slate-500'
+                    selectedScenario?.id === s.id && !customResponse ? 'text-white/80' : 'text-slate-500'
                   }`}
                 >
                   {s.query}
@@ -152,23 +126,23 @@ export default function KelemeBoardAdvisorPage() {
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-stitch-gold-700" />
                 <h3 className="text-sm font-bold text-slate-900">
-                  {customResponse ? 'Executive Inquiry Analysis' : selectedScenario.title}
+                  {customResponse ? 'Executive Inquiry Analysis' : selectedScenario?.title || 'No scenario selected'}
                 </h3>
               </div>
               <span className="text-xs text-slate-400 font-mono">
-                {customResponse ? 'Interactive Copilot' : selectedScenario.id}
+                {customResponse ? 'Interactive Copilot' : selectedScenario?.id || '—'}
               </span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
               <span className="font-bold text-slate-900 block mb-1">Scenario Parameters:</span>
-              <p>{customResponse ? customPrompt : selectedScenario.query}</p>
+              <p>{customResponse ? customPrompt : selectedScenario?.query || 'No live scenario data available'}</p>
             </div>
 
             <div className="space-y-2">
               <span className="text-xs font-bold text-slate-900 block">Keleme Strategic Analysis:</span>
               <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                {customResponse || selectedScenario.analysis}
+                {customResponse || selectedScenario?.analysis || 'Awaiting live scenario data.'}
               </p>
             </div>
 
@@ -178,7 +152,7 @@ export default function KelemeBoardAdvisorPage() {
                   <TrendingUp className="w-4 h-4 text-emerald-600" />
                   <span>Projected Fiscal Impact:</span>
                 </span>
-                <p className="text-emerald-800 leading-relaxed">{selectedScenario.financialImpact}</p>
+                <p className="text-emerald-800 leading-relaxed">{selectedScenario?.financialImpact || '—'}</p>
               </div>
             )}
           </Card>

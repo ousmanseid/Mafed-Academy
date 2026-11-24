@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { PaymentWebhookController } from '../../src/finance/payment-webhook.controller.js';
 import { TelebirrAdapter } from '../../src/finance/telebirr.adapter.js';
 import { CbeBirrAdapter } from '../../src/finance/cbe-birr.adapter.js';
@@ -15,10 +15,18 @@ describe('PaymentWebhookController (SC-14..SC-18, TC-044, TC-047, TC-084)', () =
   let cbeBirrAdapter: CbeBirrAdapter;
 
   const paymentId = 'pay-900';
-  const testSecret = 'telebirr_mock_secret_key_2026';
-  const cbeSecret = 'cbe_birr_mock_secret_key_2026';
+  const testSecret = 'telebirr_unit_test_signing_key_2026';
+  const cbeSecret = 'cbe_birr_unit_test_signing_key_2026';
+  const originalTeleBirrKey = process.env.TELEBIRR_API_KEY;
+  const originalCbeKey = process.env.CBE_BIRR_SECRET_KEY;
 
   beforeEach(() => {
+    // Adapters read real gateway secrets from the environment at construction.
+    // Unit tests supply their own test-only keys explicitly; production never
+    // falls back to a mock or empty secret.
+    process.env.TELEBIRR_API_KEY = testSecret;
+    process.env.CBE_BIRR_SECRET_KEY = cbeSecret;
+
     mockAudit = {
       log: vi.fn().mockResolvedValue(undefined),
     };
@@ -58,6 +66,13 @@ describe('PaymentWebhookController (SC-14..SC-18, TC-044, TC-047, TC-084)', () =
       telebirrAdapter,
       cbeBirrAdapter,
     );
+  });
+
+  afterEach(() => {
+    if (originalTeleBirrKey === undefined) delete process.env.TELEBIRR_API_KEY;
+    else process.env.TELEBIRR_API_KEY = originalTeleBirrKey;
+    if (originalCbeKey === undefined) delete process.env.CBE_BIRR_SECRET_KEY;
+    else process.env.CBE_BIRR_SECRET_KEY = originalCbeKey;
   });
 
   describe('handleTelebirrWebhook (INT-04, SC-14, TC-044)', () => {

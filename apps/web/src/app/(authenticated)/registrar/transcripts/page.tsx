@@ -31,7 +31,7 @@ export default function RegistrarTranscriptsPage() {
   const handlePublish = (packageId: string) => {
     publishMarksPackage(packageId);
     setPublishSuccessNotice(
-      `Package ${packageId} published officially (UC-27). Immutable cryptographic snapshot minted (IC-06).`
+      `Package ${packageId} recorded locally as published (not connected to a live service).`
     );
     setSelectedPackageForPublish(null);
   };
@@ -205,7 +205,7 @@ export default function RegistrarTranscriptsPage() {
               <strong className="block font-bold">Immutable Academic Record Policy (IC-06):</strong>
               <div>• Upon publication, records are locked against unverified modification.</div>
               <div>• Transcripts immediately become accessible in authenticated Student and Parent portals.</div>
-              <div>• Cryptographic verification seal stamped with Registrar Meseret Berhanu's key.</div>
+              <div>• Cryptographic verification seal stamped by the designated registrar officer.</div>
             </div>
 
             <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">

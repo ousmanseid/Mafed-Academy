@@ -39,7 +39,7 @@ export default function BoardAccreditationPage() {
             Ministry of Education Accreditation & Regulatory Standing
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Federal Democratic Republic of Ethiopia MoE Level 4 Excellence institutional licensure and statutory condition audit
+            Ministry of Education institutional licensure and statutory condition audit — awaiting live standing data
           </p>
         </div>
 
@@ -88,7 +88,7 @@ export default function BoardAccreditationPage() {
           </div>
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
             <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Accreditation Tier</span>
-            <span className="font-bold text-slate-900">Highest Category (Preparatory & General)</span>
+            <span className="font-bold text-slate-900">Awaiting live accreditation data</span>
           </div>
         </div>
       </Card>
@@ -98,7 +98,7 @@ export default function BoardAccreditationPage() {
         <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
           <FileCheck className="w-4 h-4 text-stitch-gold-700" />
           <h3 className="text-sm font-bold text-slate-900">
-            Statutory Conditions & Compliance Certifications (100% Met)
+            Statutory Conditions & Compliance Record
           </h3>
         </div>
 
@@ -107,7 +107,7 @@ export default function BoardAccreditationPage() {
             <div key={idx} className="flex items-start gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-100 text-xs">
               <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <div className="space-y-0.5">
-                <span className="font-bold text-slate-800">Condition #{idx + 1}: Verified In Compliance</span>
+                <span className="font-bold text-slate-800">Condition #{idx + 1}: Verification pending</span>
                 <p className="text-slate-600 leading-relaxed">{cond}</p>
               </div>
             </div>

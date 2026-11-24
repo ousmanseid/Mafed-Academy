@@ -23,62 +23,8 @@ interface TimetableSlotDisplay {
   fri: { subject: string; teacher: string; room: string };
 }
 
-const SECTION_11A_SCHEDULE: TimetableSlotDisplay[] = [
-  {
-    period: 1,
-    timeRange: '08:30 - 09:20',
-    mon: { subject: 'Mathematics', teacher: 'Samuel M.', room: 'B-201' },
-    tue: { subject: 'Chemistry', teacher: 'Dr. Getachew', room: 'LAB-STEM-01' },
-    wed: { subject: 'Physics', teacher: 'Mulugeta A.', room: 'LAB-STEM-02' },
-    thu: { subject: 'English', teacher: 'Bethlehem A.', room: 'B-201' },
-    fri: { subject: 'ICT / AI Lab', teacher: 'Henok T.', room: 'ICT-CTR-01' },
-  },
-  {
-    period: 2,
-    timeRange: '09:25 - 10:15',
-    mon: { subject: 'Physics', teacher: 'Mulugeta A.', room: 'LAB-STEM-02' },
-    tue: { subject: 'Chemistry', teacher: 'Dr. Getachew', room: 'LAB-STEM-01' },
-    wed: { subject: 'Mathematics', teacher: 'Samuel M.', room: 'B-201' },
-    thu: { subject: 'English', teacher: 'Bethlehem A.', room: 'B-201' },
-    fri: { subject: 'Physical Ed.', teacher: 'Kassahun T.', room: 'SPT-GYM-01' },
-  },
-  {
-    period: 3,
-    timeRange: '10:30 - 11:20',
-    mon: { subject: 'English', teacher: 'Bethlehem A.', room: 'B-201' },
-    tue: { subject: 'Mathematics', teacher: 'Samuel M.', room: 'B-201' },
-    wed: { subject: 'Chemistry', teacher: 'Dr. Getachew', room: 'B-201' },
-    thu: { subject: 'Physics', teacher: 'Mulugeta A.', room: 'B-201' },
-    fri: { subject: 'Civics & Ethics', teacher: 'Tewodros K.', room: 'B-201' },
-  },
-  {
-    period: 4,
-    timeRange: '11:25 - 12:15',
-    mon: { subject: 'Chemistry', teacher: 'Dr. Getachew', room: 'LAB-STEM-01' },
-    tue: { subject: 'Biology', teacher: 'Sara H.', room: 'B-201' },
-    wed: { subject: 'English', teacher: 'Bethlehem A.', room: 'B-201' },
-    thu: { subject: 'Mathematics', teacher: 'Samuel M.', room: 'B-201' },
-    fri: { subject: 'Pastoral / House', teacher: 'Bethlehem A.', room: 'AUD-MAIN-01' },
-  },
-  {
-    period: 5,
-    timeRange: '13:15 - 14:05',
-    mon: { subject: 'Biology Lab', teacher: 'Sara H.', room: 'LAB-STEM-03' },
-    tue: { subject: 'Economics', teacher: 'Henok A.', room: 'B-201' },
-    wed: { subject: 'Mathematics', teacher: 'Samuel M.', room: 'B-201' },
-    thu: { subject: 'Chemistry', teacher: 'Dr. Getachew', room: 'B-201' },
-    fri: { subject: 'Library / Study', teacher: 'Almaz T.', room: 'LIB-MAIN-01' },
-  },
-  {
-    period: 6,
-    timeRange: '14:10 - 15:00',
-    mon: { subject: 'Civics & Ethics', teacher: 'Tewodros K.', room: 'B-201' },
-    tue: { subject: 'Applied Physics', teacher: 'Mulugeta A.', room: 'B-201' },
-    wed: { subject: 'Biology', teacher: 'Sara H.', room: 'B-201' },
-    thu: { subject: 'ICT / Python', teacher: 'Henok T.', room: 'ICT-CTR-01' },
-    fri: { subject: 'Clubs & Council', teacher: 'Prefect Lead', room: 'Campus' },
-  },
-];
+// ZERO-MOCK: fabricated section schedule removed; live data hydration pending.
+const SECTION_11A_SCHEDULE: TimetableSlotDisplay[] = [];
 
 export default function MasterTimetablesPage() {
   const [selectedSection, setSelectedSection] = useState('11-A');
@@ -140,7 +86,7 @@ export default function MasterTimetablesPage() {
             <CheckCircle className="w-4 h-4" />
             0 Conflicts
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">100% room & faculty parity</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Awaiting live timetable data</div>
         </Card>
       </div>
 

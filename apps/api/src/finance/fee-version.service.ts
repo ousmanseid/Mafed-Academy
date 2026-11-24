@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
-import { Errors } from '@mafed/shared';
+import { Errors, OutboxEventType } from '@mafed/shared';
 
 export interface ProposeFeeVersionDto {
   academicYearId: string;
@@ -167,7 +167,7 @@ export class FeeVersionService {
       // 3. Emit transactional outbox event EV-09: fee_version.approved
       await this.outbox.emit(
         {
-          eventType: 'fee_version.approved',
+          eventType: OutboxEventType.EV_09_FEE_VERSION_APPROVED,
           aggregateType: 'fee_version',
           aggregateId: feeVersion.id,
           payload: {

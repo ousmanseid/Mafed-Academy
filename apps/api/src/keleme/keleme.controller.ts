@@ -11,7 +11,7 @@ import {
   Logger,
   HttpException,
 } from '@nestjs/common';
-import { KnowledgeDocumentService, CreateKnowledgeDocumentDto } from './knowledge-document.service.js';
+import { KnowledgeDocumentService, type CreateKnowledgeDocumentDto } from './knowledge-document.service.js';
 import { KnowledgeChunkerService } from './knowledge-chunker.service.js';
 import { QueryClassifierService } from './query-classifier.service.js';
 import { KelemeRbacGuard, KelemeCallerContext } from './keleme-rbac.guard.js';

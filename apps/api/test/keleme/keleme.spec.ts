@@ -111,7 +111,7 @@ describe('MOD-14 Grounded Read-Only Keleme AI Engine & Security Pipeline', () =>
     });
   });
 
-  describe('INT-11 & ERR-13: Citations & Bole Campus Office Escalation', () => {
+  describe('INT-11 & ERR-13: Citations & Office Escalation', () => {
     it('provides citations when grounded context exists', async () => {
       const mockRagResult = {
         hasGroundedContext: true,
@@ -140,7 +140,7 @@ describe('MOD-14 Grounded Read-Only Keleme AI Engine & Security Pipeline', () =>
       expect(gen.confidenceScore).toBeGreaterThanOrEqual(0.7);
     });
 
-    it('escalates to Bole Campus office with ERR-13 when ungrounded', async () => {
+    it('escalates to the official administration office with ERR-13 when ungrounded', async () => {
       const mockEmptyRag = {
         chunks: [],
         sanitizedPrompt: 'Can you cancel my parking ticket from 2021?',
@@ -154,7 +154,7 @@ describe('MOD-14 Grounded Read-Only Keleme AI Engine & Security Pipeline', () =>
 
       expect(gen.isEscalatedToOffice).toBe(true);
       expect(gen.answerText).toContain('ERR-13');
-      expect(gen.answerText).toContain('Bole Campus');
+      expect(gen.answerText).toContain('MAFED Academy Administration Office');
     });
   });
 

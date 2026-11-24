@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # ----------------------------------------------------------------------------
   # 1. Reverse Proxy & Automatic TLS Termination (SC-01)
@@ -32,10 +30,15 @@ services:
       dockerfile: apps/web/Dockerfile
     container_name: mafed_web
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
       - NODE_ENV=production
       - PORT=3000
-      - NEXT_PUBLIC_API_URL=https://localhost/api/v1
+      # ZERO-MOCK: the Next.js tier proxies every API call to the real NestJS
+      # service over the internal network; no client-side fixture fallbacks.
+      - API_BASE_URL=http://api:4000/api/v1
+      - NEXT_PUBLIC_API_URL=/api/v1
     depends_on:
       api:
         condition: service_healthy
@@ -51,16 +54,22 @@ services:
       dockerfile: apps/api/Dockerfile
     container_name: mafed_api
     restart: unless-stopped
+    # ZERO-MOCK: all validated env keys come from the single .env source of
+    # truth (see .env.example). Container-specific values override below.
+    env_file:
+      - .env
     environment:
       - NODE_ENV=production
       - PORT=4000
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
-      - REDIS_URL=redis://redis:6379
-      - JWT_SECRET=${JWT_SECRET}
-      - COOKIE_SECRET=${COOKIE_SECRET}
-      - STORAGE_ROOT_DIR=/app/storage
+      - MIGRATION_DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
       - CLAMAV_HOST=clamav
       - CLAMAV_PORT=3310
+      - CLAMAV_ENABLED=true
+      - LOCAL_STORAGE_ROOT=/app/storage
+      - API_BASE_URL=http://api:4000/api/v1
     volumes:
       - secure_uploads:/app/storage
     depends_on:
@@ -71,7 +80,7 @@ services:
       clamav:
         condition: service_started
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:4000/api/v1/health"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:4000/api/v1/health/ready"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -88,11 +97,14 @@ services:
       dockerfile: apps/worker/Dockerfile
     container_name: mafed_worker
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
       - NODE_ENV=production
-      - REDIS_URL=redis://redis:6379
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?schema=public
-      - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY}
+      - BACKUP_STORAGE_PATH=/app/backups
     volumes:
       - secure_backups:/app/backups
     depends_on:

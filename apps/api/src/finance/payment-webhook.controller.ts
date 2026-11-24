@@ -12,8 +12,8 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
-import { TelebirrAdapter, TelebirrCallbackPayload } from './telebirr.adapter.js';
-import { CbeBirrAdapter, CbeBirrCallbackPayload } from './cbe-birr.adapter.js';
+import { TelebirrAdapter, type TelebirrCallbackPayload } from './telebirr.adapter.js';
+import { CbeBirrAdapter, type CbeBirrCallbackPayload } from './cbe-birr.adapter.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 

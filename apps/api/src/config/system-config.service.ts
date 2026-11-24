@@ -38,8 +38,8 @@ export class SystemConfigService {
         return defaultValue;
       }
 
-      this.cache.set(key, config.value);
-      return config.value as T;
+      this.cache.set(key, config.valueJson);
+      return config.valueJson as T;
     } catch {
       return defaultValue;
     }
@@ -75,20 +75,23 @@ export class SystemConfigService {
     await this.prisma.systemConfig.upsert({
       where: { key },
       update: {
-        value: value as Prisma.InputJsonValue,
-        description,
+        valueJson: value as Prisma.InputJsonValue,
+        updatedByUserId: updatedByPersonId ?? null,
         updatedAt: new Date(),
       },
       create: {
         key,
-        value: value as Prisma.InputJsonValue,
-        description,
+        category: 'General',
+        valueJson: value as Prisma.InputJsonValue,
+        updatedByUserId: updatedByPersonId ?? null,
       },
     });
 
     this.cache.set(key, value);
     this.lastFetchedAt = Date.now();
-    this.logger.log(`System configuration updated: [${key}]`);
+    this.logger.log(
+      `System configuration updated: [${key}]${description ? ` — ${description}` : ''}`,
+    );
   }
 
   /**
@@ -105,7 +108,7 @@ export class SystemConfigService {
       try {
         const configs = await this.prisma.systemConfig.findMany();
         for (const item of configs) {
-          this.cache.set(item.key, item.value);
+          this.cache.set(item.key, item.valueJson);
         }
         this.lastFetchedAt = now;
       } catch {

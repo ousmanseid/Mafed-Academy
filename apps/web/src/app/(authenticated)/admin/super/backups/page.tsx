@@ -21,7 +21,7 @@ export default function DatabaseBackupsPage() {
 
   const handleTriggerSnapshot = () => {
     createBackup('MANUAL_SNAPSHOT');
-    setNotice('Manual on-demand PostgreSQL snapshot generated and SHA-256 certified.');
+    setNotice('Snapshot creation is not connected to a live backup service. No record was created.');
   };
 
   return (

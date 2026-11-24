@@ -78,7 +78,7 @@ export class ChildContextGuard implements CanActivate {
     // Check link between guardian and target student
     const link = await this.prisma.parentStudentLink.findUnique({
       where: {
-        guardianId_studentId: {
+        ic_03_unique_guardian_student: {
           guardianId: guardian.id,
           studentId,
         },

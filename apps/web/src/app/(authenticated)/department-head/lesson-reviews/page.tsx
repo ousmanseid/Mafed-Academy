@@ -49,7 +49,7 @@ export default function LessonPlanReviewsPage() {
     if (!selectedPlanId) return;
     reviewLessonPlan(selectedPlanId, decision, feedbackNotes);
     setSelectedPlanId(null);
-    setToast(`Lesson plan ${selectedPlanId} review recorded as ${decision}.`);
+    setToast(`Lesson plan ${selectedPlanId}: this action is not connected to a live service. No review was recorded.`);
     setTimeout(() => setToast(null), 4000);
   };
 
@@ -166,7 +166,7 @@ export default function LessonPlanReviewsPage() {
                         </button>
                       </div>
                     ) : (
-                      <span className="text-[11px] text-slate-400 font-mono">Certified</span>
+                      <span className="text-[11px] text-slate-400 font-mono">On record</span>
                     )}
                   </td>
                 </tr>

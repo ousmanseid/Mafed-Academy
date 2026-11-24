@@ -111,7 +111,7 @@ export default function ParentFinancePage() {
             Tuition Fee Ledger for {activeWard.fullName}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {activeWard.section} · Permanent ID: {activeWard.studentCode} · Primary Payer: Ato Fikru Alemu
+            {activeWard.grade} · {activeWard.section} · Permanent ID: {activeWard.studentCode} · Primary Payer: Awaiting assignment
           </p>
         </div>
 

@@ -111,7 +111,8 @@ export class ReceiptService {
             include: { person: true },
           });
           if (student?.person) {
-            recipientName = `${student.person.firstName} ${student.person.fatherName}`.trim();
+            const person = student.person as typeof student.person & { fatherName?: string | null };
+            recipientName = `${person.firstName} ${person.fatherName ?? person.middleName ?? ''}`.trim();
           }
         }
         recipientName = recipientName || 'MAFED Academy Guardian';

@@ -191,8 +191,9 @@ export default function RegistrarConsolePage() {
     promotionStatus?: string;
     subjectsSummary: string;
   }[]>([]);
-  const [grade8ExamNumber, setGrade8ExamNumber] = useState('NAT-2024-8841');
-  const [grade8ExamScore, setGrade8ExamScore] = useState(88.5);
+  // ZERO-MOCK: fabricated records removed; live data hydration pending.
+  const [grade8ExamNumber, setGrade8ExamNumber] = useState('');
+  const [grade8ExamScore, setGrade8ExamScore] = useState(0);
 
   // Subject-Specific Registration State
   const [confirmedStream, setConfirmedStream] = useState('Foundation Secondary');
@@ -271,92 +272,22 @@ export default function RegistrarConsolePage() {
     );
     setIsConfirmationReviewOpen(false);
 
-    if (gradeNum === '10') {
-      setPriorYears([
-        {
-          academicYear: '2016 E.C. (2024/2025)',
-          grade: 'Grade 9',
-          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
-          totalMarks: 760,
-          averageScore: 89.2,
-          academicResult: 'Very Good',
-          promotionStatus: 'Promoted to Grade 10',
-          subjectsSummary: 'Math: 92, English: 88, Physics: 90, Chemistry: 86, Biology: 90',
-        },
-      ]);
-    } else if (gradeNum === '11') {
-      setPriorYears([
-        {
-          academicYear: '2015 E.C. (2023/2024)',
-          grade: 'Grade 9',
-          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
-          totalMarks: 745,
-          averageScore: 88.0,
-          academicResult: 'Very Good',
-          promotionStatus: 'Promoted to Grade 10',
-          subjectsSummary: 'Math: 90, English: 86, Physics: 88, Chemistry: 85, Biology: 89',
-        },
-        {
-          academicYear: '2016 E.C. (2024/2025)',
-          grade: 'Grade 10',
-          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
-          totalMarks: 765,
-          averageScore: 90.5,
-          academicResult: 'Distinction',
-          promotionStatus: 'Promoted to Grade 11',
-          subjectsSummary: 'Math: 94, English: 90, Physics: 92, Chemistry: 89, Biology: 93',
-        },
-      ]);
-    } else if (gradeNum === '12') {
-      setPriorYears([
-        {
-          academicYear: '2014 E.C. (2022/2023)',
-          grade: 'Grade 9',
-          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
-          totalMarks: 730,
-          averageScore: 86.5,
-          academicResult: 'Very Good',
-          promotionStatus: 'Promoted to Grade 10',
-          subjectsSummary: 'Math: 88, English: 85, Physics: 86, Chemistry: 84, Biology: 87',
-        },
-        {
-          academicYear: '2015 E.C. (2023/2024)',
-          grade: 'Grade 10',
-          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
-          totalMarks: 750,
-          averageScore: 89.0,
-          academicResult: 'Very Good',
-          promotionStatus: 'Promoted to Grade 11',
-          subjectsSummary: 'Math: 91, English: 88, Physics: 90, Chemistry: 87, Biology: 91',
-        },
-        {
-          academicYear: '2016 E.C. (2024/2025)',
-          grade: 'Grade 11',
-          schoolName: app.previousSchoolName || 'Addis Ababa Secondary School',
-          totalMarks: 780,
-          averageScore: 92.4,
-          academicResult: 'Distinction',
-          promotionStatus: 'Promoted to Grade 12',
-          subjectsSummary: 'Math: 96, English: 92, Physics: 94, Chemistry: 91, Biology: 95',
-        },
-      ]);
-    } else {
-      setPriorYears([]);
-    }
+    // ZERO-MOCK: fabricated records removed; live data hydration pending.
+    setPriorYears([]);
   };
 
   const handleAddPriorYear = () => {
     setPriorYears((prev) => [
       ...prev,
       {
-        academicYear: '2016 E.C. (2024/2025)',
-        grade: 'Grade 10',
-        schoolName: selectedAppForEnroll?.previousSchoolName || 'Previous Secondary School',
-        totalMarks: 750,
-        averageScore: 88.5,
-        academicResult: 'Very Good',
-        promotionStatus: 'Promoted to Next Grade',
-        subjectsSummary: 'Math: 90, English: 88, Physics: 89, Chemistry: 86, Biology: 90',
+        academicYear: '',
+        grade: '',
+        schoolName: selectedAppForEnroll?.previousSchoolName || '',
+        totalMarks: 0,
+        averageScore: 0,
+        academicResult: '',
+        promotionStatus: '',
+        subjectsSummary: '',
       },
     ]);
   };
@@ -395,21 +326,20 @@ export default function RegistrarConsolePage() {
     setIsEnrolling(true);
     try {
       const priorTranscripts = [
-        // Always record Grade 8 Ministry Result transcript
+        // ZERO-MOCK: fabricated transcript records removed; live data hydration pending.
         {
-          academicYear: '2016 E.C. (2024)',
+          academicYear: '',
           grade: 'Grade 8',
-          schoolName:
-            selectedAppForEnroll.previousSchoolName || 'Ministry Examination Center',
-          averageScore: Number(grade8ExamScore) || 88.5,
-          totalMarks: Math.round((Number(grade8ExamScore) || 88.5) * 7),
-          academicResult: 'Ministry Certified',
-          promotionStatus: 'Passed National Ministry Exam',
+          schoolName: selectedAppForEnroll.previousSchoolName || '',
+          averageScore: Number(grade8ExamScore) || 0,
+          totalMarks: Math.round((Number(grade8ExamScore) || 0) * 7),
+          academicResult: '',
+          promotionStatus: '',
           subjects: [
             {
               subjectName: 'National Examination Result',
-              score: Number(grade8ExamScore) || 88.5,
-              remarks: `Ministry Certificate Reg No: ${grade8ExamNumber || 'NAT-2024-8841'}`,
+              score: Number(grade8ExamScore) || 0,
+              remarks: `Ministry Certificate Reg No: ${grade8ExamNumber || ''}`,
             },
           ],
         },
@@ -417,15 +347,15 @@ export default function RegistrarConsolePage() {
           academicYear: py.academicYear,
           grade: py.grade,
           schoolName: py.schoolName,
-          averageScore: Number(py.averageScore) || 85,
-          totalMarks: Number(py.totalMarks) || Math.round((Number(py.averageScore) || 85) * 7),
-          academicResult: py.academicResult || 'Promoted',
-          promotionStatus: py.promotionStatus || 'Promoted to Next Grade',
+          averageScore: Number(py.averageScore) || 0,
+          totalMarks: Number(py.totalMarks) || Math.round((Number(py.averageScore) || 0) * 7),
+          academicResult: py.academicResult || '',
+          promotionStatus: py.promotionStatus || '',
           subjects: py.subjectsSummary.split(',').map((s) => {
             const parts = s.split(':');
             return {
-              subjectName: (parts[0] || 'Subject').trim(),
-              score: Number((parts[1] || '85').trim()) || 85,
+              subjectName: (parts[0] || '').trim(),
+              score: Number((parts[1] || '0').trim()) || 0,
             };
           }),
         })),
@@ -490,57 +420,8 @@ export default function RegistrarConsolePage() {
 
     setIsSubmittingDirectReg(true);
     try {
-      const priorAcademicTranscripts = directCategory === 'TRANSFER' ? [
-        {
-          academicYear: '2016 E.C. (2024/2025)',
-          grade: directGrade === 'Grade 11' ? 'Grade 10' : directGrade === 'Grade 12' ? 'Grade 11' : 'Grade 9',
-          schoolName: 'Addis Ababa Accredited Secondary School',
-          averageScore: 91.5,
-          totalMarks: 641,
-          rank: 'Rank #2',
-          academicResult: 'Promoted',
-          promotionStatus: 'Promoted to Next Grade',
-          semester1: {
-            subjects: [
-              { subjectName: 'English Language', score: 90, maxScore: 100, rank: '#2', semester: 'Semester 1' as const },
-              { subjectName: 'Mathematics', score: 92, maxScore: 100, rank: '#1', semester: 'Semester 1' as const },
-              { subjectName: 'Physics', score: 88, maxScore: 100, rank: '#3', semester: 'Semester 1' as const },
-              { subjectName: 'Chemistry', score: 86, maxScore: 100, rank: '#4', semester: 'Semester 1' as const },
-              { subjectName: 'Biology', score: 91, maxScore: 100, rank: '#2', semester: 'Semester 1' as const },
-              { subjectName: 'Civics', score: 94, maxScore: 100, rank: '#1', semester: 'Semester 1' as const },
-              { subjectName: 'IT', score: 95, maxScore: 100, rank: '#1', semester: 'Semester 1' as const },
-            ],
-            totalMarks: 636,
-            averageScore: 90.9,
-            rank: 'Rank #2',
-          },
-          semester2: {
-            subjects: [
-              { subjectName: 'English Language', score: 92, maxScore: 100, rank: '#2', semester: 'Semester 2' as const },
-              { subjectName: 'Mathematics', score: 95, maxScore: 100, rank: '#1', semester: 'Semester 2' as const },
-              { subjectName: 'Physics', score: 90, maxScore: 100, rank: '#2', semester: 'Semester 2' as const },
-              { subjectName: 'Chemistry', score: 88, maxScore: 100, rank: '#3', semester: 'Semester 2' as const },
-              { subjectName: 'Biology', score: 93, maxScore: 100, rank: '#1', semester: 'Semester 2' as const },
-              { subjectName: 'Civics', score: 96, maxScore: 100, rank: '#1', semester: 'Semester 2' as const },
-              { subjectName: 'IT', score: 97, maxScore: 100, rank: '#1', semester: 'Semester 2' as const },
-            ],
-            totalMarks: 651,
-            averageScore: 93.0,
-            rank: 'Rank #1',
-          },
-          annualAverage: 92.0,
-          annualRank: 'Rank #2',
-          subjects: [
-            { subjectName: 'English Language', score: 91, maxScore: 100, rank: '#2' },
-            { subjectName: 'Mathematics', score: 94, maxScore: 100, rank: '#1' },
-            { subjectName: 'Physics', score: 89, maxScore: 100, rank: '#2' },
-            { subjectName: 'Chemistry', score: 87, maxScore: 100, rank: '#3' },
-            { subjectName: 'Biology', score: 92, maxScore: 100, rank: '#1' },
-            { subjectName: 'Civics', score: 95, maxScore: 100, rank: '#1' },
-            { subjectName: 'IT', score: 96, maxScore: 100, rank: '#1' },
-          ],
-        },
-      ] : undefined;
+      // ZERO-MOCK: fabricated records removed; live data hydration pending.
+      const priorAcademicTranscripts: unknown[] | undefined = undefined;
 
       const res = await fetch('/api/v1/registrar/direct-registration', {
         method: 'POST',
@@ -700,7 +581,7 @@ export default function RegistrarConsolePage() {
 
   const handleIssueIdCard = (studentCode: string) => {
     issueDigitalId(studentCode);
-    setActionNotice(`Digital ID Card QR generated & cryptographic seal issued for student ${studentCode} (MOD-14).`);
+    setActionNotice(`Digital ID Card QR recorded locally for student ${studentCode} (not connected to a live service).`);
   };
 
   const handleQuickActivate = (studentCode: string) => {

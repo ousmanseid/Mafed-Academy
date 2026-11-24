@@ -65,13 +65,13 @@ export default function BoardGovernancePage() {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Users className="w-4 h-4 text-stitch-gold" />
-            <span className="font-bold text-slate-900 text-sm">Board of Trustees Quorum: 7 of 7 Present</span>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[10px]">
-              QUORUM CONSTITUTED
+            <span className="font-bold text-slate-900 text-sm">Board of Trustees Quorum: Awaiting live attendance data</span>
+            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">
+              NO LIVE QUORUM DATA
             </span>
           </div>
           <p className="text-slate-600">
-            Chairman Ato Kassahun Belayneh presiding. Minimum 5 votes required to adopt ordinary resolutions; 6 votes for capital allocations.
+            The presiding officer is awaiting assignment. Minimum 5 votes required to adopt ordinary resolutions; 6 votes for capital allocations.
           </p>
         </div>
         <span className="text-slate-400 font-mono text-[11px] shrink-0">Meeting Schedule: Bi-Monthly Ordinary Session</span>

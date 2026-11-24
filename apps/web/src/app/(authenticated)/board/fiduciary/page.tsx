@@ -20,7 +20,7 @@ import { useBoardStore } from '@/lib/use-board-store';
 export default function BoardFiduciaryPage() {
   const { fiduciary, exportBoardPack, feedbackNotice, setFeedbackNotice } = useBoardStore();
 
-  const current = fiduciary[0]!;
+  const current = fiduciary[0];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -67,38 +67,38 @@ export default function BoardFiduciaryPage() {
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Gross Operating Revenue</span>
           <div className="text-2xl font-black text-slate-900 mt-2">
-            ETB {(current.grossTuitionRevenueEtb + current.admissionsRegistrationRevenueEtb).toLocaleString()}
+            ETB {((current?.grossTuitionRevenueEtb ?? 0) + (current?.admissionsRegistrationRevenueEtb ?? 0)).toLocaleString()}
           </div>
           <div className="mt-2 text-[11px] text-emerald-700 font-bold flex items-center gap-1">
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>+8.4% YoY Growth</span>
+            <span>Awaiting live comparison data</span>
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Faculty & Staff Payroll</span>
           <div className="text-2xl font-black text-slate-900 mt-2">
-            ETB {current.facultyPayrollEtb.toLocaleString()}
+            ETB {(current?.facultyPayrollEtb ?? 0).toLocaleString()}
           </div>
           <div className="mt-2 text-[11px] text-slate-500">
-            40.4% of total expenditures
+            Awaiting live expenditure breakdown
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Net Operating Surplus</span>
           <div className="text-2xl font-black text-emerald-700 mt-2">
-            ETB {current.netOperatingSurplusEtb.toLocaleString()}
+            ETB {(current?.netOperatingSurplusEtb ?? 0).toLocaleString()}
           </div>
           <div className="mt-2 text-[11px] text-emerald-700 font-bold">
-            {current.surplusMarginPercent}% Operating Margin
+            {current?.surplusMarginPercent ?? 0}% Operating Margin
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Capital Reserve Fund</span>
           <div className="text-2xl font-black text-stitch-gold-700 mt-2">
-            ETB {current.capitalReserveFundEtb.toLocaleString()}
+            ETB {(current?.capitalReserveFundEtb ?? 0).toLocaleString()}
           </div>
           <div className="mt-2 text-[11px] text-slate-500">
             Escrowed for Phase 2 STEM Wing
@@ -122,7 +122,7 @@ export default function BoardFiduciaryPage() {
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-bold text-slate-800 text-sm">Commercial Bank of Ethiopia (CBE)</span>
-              <span className="font-mono font-bold text-slate-900 text-sm">ETB {current.cbeBirrLiquidBalanceEtb.toLocaleString()}.00</span>
+              <span className="font-mono font-bold text-slate-900 text-sm">ETB {(current?.cbeBirrLiquidBalanceEtb ?? 0).toLocaleString()}</span>
             </div>
             <p className="text-slate-500">Corporate Account #1000294819201 · Bole Medhanealem Branch</p>
             <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-200/60">
@@ -133,7 +133,7 @@ export default function BoardFiduciaryPage() {
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div className="flex items-center justify-between">
               <span className="font-bold text-slate-800 text-sm">Telebirr SuperApp Merchant Liquidity</span>
-              <span className="font-mono font-bold text-slate-900 text-sm">ETB {current.telebirrLiquidBalanceEtb.toLocaleString()}.00</span>
+              <span className="font-mono font-bold text-slate-900 text-sm">ETB {(current?.telebirrLiquidBalanceEtb ?? 0).toLocaleString()}</span>
             </div>
             <p className="text-slate-500">Merchant Code #MB-882194 · Automated Real-Time Settlement</p>
             <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-200/60">

@@ -11,10 +11,10 @@ describe('SystemConfigService Dynamic Policies (BR-034, D-21..D-67)', () => {
       systemConfig: {
         findUnique: vi.fn(),
         findMany: vi.fn().mockResolvedValue([
-          { key: 'PASSING_SCORE_PERCENTAGE', value: 50 },
-          { key: 'CLASSROOM_SEAT_CEILING_DEFAULT', value: 35 },
-          { key: 'KELEME_AI_ENABLED', value: true },
-          { key: 'ACADEMIC_CALENDAR_DEFAULT_YEAR', value: '2018 E.C.' },
+          { key: 'PASSING_SCORE_PERCENTAGE', valueJson: 50 },
+          { key: 'CLASSROOM_SEAT_CEILING_DEFAULT', valueJson: 35 },
+          { key: 'KELEME_AI_ENABLED', valueJson: true },
+          { key: 'ACADEMIC_CALENDAR_DEFAULT_YEAR', valueJson: '2018 E.C.' },
         ]),
         upsert: vi.fn().mockResolvedValue({}),
       },
@@ -47,8 +47,15 @@ describe('SystemConfigService Dynamic Policies (BR-034, D-21..D-67)', () => {
 
     expect(mockPrisma.systemConfig.upsert).toHaveBeenCalledWith({
       where: { key: 'PASSING_SCORE_PERCENTAGE' },
-      update: expect.objectContaining({ value: 60 }),
-      create: expect.objectContaining({ key: 'PASSING_SCORE_PERCENTAGE', value: 60 }),
+      update: expect.objectContaining({
+        valueJson: 60,
+        updatedByUserId: 'admin_person',
+      }),
+      create: expect.objectContaining({
+        key: 'PASSING_SCORE_PERCENTAGE',
+        valueJson: 60,
+        category: 'General',
+      }),
     });
 
     const updated = await service.getNumber('PASSING_SCORE_PERCENTAGE', 50);

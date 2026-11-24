@@ -250,4 +250,39 @@ export class BankDirectTransferAdapter {
       return updatedPayment;
     });
   }
+
+  /**
+   * Verify a manually submitted deposit slip from the finance controller.
+   * Kept as the controller-facing entry point; delegates to the canonical
+   * verify/reject flows so the payment transition and audit rules stay in one place.
+   */
+  async verifyDepositSlip(
+    paymentId: string,
+    isVerified: boolean,
+    accountantUserId: string,
+    notes?: string,
+  ) {
+    if (!isVerified) {
+      return await this.rejectBankTransfer(
+        {
+          paymentId,
+          rejectionReason: notes?.trim() || 'Deposit slip verification failed.',
+        },
+        accountantUserId,
+      );
+    }
+
+    const payment = await this.prisma.payment.findUnique({
+      where: { id: paymentId },
+    });
+
+    if (!payment) {
+      throw Errors.notFound(`Payment ${paymentId} not found.`);
+    }
+
+    return await this.verifyBankTransfer(
+      { paymentId, verifiedAmountEtb: Number(payment.amount) },
+      accountantUserId,
+    );
+  }
 }

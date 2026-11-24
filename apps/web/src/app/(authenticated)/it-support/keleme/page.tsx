@@ -7,84 +7,72 @@ import {
   ArrowLeft,
   Terminal,
   Send,
-  CheckCircle,
-  HelpCircle,
-  Copy,
-  Zap,
-  Shield,
-  LifeBuoy,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 
 interface DiagnosticPrompt {
   id: string;
   title: string;
   category: string;
   query: string;
-  response: string;
-  commands: string[];
 }
 
-export default function KelemeItCopilotPage() {
-  const PREBUILT_DIAGNOSTICS: DiagnosticPrompt[] = [
-    {
-      id: 'diag-01',
-      title: 'Classroom Projector HDMI Signal Flutter',
-      category: 'Audio-Visual',
-      query: 'Epson EB-X49 ceiling projector drops video sync every 4 minutes over long wall plate cable run.',
-      response:
-        'Intermittent HDMI sync drop over distances > 10m is typically caused by EDID handshake timeout or passive HDMI cable attenuation. Recommend enabling HDCP handshake persist mode and locking projector refresh rate to 60.00 Hz instead of auto-detection.',
-      commands: [
-        'xrandr --output HDMI-1 --mode 1920x1080 --rate 60.00',
-        'v4l2-ctl --all -d /dev/video0',
-      ],
-    },
-    {
-      id: 'diag-02',
-      title: 'Ubuntu Lab Workstation OS Update Freeze',
-      category: 'Software / OS',
-      query: 'Workstation in Computer Lab 2 hung at 84% during unattended-upgrades lock release.',
-      response:
-        'The dpkg process is blocked by a dangling lock file in /var/lib/dpkg/lock-frontend. Check if an existing unattended-upgrades daemon is still executing before removing stale locks.',
-      commands: [
-        'sudo fuser -vki /var/lib/dpkg/lock-frontend',
-        'sudo dpkg --configure -a',
-        'sudo apt-get install -f',
-      ],
-    },
-    {
-      id: 'diag-03',
-      title: 'Zebra PVC Card Printer Ribbon Drift',
-      category: 'Peripherals',
-      query: 'ZXP Series 7 reports ribbon sensor calibration error during student ID batch print.',
-      response:
-        'Dye sublimation ribbon sensors accumulate static dust from PVC friction. Clean optical transmissive sensors with 99% isopropyl swab and perform hardware head balance calibration via Zebra CardStudio.',
-      commands: [
-        'usbreset 0a5f:00b4 # Reset Zebra USB endpoint',
-        'lpstat -p Zebra_ZXP7 -l',
-      ],
-    },
-  ];
+// ZERO-MOCK: canned answers and fabricated diagnostic claims removed; Keleme is served by the live API.
+const PREBUILT_DIAGNOSTICS: DiagnosticPrompt[] = [
+  {
+    id: 'diag-01',
+    title: 'Classroom Projector HDMI Signal Flutter',
+    category: 'Audio-Visual',
+    query: 'Epson EB-X49 ceiling projector drops video sync every 4 minutes over long wall plate cable run.',
+  },
+  {
+    id: 'diag-02',
+    title: 'Ubuntu Lab Workstation OS Update Freeze',
+    category: 'Software / OS',
+    query: 'Workstation in Computer Lab 2 hung at 84% during unattended-upgrades lock release.',
+  },
+  {
+    id: 'diag-03',
+    title: 'Zebra PVC Card Printer Ribbon Drift',
+    category: 'Peripherals',
+    query: 'ZXP Series 7 reports ribbon sensor calibration error during student ID batch print.',
+  },
+];
 
+export default function KelemeItCopilotPage() {
   const [selectedPrompt, setSelectedPrompt] = useState<DiagnosticPrompt>(PREBUILT_DIAGNOSTICS[0]!);
   const [customQuery, setCustomQuery] = useState('');
   const [activeResponse, setActiveResponse] = useState<string | null>(null);
-  const [copiedCmd, setCopiedCmd] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const askKeleme = async (prompt: string) => {
+    setIsLoading(true);
+    setActiveResponse(null);
+    try {
+      const response = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      });
+      const data = await response.json();
+      setActiveResponse(data.answer || data.answerText || 'Assistant unavailable');
+    } catch {
+      setActiveResponse('Assistant unavailable');
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleSelectPrompt = (prompt: DiagnosticPrompt) => {
+    setSelectedPrompt(prompt);
+    setCustomQuery('');
+    void askKeleme(prompt.query);
+  };
 
   const handleRunCustomQuery = (e: React.FormEvent) => {
     e.preventDefault();
     if (!customQuery.trim()) return;
-
-    setActiveResponse(
-      `Keleme IT Engine analysis for: "${customQuery}"\n\n1. Initial Triaged Root Cause: Verified local node connectivity. No upstream packet loss on Ethio Telecom fiber gateway.\n2. Recommended Procedure: Check hardware physical link status (MII/ETHTOOL) and ensure MTU 1500 parity.\n3. Escalation Route: If unresolvable within 30 minutes, escalate to Super Administrator ACT-01 for core switch reconfiguration.`
-    );
-  };
-
-  const handleCopy = (cmd: string) => {
-    navigator.clipboard.writeText(cmd);
-    setCopiedCmd(cmd);
-    setTimeout(() => setCopiedCmd(null), 2000);
+    void askKeleme(customQuery.trim());
   };
 
   return (
@@ -128,10 +116,7 @@ export default function KelemeItCopilotPage() {
               <button
                 key={p.id}
                 type="button"
-                onClick={() => {
-                  setSelectedPrompt(p);
-                  setActiveResponse(null);
-                }}
+                onClick={() => handleSelectPrompt(p)}
                 className={`w-full text-left p-4 rounded-xl border transition-all ${
                   selectedPrompt.id === p.id && !activeResponse
                     ? 'bg-stitch-primary text-white border-stitch-primary shadow-md'
@@ -171,56 +156,24 @@ export default function KelemeItCopilotPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-stitch-gold-700" />
-                <h3 className="text-sm font-bold text-slate-900">
-                  {activeResponse ? 'Custom Incident Analysis' : selectedPrompt.title}
-                </h3>
+                <h3 className="text-sm font-bold text-slate-900">{selectedPrompt.title}</h3>
               </div>
-              <span className="text-xs text-slate-400 font-mono">
-                {activeResponse ? 'Interactive Prompt' : selectedPrompt.id}
-              </span>
+              <span className="text-xs text-slate-400 font-mono">{selectedPrompt.id}</span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
               <span className="font-bold text-slate-900 block mb-1">Incident Symptom:</span>
-              <p>{activeResponse ? customQuery : selectedPrompt.query}</p>
+              <p>{customQuery || selectedPrompt.query}</p>
             </div>
 
             <div className="space-y-2">
               <span className="text-xs font-bold text-slate-900 block">Keleme Technical Recommendation:</span>
               <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                {activeResponse || selectedPrompt.response}
+                {isLoading
+                  ? 'Keleme is analyzing...'
+                  : activeResponse || 'Select a playbook or ask a question to receive a live recommendation.'}
               </p>
             </div>
-
-            {!activeResponse && selectedPrompt.commands.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                <span className="text-xs font-bold text-slate-900 block">
-                  Recommended Diagnostic Shell Commands:
-                </span>
-                <div className="space-y-1.5 font-mono text-xs">
-                  {selectedPrompt.commands.map((cmd) => (
-                    <div
-                      key={cmd}
-                      className="flex items-center justify-between bg-slate-900 text-emerald-400 p-2.5 rounded-lg"
-                    >
-                      <span>$ {cmd}</span>
-                      <button
-                        onClick={() => handleCopy(cmd)}
-                        className="text-slate-400 hover:text-white transition-colors"
-                        title="Copy command"
-                      >
-                        <Copy className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                  {copiedCmd && (
-                    <div className="text-[11px] text-emerald-600 font-bold font-sans">
-                      Command copied to clipboard!
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
           </Card>
 
           {/* Custom Query Box */}

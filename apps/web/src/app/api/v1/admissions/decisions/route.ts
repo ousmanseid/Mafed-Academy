@@ -35,7 +35,7 @@ export async function POST(request: Request) {
         outcome,
         status: outcome === 'Accepted' ? 'OfferExtended' : outcome === 'WaitingList' ? 'WaitingList' : 'Rejected',
         decisionReason: decisionReason || (outcome === 'Accepted' ? 'Academic eligibility and capacity confirmed.' : undefined),
-        decidedBy: decidedBy || 'Biruk Worku Tesfaye',
+        decidedBy: decidedBy || 'Officer not identified',
         decidedAt: new Date().toISOString().split('T')[0],
       },
     });

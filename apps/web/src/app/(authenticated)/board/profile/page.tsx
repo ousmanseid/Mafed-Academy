@@ -48,7 +48,7 @@ export default function BoardProfilePage() {
         <div className="flex items-center gap-2">
           <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
             <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Fiduciary Declaration Certified</span>
+            <span>Fiduciary Declaration on file</span>
           </span>
         </div>
       </div>
@@ -64,7 +64,7 @@ export default function BoardProfilePage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-100 gap-4">
           <div className="flex items-center gap-4">
             <div className="w-16 h-16 rounded-2xl bg-[#08261E] text-stitch-gold flex items-center justify-center font-bold text-2xl shadow-md border-2 border-stitch-gold">
-              KB
+              {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'N/A'}
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -104,7 +104,7 @@ export default function BoardProfilePage() {
             <span className="text-slate-400 text-[10px] uppercase font-bold block mb-1">Fiduciary Declaration</span>
             <span className="text-emerald-700 font-bold flex items-center gap-1">
               <CheckCircle className="w-3.5 h-3.5" />
-              <span>Certified No Conflict</span>
+              <span>Conflict declaration on file</span>
             </span>
           </div>
 

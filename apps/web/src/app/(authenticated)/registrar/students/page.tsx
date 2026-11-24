@@ -47,7 +47,7 @@ export default function RegistrarStudentsPage() {
 
   const handleActivate = (studentCode: string) => {
     activateEnrollment(studentCode);
-    setFeedbackNotice(`Student ${studentCode} enrollment officially activated (UC-13, BR-002).`);
+    setFeedbackNotice(`Student ${studentCode} enrollment recorded locally as active (not connected to a live service).`);
   };
 
   const handleTransferOut = (studentCode: string) => {

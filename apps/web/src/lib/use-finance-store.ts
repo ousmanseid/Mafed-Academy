@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   AccountantProfile,
@@ -8,15 +10,34 @@ import {
   PaymentTransactionItem,
   RefundAdjustmentItem,
   FinanceMetrics,
-  INITIAL_ACCOUNTANT_PROFILE,
-  INITIAL_FEE_STRUCTURES,
-  INITIAL_STUDENT_INVOICES,
-  INITIAL_PAYMENT_TRANSACTIONS,
-  INITIAL_REFUND_ADJUSTMENTS,
-  INITIAL_FINANCE_METRICS,
 } from './finance-data';
 
 const STORAGE_KEY = 'mafed_finance_store_v1';
+
+const EMPTY_ACCOUNTANT_PROFILE: AccountantProfile = {
+  id: '',
+  fullName: '',
+  staffId: '',
+  roleTitle: '',
+  email: '',
+  phone: '',
+  officeLocation: '',
+  tenureStartYear: '',
+  department: '',
+  fiscalYear: '',
+  authorityStatement: '',
+};
+
+const EMPTY_FINANCE_METRICS: FinanceMetrics = {
+  totalFiscalTargetEtb: 0,
+  totalCollectedEtb: 0,
+  collectionRatePct: 0,
+  telebirrTotalEtb: 0,
+  cbeTotalEtb: 0,
+  bankDepositTotalEtb: 0,
+  outstandingReceivablesEtb: 0,
+  reconciledReceiptsCount: 0,
+};
 
 interface FinanceStoreState {
   profile: AccountantProfile;
@@ -29,12 +50,12 @@ interface FinanceStoreState {
 
 export function useFinanceStore() {
   const [state, setState] = useState<FinanceStoreState>({
-    profile: INITIAL_ACCOUNTANT_PROFILE,
-    feeStructures: INITIAL_FEE_STRUCTURES,
-    invoices: INITIAL_STUDENT_INVOICES,
-    transactions: INITIAL_PAYMENT_TRANSACTIONS,
-    refunds: INITIAL_REFUND_ADJUSTMENTS,
-    metrics: INITIAL_FINANCE_METRICS,
+    profile: EMPTY_ACCOUNTANT_PROFILE,
+    feeStructures: [],
+    invoices: [],
+    transactions: [],
+    refunds: [],
+    metrics: EMPTY_FINANCE_METRICS,
   });
 
   const [isLoaded, setIsLoaded] = useState(false);
@@ -51,7 +72,7 @@ export function useFinanceStore() {
         }));
       }
     } catch {
-      // Fallback to initial seed
+      // Keep empty cache state when storage is unavailable
     } finally {
       setIsLoaded(true);
     }

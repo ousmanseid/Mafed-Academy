@@ -21,14 +21,8 @@ interface ChatMessage {
   timestamp: string;
 }
 
-const INITIAL_MESSAGES: ChatMessage[] = [
-  {
-    id: 'm1',
-    sender: 'keleme',
-    text: 'Greetings, Officer Selamawit Desta Legesse. I am Keleme, grounded institutional HR & labor intelligence advisor for the Human Resources Directorate (ACT-06). I have access to the Ethiopian Labor Proclamation (Proclamation No. 1156/2019), Ministry of Education teacher licensing directives, faculty tenure schedules, and institutional leave entitlement guidelines. How may I support personnel operations today?',
-    timestamp: 'Just now',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_MESSAGES: ChatMessage[] = [];
 
 const SUGGESTED_QUERIES = [
   'Verify statutory annual leave entitlements under Labor Proclamation 1156/2019',
@@ -42,7 +36,7 @@ export default function HrKelemePage() {
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
 
-  const handleSend = (queryText?: string) => {
+  const handleSend = async (queryText?: string) => {
     const query = queryText || inputText;
     if (!query.trim()) return;
 
@@ -57,37 +51,33 @@ export default function HrKelemePage() {
     if (!queryText) setInputText('');
     setIsThinking(true);
 
-    setTimeout(() => {
-      let reply = '';
-      const lower = query.toLowerCase();
-
-      if (lower.includes('leave') || lower.includes('proclamation') || lower.includes('annual')) {
-        reply =
-          '**Ethiopian Labor Proclamation No. 1156/2019 (Annual Leave Provisions):**\n\n• Article 77: A worker is entitled to 16 working days of uninterrupted annual leave for the first year of service.\n• Article 77(2): An additional one working day of annual leave is added for every additional two years of service.\n• Sick leave (Article 85) allows up to 6 months of medical leave with graduated wage support upon certification by an accredited medical board.';
-      } else if (lower.includes('probation') || lower.includes('termination') || lower.includes('contract')) {
-        reply =
-          '**Probation & Contract Regulation (Articles 11 & 27):**\n\n• Probationary employment period cannot exceed 60 consecutive working days.\n• Notice of termination for non-disciplinary severance requires a minimum 30 days written notice.\n• For educational institutions, contracts should be harmonized with the academic calendar terms.';
-      } else if (lower.includes('retention') || lower.includes('headcount') || lower.includes('78')) {
-        reply =
-          '**Institutional Faculty Telemetry Analysis:**\n\n• Total Employed Staff: 78 Personnel (66 Full-Time, 12 Specialist Contract).\n• Retention Rate: 94.2% across Bole and Saris campuses (well above the private school average of 88.5%).\n• Active monthly payroll commitments: ~2.45M ETB fully reconciled with ERCA statutory tax withholdings.';
-      } else if (lower.includes('br-021') || lower.includes('director') || lower.includes('hiring')) {
-        reply =
-          '**Institutional Rule BR-021 (Hiring Authorization):**\n\nWhile HR manages vacancy posting, shortlisting, and panel interviews (WF-05), only the School Director (ACT-03) has the legal authority to approve hiring decisions (UC-40) and commission Department Heads or Heads of Grade (WF-13, IC-11). Attempting to onboard a candidate without Director approval violates governance constraints.';
-      } else {
-        reply =
-          '**Human Resources Directorate Synthesis:**\n\nI have evaluated staff dockets. Two leave requests are pending approval, both with verified substitute allocations. Candidate Yared Tadesse is currently queued for Director review for the Senior Physics vacancy. All employee Kebele registrations are up to date.';
-      }
+    try {
+      const res = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: query }),
+      });
+      const data = await res.json();
 
       const botMsg: ChatMessage = {
         id: `msg-resp-${Date.now()}`,
         sender: 'keleme',
-        text: reply,
+        text: data.answerText || data.answer || 'Assistant unavailable',
         timestamp: 'Just now',
       };
 
       setMessages((prev) => [...prev, botMsg]);
+    } catch {
+      const errorMsg: ChatMessage = {
+        id: `msg-resp-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: 'Just now',
+      };
+      setMessages((prev) => [...prev, errorMsg]);
+    } finally {
       setIsThinking(false);
-    }, 700);
+    }
   };
 
   return (

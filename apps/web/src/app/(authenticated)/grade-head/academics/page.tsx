@@ -25,74 +25,8 @@ interface SubjectCohortComparison {
   status: 'CONSENSUS_REACHED' | 'DISCREPANCY_FLAGGED';
 }
 
-const INITIAL_SUBJECT_COMPARISONS: SubjectCohortComparison[] = [
-  {
-    subject: 'Mathematics & Advanced Calculus',
-    stream: 'STEM',
-    secAAvg: 82.4,
-    secBAvg: 80.8,
-    secCAvg: 74.2,
-    secDAvg: 75.1,
-    cohortAvg: 78.1,
-    passRatePct: 94.7,
-    status: 'CONSENSUS_REACHED',
-  },
-  {
-    subject: 'Advanced Chemistry',
-    stream: 'STEM',
-    secAAvg: 79.5,
-    secBAvg: 77.2,
-    secCAvg: 0,
-    secDAvg: 0,
-    cohortAvg: 78.4,
-    passRatePct: 92.1,
-    status: 'CONSENSUS_REACHED',
-  },
-  {
-    subject: 'Applied Physics',
-    stream: 'STEM',
-    secAAvg: 81.0,
-    secBAvg: 79.4,
-    secCAvg: 0,
-    secDAvg: 0,
-    cohortAvg: 80.2,
-    passRatePct: 93.4,
-    status: 'CONSENSUS_REACHED',
-  },
-  {
-    subject: 'Economics & Development Policy',
-    stream: 'Social Science',
-    secAAvg: 0,
-    secBAvg: 0,
-    secCAvg: 83.2,
-    secDAvg: 81.6,
-    cohortAvg: 82.4,
-    passRatePct: 96.0,
-    status: 'CONSENSUS_REACHED',
-  },
-  {
-    subject: 'Horn of Africa & World History',
-    stream: 'Social Science',
-    secAAvg: 0,
-    secBAvg: 0,
-    secCAvg: 85.0,
-    secDAvg: 84.2,
-    cohortAvg: 84.6,
-    passRatePct: 97.4,
-    status: 'CONSENSUS_REACHED',
-  },
-  {
-    subject: 'English for Academic Communication',
-    stream: 'Common',
-    secAAvg: 86.2,
-    secBAvg: 85.8,
-    secCAvg: 84.9,
-    secDAvg: 85.1,
-    cohortAvg: 85.5,
-    passRatePct: 98.7,
-    status: 'CONSENSUS_REACHED',
-  },
-];
+// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
+const INITIAL_SUBJECT_COMPARISONS: SubjectCohortComparison[] = [];
 
 export default function CohortAcademicsPage() {
   const { sections, metrics } = useGradeHeadStore();
@@ -102,7 +36,7 @@ export default function CohortAcademicsPage() {
 
   const handleEndorseConsensus = () => {
     setEndorsed(true);
-    setNotice('Grade 11 cohort academic marks endorsed by Head of Grade. Transmitted to Registrar ACT-04.');
+    setNotice('Cohort marks recorded locally as endorsed (not connected to a live service).');
   };
 
   return (

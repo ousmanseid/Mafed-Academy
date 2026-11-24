@@ -58,7 +58,7 @@ export async function POST(req: Request) {
       paymentOption: paymentOption || 'PAID',
       paymentMethod,
       paymentReference,
-      registrarName: registrarName || 'Meseret Berhanu Kassa (ACT-04)',
+      registrarName: registrarName || 'Registrar not identified',
     });
 
     const emailResult = await emailService.sendStudentAccountCreatedEmail({

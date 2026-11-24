@@ -1,42 +1,23 @@
-import { NextResponse } from 'next/server';
-import { INITIAL_EXPULSION_CASES, ExpulsionEscalationCase } from '@/lib/board-data';
+/**
+ * ZERO-MOCK: expulsion / disciplinary cases are proxied from the authoritative
+ * NestJS governance service. No fixture data is served from this route.
+ */
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
-export async function GET() {
-  return NextResponse.json({
-    success: true,
-    data: INITIAL_EXPULSION_CASES,
-    total: INITIAL_EXPULSION_CASES.length,
-    pendingCount: INITIAL_EXPULSION_CASES.filter((c) => c.boardDecision === 'PENDING_RATIFICATION').length,
-    ratifiedCount: INITIAL_EXPULSION_CASES.filter((c) => c.boardDecision === 'RATIFIED_EXPULSION').length,
-  });
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/governance/disciplinary-cases${q ? `?${q}` : ''}`);
 }
 
-/**
- * Statutory Expulsion Ratification Endpoint
- */
 export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const { caseId, decision, ratifiedBy } = body;
-
-    if (!caseId || !decision) {
-      return NextResponse.json(
-        { success: false, message: 'caseId and decision (RATIFIED_EXPULSION | COMMUTED_TO_SUSPENSION | DISMISSED) are required.' },
-        { status: 400 }
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: `Board determination recorded for Expulsion Case ${caseId}: ${decision}. Statutory order issued.`,
-      data: {
-        caseId,
-        boardDecision: decision,
-        ratifiedBy: ratifiedBy || 'Ato Kassahun Belayneh (Chairman & Governance Panel)',
-        ratificationDate: new Date().toISOString().slice(0, 10),
-      },
-    });
-  } catch (err: any) {
-    return NextResponse.json({ success: false, message: err.message }, { status: 500 });
-  }
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/governance/disciplinary-cases${q ? `?${q}` : ''}`, {
+    method: 'POST',
+    headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+    body: await request.text(),
+  });
 }

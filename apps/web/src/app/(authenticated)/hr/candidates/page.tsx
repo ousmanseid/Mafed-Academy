@@ -25,7 +25,7 @@ export default function HrCandidatesPage() {
 
   const handleSubmitToDirector = (candidateId: string) => {
     submitCandidateToDirector(candidateId);
-    setFeedback(`Candidate ${candidateId} officially submitted to School Director (ACT-03) for hiring approval.`);
+    setFeedback(`Candidate ${candidateId} recorded locally as submitted to the School Director (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 3500);
   };
 
@@ -153,7 +153,7 @@ export default function HrCandidatesPage() {
             {candidate.status === 'SelectedForDirector' && (
               <div className="p-3 bg-blue-50/70 border border-blue-100 rounded-xl text-xs text-blue-900 flex items-center justify-between">
                 <span>
-                  Submitted to Dr. Girma Haile Mekonnen (School Director). Awaiting hiring decree.
+                  Submitted to the School Director (the designated approving officer). Awaiting hiring decision.
                 </span>
                 <span className="text-[10px] font-bold bg-blue-100 px-2 py-0.5 rounded">
                   Director Approval: {candidate.directorApprovalStatus}

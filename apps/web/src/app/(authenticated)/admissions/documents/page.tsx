@@ -26,14 +26,14 @@ export default function AdmissionsDocumentsPage() {
 
   const handleApprove = (docId: string) => {
     verifyDocument(docId, 'Verified');
-    setFeedback(`Document ${docId} formally verified and recorded under SC-23.`);
+    setFeedback(`Document ${docId}: this action is not connected to a live service. No verification was recorded.`);
     setTimeout(() => setFeedback(null), 3000);
   };
 
   const handleRejectSubmit = (docId: string) => {
     if (!rejectReason.trim()) return;
     verifyDocument(docId, 'Rejected', rejectReason);
-    setFeedback(`Document ${docId} rejected with mandatory notice sent to applicant.`);
+    setFeedback(`Document ${docId}: this action is not connected to a live service. No rejection was recorded.`);
     setRejectingDocId(null);
     setRejectReason('');
     setTimeout(() => setFeedback(null), 3000);

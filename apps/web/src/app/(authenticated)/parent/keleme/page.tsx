@@ -29,7 +29,7 @@ interface ChatMessage {
 }
 
 const PRESET_PARENT_QUESTIONS = [
-  'How do I schedule an official conference with Kaleb’s teachers?',
+  'How do I schedule an official conference with my ward’s teachers?',
   'What are the tuition payment deadlines and verified CBE / Telebirr accounts?',
   'What is the MoE 85% attendance rule for semester exam clearance?',
   'How does the dual-certified academic grading system work?',
@@ -37,58 +37,16 @@ const PRESET_PARENT_QUESTIONS = [
   'How do I submit an excused medical absence note for my ward?',
 ];
 
-const KNOWLEDGE_RESPONSES: Record<string, string> = {
-  conference: `**Parent-Teacher Consultation Booking Protocol:**
-• MAFED Academy conducts scheduled faculty consultations on alternate Friday afternoons (3:30 PM – 5:30 PM EAT).
-• To request an individual meeting with your ward’s homeroom supervisor (Rahel Desta) or subject specialists, navigate to the **Requests & Inquiries** portal or click "Book Faculty Conference".
-• Consultation requests are acknowledged within 24 hours by the Registrar Office, and an official invitation badge will be issued for campus entry at Bole Bulbula Campus Security Gate 1.`,
-
-  tuition: `**MAFED Tuition Schedule & Settlement Accounts:**
-• **Monthly Due Date:** Tuition installments are due on or before the 10th day of each academic month.
-• **Official Bank Accounts:**
-  - Commercial Bank of Ethiopia (CBE): \`1000234567891\` (MAFED Academy General Fund)
-  - Bank of Abyssinia: \`88219412\`
-  - Awash Bank: \`0132049182300\`
-  - Telebirr Merchant ID: \`*127*4492#\`
-• **Slip Verification Rule:** When you submit a deposit slip via your Tuition & Fees portal, it is queued for Bursar verification. Your account balance updates automatically upon Bursar stamp approval.`,
-
-  attendance: `**MoE 85% Attendance & Exam Clearance Regulation (FR-011):**
-• Under Ethiopian Ministry of Education directives and MAFED Institutional Statutes, every student must maintain an attendance record of at least 85% across all scheduled periods.
-• Students falling below 85% are automatically flagged by the registrar and will be barred from sitting for Semester Final Examinations.
-• If your child misses school due to illness or family emergency, please submit an official doctor’s certificate through the **Ward Attendance** portal within 5 working days so it is recorded as an "Excused Absence".`,
-
-  grading: `**MAFED Dual-Certified Academic Assessment Framework (MOD-09, IC-05):**
-• Coursework evaluation is structured as follows:
-  - Continuous Assessment & Practical Labs: 20%
-  - Mid-Term Examination: 30%
-  - Semester Final Examination: 50%
-• Final Term Report Cards undergo rigorous dual-certification:
-  1. Department Head & Subject Teacher verification
-  2. Registrar & School Director institutional seal
-• Once certified, report cards are permanently archived in the immutable transcript registry and released to verified parents.`,
-
-  university: `**Grade 12 STEM & University Entrance Preparation:**
-• For senior secondary scholars like Kaleb, MAFED Academy provides:
-  - Weekly intensive remedial problem-solving sessions in Advanced Mathematics and Physics.
-  - Mock Ethiopian University Entrance Examination (EUEE) drills conducted every Saturday morning.
-  - Cambridge International AS/A Level preparation pathways for scholars aiming for overseas university scholarships.
-  - Dedicated university application counseling headed by the Academic Director.`,
-
-  absence: `**Submitting an Excused Absence Explanation:**
-1. Navigate to the **Ward Attendance** tab in your parent portal.
-2. Select your child and locate the flagged absent date in the session log.
-3. Click **"Submit Absence Explanation"**, enter the medical or compassionate reason, and attach a doctor's slip or clinic note.
-4. The Homeroom Supervisor and Registrar Meseret Berhanu will review the submission within 48 hours to grant an "Excused Absence" status.`,
-};
+// ZERO-MOCK: fabricated policy text and canned answers removed; Keleme is served by the live API.
 
 export default function ParentKelemePage() {
-  const { profile, activeWard, wards, selectChild } = useParentStore();
+  const { activeWard, wards, selectChild } = useParentStore();
 
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'm1',
       sender: 'keleme',
-      text: `Selam ${profile.fullName}! I am Keleme, your AI Family Academic & Policy Advisor at MAFED Academy. I am here to assist you with policies, fee schedules, exam regulations, and academic progress for your children: ${wards.map((w) => `${w.firstName} (${w.grade})`).join(', ')}. How can I assist you today?`,
+      text: `Selam! I am Keleme, your AI Family Academic & Policy Advisor at MAFED Academy. I am here to assist you with policies, fee schedules, exam regulations, and academic progress. How can I assist you today?`,
       timestamp: 'Just now',
     },
   ]);
@@ -96,7 +54,7 @@ export default function ParentKelemePage() {
   const [inputQuery, setInputQuery] = useState('');
   const [isTyping, setIsTyping] = useState(false);
 
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string) => {
     if (!text.trim()) return;
 
     const userMsg: ChatMessage = {
@@ -110,34 +68,33 @@ export default function ParentKelemePage() {
     setInputQuery('');
     setIsTyping(true);
 
-    setTimeout(() => {
-      const lower = text.toLowerCase();
-      let reply = `Thank you for your inquiry regarding "${text}". For personalized assistance or urgent administrative matters concerning ${activeWard.fullName}, you can open an official ticket in the **Requests & Inquiries** console or contact the Bole Bulbula Campus front desk directly at +251 11 663 2121.`;
-
-      if (lower.includes('conference') || lower.includes('meet') || lower.includes('teacher') || lower.includes('appointment')) {
-        reply = KNOWLEDGE_RESPONSES.conference!;
-      } else if (lower.includes('tuition') || lower.includes('fee') || lower.includes('bank') || lower.includes('cbe') || lower.includes('telebirr') || lower.includes('pay')) {
-        reply = KNOWLEDGE_RESPONSES.tuition!;
-      } else if (lower.includes('attendance') || lower.includes('85') || lower.includes('threshold') || lower.includes('exam clearance') || lower.includes('moe')) {
-        reply = KNOWLEDGE_RESPONSES.attendance!;
-      } else if (lower.includes('grade') || lower.includes('gpa') || lower.includes('dual') || lower.includes('mark') || lower.includes('report card') || lower.includes('assessment')) {
-        reply = KNOWLEDGE_RESPONSES.grading!;
-      } else if (lower.includes('university') || lower.includes('entrance') || lower.includes('euee') || lower.includes('stem') || lower.includes('grade 12')) {
-        reply = KNOWLEDGE_RESPONSES.university!;
-      } else if (lower.includes('absence') || lower.includes('absent') || lower.includes('doctor') || lower.includes('medical') || lower.includes('excuse')) {
-        reply = KNOWLEDGE_RESPONSES.absence!;
-      }
+    try {
+      const response = await fetch('/api/v1/keleme/query', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ prompt: text.trim() }),
+      });
+      const data = await response.json();
 
       const kelemeMsg: ChatMessage = {
         id: `k-${Date.now()}`,
         sender: 'keleme',
-        text: reply,
+        text: data.answer || data.answerText || 'Assistant unavailable',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
 
       setMessages((prev) => [...prev, kelemeMsg]);
+    } catch {
+      const kelemeMsg: ChatMessage = {
+        id: `k-${Date.now()}`,
+        sender: 'keleme',
+        text: 'Assistant unavailable',
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, kelemeMsg]);
+    } finally {
       setIsTyping(false);
-    }, 700);
+    }
   };
 
   return (

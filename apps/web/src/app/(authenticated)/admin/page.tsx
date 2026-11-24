@@ -29,6 +29,7 @@ export default function AdministratorConsolePage() {
     facilities,
     announcements,
     metrics,
+    profile,
     terms,
     publishAnnouncement,
   } = useAdminStore();
@@ -47,12 +48,12 @@ export default function AdministratorConsolePage() {
       content: newContent || newTitle,
       audience: newAudience,
       priority: 'ROUTINE',
-      publishedBy: 'Almaz Tadesse Bekele (ACT-02)',
+      publishedBy: profile.fullName || 'Publisher not identified',
       pinned: false,
       status: 'PUBLISHED',
     });
 
-    setFeedback(`Announcement published to broadcast channel: "${newTitle}"`);
+    setFeedback('This action is not connected to a live service. No announcement was published.');
     setNewTitle('');
     setNewContent('');
   };
@@ -113,7 +114,7 @@ export default function AdministratorConsolePage() {
         >
           <Building className="w-5 h-5 mx-auto text-emerald-600 group-hover:scale-110 transition-transform mb-1.5" />
           <span className="block text-xs font-bold text-slate-900">Facilities</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">44 Venues</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">{facilities.length} Venues</span>
         </Link>
         <Link
           href="/admin/announcements"
@@ -171,7 +172,7 @@ export default function AdministratorConsolePage() {
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
             <BellRing className="w-3.5 h-3.5 text-slate-400" />
-            <span>Institutional broadcasts active</span>
+            <span>No live broadcast service connected</span>
           </div>
         </Card>
 
@@ -185,7 +186,7 @@ export default function AdministratorConsolePage() {
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
             <Layers className="w-3.5 h-3.5 text-slate-400" />
-            <span>Avg 38.7 students per section</span>
+            <span>Awaiting live enrollment data</span>
           </div>
         </Card>
       </div>

@@ -41,7 +41,7 @@ export default function ClassroomGradebookPage() {
   };
 
   const handleSaveDraft = () => {
-    setFeedback('Draft continuous assessment scores saved successfully.');
+    setFeedback('Draft continuous assessment scores recorded locally (not connected to a live service).');
     setTimeout(() => setFeedback(null), 4000);
   };
 

@@ -110,9 +110,9 @@ export class AdmissionsController {
    */
   @Post('applications')
   @PublicRoute()
-  async submitApplication(@Body() body: any) {
+  async submitApplication(@Body() body: any, @CurrentSession() session?: SmisSession) {
     const validated = SubmitAdmissionApplicationSchema.parse(body);
-    return await this.applicationService.submitApplication(validated);
+    return await this.applicationService.submitApplication(validated, session?.userId ?? '');
   }
 
   /**

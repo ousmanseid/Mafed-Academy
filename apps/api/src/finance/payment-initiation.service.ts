@@ -23,6 +23,7 @@ export interface PaymentInitiationResult {
   currency: string;
   providerReference: string | null;
   checkoutUrl?: string;
+  fulfillment?: string;
 }
 
 /**
@@ -122,12 +123,12 @@ export class PaymentInitiationService {
         amountEtb: dto.amountEtb,
         currency: 'ETB',
         providerReference: payment.providerReference,
-        checkoutUrl:
-          dto.provider === 'telebirr'
-            ? `https://telebirr.et/pay?orderId=${payment.id}`
-            : dto.provider === 'cbe_birr'
-              ? `https://cbebirr.cbe.com.et/checkout?txId=${payment.id}`
-              : undefined,
+        // ZERO-MOCK: no fabricated checkout URL is returned. A gateway order must
+        // be created by the configured provider adapter before a redirect exists;
+        // until then the payer uses the official reference with a manual deposit
+        // that Finance verifies against the bank statement.
+        checkoutUrl: undefined,
+        fulfillment: 'Manual confirmation required — payment remains Unverified until the gateway callback or Finance verification is recorded.',
       };
     });
   }

@@ -62,8 +62,12 @@ export class TimetablePeriodService {
    * Validate period time order
    */
   validatePeriodTiming(startTime: string, endTime: string): void {
-    const [startH, startM] = startTime.split(':').map(Number);
-    const [endH, endM] = endTime.split(':').map(Number);
+    const startParts = startTime.split(':');
+    const endParts = endTime.split(':');
+    const startH = Number(startParts[0]);
+    const startM = Number(startParts[1]);
+    const endH = Number(endParts[0]);
+    const endM = Number(endParts[1]);
 
     if (
       isNaN(startH) ||

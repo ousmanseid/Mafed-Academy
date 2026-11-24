@@ -55,14 +55,14 @@ export default function TeacherPortalPage() {
   };
 
   const handleSaveDraft = () => {
-    setNotification('Assessment scores draft saved successfully to database.');
+    setNotification('Assessment scores draft recorded locally (not connected to a live service).');
     setTimeout(() => setNotification(null), 4000);
   };
 
   const handleLockSubmission = () => {
     submitGradebookBatch(selectedClass);
     setNotification(
-      'Assessment locked and submitted to Department Head (ACT-09) for moderation. Editing is now sealed under IC-05 and BR-005.'
+      'Marks batch recorded locally as submitted to the Department Head for moderation (not connected to a live service). Editing is locked.'
     );
     setTimeout(() => setNotification(null), 5000);
   };
@@ -221,7 +221,7 @@ export default function TeacherPortalPage() {
           <div className="p-3 my-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-900 flex items-center gap-2">
             <Lock className="w-4 h-4 text-blue-600 shrink-0" />
             <span>
-              This marks batch has been submitted to Department Head (Samuel Wolde) for moderation review under BR-005. Editing is locked.
+              This marks batch has been submitted to the Department Head (the designated moderator) for review under BR-005. Editing is locked.
             </span>
           </div>
         )}

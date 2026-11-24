@@ -26,7 +26,7 @@ export async function POST(req: Request) {
       data: {
         packageCode,
         status: 'Published',
-        publishedBy: 'Meseret Berhanu Kassa · Registrar (ACT-04)',
+        publishedBy: 'Registrar not identified',
         publishedAt: new Date().toISOString(),
         cryptographicSealHash: sealHash,
         lockTriggerActive: true,

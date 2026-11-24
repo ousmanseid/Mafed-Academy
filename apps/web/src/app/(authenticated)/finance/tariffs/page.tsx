@@ -35,7 +35,7 @@ export default function FeeTariffsPage() {
     e.preventDefault();
     const created = proposeFeeStructure(formData);
     setShowModal(false);
-    setFeedback(`Fee structure version ${created.feeVersionCode} submitted for School Director approval (WF-14, BR-023).`);
+    setFeedback(`Fee structure version ${created.feeVersionCode} recorded locally (not connected to a live service).`);
     setTimeout(() => setFeedback(null), 5000);
   };
 

@@ -1,5 +1,7 @@
 'use client';
 
+// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+
 import { useState, useEffect, useCallback } from 'react';
 import {
   ParentProfile,
@@ -11,18 +13,68 @@ import {
   ParentRequestTicket,
   ParentAnnouncement,
   ParentNotification,
-  INITIAL_PARENT_PROFILE,
-  INITIAL_LINKED_WARDS,
-  INITIAL_WARD_ATTENDANCE,
-  INITIAL_WARD_RESULTS,
-  INITIAL_WARD_FEE_OBLIGATIONS,
-  INITIAL_WARD_PAYMENTS,
-  INITIAL_PARENT_REQUESTS,
-  INITIAL_PARENT_ANNOUNCEMENTS,
-  INITIAL_PARENT_NOTIFICATIONS,
 } from './parent-data';
 
 const STORAGE_PREFIX = 'mafed_parent_';
+
+const EMPTY_PARENT_PROFILE: ParentProfile = {
+  id: '',
+  fullName: '',
+  firstName: '',
+  middleName: '',
+  lastName: '',
+  // Union-typed fields use neutral members; no fabricated identity data.
+  relationshipType: 'Father',
+  email: '',
+  phone: '',
+  secondaryPhone: '',
+  nationalIdNumber: '',
+  addressSubcity: '',
+  addressWoreda: '',
+  addressHouseNo: '',
+  addressCity: '',
+  occupation: '',
+  employer: '',
+  preferredChannel: 'SMS',
+  verifiedAt: '',
+};
+
+/** Empty stand-in used when no ward is linked yet; all access flags stay denied. */
+const EMPTY_LINKED_WARD: LinkedWard = {
+  linkId: '',
+  studentId: '',
+  studentCode: '',
+  fullName: '',
+  firstName: '',
+  lastName: '',
+  gender: 'MALE',
+  dateOfBirth: '',
+  grade: '',
+  section: '',
+  stream: '',
+  campus: '',
+  homeroomTeacher: '',
+  homeroomTeacherEmail: '',
+  homeroomTeacherPhone: '',
+  relationshipType: 'LegalGuardian',
+  verificationStatus: 'Pending',
+  academicAccess: false,
+  financialAccess: false,
+  notificationAccess: false,
+  isPrimaryFinancialPayer: false,
+  termGpa: 0,
+  cohortRank: '',
+  attendancePct: 0,
+  totalSessions: 0,
+  presentSessions: 0,
+  lateSessions: 0,
+  excusedSessions: 0,
+  unexcusedSessions: 0,
+  totalInvoicedEtb: 0,
+  totalPaidEtb: 0,
+  outstandingBalanceEtb: 0,
+  pendingAssignmentsCount: 0,
+};
 
 function getStored<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -45,41 +97,41 @@ function setStored<T>(key: string, val: T): void {
 
 export function useParentStore() {
   const [profile, setProfileState] = useState<ParentProfile>(() =>
-    getStored('profile', INITIAL_PARENT_PROFILE)
+    getStored('profile', EMPTY_PARENT_PROFILE)
   );
 
   const [wards, setWardsState] = useState<LinkedWard[]>(() =>
-    getStored('wards', INITIAL_LINKED_WARDS)
+    getStored<LinkedWard[]>('wards', [])
   );
 
   const [selectedChildCode, setSelectedChildCodeState] = useState<string>(() =>
-    getStored('selected_child', INITIAL_LINKED_WARDS[0]?.studentCode || 'STD-2026-0042')
+    getStored<string>('selected_child', '')
   );
 
   const [attendanceMap, setAttendanceMapState] = useState<Record<string, WardAttendanceSession[]>>(() =>
-    getStored('attendance_map', INITIAL_WARD_ATTENDANCE)
+    getStored<Record<string, WardAttendanceSession[]>>('attendance_map', {})
   );
 
   const [resultsMap, setResultsMapState] = useState<Record<string, WardSubjectResult[]>>(() =>
-    getStored('results_map', INITIAL_WARD_RESULTS)
+    getStored<Record<string, WardSubjectResult[]>>('results_map', {})
   );
 
   const [feesMap, setFeesMapState] = useState<Record<string, WardFeeObligation[]>>(() =>
-    getStored('fees_map', INITIAL_WARD_FEE_OBLIGATIONS)
+    getStored<Record<string, WardFeeObligation[]>>('fees_map', {})
   );
 
   const [paymentsMap, setPaymentsMapState] = useState<Record<string, WardPaymentRecord[]>>(() =>
-    getStored('payments_map', INITIAL_WARD_PAYMENTS)
+    getStored<Record<string, WardPaymentRecord[]>>('payments_map', {})
   );
 
   const [requests, setRequestsState] = useState<ParentRequestTicket[]>(() =>
-    getStored('requests', INITIAL_PARENT_REQUESTS)
+    getStored<ParentRequestTicket[]>('requests', [])
   );
 
-  const [announcements] = useState<ParentAnnouncement[]>(INITIAL_PARENT_ANNOUNCEMENTS);
+  const [announcements] = useState<ParentAnnouncement[]>([]);
 
   const [notifications, setNotificationsState] = useState<ParentNotification[]>(() =>
-    getStored('notifications', INITIAL_PARENT_NOTIFICATIONS)
+    getStored<ParentNotification[]>('notifications', [])
   );
 
   // Synced Setters
@@ -146,7 +198,7 @@ export function useParentStore() {
   }, []);
 
   const activeWard: LinkedWard =
-    wards.find((w) => w.studentCode === selectedChildCode) || wards[0] || INITIAL_LINKED_WARDS[0]!;
+    wards.find((w) => w.studentCode === selectedChildCode) || wards[0] || EMPTY_LINKED_WARD;
 
   const activeAttendance = attendanceMap[activeWard.studentCode] || [];
   const activeResults = resultsMap[activeWard.studentCode] || [];
@@ -349,20 +401,22 @@ export function useParentStore() {
       const linkId = `link-${Date.now()}`;
       const newWard: LinkedWard = {
         linkId,
-        studentId: `stu-${Date.now()}`,
+        // ZERO-MOCK: only caller-supplied values are used; unknown record
+        // fields stay blank until the Registrar service hydrates them.
+        studentId: '',
         studentCode,
         fullName: studentFullName,
-        firstName: studentFullName.split(' ')[0] || 'Child',
-        lastName: studentFullName.split(' ').slice(1).join(' ') || 'Alemu',
-        gender: 'MALE',
-        dateOfBirth: '2015-05-10',
-        grade: 'Grade Awaiting Placement',
-        section: 'Pending',
-        stream: 'Core Curriculum',
-        campus: 'Bole Bulbula Campus (HQ)',
-        homeroomTeacher: 'Awaiting Assignment',
-        homeroomTeacherEmail: 'registrar@mafed.edu.et',
-        homeroomTeacherPhone: '+251911000000',
+        firstName: studentFullName.split(' ')[0] || '',
+        lastName: studentFullName.split(' ').slice(1).join(' '),
+        gender: 'MALE', // neutral placeholder for the required union; not a real record value
+        dateOfBirth: '',
+        grade: '',
+        section: '',
+        stream: '',
+        campus: '',
+        homeroomTeacher: '',
+        homeroomTeacherEmail: '',
+        homeroomTeacherPhone: '',
         relationshipType,
         verificationStatus: 'Pending',
         academicAccess: false,

@@ -208,7 +208,7 @@ export default function ItSupportConsolePage() {
             { title: 'Software Licenses', href: '/it-support/software', desc: 'OS seats & antivirus suites', icon: HardDrive, badge: 'Compliant' },
             { title: 'Node Telemetry', href: '/it-support/telemetry', desc: 'UPS power & gateway ping', icon: Activity, badge: '99.9% Up' },
             { title: 'Keleme IT Copilot', href: '/it-support/keleme', desc: 'AI diagnostics & scripts', icon: Sparkles, badge: 'MOD-15' },
-            { title: 'Technician Profile', href: '/it-support/profile', desc: 'Henok Tadesse credentials', icon: User, badge: 'STF-IT-001' },
+            { title: 'Technician Profile', href: '/it-support/profile', desc: 'Technician credentials (Awaiting assignment)', icon: User, badge: '—' },
           ].map((m) => {
             const Icon = m.icon;
             return (

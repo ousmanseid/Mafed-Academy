@@ -48,7 +48,7 @@ export async function POST(req: Request) {
       studentId,
       targetAcademicYear || '2017 E.C. (2026/2027)',
       targetGrade,
-      initiatedBy || 'Meseret Berhanu Kassa (ACT-04)'
+      initiatedBy || 'Registrar not identified'
     );
 
     return NextResponse.json({

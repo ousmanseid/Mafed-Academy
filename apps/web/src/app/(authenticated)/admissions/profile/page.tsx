@@ -50,7 +50,7 @@ export default function AdmissionsProfilePage() {
       {savedSuccess && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Profile coordinates successfully updated in staff directory.</span>
+          <span>This action is not connected to a live service. No live record was updated.</span>
         </div>
       )}
 
@@ -58,7 +58,7 @@ export default function AdmissionsProfilePage() {
       <Card className="p-8 bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-6">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 pb-6 border-b border-slate-100">
           <div className="w-24 h-24 rounded-3xl bg-[#0C3B2E] text-[#D99B26] font-serif font-black text-3xl flex items-center justify-center border-4 border-emerald-50 shadow-md shrink-0">
-            BWT
+            {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'N/A'}
           </div>
 
           <div className="space-y-2 text-center sm:text-left flex-1">
@@ -84,7 +84,7 @@ export default function AdmissionsProfilePage() {
             <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1 justify-center sm:justify-start">
               <span className="flex items-center gap-1.5">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                Tenure Start: {profile.tenureStartYear} (6th Year of Service)
+                Tenure Start: {profile.tenureStartYear}
               </span>
               <span className="flex items-center gap-1.5 font-mono text-[#0C3B2E]">
                 Campaign: {profile.activeCampaignRef}

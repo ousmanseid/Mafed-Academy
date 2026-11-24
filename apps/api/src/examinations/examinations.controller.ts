@@ -18,27 +18,27 @@ import {
 import type { SmisSession } from '../auth/session.service.js';
 import {
   AssessmentWeightingService,
-  CreateAssessmentComponentDto,
+  type CreateAssessmentComponentDto,
 } from './assessment-weighting.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
 import {
   MarkEntryService,
-  SaveDraftMarksDto,
-  SubmitMarksForReviewDto,
+  type SaveDraftMarksDto,
+  type SubmitMarksForReviewDto,
 } from './mark-entry.service.js';
 import {
   MarkVerificationService,
-  ReviewSubjectMarksDto,
-  ReviewGradeMarksDto,
+  type ReviewSubjectMarksDto,
+  type ReviewGradeMarksDto,
 } from './mark-verification.service.js';
 import {
   MarksLockService,
-  PublishExaminationResultsDto,
+  type PublishExaminationResultsDto,
 } from './marks-lock.service.js';
 import {
   MarksAuditAdjustmentService,
-  CreateCorrectionRequestDto,
-  ReviewCorrectionRequestDto,
+  type CreateCorrectionRequestDto,
+  type ReviewCorrectionRequestDto,
 } from './marks-audit-adjustment.service.js';
 import { StudentReportCardService } from './student-report-card.service.js';
 
