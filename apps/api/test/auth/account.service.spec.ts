@@ -69,6 +69,7 @@ describe('AccountService Token & Lifecycle (UC-01, UC-02, SR-09, WF-10)', () => 
 
   describe('Account Lifecycle Transitions (WF-10)', () => {
     it('allows valid transitions according to WF-10', () => {
+      expect(() => service.assertCanTransition(AccountStatus.PENDING_ACTIVATION, AccountStatus.ACTIVE)).not.toThrow();
       expect(() => service.assertCanTransition(AccountStatus.INVITED, AccountStatus.ACTIVE)).not.toThrow();
       expect(() => service.assertCanTransition(AccountStatus.ACTIVE, AccountStatus.LOCKED)).not.toThrow();
       expect(() => service.assertCanTransition(AccountStatus.ACTIVE, AccountStatus.SUSPENDED)).not.toThrow();

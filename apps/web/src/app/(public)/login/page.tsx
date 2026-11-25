@@ -4,7 +4,18 @@ import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Lock, User, AlertCircle, Loader2, Eye, EyeOff, ArrowRight, ShieldCheck, KeyRound } from 'lucide-react';
+import {
+  Lock,
+  User,
+  AlertCircle,
+  Loader2,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  ShieldCheck,
+  KeyRound,
+  CheckCircle2,
+} from 'lucide-react';
 
 export default function PortalLoginPage() {
   const router = useRouter();
@@ -17,8 +28,20 @@ export default function PortalLoginPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
   const [showRecoveryInfo, setShowRecoveryInfo] = useState(false);
+  const [isActivated, setIsActivated] = useState(false);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const paramUser = params.get('username');
+      if (paramUser) {
+        setUsername(paramUser);
+      }
+      if (params.get('activated') === 'true') {
+        setIsActivated(true);
+      }
+    }
+
     fetch('/api/v1/auth/bootstrap', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -66,9 +89,11 @@ export default function PortalLoginPage() {
         const serverMsg =
           typeof data?.message === 'string'
             ? data.message
-            : typeof data?.error === 'string'
-              ? data.error
-              : 'Invalid username or password. Please verify your credentials and try again.';
+            : typeof data?.error?.message === 'string'
+              ? data.error.message
+              : typeof data?.error === 'string'
+                ? data.error
+                : 'Invalid username or password. Please verify your credentials and try again.';
         setErrorMessage(serverMsg);
         return;
       }
@@ -143,6 +168,18 @@ export default function PortalLoginPage() {
           </div>
         </div>
 
+        {isActivated && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-start gap-2.5 shadow-xs">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+            <div>
+              <p className="font-bold text-emerald-900">Account Activated Successfully</p>
+              <p className="mt-0.5 leading-relaxed text-emerald-800">
+                Your new password has been established. Please sign in with your credentials.
+              </p>
+            </div>
+          </div>
+        )}
+
         {bootstrapRequired && (
           <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
             <div className="font-bold flex items-center gap-1.5">
@@ -172,16 +209,7 @@ export default function PortalLoginPage() {
           </div>
         )}
 
-        {showRecoveryInfo && (
-          <div className="mb-5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
-            <p className="font-bold text-slate-900">Account Activation &amp; Recovery Policy</p>
-            <p>
-              Activation and password reset links are sent exclusively to your registered email by IT Support, Registrar, or Super Admin.
-            </p>
-          </div>
-        )}
-
-        <form onSubmit={handleSignIn} action="javascript:void(0);" method="POST" className="space-y-4">
+        <form onSubmit={handleSignIn} className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 ml-1">
               Username or Email
@@ -191,7 +219,7 @@ export default function PortalLoginPage() {
               <input
                 type="text"
                 required
-                autoFocus
+                autoFocus={!username}
                 autoComplete="username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -219,6 +247,7 @@ export default function PortalLoginPage() {
               <input
                 type={showPassword ? 'text' : 'password'}
                 required
+                autoFocus={Boolean(username)}
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -235,6 +264,16 @@ export default function PortalLoginPage() {
               </button>
             </div>
           </div>
+
+          {showRecoveryInfo && (
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1.5 animate-in fade-in duration-200">
+              <p className="font-bold text-slate-800">Password Recovery &amp; Activation</p>
+              <p className="leading-relaxed">
+                If you are a staff member, your activation or recovery link was sent to your registered institutional email.
+                Contact your Super Administrator or IT Support if you need an activation link re-issued.
+              </p>
+            </div>
+          )}
 
           <div className="flex items-center justify-between pt-1">
             <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-semibold text-slate-600">
