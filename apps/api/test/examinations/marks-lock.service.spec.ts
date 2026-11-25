@@ -95,7 +95,7 @@ describe('MarksLockService (MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, 
         expect.objectContaining({
           data: expect.objectContaining({
             studentEnrollmentId: 'enr-1',
-            letterGrade: 'A',
+            letterGrade: null,
           }),
         }),
       );

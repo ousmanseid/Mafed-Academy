@@ -232,7 +232,7 @@ export class MarksAuditAdjustmentService {
             studentEnrollmentId: res.studentEnrollmentId,
             subjectId: res.subjectId,
             finalScore: new Prisma.Decimal(finalScore),
-            letterGrade: evaluation.letterGrade,
+            letterGrade: null,
             componentSnapshotJson: res.componentSnapshotJson as any,
           },
         });

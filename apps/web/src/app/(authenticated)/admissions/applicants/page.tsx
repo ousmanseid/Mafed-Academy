@@ -1,59 +1,88 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useAdmissionsStore } from '@/lib/use-admissions-store';
+import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import {
-  Users,
   Search,
-  Filter,
-  GraduationCap,
-  Eye,
   CheckCircle2,
   Clock,
-  AlertCircle,
-  FileText,
-  UserCheck,
+  RefreshCw,
+  FolderOpen,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import {
+  normalizeApplicationRecord,
+  NormalizedApplicationRecord,
+  getReadableAdmissionStatus,
+  getAdmissionStatusBadgeClass,
+} from '@/lib/admissions-normalize';
 
 export default function AdmissionsApplicantsPage() {
-  const { applicants } = useAdmissionsStore();
+  const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
 
+  const fetchApplicants = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const res = await fetch('/api/v1/admissions/applications', { credentials: 'include' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.data) {
+        setApplicants((json.data as any[]).map(normalizeApplicationRecord));
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchApplicants();
+  }, [fetchApplicants]);
+
+  useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
+    void fetchApplicants(true);
+  });
+
   const filteredApplicants = applicants.filter((app) => {
+    const q = search.trim().toLowerCase();
     const matchesSearch =
-      app.fullName.toLowerCase().includes(search.toLowerCase()) ||
-      app.applicationNumber.toLowerCase().includes(search.toLowerCase()) ||
-      app.parentName.toLowerCase().includes(search.toLowerCase());
-
+      !q ||
+      app.studentFullName.toLowerCase().includes(q) ||
+      app.applicationNumber.toLowerCase().includes(q) ||
+      app.guardianFullName.toLowerCase().includes(q) ||
+      app.guardianPhone.toLowerCase().includes(q);
     const matchesStatus = statusFilter === 'ALL' || app.status === statusFilter;
-    const matchesGrade = gradeFilter === 'ALL' || app.gradeTarget.includes(gradeFilter);
-
+    const matchesGrade = gradeFilter === 'ALL' || app.targetGrade.toLowerCase().includes(gradeFilter.toLowerCase());
     return matchesSearch && matchesStatus && matchesGrade;
   });
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-            Intake Queue & Triage · WF-01 / UC-05..UC-09
+            Intake Queue &amp; Triage · Live Database Dossiers
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Applicant Intake Dossiers & Triage Queue
+            Applicant Intake Dossiers &amp; Triage Queue
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Authoritative pre-enrollment review queue for secondary and primary applicant registrations.
+            Authoritative live admission review queue connected directly to PostgreSQL.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => void fetchApplicants(false)}
+          className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 self-start cursor-pointer"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
+        </button>
       </div>
 
-      {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -68,14 +97,15 @@ export default function AdmissionsApplicantsPage() {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-hidden"
+          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700"
         >
           <option value="ALL">All Lifecycle Statuses</option>
-          <option value="Submitted">Submitted (New)</option>
-          <option value="DocumentsIncomplete">Documents Incomplete</option>
-          <option value="UnderReview">Under Review</option>
-          <option value="ReadyForDecision">Ready for Decision</option>
-          <option value="OfferExtended">Offer Extended</option>
+          <option value="Submitted">Submitted (Waiting Review)</option>
+          <option value="UnderReview">Under Document Verification</option>
+          <option value="NeedsCorrection">Correction Requested</option>
+          <option value="ApprovedByAdmissions">Approved by Admission</option>
+          <option value="PaymentVerified">Payment Verified</option>
+          <option value="Enrolled">Registration Completed</option>
           <option value="WaitingList">Waiting List</option>
           <option value="Rejected">Rejected</option>
         </select>
@@ -83,9 +113,10 @@ export default function AdmissionsApplicantsPage() {
         <select
           value={gradeFilter}
           onChange={(e) => setGradeFilter(e.target.value)}
-          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-hidden"
+          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700"
         >
-          <option value="ALL">All Cohort Targets</option>
+          <option value="ALL">All Grades</option>
+          <option value="Grade 8">Grade 8</option>
           <option value="Grade 9">Grade 9</option>
           <option value="Grade 10">Grade 10</option>
           <option value="Grade 11">Grade 11</option>
@@ -93,90 +124,83 @@ export default function AdmissionsApplicantsPage() {
         </select>
       </div>
 
-      {/* Applicants Table */}
       <Card className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
               <tr>
                 <th className="py-4 px-6">Dossier / Application Ref</th>
-                <th className="py-4 px-4">Candidate & Guardian</th>
-                <th className="py-4 px-4">Cohort & Pathway</th>
-                <th className="py-4 px-4">Documents & Assessment</th>
+                <th className="py-4 px-4">Candidate &amp; Guardian</th>
+                <th className="py-4 px-4">Grade &amp; Pathway</th>
+                <th className="py-4 px-4">Documents</th>
                 <th className="py-4 px-4">Lifecycle Status</th>
                 <th className="py-4 px-6 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-sans">
-              {filteredApplicants.map((app) => (
-                <tr key={app.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="py-4 px-6">
-                    <span className="font-mono font-bold text-slate-900 block">{app.applicationNumber}</span>
-                    <span className="text-[11px] text-slate-400 mt-0.5 block">{app.submittedAt}</span>
-                  </td>
-
-                  <td className="py-4 px-4">
-                    <span className="font-bold text-slate-900 block">{app.fullName}</span>
-                    <span className="text-[11px] text-slate-500 block">
-                      Parent: {app.parentName} ({app.parentPhone})
-                    </span>
-                  </td>
-
-                  <td className="py-4 px-4">
-                    <span className="font-semibold text-slate-800 block">{app.gradeTarget}</span>
-                    <span className="text-[11px] text-slate-500 block">{app.streamTarget}</span>
-                    <span className="text-[10px] font-bold text-[#0C3B2E] bg-emerald-50 px-1.5 py-0.5 rounded mt-1 inline-block">
-                      {app.pathway} Student
-                    </span>
-                  </td>
-
-                  <td className="py-4 px-4">
-                    <div className="flex items-center gap-1.5 text-[11px]">
-                      {app.documentsVerified ? (
-                        <span className="text-emerald-700 font-bold flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Docs Verified
-                        </span>
-                      ) : (
-                        <span className="text-amber-700 font-bold flex items-center gap-1">
-                          <Clock className="w-3.5 h-3.5" /> Pending Docs
-                        </span>
-                      )}
-                    </div>
-                    {app.entranceExamScore !== undefined && (
-                      <span className="text-[11px] text-slate-600 block mt-1">
-                        Exam Score: <strong>{app.entranceExamScore}%</strong>
-                      </span>
-                    )}
-                  </td>
-
-                  <td className="py-4 px-4">
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                        app.status === 'OfferExtended'
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                          : app.status === 'ReadyForDecision'
-                          ? 'bg-blue-50 text-blue-800 border border-blue-200'
-                          : app.status === 'WaitingList'
-                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                          : app.status === 'Rejected'
-                          ? 'bg-red-50 text-red-800 border border-red-200'
-                          : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {app.status}
-                    </span>
-                  </td>
-
-                  <td className="py-4 px-6 text-right">
-                    <a
-                      href="/admissions/documents"
-                      className="text-[#0C3B2E] hover:underline font-bold text-xs"
-                    >
-                      Review Dossier
-                    </a>
+              {filteredApplicants.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-10 text-center text-slate-400">
+                    {isLoading ? 'Loading applications...' : 'No applications match your filter criteria.'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filteredApplicants.map((app) => {
+                  const allVerified =
+                    app.documents.length > 0 &&
+                    app.documents.every((d) => d.verificationStatus === 'Verified');
+                  return (
+                    <tr key={app.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-4 px-6">
+                        <span className="font-mono font-bold text-slate-900 block">
+                          {app.applicationNumber}
+                        </span>
+                        <span className="text-[11px] text-slate-400 mt-0.5 block">
+                          {new Date(app.submittedAt).toLocaleDateString()}
+                        </span>
+                      </td>
+                      <td className="py-4 px-4">
+                        <span className="font-bold text-slate-900 block">{app.studentFullName}</span>
+                        <span className="text-[11px] text-slate-500 block">
+                          Guardian: {app.guardianFullName || 'N/A'} ({app.guardianPhone || app.phone})
+                        </span>
+                      </td>
+                      <td className="py-4 px-4">
+                        <span className="font-semibold text-slate-800 block">{app.targetGrade}</span>
+                        <span className="text-[11px] text-slate-500 block">{app.streamPreference}</span>
+                        <span className="text-[10px] font-bold text-[#0C3B2E] bg-emerald-50 px-1.5 py-0.5 rounded mt-1 inline-block">
+                          {app.pathway} Student
+                        </span>
+                      </td>
+                      <td className="py-4 px-4">
+                        {allVerified ? (
+                          <span className="text-emerald-700 font-bold inline-flex items-center gap-1 text-[11px]">
+                            <CheckCircle2 className="w-3.5 h-3.5" /> {app.documents.length} Verified
+                          </span>
+                        ) : (
+                          <span className="text-amber-700 font-bold inline-flex items-center gap-1 text-[11px]">
+                            <Clock className="w-3.5 h-3.5" /> {app.documents.length} Attached
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-4 px-4">
+                        <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${getAdmissionStatusBadgeClass(app.status)}`}>
+                          {getReadableAdmissionStatus(app.status)}
+                        </span>
+                      </td>
+                      <td className="py-4 px-6 text-right">
+                        <Link
+                          href={`/admissions/applications/${encodeURIComponent(app.applicationNumber)}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] font-bold text-xs"
+                        >
+                          <FolderOpen className="w-3.5 h-3.5 text-[#D99B26]" />
+                          Open
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

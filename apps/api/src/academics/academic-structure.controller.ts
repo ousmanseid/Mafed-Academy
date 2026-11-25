@@ -1,8 +1,11 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  Optional,
   Param,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -19,118 +22,316 @@ import { AcademicYearService } from './academic-year.service.js';
 import { CurriculumService } from './curriculum.service.js';
 import { ClassroomService } from './classroom.service.js';
 import { TimetableService } from './timetable.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 
 @Controller('academics')
 @UseGuards(SmisAuthzGuard)
 export class AcademicStructureController {
   constructor(
-    private readonly yearService: AcademicYearService,
+    private readonly academicYearService: AcademicYearService,
     private readonly curriculumService: CurriculumService,
     private readonly classroomService: ClassroomService,
     private readonly timetableService: TimetableService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
-  /**
-   * Create academic year (MOD-04, BR-015)
-   */
-  @Post('years')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
-  async createYear(@Body() body: any, @CurrentSession() session: SmisSession) {
-    return await this.yearService.createAcademicYear(body, session.userId);
+  // ==========================================
+  // ACADEMIC YEARS & TERMS
+  // ==========================================
+
+  @Get('years')
+  @PublicRoute()
+  async listYears() {
+    return await this.academicYearService.listAcademicYears();
   }
 
-  /**
-   * Get current active academic year
-   */
+  @Post('years')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  async createYear(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.academicYearService.createAcademicYear(body, session.userId);
+  }
+
+  @Patch('years/:id')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async updateYear(
+    @Param('id') id: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.academicYearService.updateAcademicYear(id, body, session.userId);
+  }
+
   @Get('years/current')
   @PublicRoute()
   async getCurrentYear() {
-    return await this.yearService.getCurrentAcademicYear();
+    return await this.academicYearService.getCurrentAcademicYear();
   }
 
-  /**
-   * Set academic year as active current year (BR-015, TC-020)
-   */
   @Post('years/:id/set-current')
-  @RequireActor(ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async setCurrentYear(
-    @Param('id') yearId: string,
+    @Param('id') id: string,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.yearService.setCurrentAcademicYear(yearId, session.userId);
+    return await this.academicYearService.setCurrentAcademicYear(id, session.userId);
   }
 
-  /**
-   * Create term/semester within academic year
-   */
+  @Patch('years/:id/set-current')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async patchSetCurrentYear(
+    @Param('id') id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.academicYearService.setCurrentAcademicYear(id, session.userId);
+  }
+
+  @Post('years/:id/activate')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async activateYear(
+    @Param('id') id: string,
+    @Body() body: { makeCurrent?: boolean },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.academicYearService.activateAcademicYear(id, Boolean(body?.makeCurrent), session.userId);
+  }
+
+  @Post('years/:id/close')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async closeYear(
+    @Param('id') id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.academicYearService.closeAcademicYear(id, session.userId);
+  }
+
   @Post('terms')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
-  async createTerm(@Body() body: any, @CurrentSession() session: SmisSession) {
-    return await this.yearService.createTerm(body, session.userId);
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  async createTerm(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.academicYearService.createTerm(body, session.userId);
   }
 
-  /**
-   * Create department
-   */
+  @Post('years/terms')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async createYearTerm(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.academicYearService.createTerm(body, session.userId);
+  }
+
+  // ==========================================
+  // GRADES, STREAMS & SECTIONS
+  // ==========================================
+
+  @Get('grades')
+  @PublicRoute()
+  async listGrades(@Query('includeInactive') includeInactive?: string) {
+    return await this.curriculumService.listGrades(includeInactive === 'true');
+  }
+
+  @Post('grades')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async createGrade(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.curriculumService.createGrade(body, session.userId);
+  }
+
+  @Patch('grades/:id')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async updateGrade(
+    @Param('id') id: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.curriculumService.updateGrade(id, body, session.userId);
+  }
+
+  @Get('streams')
+  @PublicRoute()
+  async listStreams() {
+    return await this.curriculumService.listStreams();
+  }
+
+  @Get('sections')
+  @RequireActor(
+    ActorCode.ACT_04,
+    ActorCode.ACT_03,
+    ActorCode.ACT_02,
+    ActorCode.ACT_01,
+    ActorCode.ACT_05,
+    ActorCode.ACT_07,
+    ActorCode.ACT_08,
+    ActorCode.ACT_09,
+    ActorCode.ACT_10,
+  )
+  async listSections(
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeId') gradeId?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return await this.curriculumService.listSections({
+      academicYearId,
+      gradeId,
+      includeInactive: includeInactive === 'true',
+    });
+  }
+
+  @Post('sections')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async createSection(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.curriculumService.createSection(body, session.userId);
+  }
+
+  @Patch('sections/:id')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async updateSection(
+    @Param('id') id: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.curriculumService.updateSection(id, body, session.userId);
+  }
+
+  // ==========================================
+  // DEPARTMENTS, SUBJECTS & CURRICULUM
+  // ==========================================
+
+  @Get('departments')
+  @RequireActor(
+    ActorCode.ACT_04,
+    ActorCode.ACT_03,
+    ActorCode.ACT_02,
+    ActorCode.ACT_01,
+    ActorCode.ACT_05,
+    ActorCode.ACT_08,
+    ActorCode.ACT_09,
+    ActorCode.ACT_10,
+  )
+  async listDepartments() {
+    return await this.curriculumService.listDepartments();
+  }
+
   @Post('departments')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
-  async createDepartment(@Body() body: any, @CurrentSession() session: SmisSession) {
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  async createDepartment(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
     return await this.curriculumService.createDepartment(body, session.userId);
   }
 
-  /**
-   * Create master subject
-   */
+  @Get('subjects')
+  @RequireActor(
+    ActorCode.ACT_04,
+    ActorCode.ACT_03,
+    ActorCode.ACT_02,
+    ActorCode.ACT_01,
+    ActorCode.ACT_05,
+    ActorCode.ACT_08,
+    ActorCode.ACT_09,
+    ActorCode.ACT_10,
+    ActorCode.ACT_11,
+    ActorCode.ACT_12,
+  )
+  async listSubjects(
+    @Query('departmentId') departmentId?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return await this.curriculumService.listSubjects({
+      departmentId,
+      includeInactive: includeInactive === 'true',
+    });
+  }
+
   @Post('subjects')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
-  async createSubject(@Body() body: any, @CurrentSession() session: SmisSession) {
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  async createSubject(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
     return await this.curriculumService.createSubject(body, session.userId);
   }
 
-  /**
-   * Map subject into curriculum (BR-004)
-   */
+  @Patch('subjects/:id')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async updateSubject(
+    @Param('id') id: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.curriculumService.updateSubject(id, body, session.userId);
+  }
+
   @Post('curriculum')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
-  async mapCurriculum(@Body() body: any, @CurrentSession() session: SmisSession) {
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  async mapCurriculum(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
     return await this.curriculumService.mapCurriculumSubject(body, session.userId);
   }
 
-  /**
-   * Get curriculum subject offerings for grade & stream
-   */
   @Get('curriculum')
+  @PublicRoute()
   async getCurriculum(
-    @Query('academicYearId') academicYearId: string,
-    @Query('gradeId') gradeId: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeId') gradeId?: string,
     @Query('streamId') streamId?: string,
   ) {
-    return await this.curriculumService.getCurriculumForGrade(academicYearId, gradeId, streamId);
+    return await this.curriculumService.getCurriculumForGrade(
+      academicYearId,
+      gradeId,
+      streamId,
+    );
   }
 
-  /**
-   * Create physical classroom (IC-05)
-   */
+  @Delete('curriculum/:id')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async removeCurriculum(
+    @Param('id') id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.curriculumService.removeCurriculumItem(id, session.userId);
+  }
+
+  // ==========================================
+  // CLASSROOMS & TIMETABLES
+  // ==========================================
+
   @Post('classrooms')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
-  async createClassroom(@Body() body: any, @CurrentSession() session: SmisSession) {
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async createClassroom(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
     return await this.classroomService.createClassroom(body, session.userId);
   }
 
-  /**
-   * List classrooms
-   */
   @Get('classrooms')
-  async listClassrooms(@Query('roomType') roomType?: string, @Query('building') building?: string) {
+  async listClassrooms(
+    @Query('roomType') roomType?: string,
+    @Query('building') building?: string,
+  ) {
     return await this.classroomService.listClassrooms({ roomType, building });
   }
 
-  /**
-   * Create draft timetable version (WF-05)
-   */
   @Post('timetables')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_02)
-  async createTimetable(@Body() body: any, @CurrentSession() session: SmisSession) {
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_05, ActorCode.ACT_02, ActorCode.ACT_01)
+  async createTimetable(
+    @Body() body: { academicYearId: string; termId: string },
+    @CurrentSession() session: SmisSession,
+  ) {
     return await this.timetableService.createTimetable(
       body.academicYearId,
       body.termId,
@@ -138,32 +339,29 @@ export class AcademicStructureController {
     );
   }
 
-  /**
-   * Schedule slot with IC-05 conflict detection (UC-20)
-   */
   @Post('timetables/slots')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_02)
-  async addSlot(@Body() body: any, @CurrentSession() session: SmisSession) {
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_05, ActorCode.ACT_02, ActorCode.ACT_01)
+  async addSlot(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
     return await this.timetableService.addSlot(body, session.userId);
   }
 
-  /**
-   * Publish timetable version (WF-05)
-   */
   @Post('timetables/:id/publish')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
-  async publishTimetable(@Param('id') id: string, @CurrentSession() session: SmisSession) {
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_05, ActorCode.ACT_01)
+  async publishTimetable(
+    @Param('id') id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
     return await this.timetableService.publishTimetable(id, session.userId);
   }
 
-  /**
-   * Get timetable for a section
-   */
   @Get('timetables/section/:id')
   async getSectionTimetable(
     @Param('id') sectionId: string,
-    @Query('timetableId') timetableId?: string,
+    @Query('academicYearId') academicYearId: string,
   ) {
-    return await this.timetableService.getSectionTimetable(sectionId, timetableId);
+    return await this.timetableService.getSectionTimetable(sectionId, academicYearId);
   }
 }

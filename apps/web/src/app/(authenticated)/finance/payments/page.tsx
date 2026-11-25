@@ -1,89 +1,139 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
-  CreditCard,
   CheckCircle,
-  XCircle,
   Search,
-  Filter,
   Shield,
-  FileText,
-  Building2,
-  Smartphone,
   ArrowLeft,
-  AlertTriangle,
   Receipt,
-  Plus,
+  RefreshCw,
+  Eye,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { useFinanceStore } from '@/lib/use-finance-store';
+import { Button } from '@/components/ui/button';
+import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import {
+  normalizeApplicationRecord,
+  NormalizedApplicationRecord,
+} from '@/lib/admissions-normalize';
+
+interface PaymentRecord {
+  id: string;
+  applicationId?: string | null;
+  studentId?: string | null;
+  provider: string;
+  providerReference: string;
+  amount: number;
+  currency: string;
+  status: string;
+  evidenceFileId?: string | null;
+  notes?: string | null;
+  rejectedReason?: string | null;
+  verifiedAt?: string | null;
+  createdAt: string;
+  receipt?: {
+    id: string;
+    receiptNumber: string;
+    issuedToName: string;
+    issuedAt: string;
+  } | null;
+}
 
 export default function PaymentVerificationDeskPage() {
-  const {
-    transactions,
-    verifyPaymentSlip,
-    rejectPaymentSlip,
-    recordDirectPayment,
-  } = useFinanceStore();
-
+  const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  const [apps, setApps] = useState<NormalizedApplicationRecord[]>([]);
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
+  const [isLoading, setIsLoading] = useState(true);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [verifyModalId, setVerifyModalId] = useState<string | null>(null);
-  const [auditNote, setAuditNote] = useState('');
-  const [showDirectPayModal, setShowDirectPayModal] = useState(false);
+  const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
-  // ZERO-MOCK: fabricated records removed; live data hydration pending.
-  const [directForm, setDirectForm] = useState({
-    studentCode: '',
-    studentName: '',
-    gradeLevel: '',
-    amountEtb: 0,
-    channel: 'TELEBIRR' as const,
-    transactionRef: '',
-    allocatedObligation: '',
-  });
+  const loadPayments = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const [payRes, appRes] = await Promise.all([
+        fetch('/api/v1/finance/payments/verify', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/v1/finance/applications', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
+      if (Array.isArray(payRes)) {
+        setPayments(payRes);
+      }
+      if (Array.isArray(appRes?.data)) {
+        setApps(appRes.data.map(normalizeApplicationRecord));
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
-  const filteredTransactions = transactions.filter((t) => {
+  useEffect(() => {
+    void loadPayments();
+  }, [loadPayments]);
+
+  useRealtimeSync(['finance', 'admissions', 'registrar'], () => void loadPayments(true));
+
+  const appById = new Map(apps.map((a) => [a.id, a]));
+
+  const handleApplicationAction = async (
+    app: NormalizedApplicationRecord,
+    pay: PaymentRecord,
+    action: 'VERIFY' | 'REJECT',
+  ) => {
+    const reason =
+      action === 'REJECT' ? window.prompt('Enter mandatory payment rejection reason:') : undefined;
+    if (action === 'REJECT' && (!reason || reason.trim().length < 5)) {
+      setFeedback('Rejection reason must be at least 5 characters.');
+      return;
+    }
+
+    const res = await fetch('/api/v1/finance/payments/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        applicationNumber: app.applicationNumber,
+        action,
+        provider: pay.provider,
+        providerReference: pay.providerReference,
+        amountEtb: app.paymentRequiredEtb,
+        reason,
+        rejectionReason: reason,
+        financeNotes: action === 'VERIFY' ? 'Verified in Payment Verification Desk.' : undefined,
+      }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success !== false) {
+      setFeedback(
+        action === 'VERIFY'
+          ? `Payment ${pay.providerReference} verified and forwarded to Registrar.`
+          : `Payment ${pay.providerReference} rejected in PostgreSQL.`,
+      );
+      await loadPayments(true);
+    } else {
+      setFeedback(`Error: ${json?.error?.message || json?.error || 'Action failed'}`);
+    }
+  };
+
+  const filtered = payments.filter((p) => {
+    const q = search.trim().toLowerCase();
+    const linkedApp = p.applicationId ? appById.get(p.applicationId) : undefined;
     const matchesSearch =
-      t.receiptNumber.toLowerCase().includes(search.toLowerCase()) ||
-      t.studentName.toLowerCase().includes(search.toLowerCase()) ||
-      t.studentCode.toLowerCase().includes(search.toLowerCase()) ||
-      t.transactionRef.toLowerCase().includes(search.toLowerCase());
-
+      !q ||
+      (p.providerReference || '').toLowerCase().includes(q) ||
+      (p.receipt?.receiptNumber || '').toLowerCase().includes(q) ||
+      (p.receipt?.issuedToName || '').toLowerCase().includes(q) ||
+      (linkedApp?.studentFullName || '').toLowerCase().includes(q) ||
+      (linkedApp?.applicationNumber || '').toLowerCase().includes(q);
     if (filterStatus === 'ALL') return matchesSearch;
-    return matchesSearch && t.status === filterStatus;
+    return matchesSearch && p.status === filterStatus;
   });
-
-  const handleConfirmVerify = () => {
-    if (!verifyModalId) return;
-    verifyPaymentSlip(verifyModalId, auditNote || 'Verified against bank transaction evidence.');
-    setFeedback(`Transaction recorded as verified locally (not connected to a live service).`);
-    setVerifyModalId(null);
-    setAuditNote('');
-    setTimeout(() => setFeedback(null), 4000);
-  };
-
-  const handleConfirmReject = (id: string) => {
-    rejectPaymentSlip(id, 'Unverified bank deposit slip or fraudulent reference.');
-    setFeedback(`Transaction marked rejected locally (not connected to a live service).`);
-    setTimeout(() => setFeedback(null), 4000);
-  };
-
-  const handleDirectSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const created = recordDirectPayment(directForm);
-    setShowDirectPayModal(false);
-    setFeedback(`Receipt ${created.receiptNumber} recorded locally for ETB ${created.amountEtb.toLocaleString()} (not connected to a live service).`);
-    setTimeout(() => setFeedback(null), 4000);
-  };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
@@ -98,33 +148,27 @@ export default function PaymentVerificationDeskPage() {
             </Badge>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Verification and reconciliation of incoming Telebirr, CBE-Birr, and physical bank deposit slips
+            Verification and reconciliation of incoming Telebirr, CBE-Birr, and bank deposit slips
           </p>
         </div>
 
-        <button
-          onClick={() => setShowDirectPayModal(true)}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#c98d20] shadow-sm transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Record Direct Payment
-        </button>
+        <Button variant="outline" size="sm" onClick={() => void loadPayments(false)} className="text-xs self-start">
+          <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
+        </Button>
       </div>
 
-      {/* Strict Policy Banner */}
       <div className="p-4 rounded-xl bg-red-50/80 border border-red-200 text-red-900 text-xs flex items-start gap-3">
         <Shield className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
         <div>
-          <div className="font-bold text-sm text-red-950">Statutory Audit Constraint: Bank Slip Verification (BR-007, P-6)</div>
+          <div className="font-bold text-sm text-red-950">
+            Statutory Audit Constraint: Bank Slip Verification (BR-007, P-6)
+          </div>
           <p className="mt-0.5 leading-relaxed text-red-900">
-            Incoming electronic transfers and physical bank deposit slips do <strong>NOT</strong> reduce student ledger 
-            balances until either (a) a cryptographically signed callback webhook is received from the provider (Telebirr/CBE-Birr) 
-            or (b) the Accountant verifies physical paper slip evidence with the bank's core settlement reference.
+            Incoming payments remain <strong>Pending</strong> until either a cryptographically signed provider webhook callback confirms settlement OR an authorized Finance Officer verifies transaction evidence.
           </p>
         </div>
       </div>
 
-      {/* Toast */}
       {feedback && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between text-xs text-emerald-900">
           <div className="flex items-center gap-2">
@@ -137,16 +181,13 @@ export default function PaymentVerificationDeskPage() {
         </div>
       )}
 
-      {/* Verification Desk Table */}
       <Card className="p-5 border-slate-200 bg-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
             <h2 className="text-base font-bold text-slate-900 font-serif">
-              Deposit Slips & Gateway Callback Queue
+              Deposit Slips &amp; Gateway Callback Queue
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Review and certify incoming payment claims (UC-32)
-            </p>
+            <p className="text-xs text-slate-500 mt-0.5">Review and certify incoming payment claims</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -154,22 +195,23 @@ export default function PaymentVerificationDeskPage() {
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search ref or student..."
+                placeholder="Search ref, receipt, student..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-stitch-primary w-56"
+                className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg w-56"
               />
             </div>
 
             <select
               value={filterStatus}
               onChange={(e) => setFilterStatus(e.target.value)}
-              className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none"
+              className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700"
             >
               <option value="ALL">All Statuses</option>
-              <option value="PENDING_SLIP_VERIFICATION">Pending Slip</option>
-              <option value="VERIFIED">Verified</option>
-              <option value="REJECTED">Rejected</option>
+              <option value="Initiated">Initiated</option>
+              <option value="Pending">Pending</option>
+              <option value="Receipted">Receipted</option>
+              <option value="Failed">Rejected / Failed</option>
             </select>
           </div>
         </div>
@@ -179,261 +221,120 @@ export default function PaymentVerificationDeskPage() {
             <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
               <tr>
                 <th className="py-2.5 px-3">Receipt / Ref</th>
-                <th className="py-2.5 px-3">Student Name</th>
-                <th className="py-2.5 px-3">Amount</th>
-                <th className="py-2.5 px-3">Channel</th>
-                <th className="py-2.5 px-3">Deposit Proof</th>
+                <th className="py-2.5 px-3">Applicant / Student</th>
+                <th className="py-2.5 px-3">Amount (ETB)</th>
+                <th className="py-2.5 px-3">Method</th>
+                <th className="py-2.5 px-3">Proof</th>
                 <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Verified By</th>
-                <th className="py-2.5 px-3 text-right">Verification Action</th>
+                <th className="py-2.5 px-3 text-right">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredTransactions.map((t) => (
-                <tr key={t.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="py-3 px-3">
-                    <div className="font-mono font-bold text-slate-900">{t.receiptNumber}</div>
-                    <div className="text-[10px] text-slate-400 font-mono">{t.transactionRef}</div>
-                  </td>
-                  <td className="py-3 px-3">
-                    <div className="font-semibold text-slate-800">{t.studentName}</div>
-                    <div className="text-[10px] text-slate-400 font-mono">{t.studentCode} · {t.gradeLevel}</div>
-                  </td>
-                  <td className="py-3 px-3 font-mono font-bold text-slate-900">
-                    ETB {t.amountEtb.toLocaleString()}
-                  </td>
-                  <td className="py-3 px-3">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">
-                      {t.channel === 'TELEBIRR' && <Smartphone className="w-3 h-3 text-blue-600" />}
-                      {t.channel === 'CBE_BIRR' && <Building2 className="w-3 h-3 text-purple-600" />}
-                      {t.channel === 'BANK_DEPOSIT' && <Building2 className="w-3 h-3 text-emerald-600" />}
-                      {t.channel}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3">
-                    {t.paymentProofDoc ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-blue-700 font-medium hover:underline cursor-pointer">
-                        <FileText className="w-3.5 h-3.5" />
-                        {t.paymentProofDoc}
-                      </span>
-                    ) : (
-                      <span className="text-slate-400 text-[10px]">API Telemetry</span>
-                    )}
-                  </td>
-                  <td className="py-3 px-3">
-                    {t.status === 'VERIFIED' && (
-                      <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]">
-                        Verified
-                      </Badge>
-                    )}
-                    {t.status === 'PENDING_SLIP_VERIFICATION' && (
-                      <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-[10px]">
-                        Pending Review
-                      </Badge>
-                    )}
-                    {t.status === 'REJECTED' && (
-                      <Badge className="bg-red-50 text-red-800 border-red-200 text-[10px]">
-                        Rejected
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 text-[11px]">
-                    <div>{t.verifiedBy}</div>
-                    <div className="text-[10px] text-slate-400">{t.verifiedAt}</div>
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    {t.status === 'PENDING_SLIP_VERIFICATION' ? (
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => setVerifyModalId(t.id)}
-                          className="px-2.5 py-1 bg-emerald-600 text-white rounded font-medium text-[10px] hover:bg-emerald-700 transition-colors"
-                        >
-                          Verify & Allocate
-                        </button>
-                        <button
-                          onClick={() => handleConfirmReject(t.id)}
-                          className="px-2 py-1 bg-red-100 text-red-700 rounded font-medium text-[10px] hover:bg-red-200 transition-colors"
-                        >
-                          Reject
-                        </button>
-                      </div>
-                    ) : (
-                      <Link
-                        href="/finance/receipts"
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-stitch-primary hover:underline"
-                      >
-                        <Receipt className="w-3 h-3" />
-                        Receipt
-                      </Link>
-                    )}
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-slate-400">
+                    {isLoading ? 'Loading payments from PostgreSQL...' : 'No payment records found.'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                filtered.map((t) => {
+                  const linkedApp = t.applicationId ? appById.get(t.applicationId) : undefined;
+                  const canAct = linkedApp && (t.status === 'Pending' || t.status === 'Initiated' || t.status === 'Failed');
+                  return (
+                    <tr key={t.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3">
+                        <div className="font-mono font-bold text-slate-900">
+                          {t.receipt?.receiptNumber || 'PENDING'}
+                        </div>
+                        <div className="text-[10px] text-slate-400 font-mono">{t.providerReference}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-semibold text-slate-800">
+                          {linkedApp?.studentFullName || t.receipt?.issuedToName || 'Candidate'}
+                        </div>
+                        {linkedApp && (
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            {linkedApp.applicationNumber} · {linkedApp.targetGrade}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 font-mono font-bold text-slate-900">
+                        ETB {Number(t.amount || 0).toLocaleString()}
+                      </td>
+                      <td className="py-3 px-3">{t.provider}</td>
+                      <td className="py-3 px-3">
+                        {t.evidenceFileId ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setViewerDoc({
+                                documentFileId: t.evidenceFileId!,
+                                fileName: `Slip-${t.providerReference}`,
+                                mimeType: 'application/pdf',
+                                docRequirementCode: 'PAYMENT_SLIP',
+                                viewUrl: `/api/v1/files/${t.evidenceFileId}/view`,
+                                downloadUrl: `/api/v1/files/${t.evidenceFileId}/download`,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#0C3B2E]"
+                          >
+                            <Eye className="w-3 h-3" /> View Slip
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">Reference Only</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        <Badge
+                          className={
+                            t.status === 'Receipted'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]'
+                              : t.status === 'Failed'
+                              ? 'bg-red-50 text-red-800 border-red-200 text-[10px]'
+                              : 'bg-amber-50 text-amber-800 border-amber-200 text-[10px]'
+                          }
+                        >
+                          {t.status}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        {canAct && linkedApp ? (
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => void handleApplicationAction(linkedApp, t, 'VERIFY')}
+                              className="px-2.5 py-1 rounded bg-[#0C3B2E] text-white text-[11px] font-bold"
+                            >
+                              Verify
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleApplicationAction(linkedApp, t, 'REJECT')}
+                              className="px-2.5 py-1 rounded border border-rose-200 text-rose-700 text-[11px] font-bold"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        ) : (
+                          <Link
+                            href="/finance/receipts"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0C3B2E] hover:underline"
+                          >
+                            <Receipt className="w-3 h-3" /> Receipt
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
       </Card>
 
-      {/* Verify Slip Confirmation Modal */}
-      {verifyModalId && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <Card className="bg-white p-6 max-w-md w-full space-y-4 shadow-xl">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <h3 className="font-bold text-slate-900 font-serif">Confirm Deposit Slip Verification</h3>
-              <button onClick={() => setVerifyModalId(null)} className="text-slate-400 hover:text-slate-600 font-bold">
-                ×
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-600 leading-relaxed">
-              By confirming verification, you certify that the physical deposit slip has been inspected against MAFED Academy's Commercial Bank of Ethiopia / Telebirr statement. The student's outstanding obligation ledger will be immediately credited.
-            </p>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Auditor Reconciliation Note (Mandatory per BR-007)
-              </label>
-              <textarea
-                value={auditNote}
-                onChange={(e) => setAuditNote(e.target.value)}
-                placeholder="e.g. CBE branch stamp verified, slip serial matches core banking deposit."
-                className="w-full p-2 text-xs bg-slate-50 border border-slate-200 rounded-lg h-20"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setVerifyModalId(null)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmVerify}
-                className="px-4 py-1.5 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-semibold"
-              >
-                Certify & Allocate
-              </button>
-            </div>
-          </Card>
-        </div>
-      )}
-
-      {/* Record Direct Payment Modal */}
-      {showDirectPayModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <Card className="bg-white p-6 max-w-lg w-full space-y-4 shadow-xl">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <h3 className="font-bold text-slate-900 font-serif">Record Direct Payment & Issue Receipt</h3>
-              <button onClick={() => setShowDirectPayModal(false)} className="text-slate-400 hover:text-slate-600 font-bold">
-                ×
-              </button>
-            </div>
-
-            <form onSubmit={handleDirectSubmit} className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Student ID Code</label>
-                  <input
-                    type="text"
-                    value={directForm.studentCode}
-                    onChange={(e) => setDirectForm({ ...directForm, studentCode: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Student Full Name</label>
-                  <input
-                    type="text"
-                    value={directForm.studentName}
-                    onChange={(e) => setDirectForm({ ...directForm, studentName: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Grade Level</label>
-                  <input
-                    type="text"
-                    value={directForm.gradeLevel}
-                    onChange={(e) => setDirectForm({ ...directForm, gradeLevel: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Payment Channel</label>
-                  <select
-                    value={directForm.channel}
-                    onChange={(e) => setDirectForm({ ...directForm, channel: e.target.value as any })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                  >
-                    <option value="TELEBIRR">Telebirr SuperApp</option>
-                    <option value="CBE_BIRR">CBE-Birr Gateway</option>
-                    <option value="BANK_DEPOSIT">Bank Branch Deposit</option>
-                    <option value="AWASH_BANK">Awash Bank Transfer</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Amount (ETB)</label>
-                  <input
-                    type="number"
-                    value={directForm.amountEtb}
-                    onChange={(e) => setDirectForm({ ...directForm, amountEtb: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Transaction Ref</label>
-                  <input
-                    type="text"
-                    value={directForm.transactionRef}
-                    onChange={(e) => setDirectForm({ ...directForm, transactionRef: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Allocated Obligation</label>
-                <input
-                  type="text"
-                  value={directForm.allocatedObligation}
-                  onChange={(e) => setDirectForm({ ...directForm, allocatedObligation: e.target.value })}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowDirectPayModal(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-stitch-primary text-white hover:bg-stitch-primary-700 font-semibold"
-                >
-                  Record & Generate Receipt Voucher
-                </button>
-              </div>
-            </form>
-          </Card>
-        </div>
+      {viewerDoc && (
+        <DocumentViewer document={viewerDoc} title={viewerDoc.fileName} onClose={() => setViewerDoc(null)} />
       )}
     </div>
   );

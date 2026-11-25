@@ -43,6 +43,7 @@ export default function StudentDashboardPage() {
     feeObligations,
     announcements,
     notifications,
+    overallAveragePct,
     termGpa,
     attendanceRate,
     outstandingBalanceEtb,
@@ -52,10 +53,20 @@ export default function StudentDashboardPage() {
     latestPublishedResult,
     submitAssignment,
     priorAcademicTranscripts,
+    academicHistory,
     enrolledSubjects,
+    mustChangePassword,
   } = useStudentStore();
 
   const effectiveSubjects = enrolledSubjects || [];
+  const latestGroup = Array.isArray(academicHistory) && academicHistory.length > 0 ? academicHistory[0] : null;
+  const latestRankText = latestGroup?.annual?.annualRank
+    ? `Annual Rank #${latestGroup.annual.annualRank} / ${latestGroup.annual.cohortSize}`
+    : latestGroup?.semester2?.rank
+    ? `Sem 2 Rank #${latestGroup.semester2.rank} / ${latestGroup.semester2.cohortSize}`
+    : latestGroup?.semester1?.rank
+    ? `Sem 1 Rank #${latestGroup.semester1.rank} / ${latestGroup.semester1.cohortSize}`
+    : 'Awaiting Cohort Ranking';
 
   const [quickUploadModalOpen, setQuickUploadModalOpen] = useState(false);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState(assignments[0]?.id || '');
@@ -174,8 +185,8 @@ export default function StudentDashboardPage() {
           </Button>
 
           <Link
-            href="/verify/id-card/MAF-2026-0042"
-            target="_blank"
+            href={profile.studentIdNumber ? `/verify/id-card/${encodeURIComponent(profile.studentIdNumber)}` : '/student/profile'}
+            target={profile.studentIdNumber ? '_blank' : undefined}
             className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
           >
             <QrCode className="w-4 h-4 text-stitch-gold-700" />
@@ -198,22 +209,38 @@ export default function StudentDashboardPage() {
         customNotice="Official Student Academic Portal: Direct access to verified schedules, published academic marks, attendance logs, and fee ledger. Official record amendments require Registrar service ticket submission."
       />
 
-      {/* 4 Core Quantitative Metrics (Fully Calculated from State) */}
+      {/* Password Change Advisory Banner */}
+      {mustChangePassword && (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <strong>Security Action Required:</strong> You signed in with a temporary password issued at registration. Please update your password on your profile page.
+          </div>
+          <Link
+            href="/student/profile"
+            className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white font-bold shrink-0 text-center"
+          >
+            Change Password
+          </Link>
+        </div>
+      )}
+
+      {/* 4 Core Quantitative Metrics (Strictly Numerical — No Letter Grades / GPA) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* GPA */}
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Semester I GPA</span>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Cumulative Average</span>
             <Award className="w-4 h-4 text-stitch-gold-700" />
           </div>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-3xl font-extrabold text-slate-900 font-heading">{termGpa}</span>
+            <span className="text-3xl font-extrabold text-slate-900 font-heading">
+              {overallAveragePct ? `${Number(overallAveragePct).toFixed(1)}%` : termGpa}
+            </span>
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-              High Honors
+              {Number(overallAveragePct) >= 50 ? 'Passing' : 'Numerical Scale'}
             </span>
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Rank #2 in Section 11-A</span>
+            <span>{latestRankText}</span>
             <Link href="/student/results" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
               <span>Report Card</span>
               <ArrowRight className="w-3 h-3" />
@@ -623,8 +650,8 @@ export default function StudentDashboardPage() {
         </div>
 
         <div className="mt-4 space-y-4">
-          {priorAcademicTranscripts && priorAcademicTranscripts.length > 0 ? (
-            priorAcademicTranscripts.map((item: any, idx: number) => (
+          {((academicHistory && academicHistory.length > 0 ? academicHistory : priorAcademicTranscripts) || []).length > 0 ? (
+            ((academicHistory && academicHistory.length > 0 ? academicHistory : priorAcademicTranscripts) as any[]).map((item: any, idx: number) => (
               <div
                 key={idx}
                 className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-colors space-y-3"
@@ -633,38 +660,40 @@ export default function StudentDashboardPage() {
                   <div className="flex items-center gap-2">
                     <School className="w-4 h-4 text-stitch-primary shrink-0" />
                     <span className="font-bold text-slate-900 text-sm">
-                      {item.grade} · {item.academicYear}
+                      {item.gradeLevel || item.grade} · {item.academicYear}
                     </span>
-                    <span className="text-xs text-slate-500 font-normal">({item.schoolName})</span>
+                    <span className="text-xs text-slate-500 font-normal">({item.schoolName || 'MAFED Academy'})</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white border border-slate-200 text-slate-800">
-                      Average: {item.averageScore}%
+                      Average: {item.annual?.average ?? item.semester2?.average ?? item.semester1?.average ?? item.average ?? item.averageScore ?? 0}%
                     </span>
-                    {item.totalMarks && (
+                    {(item.annual?.totalMarks ?? item.totalMarks) && (
                       <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600">
-                        Total: {item.totalMarks} pts
+                        Total: {item.annual?.totalMarks ?? item.totalMarks} pts
                       </span>
                     )}
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                      {item.promotionStatus || item.academicResult || 'Promoted'}
+                      {item.annual?.promotionStatus || item.promotionStatus || item.academicResult || 'Recorded'}
                     </span>
                   </div>
                 </div>
 
-                {item.subjects && item.subjects.length > 0 && (
+                {((item.annual?.subjects || item.semester1?.subjects || item.subjects) || []).length > 0 && (
                   <div>
                     <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
                       Subject Marks Breakdown
                     </span>
                     <div className="flex flex-wrap gap-2">
-                      {item.subjects.map((sub: any, sIdx: number) => (
+                      {((item.annual?.subjects || item.semester1?.subjects || item.subjects) as any[]).map((sub: any, sIdx: number) => (
                         <div
                           key={sIdx}
                           className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs flex items-center gap-1.5 shadow-2xs"
                         >
                           <span className="font-medium text-slate-800">{sub.subjectName}:</span>
-                          <span className="font-bold text-stitch-primary font-mono">{sub.score}</span>
+                          <span className="font-bold text-stitch-primary font-mono">
+                            {sub.annualAverage ?? sub.score}
+                          </span>
                           {sub.remarks && (
                             <span className="text-[10px] text-slate-400">({sub.remarks})</span>
                           )}
@@ -842,8 +871,10 @@ export default function StudentDashboardPage() {
                     <span className="font-bold text-slate-900">{profile.grade} ({profile.section})</span>
                   </div>
                   <div className="flex justify-between items-center text-slate-700">
-                    <span className="text-slate-500">Academic Standing (GPA):</span>
-                    <span className="font-bold text-emerald-700">{termGpa} (Promoted)</span>
+                    <span className="text-slate-500">Academic Standing (Average):</span>
+                    <span className="font-bold text-emerald-700">
+                      {overallAveragePct ? `${Number(overallAveragePct).toFixed(1)}%` : 'Promoted'}
+                    </span>
                   </div>
                   <div className="text-[10px] text-slate-400 border-t border-slate-200 pt-1.5 flex items-center gap-1">
                     <CheckCircle className="w-3 h-3 text-emerald-600" />

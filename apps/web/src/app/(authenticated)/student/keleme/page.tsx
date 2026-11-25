@@ -26,7 +26,7 @@ interface ChatMessage {
 }
 
 const PRESET_QUESTIONS = [
-  'How is my Semester I GPA calculated at MAFED?',
+  'How are my Semester 1, Semester 2, and Annual Averages & Ranks calculated?',
   'What is the attendance threshold for final exam eligibility?',
   'What is the policy for late assignment submissions?',
   'Give me study techniques for Grade 11 STEM Physics and Chemistry.',

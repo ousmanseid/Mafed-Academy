@@ -15,6 +15,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     const isProduction = config.get<string>('NODE_ENV') === 'production';
 
     super({
+      transactionOptions: {
+        maxWait: 15000,
+        timeout: 30000,
+      },
       log: isProduction
         ? [{ emit: 'event', level: 'error' }, { emit: 'event', level: 'warn' }]
         : [{ emit: 'event', level: 'query' }, { emit: 'event', level: 'error' }, { emit: 'event', level: 'warn' }],

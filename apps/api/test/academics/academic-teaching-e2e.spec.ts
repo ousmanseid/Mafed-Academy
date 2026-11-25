@@ -445,7 +445,7 @@ describe('Academic Operations & Teaching Lifecycle E2E Suite (WF-05, WF-06, WF-0
     // Stage 8: Student Report Card Generation (UC-33, TC-036)
     const reportCard = await reportCardService.generateReportCard(studentEnrollmentId, examId);
     expect(reportCard.student.fullName).toBe('Bereket Alemu');
-    expect(reportCard.summary.termGpa).toBe(4.0);
+    expect(reportCard.summary.averagePercentage).toBe(90);
     expect(reportCard.summary.sectionRank).toBe(1);
     expect(reportCard.summary.isPromotedEligible).toBe(true);
   });

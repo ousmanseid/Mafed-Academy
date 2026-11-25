@@ -97,18 +97,22 @@ describe('StudentReportCardService (MOD-08, UC-33, TC-036, FR-014)', () => {
     );
   });
 
-  it('should generate complete official report card with GPA, rank, and attendance summary (TC-036)', async () => {
+  it('should generate complete official numerical report card with average, rank, and attendance summary (TC-036)', async () => {
     const card = await service.generateReportCard(enrId, examId);
 
     expect(card.student.fullName).toBe('Yohannes Haile Kassa');
     expect(card.student.studentCode).toBe('MAFED/2026/0010');
     expect(card.academic.sectionName).toBe('Section 9A');
     expect(card.subjects).toHaveLength(2);
-    expect(card.subjects[0].letterGrade).toBe('A');
-    expect(card.subjects[1].letterGrade).toBe('B+');
+    expect(card.subjects[0].finalScore).toBe(88);
+    expect(card.subjects[0].performanceLabel).toBe('Very Good');
+    expect(card.subjects[1].finalScore).toBe(82);
+    expect(card.subjects[1].performanceLabel).toBe('Very Good');
     expect(card.summary.totalSubjects).toBe(2);
     expect(card.summary.passedSubjects).toBe(2);
-    expect(card.summary.termGpa).toBe(3.75); // (4.0 + 3.5) / 2
+    expect(card.summary.totalScore).toBe(170);
+    expect(card.summary.maxTotalScore).toBe(200);
+    expect(card.summary.averagePercentage).toBe(85);
     expect(card.summary.averageScore).toBe(85); // (88 + 82) / 2
     expect(card.summary.sectionRank).toBe(1); // Higher than peer (avg 77.5)
     expect(card.summary.totalStudentsInSection).toBe(2);

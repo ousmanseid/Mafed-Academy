@@ -1,47 +1,106 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
-  FileSpreadsheet,
   Plus,
   CheckCircle,
-  Clock,
   Shield,
-  AlertTriangle,
   ArrowLeft,
-  Calendar,
-  Layers,
+  RefreshCw,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { useFinanceStore } from '@/lib/use-finance-store';
+import { Button } from '@/components/ui/button';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+
+interface FeeVersionRow {
+  id: string;
+  versionNo: number;
+  status: string;
+  createdAt: string;
+  feeItems: Array<{
+    id: string;
+    category: string;
+    amountEtb: string | number;
+    frequency: string;
+    grade?: { id: string; name: string } | null;
+  }>;
+}
 
 export default function FeeTariffsPage() {
-  const { feeStructures, proposeFeeStructure } = useFinanceStore();
-
+  const [feeVersions, setFeeVersions] = useState<FeeVersionRow[]>([]);
+  const [grades, setGrades] = useState<Array<{ id: string; name: string }>>([]);
+  const [years, setYears] = useState<Array<{ id: string; name: string }>>([]);
+  const [isLoading, setIsLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
-  const [formData, setFormData] = useState({
-    academicYear: '2027–2028',
-    gradeLevel: 'Primary Foundation (Grades 1–8)',
-    annualTuitionEtb: 42000,
-    registrationFeeEtb: 2200,
-    labAndTechFeeEtb: 1500,
-    effectiveFrom: '2027-09-01',
-  });
+  const [academicYearId, setAcademicYearId] = useState('');
+  const [gradeId, setGradeId] = useState('');
+  const [category, setCategory] = useState('Application');
+  const [amountEtb, setAmountEtb] = useState(500);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const loadTariffs = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const [fvRes, gRes, yRes] = await Promise.all([
+        fetch('/api/v1/finance/tariffs', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/v1/academics/grades', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/v1/academics/years', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
+      if (Array.isArray(fvRes)) setFeeVersions(fvRes);
+      const gList = Array.isArray(gRes?.data) ? gRes.data : Array.isArray(gRes) ? gRes : [];
+      setGrades(gList);
+      const yList = Array.isArray(yRes?.data) ? yRes.data : Array.isArray(yRes) ? yRes : [];
+      setYears(yList);
+      if (yList.length > 0) setAcademicYearId((prev) => prev || yList[0].id);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTariffs();
+  }, [loadTariffs]);
+
+  useRealtimeSync(['finance'], () => void loadTariffs(true));
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = proposeFeeStructure(formData);
-    setShowModal(false);
-    setFeedback(`Fee structure version ${created.feeVersionCode} recorded locally (not connected to a live service).`);
-    setTimeout(() => setFeedback(null), 5000);
+    if (!academicYearId) {
+      setFeedback('Error: Select an academic year first.');
+      return;
+    }
+
+    const res = await fetch('/api/v1/finance/tariffs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({
+        academicYearId,
+        notes: `${category} tariff proposal`,
+        feeItems: [
+          {
+            gradeId: gradeId || undefined,
+            category,
+            amountEtb: Number(amountEtb),
+            frequency: category === 'Application' ? 'OneTime' : 'Monthly',
+          },
+        ],
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success !== false) {
+      setShowModal(false);
+      setFeedback('Fee tariff proposal saved to PostgreSQL (Pending Director Approval).');
+      await loadTariffs(true);
+    } else {
+      setFeedback(`Error: ${data?.error?.message || data?.error || 'Could not create tariff proposal'}`);
+    }
   };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
@@ -49,40 +108,41 @@ export default function FeeTariffsPage() {
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Fee Tariffs & Schedules
+              Fee Tariffs &amp; Schedules
             </h1>
             <Badge variant="neutral" className="bg-amber-50 text-amber-900 border-amber-200 text-xs">
               Rule BR-023 / BR-026
             </Badge>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Institutional fee structure management with 10-installment monthly division and School Director approval gate
+            Live database institutional fee tariff versions (Application, Registration, Tuition) in Ethiopian Birr
           </p>
         </div>
 
-        <button
-          onClick={() => setShowModal(true)}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#c98d20] shadow-sm transition-colors"
-        >
-          <Plus className="w-4 h-4" />
-          Propose Fee Structure
-        </button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void loadTariffs(false)} className="text-xs">
+            <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
+          </Button>
+          <button
+            onClick={() => setShowModal(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#c98d20] shadow-sm transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            Propose Fee Structure
+          </button>
+        </div>
       </div>
 
-      {/* Governance & Rule Notice */}
       <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900 text-xs flex items-start gap-3">
         <Shield className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
         <div>
-          <div className="font-bold text-sm text-amber-950">Statutory Fee Modification Boundary (WF-14, BR-023)</div>
+          <div className="font-bold text-sm text-amber-950">Statutory Fee Modification Boundary (BR-023)</div>
           <p className="mt-0.5 leading-relaxed text-amber-900">
-            Accountant creates and drafts fee tariff structures in Ethiopian Birr (ETB). Under business rule <strong>BR-023</strong>, 
-            new fee tariff versions cannot be enacted unilaterally. They remain in <em>Pending_Director_Approval</em> state 
-            until explicitly ratified by the School Director. All annual tuition schedules divide across strictly <strong>10 monthly installment periods</strong> (BR-026).
+            Active fee items of category <strong>Application</strong> automatically determine the live registration application fee displayed to applicants and verified by Finance.
           </p>
         </div>
       </div>
 
-      {/* Toast Feedback */}
       {feedback && (
         <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between text-xs text-emerald-900">
           <div className="flex items-center gap-2">
@@ -95,186 +155,103 @@ export default function FeeTariffsPage() {
         </div>
       )}
 
-      {/* Fee Structures Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {feeStructures.map((fee) => (
-          <Card key={fee.id} className="p-5 border-slate-200 bg-white space-y-4">
-            <div className="flex items-start justify-between">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-sm font-bold text-slate-900">{fee.feeVersionCode}</span>
-                  <Badge variant="neutral" className="text-[10px]">
-                    {fee.academicYear}
-                  </Badge>
-                </div>
-                <h3 className="font-semibold text-slate-800 text-sm mt-1">{fee.gradeLevel}</h3>
-              </div>
-
-              <div>
-                {fee.status === 'Active' && (
-                  <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs">
-                    <CheckCircle className="w-3 h-3 mr-1" />
-                    Director Approved
-                  </Badge>
-                )}
-                {fee.status === 'Pending_Director_Approval' && (
-                  <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-xs">
-                    <Clock className="w-3 h-3 mr-1" />
-                    Pending Director Ratification
-                  </Badge>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 py-3 border-y border-slate-100 text-xs">
-              <div>
-                <div className="text-[10px] text-slate-400 font-medium">Annual Tuition</div>
-                <div className="font-mono font-bold text-slate-900 mt-0.5">
-                  ETB {fee.annualTuitionEtb.toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-slate-400 font-medium">Monthly (10 Inst.)</div>
-                <div className="font-mono font-bold text-emerald-700 mt-0.5">
-                  ETB {fee.monthlyInstallmentEtb.toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-slate-400 font-medium">Registration</div>
-                <div className="font-mono font-semibold text-slate-700 mt-0.5">
-                  ETB {fee.registrationFeeEtb.toLocaleString()}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-slate-400 font-medium">Lab & Tech</div>
-                <div className="font-mono font-semibold text-slate-700 mt-0.5">
-                  ETB {fee.labAndTechFeeEtb.toLocaleString()}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <div className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                <span>Effective: {fee.effectiveFrom}</span>
-              </div>
-              {fee.directorApprovedBy && (
-                <div className="text-[11px] text-slate-600 font-medium">
-                  Signed: <span className="text-slate-900 font-semibold">{fee.directorApprovedBy}</span>
-                </div>
-              )}
-            </div>
-          </Card>
-        ))}
-      </div>
-
-      {/* Propose Fee Structure Modal */}
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <Card className="bg-white p-6 max-w-lg w-full space-y-4 shadow-xl">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <h3 className="font-bold text-slate-900 font-serif">Propose New Fee Structure (WF-14)</h3>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 font-bold">
-                ×
-              </button>
+        <Card className="p-6 border border-slate-200 bg-white rounded-2xl shadow-md space-y-4">
+          <h3 className="text-sm font-bold text-slate-900">Propose New Fee Version</h3>
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+            <div>
+              <label className="font-bold block mb-1">Academic Year</label>
+              <select
+                value={academicYearId}
+                onChange={(e) => setAcademicYearId(e.target.value)}
+                className="w-full p-2 rounded-lg border border-slate-300 bg-white"
+              >
+                {years.map((y) => (
+                  <option key={y.id} value={y.id}>{y.name}</option>
+                ))}
+              </select>
             </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Academic Year</label>
-                  <input
-                    type="text"
-                    value={formData.academicYear}
-                    onChange={(e) => setFormData({ ...formData, academicYear: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Effective Date</label>
-                  <input
-                    type="date"
-                    value={formData.effectiveFrom}
-                    onChange={(e) => setFormData({ ...formData, effectiveFrom: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Grade Level / Track</label>
-                <select
-                  value={formData.gradeLevel}
-                  onChange={(e) => setFormData({ ...formData, gradeLevel: e.target.value })}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                >
-                  <option value="Primary Foundation (Grades 1–8)">Primary Foundation (Grades 1–8)</option>
-                  <option value="Secondary Grades 9–10 (Foundation)">Secondary Grades 9–10 (Foundation)</option>
-                  <option value="Secondary Grades 11–12 (Natural Sciences STEM)">Secondary Grades 11–12 (STEM)</option>
-                  <option value="Secondary Grades 11–12 (Social Sciences)">Secondary Grades 11–12 (Social Sciences)</option>
-                  <option value="Cambridge Advanced International IGCSE">Cambridge International IGCSE</option>
-                </select>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Annual Tuition (ETB)</label>
-                  <input
-                    type="number"
-                    value={formData.annualTuitionEtb}
-                    onChange={(e) => setFormData({ ...formData, annualTuitionEtb: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Registration (ETB)</label>
-                  <input
-                    type="number"
-                    value={formData.registrationFeeEtb}
-                    onChange={(e) => setFormData({ ...formData, registrationFeeEtb: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Lab / Tech (ETB)</label>
-                  <input
-                    type="number"
-                    value={formData.labAndTechFeeEtb}
-                    onChange={(e) => setFormData({ ...formData, labAndTechFeeEtb: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-blue-900 text-[11px]">
-                <div className="font-semibold">Automatic 10-Period Division (BR-026):</div>
-                <div>Monthly installment will be automatically calculated as <strong>ETB {Math.round(formData.annualTuitionEtb / 10).toLocaleString()}</strong> per month.</div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-stitch-primary text-white hover:bg-stitch-primary-700 font-semibold"
-                >
-                  Submit for Director Approval
-                </button>
-              </div>
-            </form>
-          </Card>
-        </div>
+            <div>
+              <label className="font-bold block mb-1">Grade (Optional / Global)</label>
+              <select
+                value={gradeId}
+                onChange={(e) => setGradeId(e.target.value)}
+                className="w-full p-2 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="">All Grades (School-Wide)</option>
+                {grades.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="font-bold block mb-1">Fee Category</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="w-full p-2 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="Application">Application</option>
+                <option value="Registration">Registration</option>
+                <option value="Tuition">Tuition</option>
+                <option value="Lab">Lab</option>
+              </select>
+            </div>
+            <div>
+              <label className="font-bold block mb-1">Amount (ETB)</label>
+              <input
+                type="number"
+                min={1}
+                value={amountEtb}
+                onChange={(e) => setAmountEtb(Number(e.target.value))}
+                className="w-full p-2 rounded-lg border border-slate-300"
+              />
+            </div>
+            <div className="sm:col-span-2 md:col-span-4 flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => setShowModal(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" className="bg-[#0C3B2E] text-white">
+                Submit Proposal
+              </Button>
+            </div>
+          </form>
+        </Card>
       )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {feeVersions.length === 0 ? (
+          <Card className="p-8 md:col-span-2 text-center text-xs text-slate-400">
+            {isLoading ? 'Loading fee versions from PostgreSQL...' : 'No fee structure versions configured.'}
+          </Card>
+        ) : (
+          feeVersions.map((fv) => (
+            <Card key={fv.id} className="p-5 border-slate-200 bg-white space-y-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <span className="font-mono font-bold text-sm text-[#0C3B2E]">
+                  Fee Tariff Version v{fv.versionNo}
+                </span>
+                <Badge className={fv.status === 'Active' || fv.status === 'Approved' ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-xs' : 'bg-amber-50 text-amber-800 text-xs'}>
+                  {fv.status}
+                </Badge>
+              </div>
+              <div className="space-y-1.5 text-xs">
+                {fv.feeItems.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between p-2 rounded bg-slate-50 border border-slate-100">
+                    <div>
+                      <span className="font-bold text-slate-800">{item.category}</span>
+                      <span className="text-slate-500 ml-2">({item.grade?.name || 'All Grades'} · {item.frequency})</span>
+                    </div>
+                    <span className="font-mono font-bold text-slate-900">
+                      ETB {Number(item.amountEtb || 0).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          ))
+        )}
+      </div>
     </div>
   );
 }

@@ -120,12 +120,7 @@ export class AdmissionsController {
     @CurrentSession() session?: SmisSession,
     @Req() req?: Request,
   ) {
-    if (
-      this.workflowService &&
-      !body?.applicantPersonId &&
-      !body?.campaignId &&
-      (body?.studentName || body?.applicantFullName)
-    ) {
+    if (this.workflowService && !body?.applicantPersonId) {
       return await this.workflowService.submitApplication(body, {
         userId: session?.userId,
         ipAddress: req?.ip,
@@ -140,52 +135,66 @@ export class AdmissionsController {
    * Verify uploaded applicant document (UC-06, BR-031, UAT-01)
    */
   @Post('documents/:id/verify')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async verifyDocument(
     @Param('id') documentId: string,
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await (this.docVerificationService as any).verifyDocument(
+    await this.docVerificationService.verifyDocument({
       documentId,
-      session.userId,
-      body.notes,
-      body.flagDismissalReason,
-    );
+      reviewerUserId: session.userId,
+      notes: body?.notes,
+      flagDismissalReason: body?.flagDismissalReason,
+    });
+    return {
+      success: true,
+      id: documentId,
+      verificationStatus: 'Verified',
+    };
   }
 
   /**
    * Reject uploaded applicant document with mandatory rejection reason (UAT-01)
    */
   @Post('documents/:id/reject')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async rejectDocument(
     @Param('id') documentId: string,
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await (this.docVerificationService as any).rejectDocument(
+    const reason = String(body?.rejectionReason || body?.reason || '').trim();
+    await this.docVerificationService.rejectDocument({
       documentId,
-      session.userId,
-      body.rejectionReason,
-    );
+      reviewerUserId: session.userId,
+      reason,
+    });
+    return {
+      success: true,
+      id: documentId,
+      verificationStatus: 'Rejected',
+      reason,
+    };
   }
 
   /**
    * Record committee admission decision (UC-08, BR-010, UAT-01)
    */
   @Post('decisions')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async recordDecision(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
     const validated = AdmissionDecisionSchema.parse(body);
-    return await (this.decisionService as any).recordDecision(
-      validated.applicationId,
-      validated.outcome,
+    return await this.decisionService.recordDecision(
+      {
+        applicationId: validated.applicationId,
+        outcome: validated.outcome,
+        reason: validated.reason,
+      },
       session.userId,
-      validated.reason,
     );
   }
 
@@ -193,16 +202,22 @@ export class AdmissionsController {
    * Issue admission offer & atomic seat reservation (UC-09, IC-10, TC-010)
    */
   @Post('offers')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async issueOffer(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
     const validated = IssueOfferSchema.parse(body);
-    return await (this.reservationService as any).issueOffer(
+    const validityDays = validated.expiresAt
+      ? Math.max(
+          1,
+          Math.ceil((new Date(validated.expiresAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000)),
+        )
+      : 7;
+    return await this.reservationService.issueOffer(
       validated.applicationId,
       session.userId,
-      new Date(validated.expiresAt),
+      validityDays,
     );
   }
 

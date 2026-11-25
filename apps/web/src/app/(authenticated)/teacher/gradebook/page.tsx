@@ -143,7 +143,7 @@ export default function ClassroomGradebookPage() {
                 <th className="py-2.5 px-3 text-center">Midterm Exam (/30)</th>
                 <th className="py-2.5 px-3 text-center">Final Exam (/50)</th>
                 <th className="py-2.5 px-3 text-center">Total (/100)</th>
-                <th className="py-2.5 px-3 text-center">Letter Grade</th>
+                <th className="py-2.5 px-3 text-center">Standing (%)</th>
                 <th className="py-2.5 px-3 text-right">Status</th>
               </tr>
             </thead>
@@ -203,12 +203,12 @@ export default function ClassroomGradebookPage() {
                       className={`inline-block font-mono font-bold px-2 py-0.5 rounded text-xs ${
                         row.totalScore >= 85
                           ? 'bg-emerald-100 text-emerald-800'
-                          : row.totalScore >= 70
+                          : row.totalScore >= 50
                           ? 'bg-blue-100 text-blue-800'
                           : 'bg-amber-100 text-amber-800'
                       }`}
                     >
-                      {row.letterGrade}
+                      {row.totalScore}%
                     </span>
                   </td>
                   <td className="py-3 px-3 text-right">

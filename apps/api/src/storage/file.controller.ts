@@ -1,83 +1,386 @@
 import {
+  Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
+  Optional,
   Param,
+  ParseUUIDPipe,
+  Post,
   Query,
   Res,
-  HttpStatus,
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { ActorCode, Errors } from '@mafed/shared';
+import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
+import {
+  CurrentSession,
+  PublicRoute,
+  RequireActor,
+} from '../auth/decorators/auth.decorators.js';
+import type { SmisSession } from '../auth/session.service.js';
 import { FileDownloadService } from './file-download.service.js';
 import { PrivateStorageAdapter } from './private-storage.adapter.js';
+import { FileValidationService } from './file-validation.service.js';
+import { ClamavScannerService } from './clamav-scanner.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
-import { PublicRoute } from '../auth/decorators/auth.decorators.js';
-import { ActorCode, Errors } from '@mafed/shared';
 
-/** Shape returned by the legacy document-attachment repository used by downloads. */
 interface DocumentAttachmentRecord {
   id: string;
   storageKey: string;
-  fileName: string;
-  mimeType: string | null;
+  originalFilename?: string;
+  fileName?: string;
+  mimeType: string;
+  uploadedByUserId?: string;
 }
 
-interface AttachmentRepository {
-  documentAttachment: {
-    findUnique(args: { where: { id: string } }): Promise<DocumentAttachmentRecord | null>;
-  };
-}
+const ANONYMOUS_UPLOAD_USER_ID = '00000000-0000-0000-0000-000000000000';
 
+const STAFF_FILE_VIEW_ACTORS = new Set<string>([
+  ActorCode.ACT_01,
+  ActorCode.ACT_02,
+  ActorCode.ACT_03,
+  ActorCode.ACT_04,
+  ActorCode.ACT_05,
+  ActorCode.ACT_07,
+  ActorCode.ACT_16,
+]);
+
+/**
+ * Enterprise Secure File Upload, Inline Preview & Download Controller
+ * Supports both authenticated institutional previews (/files/:fileId/view),
+ * signed temporary download links (/files/:fileId/download?token=...&expiresAt=...),
+ * and authenticated file uploads (/files/upload).
+ */
 @Controller('files')
+@UseGuards(SmisAuthzGuard)
 export class FileController {
   constructor(
     private readonly downloadService: FileDownloadService,
     private readonly storage: PrivateStorageAdapter,
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly fileValidation?: FileValidationService,
+    @Optional() private readonly virusScanner?: ClamavScannerService,
   ) {}
 
+  private sanitizeFilename(name: string): string {
+    const base = name.replace(/["\\\r\n/]/g, '_').trim();
+    return base.length > 0 ? base : 'document.bin';
+  }
+
+  private async findFileRecord(fileId: string): Promise<DocumentAttachmentRecord | null> {
+    const prismaAny = this.prisma as unknown as {
+      documentFile?: { findUnique(args: { where: { id: string } }): Promise<DocumentAttachmentRecord | null> };
+      documentAttachment?: { findUnique(args: { where: { id: string } }): Promise<DocumentAttachmentRecord | null> };
+    };
+
+    if (prismaAny.documentFile) {
+      const found = await prismaAny.documentFile.findUnique({ where: { id: fileId } });
+      if (found) return found;
+    }
+
+    if (prismaAny.documentAttachment) {
+      return await prismaAny.documentAttachment.findUnique({ where: { id: fileId } });
+    }
+
+    return null;
+  }
+
+  private async assertCanAccessFile(
+    fileId: string,
+    fileRecord: DocumentAttachmentRecord,
+    session?: SmisSession,
+  ): Promise<void> {
+    if (!session) {
+      throw Errors.unauthorized('Authentication is required to access this document.');
+    }
+
+    if (STAFF_FILE_VIEW_ACTORS.has(session.actorCode)) {
+      return;
+    }
+
+    if (fileRecord.uploadedByUserId && fileRecord.uploadedByUserId === session.userId) {
+      return;
+    }
+
+    if (session.actorCode === ActorCode.ACT_13) {
+      const appDoc = await this.prisma.applicationDocument.findFirst({
+        where: {
+          documentFileId: fileId,
+          application: { applicantUserId: session.userId },
+        },
+        select: { id: true },
+      });
+      if (appDoc) return;
+
+      const transferDoc = await this.prisma.transferRecord.findFirst({
+        where: {
+          transcriptFileId: fileId,
+          application: { applicantUserId: session.userId },
+        },
+        select: { id: true },
+      });
+      if (transferDoc) return;
+    }
+
+    if (session.actorCode === ActorCode.ACT_11) {
+      const student = await this.prisma.student.findFirst({
+        where: { person: { userAccount: { id: session.userId } } },
+        select: { id: true, personId: true },
+      });
+      if (student) {
+        const appDoc = await this.prisma.applicationDocument.findFirst({
+          where: {
+            documentFileId: fileId,
+            application: { applicantPersonId: student.personId },
+          },
+          select: { id: true },
+        });
+        if (appDoc) return;
+      }
+    }
+
+    if (session.actorCode === ActorCode.ACT_12) {
+      const guardianLinks = await this.prisma.parentStudentLink.findMany({
+        where: {
+          verificationStatus: 'Verified',
+          guardian: { person: { userAccount: { id: session.userId } } },
+        },
+        include: { student: { select: { personId: true } } },
+      });
+      const personIds = guardianLinks.map((g) => g.student.personId);
+      if (personIds.length > 0) {
+        const appDoc = await this.prisma.applicationDocument.findFirst({
+          where: {
+            documentFileId: fileId,
+            application: { applicantPersonId: { in: personIds } },
+          },
+          select: { id: true },
+        });
+        if (appDoc) return;
+      }
+    }
+
+    throw Errors.forbidden('You do not have permission to view or download this document.');
+  }
+
   /**
-   * Secure, signed file download endpoint (SC-24, TC-090)
-   * GET /api/v1/files/:fileId/download?token=...&expires=...
+   * Uploads a PDF/JPEG/PNG document into private storage and registers DocumentFile in PostgreSQL.
+   * Accepts JSON payload `{ fileDataUrl?, base64Content?, mimeType?, originalName }`.
    */
-  @PublicRoute() // Verified cryptographically via HMAC signed token
+  @Post('upload')
+  @PublicRoute()
+  @HttpCode(HttpStatus.CREATED)
+  async uploadDocument(
+    @Body()
+    body: {
+      fileDataUrl?: string;
+      base64Content?: string;
+      mimeType?: string;
+      originalName?: string;
+    },
+    @CurrentSession() session?: SmisSession,
+  ) {
+    let declaredMime = (body?.mimeType || '').trim().toLowerCase();
+    let base64Raw = (body?.base64Content || '').trim();
+
+    if (body?.fileDataUrl) {
+      const match = /^data:([^;,]+);base64,(.+)$/i.exec(body.fileDataUrl.trim());
+      if (!match || !match[1] || !match[2]) {
+        throw Errors.fileValidation('Invalid data URL format for document upload.', 'INVALID_DATA_URL');
+      }
+      declaredMime = match[1].toLowerCase();
+      base64Raw = match[2];
+    }
+
+    if (!base64Raw) {
+      throw Errors.fileValidation('Document payload is empty or missing base64 data.', 'EMPTY_FILE');
+    }
+
+    const originalName = this.sanitizeFilename(body?.originalName || 'document.pdf');
+    const buffer = Buffer.from(base64Raw, 'base64');
+    if (this.fileValidation) {
+      this.fileValidation.validate(
+        buffer,
+        declaredMime || 'application/pdf',
+        originalName,
+      );
+    }
+
+    if (this.virusScanner) {
+      await this.virusScanner.scan(buffer);
+    }
+
+    const stored = await this.storage.save(buffer, originalName);
+    const saved = await this.prisma.documentFile.create({
+      data: {
+        storageKey: stored.storageKey,
+        originalFilename: originalName,
+        mimeType: declaredMime || 'application/pdf',
+        byteSize: BigInt(stored.sizeBytes),
+        sha256Hex: stored.sha256Checksum ?? '',
+        scanStatus: 'Clean',
+        uploadedByUserId: session?.userId || ANONYMOUS_UPLOAD_USER_ID,
+      },
+    });
+
+    await this.audit.log({
+      entityType: 'DocumentFile',
+      entityId: saved.id,
+      action: 'CREATE',
+      actorCode: session?.actorCode || ActorCode.ACT_13,
+      afterState: {
+        originalFilename: saved.originalFilename,
+        mimeType: saved.mimeType,
+        byteSize: Number(saved.byteSize),
+        sha256Hex: saved.sha256Hex,
+      },
+    });
+
+    return {
+      id: saved.id,
+      fileName: saved.originalFilename,
+      mimeType: saved.mimeType,
+      byteSize: Number(saved.byteSize),
+      sha256Hex: saved.sha256Hex,
+      scanStatus: saved.scanStatus,
+    };
+  }
+
+  /**
+   * Streams document bytes inline at original quality for authenticated document viewer preview
+   */
+  @Get(':fileId/view')
+  @RequireActor(
+    ActorCode.ACT_01,
+    ActorCode.ACT_02,
+    ActorCode.ACT_03,
+    ActorCode.ACT_04,
+    ActorCode.ACT_05,
+    ActorCode.ACT_07,
+    ActorCode.ACT_11,
+    ActorCode.ACT_12,
+    ActorCode.ACT_13,
+    ActorCode.ACT_16,
+  )
+  async viewInline(
+    @Param('fileId', ParseUUIDPipe) fileId: string,
+    @Res() res: Response,
+    @CurrentSession() session?: SmisSession,
+  ) {
+    const fileRecord = await this.findFileRecord(fileId);
+    if (!fileRecord) {
+      throw Errors.notFound('Document file not found.');
+    }
+
+    await this.assertCanAccessFile(fileId, fileRecord, session);
+
+    const buffer = await this.storage.read(fileRecord.storageKey);
+    const displayName = this.sanitizeFilename(
+      fileRecord.originalFilename || fileRecord.fileName || 'document',
+    );
+
+    await this.audit.log({
+      entityType: 'DocumentFile',
+      entityId: fileId,
+      action: 'VIEW',
+      actorCode: session?.actorCode || ActorCode.ACT_05,
+      afterState: { fileName: displayName, mode: 'inline' },
+    });
+
+    res.setHeader('Content-Type', fileRecord.mimeType);
+    res.setHeader('Content-Disposition', `inline; filename="${displayName}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.status(HttpStatus.OK).send(buffer);
+  }
+
+  /**
+   * Issues a short-lived HMAC-signed download URL for authorized actors
+   */
+  @Get(':fileId/signed-url')
+  @RequireActor(
+    ActorCode.ACT_01,
+    ActorCode.ACT_02,
+    ActorCode.ACT_03,
+    ActorCode.ACT_04,
+    ActorCode.ACT_05,
+    ActorCode.ACT_07,
+    ActorCode.ACT_11,
+    ActorCode.ACT_12,
+    ActorCode.ACT_13,
+    ActorCode.ACT_16,
+  )
+  async getSignedUrl(
+    @Param('fileId', ParseUUIDPipe) fileId: string,
+    @CurrentSession() session?: SmisSession,
+  ) {
+    const fileRecord = await this.findFileRecord(fileId);
+    if (!fileRecord) {
+      throw Errors.notFound('Document file not found.');
+    }
+
+    await this.assertCanAccessFile(fileId, fileRecord, session);
+    const { token, expiresAt } = this.downloadService.generateSignedToken(fileId, 15);
+    return {
+      fileId,
+      token,
+      expiresAt,
+      downloadUrl: `/api/v1/files/${fileId}/download?token=${encodeURIComponent(token)}&expiresAt=${expiresAt}`,
+      viewUrl: `/api/v1/files/${fileId}/view`,
+    };
+  }
+
+  /**
+   * Secure file download endpoint supporting EITHER cryptographic signed tokens
+   * OR authenticated staff/applicant sessions.
+   */
   @Get(':fileId/download')
+  @PublicRoute()
   async download(
     @Param('fileId') fileId: string,
     @Query('token') token: string,
-    @Query('expires') expires: string,
+    @Query('expiresAt') expiresAt: string,
     @Res() res: Response,
-  ): Promise<void> {
-    const expiresTimestamp = Number(expires);
-    this.downloadService.verifyToken(fileId, token, expiresTimestamp);
-
-    // Retrieve file metadata from database
-    const attachmentRepo = this.prisma as unknown as AttachmentRepository;
-    const fileRecord = await attachmentRepo.documentAttachment.findUnique({
-      where: { id: fileId },
-    });
-
+    @CurrentSession() session?: SmisSession,
+    @Query('disposition') disposition?: string,
+  ) {
+    const fileRecord = await this.findFileRecord(fileId);
     if (!fileRecord) {
-      // SC-08: Uniform 404
-      throw Errors.notFound('The requested file was not found.');
+      throw Errors.notFound('Document file not found.');
     }
 
-    // Read buffer from private storage
-    const buffer = await this.storage.read(fileRecord.storageKey);
+    if (token && expiresAt) {
+      this.downloadService.verifyToken(fileId, token, Number(expiresAt));
+    } else {
+      await this.assertCanAccessFile(fileId, fileRecord, session);
+    }
 
-    // Write audit log for file access (SC-21)
+    const buffer = await this.storage.read(fileRecord.storageKey);
+    const fileName = this.sanitizeFilename(
+      fileRecord.originalFilename || fileRecord.fileName || 'document.bin',
+    );
+    const dispMode = disposition === 'inline' ? 'inline' : 'attachment';
+
     await this.audit.log({
       entityType: 'DocumentAttachment',
       entityId: fileId,
-      action: 'LOGIN', // Download/Access
-      actorCode: ActorCode.ACT_16,
+      action: 'EXPORT',
+      actorCode: session?.actorCode || 'PUBLIC_TOKEN',
+      afterState: { fileName, accessedAt: new Date().toISOString() },
     });
 
-    res.setHeader('Content-Type', fileRecord.mimeType || 'application/octet-stream');
-    res.setHeader('Content-Length', buffer.length.toString());
-    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(fileRecord.fileName)}"`);
-    res.status(HttpStatus.OK).send(buffer);
+    res.setHeader('Content-Type', fileRecord.mimeType);
+    res.setHeader('Content-Disposition', `${dispMode}; filename="${fileName}"`);
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+
+    return res.status(HttpStatus.OK).send(buffer);
   }
 }

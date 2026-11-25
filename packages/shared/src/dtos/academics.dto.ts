@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const CreateGradeSchema = z.object({
-  gradeNumber: z.number().int().min(9).max(12, 'Grades must be between 9 and 12 (TC-024)'),
+  gradeNumber: z.number().int().min(1).max(12, 'Grades must be between 1 and 12'),
   name: z.string().min(2),
   requiresStream: z.boolean(),
 });

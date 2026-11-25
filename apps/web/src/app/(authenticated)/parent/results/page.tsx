@@ -118,17 +118,19 @@ export default function ParentResultsPage() {
       {/* 4 Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Semester I GPA</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Semester I Average</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {activeWard.termGpa.toFixed(2)}
+              {activeResults.length > 0
+                ? `${(activeResults.reduce((s, r) => s + Number(r.totalScore || 0), 0) / activeResults.length).toFixed(1)}%`
+                : '0.0%'}
             </span>
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-              High Honors
+              Numerical Scale
             </span>
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Scale: 4.00 Max Point
+            Total Score Evaluation (/100%)
           </div>
         </Card>
 
@@ -201,8 +203,7 @@ export default function ParentResultsPage() {
                 <th className="py-2.5 px-3">Midterm (30)</th>
                 <th className="py-2.5 px-3">Final (50)</th>
                 <th className="py-2.5 px-3 font-bold text-slate-900">Total (100)</th>
-                <th className="py-2.5 px-3">Grade</th>
-                <th className="py-2.5 px-3">GPA Point</th>
+                <th className="py-2.5 px-3">Percentage</th>
                 <th className="py-2.5 px-3 text-right">Remarks</th>
               </tr>
             </thead>
@@ -222,11 +223,10 @@ export default function ParentResultsPage() {
                     {r.totalScore}
                   </td>
                   <td className="py-3 px-3">
-                    <span className="px-2 py-0.5 rounded text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      {r.letterGrade}
+                    <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      {r.totalScore}%
                     </span>
                   </td>
-                  <td className="py-3 px-3 font-mono font-bold text-slate-700">{r.gpaPoint.toFixed(1)}</td>
                   <td className="py-3 px-3 text-right text-slate-600">{r.remarks}</td>
                 </tr>
               ))}
@@ -275,7 +275,7 @@ export default function ParentResultsPage() {
                   >
                     {activeResults.map((r) => (
                       <option key={r.subjectCode} value={r.subjectName}>
-                        {r.subjectName} ({r.subjectCode}) · Total: {r.totalScore} ({r.letterGrade})
+                        {r.subjectName} ({r.subjectCode}) · Total: {r.totalScore}/100 ({r.totalScore}%)
                       </option>
                     ))}
                   </select>

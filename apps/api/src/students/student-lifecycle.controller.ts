@@ -38,13 +38,13 @@ export class StudentLifecycleController {
     private readonly sectionService: SectionPlacementService,
     private readonly lifecycleService: StudentLifecycleService,
     private readonly archiveService: StudentArchiveService,
-  ) {}
+  ) { }
 
   /**
    * Confirm official enrollment of accepted applicant (UC-13, BR-002, IC-01, TC-011)
    */
   @Post('enrollment/confirm')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async confirmEnrollment(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -64,7 +64,7 @@ export class StudentLifecycleController {
    * Re-enroll returning student for a new academic year (WF-03, BR-003, TC-012)
    */
   @Post('enrollment/returning')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async reEnrollReturning(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -93,7 +93,7 @@ export class StudentLifecycleController {
    * Officially assign stream to student enrollment (WF-04, BR-011, TC-013)
    */
   @Post('stream-assign')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async assignStream(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -111,7 +111,7 @@ export class StudentLifecycleController {
    * Assign student to section with IC-07 capacity check (UC-14, TC-014)
    */
   @Post('section-assign')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async assignSection(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -128,7 +128,7 @@ export class StudentLifecycleController {
    * Transition student lifecycle status (WF-18, BR-012, TC-015)
    */
   @Post(':id/status')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async transitionStatus(
     @Param('id') studentId: string,
     @Body() body: any,

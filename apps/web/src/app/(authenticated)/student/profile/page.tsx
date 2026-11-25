@@ -73,7 +73,9 @@ export default function StudentProfilePage() {
     }, 2000);
   };
 
-  const handlePasswordSubmit = (e: React.FormEvent) => {
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError('');
     if (newPassword.length < 8) {
@@ -84,14 +86,32 @@ export default function StudentProfilePage() {
       setPasswordError('Passwords do not match.');
       return;
     }
-    setPasswordSuccess(true);
-    setTimeout(() => {
-      setPasswordSuccess(false);
-      setPasswordModalOpen(false);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-    }, 2000);
+    setIsUpdatingPassword(true);
+    try {
+      const res = await fetch('/api/v1/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setPasswordError(json?.error?.message || json?.error || json?.message || 'Unable to change password.');
+        return;
+      }
+      setPasswordSuccess(true);
+      setTimeout(() => {
+        setPasswordSuccess(false);
+        setPasswordModalOpen(false);
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+      }, 2000);
+    } catch (err: any) {
+      setPasswordError(err?.message || 'Network error updating password.');
+    } finally {
+      setIsUpdatingPassword(false);
+    }
   };
 
   return (

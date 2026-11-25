@@ -264,4 +264,71 @@ export class IamMailerService {
 
     return this.sendMail({ to: params.toEmail, subject, text, html });
   }
+
+  /**
+   * Dispatches newly generated Student Portal credentials with temporary password
+   * (used on registration completion / transfer / direct enrollment / resend).
+   * Plaintext password is only transmitted via SMTP and never persisted or shown in Registrar UI.
+   */
+  async sendStudentWelcomeCredentialsEmail(params: {
+    toEmail: string;
+    studentName: string;
+    studentCode: string;
+    username: string;
+    temporaryPassword: string;
+    gradeName?: string;
+    sectionName?: string | null;
+    academicYearName?: string;
+  }): Promise<EmailDispatchResult> {
+    const { webBaseUrl } = this.getSmtpConfig();
+    const loginUrl = `${webBaseUrl.replace(/\/$/, '')}/login`;
+
+    const subject = `MAFED Academy — Your Student Portal Account & Login Credentials (${params.studentCode})`;
+    const text = [
+      `Dear ${params.studentName},`,
+      '',
+      'Your official student registration at MAFED Academy is complete.',
+      `Student ID: ${params.studentCode}`,
+      params.academicYearName ? `Academic Year: ${params.academicYearName}` : null,
+      params.gradeName
+        ? `Placement: ${params.gradeName}${params.sectionName ? ` (${params.sectionName})` : ''}`
+        : null,
+      `Username: ${params.username}`,
+      `Temporary Password: ${params.temporaryPassword}`,
+      '',
+      `Sign in at: ${loginUrl}`,
+      'For security, you will be required to change this temporary password immediately after your first login.',
+      '',
+      'MAFED Academy Office of the Registrar',
+    ]
+      .filter((line): line is string => line !== null)
+      .join('\n');
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
+        <h2 style="color: #0c3b2e;">Official Registration &amp; Student Portal Credentials</h2>
+        <p>Dear <strong>${params.studentName}</strong>,</p>
+        <p>Your registration at <strong>MAFED Academy</strong> has been finalized by the Office of the Registrar.</p>
+        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin: 16px 0;">
+          <ul style="list-style: none; padding: 0; margin: 0;">
+            <li style="margin-bottom: 6px;"><strong>Permanent Student ID:</strong> <code>${params.studentCode}</code></li>
+            ${params.academicYearName ? `<li style="margin-bottom: 6px;"><strong>Academic Year:</strong> ${params.academicYearName}</li>` : ''}
+            ${params.gradeName ? `<li style="margin-bottom: 6px;"><strong>Placement:</strong> ${params.gradeName}${params.sectionName ? ` — ${params.sectionName}` : ''}</li>` : ''}
+            <li style="margin-bottom: 6px;"><strong>Login Username:</strong> <code>${params.username}</code></li>
+            <li><strong>Temporary Password:</strong> <code>${params.temporaryPassword}</code></li>
+          </ul>
+        </div>
+        <p style="margin: 20px 0;">
+          <a href="${loginUrl}" style="background: #0c3b2e; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: bold;">
+            Log In to Student Portal
+          </a>
+        </p>
+        <p style="font-size: 13px; color: #475569;">
+          Important: You will be required to change your temporary password immediately upon signing in.
+        </p>
+      </div>
+    `;
+
+    return this.sendMail({ to: params.toEmail, subject, text, html });
+  }
 }

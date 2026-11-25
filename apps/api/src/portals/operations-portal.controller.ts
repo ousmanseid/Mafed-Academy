@@ -78,7 +78,7 @@ export class OperationsPortalController {
   }
 
   @Post('gradehead/houses')
-  @RequireActor(ActorCode.ACT_10, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   createGradeHeadHouse(@Body() body: any, @CurrentSession() session: SmisSession) {
     return this.ops.createGradeSection(body, { userId: session.userId, actorCode: session.actorCode });
   }

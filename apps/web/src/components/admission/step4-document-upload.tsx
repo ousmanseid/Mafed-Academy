@@ -40,6 +40,7 @@ export interface UploadedDoc {
   mimeType: string;
   uploadedAt: string;
   fileDataUrl?: string;
+  documentFileId?: string;
 }
 
 export interface Step4Data {
@@ -203,14 +204,38 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
     }
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
+      const fileDataUrl = typeof reader.result === 'string' ? reader.result : undefined;
+      let documentFileId: string | undefined;
+
+      if (fileDataUrl) {
+        try {
+          const uploadRes = await fetch('/api/v1/files/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              fileDataUrl,
+              mimeType: file.type || 'application/pdf',
+              originalName: file.name,
+            }),
+          });
+          if (uploadRes.ok) {
+            const uploadedJson = await uploadRes.json();
+            documentFileId = uploadedJson.id || uploadedJson.data?.id;
+          }
+        } catch {
+          // Will fallback to sending fileDataUrl directly during application submission
+        }
+      }
+
       const newDoc: UploadedDoc = {
         docType: type,
         fileName: file.name,
         fileSize: file.size,
         mimeType: file.type || 'application/octet-stream',
         uploadedAt: new Date().toISOString(),
-        fileDataUrl: typeof reader.result === 'string' ? reader.result : undefined,
+        fileDataUrl,
+        documentFileId,
       };
 
       setDocs((prev) => [...prev.filter((d) => d.docType !== type), newDoc]);

@@ -3,6 +3,7 @@ import { DatabaseModule } from '../database/database.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { IamModule } from '../iam/iam.module.js';
+import { StorageModule } from '../storage/storage.module.js';
 import { EnrollmentWorkflowService } from './enrollment-workflow.service.js';
 import {
   AdmissionsWorkflowController,
@@ -12,9 +13,10 @@ import {
 } from './enrollment-workflow.controller.js';
 import { OperationsPortalService } from './operations-portal.service.js';
 import { OperationsPortalController } from './operations-portal.controller.js';
+import { AcademicRecordsService } from './academic-records.service.js';
 
 @Module({
-  imports: [DatabaseModule, AuditModule, AuthModule, IamModule],
+  imports: [DatabaseModule, AuditModule, AuthModule, IamModule, StorageModule],
   controllers: [
     AdmissionsWorkflowController,
     FinanceWorkflowController,
@@ -22,7 +24,7 @@ import { OperationsPortalController } from './operations-portal.controller.js';
     StudentWorkflowController,
     OperationsPortalController,
   ],
-  providers: [EnrollmentWorkflowService, OperationsPortalService],
-  exports: [EnrollmentWorkflowService, OperationsPortalService],
+  providers: [EnrollmentWorkflowService, OperationsPortalService, AcademicRecordsService],
+  exports: [EnrollmentWorkflowService, OperationsPortalService, AcademicRecordsService],
 })
 export class PortalsModule {}

@@ -51,16 +51,12 @@ interface TeacherStoreState {
   metrics: TeacherMetrics;
 }
 
-function calculateLetterGrade(total: number): string {
-  if (total >= 90) return 'A+';
-  if (total >= 85) return 'A';
-  if (total >= 80) return 'A-';
-  if (total >= 75) return 'B+';
-  if (total >= 70) return 'B';
-  if (total >= 65) return 'C+';
-  if (total >= 60) return 'C';
-  if (total >= 50) return 'D';
-  return 'F';
+function getNumericalStanding(total: number): string {
+  if (total >= 90) return 'Distinction';
+  if (total >= 80) return 'Very Good';
+  if (total >= 70) return 'Good';
+  if (total >= 50) return 'Passing';
+  return 'Needs Support';
 }
 
 export function useTeacherStore() {
@@ -175,7 +171,7 @@ export function useTeacherStore() {
             return {
               ...updatedFields,
               totalScore: total,
-              letterGrade: calculateLetterGrade(total),
+              letterGrade: getNumericalStanding(total),
             };
           }
           return entry;
