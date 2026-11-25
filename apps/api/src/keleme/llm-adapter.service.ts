@@ -21,35 +21,13 @@ export interface LlmGenerationResponse {
 export class LlmAdapterService {
   private readonly logger = new Logger(LlmAdapterService.name);
 
-  // Institutional Office Escalation Directory (ERR-13)
-  private readonly officeEscalationMap: Record<
-    string,
-    { office: string; deskLocation: string; contactPhone: string; hours: string }
-  > = {
-    admissions: {
-      office: 'Registrar & Admissions Office',
-      deskLocation: 'Administration Building, Ground Floor, Bole Campus, Addis Ababa',
-      contactPhone: '+251 11 661 7788',
-      hours: 'Mon–Fri 8:00 AM – 5:00 PM (EAT)',
-    },
-    finance: {
-      office: 'Finance & Bursar Office',
-      deskLocation: 'Administration Building, 1st Floor, Bole Campus, Addis Ababa',
-      contactPhone: '+251 11 661 7789',
-      hours: 'Mon–Fri 8:30 AM – 4:30 PM (EAT)',
-    },
-    academics: {
-      office: 'Academic Dean & Department Heads',
-      deskLocation: 'Academic Wing B, Room 204, Bole Campus, Addis Ababa',
-      contactPhone: '+251 11 661 7790',
-      hours: 'Mon–Fri 8:00 AM – 4:00 PM (EAT)',
-    },
-    general: {
-      office: 'MAFED Academy Administration Office',
-      deskLocation: 'Main Reception, Bole Campus, Addis Ababa',
-      contactPhone: '+251 11 661 7788',
-      hours: 'Mon–Sat 8:00 AM – 5:00 PM (EAT)',
-    },
+  // ERR-13 escalation targets are office names only. Contact details are not
+  // invented here; they must be published through the institutional CMS/config.
+  private readonly officeEscalationMap: Record<string, string> = {
+    admissions: 'Registrar & Admissions Office',
+    finance: 'Finance & Bursar Office',
+    academics: 'Academic Dean & Department Heads',
+    general: 'MAFED Academy Administration Office',
   };
 
   /**
@@ -103,17 +81,14 @@ export class LlmAdapterService {
     const answerText =
       `I cannot find an approved, verified institutional answer for this specific inquiry in MAFED Academy's official documentation.\n\n` +
       `Under institutional integrity policy ERR-13, this matter has been escalated for direct assistance to:\n` +
-      `• Office: ${escalationTarget.office}\n` +
-      `• Location: ${escalationTarget.deskLocation}\n` +
-      `• Telephone: ${escalationTarget.contactPhone}\n` +
-      `• Office Hours: ${escalationTarget.hours}\n\n` +
-      `Please visit the office or contact them during operating hours for verified guidance.`;
+      `• Office: ${escalationTarget}\n\n` +
+      `Please use the official contact channels published on the MAFED Academy website for verified guidance.`;
 
     return {
       answerText,
       isEscalatedToOffice: true,
-      escalationOffice: escalationTarget.office,
-      escalationNotice: `Escalated under ERR-13 to ${escalationTarget.office}`,
+      escalationOffice: escalationTarget,
+      escalationNotice: `Escalated under ERR-13 to ${escalationTarget}`,
       citedDocumentIds: [],
       confidenceScore: 0.0,
     };

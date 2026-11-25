@@ -34,7 +34,7 @@ export class StaffManagementController {
    * Create employee profile (MOD-06)
    */
   @Post('employees')
-  @RequireActor(ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_02)
   async createEmployee(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.profileService.createEmployee(body, session.userId);
   }
@@ -43,6 +43,7 @@ export class StaffManagementController {
    * Retrieve employee profile
    */
   @Get('employees/:id')
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_02, ActorCode.ACT_03)
   async getEmployee(@Param('id') id: string) {
     return await this.profileService.getEmployee(id);
   }
@@ -51,7 +52,7 @@ export class StaffManagementController {
    * Update employee profile (MOD-06)
    */
   @Put('employees/:id')
-  @RequireActor(ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_02)
   async updateEmployee(
     @Param('id') id: string,
     @Body() body: any,
@@ -64,7 +65,7 @@ export class StaffManagementController {
    * List employees
    */
   @Get('employees')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_05)
   async listEmployees(
     @Query('departmentId') departmentId?: string,
     @Query('employmentStatus') employmentStatus?: string,
@@ -76,7 +77,7 @@ export class StaffManagementController {
    * Issue employment contract (BR-016)
    */
   @Post('contracts')
-  @RequireActor(ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_02)
   async issueContract(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.contractService.issueContract(body, session.userId);
   }
@@ -85,7 +86,7 @@ export class StaffManagementController {
    * Terminate contract
    */
   @Post('contracts/:id/terminate')
-  @RequireActor(ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_02)
   async terminateContract(
     @Param('id') id: string,
     @Body() body: any,
@@ -98,7 +99,7 @@ export class StaffManagementController {
    * Create temporal leadership appointment (IC-11, WF-13)
    */
   @Post('appointments')
-  @RequireActor(ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
   async createAppointment(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.appointmentService.createAppointment(body, session.userId);
   }
@@ -107,7 +108,7 @@ export class StaffManagementController {
    * Activate appointment (WF-13)
    */
   @Post('appointments/:id/activate')
-  @RequireActor(ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
   async activateAppointment(@Param('id') id: string, @CurrentSession() session: SmisSession) {
     return await this.appointmentService.activateAppointment(id, session.userId);
   }
@@ -116,7 +117,7 @@ export class StaffManagementController {
    * End or revoke appointment (WF-13)
    */
   @Post('appointments/:id/end')
-  @RequireActor(ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
   async endAppointment(
     @Param('id') id: string,
     @Body() body: any,
@@ -129,7 +130,7 @@ export class StaffManagementController {
    * Assign teacher to section & subject (BR-017)
    */
   @Post('teacher-assignments')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_05)
   async assignTeacher(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.assignmentService.assignTeacher(body, session.userId);
   }

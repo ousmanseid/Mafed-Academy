@@ -253,7 +253,7 @@ export class PaymentAllocationService {
       where: {
         invoice: { studentId: payment.studentId },
         status: { in: ['Unpaid', 'PartiallyPaid'] },
-      },
+      } as Prisma.MonthlyObligationWhereInput,
       orderBy: [{ dueDate: 'asc' }, { periodNo: 'asc' }],
     });
 

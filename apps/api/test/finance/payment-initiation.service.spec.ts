@@ -50,7 +50,10 @@ describe('PaymentInitiationService (MOD-10, BR-007, P-6, PR-02, TC-043)', () => 
       expect(result.status).toBe('Initiated');
       expect(result.amountEtb).toBe(2500);
       expect(result.currency).toBe('ETB');
-      expect(result.checkoutUrl).toContain('telebirr.et');
+      // ZERO-MOCK: no fabricated checkout URL. A real gateway order must be
+      // created by the configured provider before a redirect URL exists.
+      expect(result.checkoutUrl).toBeUndefined();
+      expect(result.fulfillment).toContain('Manual confirmation required');
 
       // Verify PR-02 append-only event
       expect(mockPrisma.paymentEvent.create).toHaveBeenCalledWith(

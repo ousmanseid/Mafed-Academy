@@ -1,5 +1,15 @@
 # MAFED Academy School Management Information System (SMIS)
 
+> **ZERO-MOCK AUDIT UPDATE (2026-11-23):** Critical mock/demo artifacts have been removed from
+> product/runtime source: universal password backdoor, name-derived demo credentials, demo
+> account pickers, synthetic seed personas, mock receipt/ID verification, fabricated checkout
+> URLs and public statistics, simulated provider fallbacks, and fixture-serving test assertions.
+> The full monorepo suite is green (**919 tests**: shared 22, worker 9, web 299, API 589) and the
+> web build passes. **The API build remains blocked by ~204 pre-existing TypeScript errors** from
+> Prisma schema/code drift, and live workflow verification requires PostgreSQL plus real
+> institutional payment/SMS/credentials. See `docs/ZERO_MOCK_EXECUTION_CHECKLIST.md` for the
+> authoritative status; older stage/phase claims below are historical and not a current sign-off.
+
 > **Institution:** MAFED Academy — Addis Ababa, Ethiopia  
 > **Academic Scope:** Secondary Education (Grades 9–12; General Secondary in Grades 9–10; Natural Science & Social Science Streams in Grades 11–12)  
 > **Official Currency:** Ethiopian Birr (`ETB`, `BR-027`)  

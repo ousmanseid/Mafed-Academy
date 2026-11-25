@@ -20,13 +20,13 @@ export enum ActorCode {
   ACT_13 = 'ACT-13', // Public Visitor / Applicant
   ACT_14 = 'ACT-14', // IT Support Officer
   ACT_15 = 'ACT-15', // School Board / Management Committee
-  ACT_16 = 'ACT-16', // Keleme AI Chatbot (Read-only service actor)
+  ACT_16 = 'ACT-16', // Auditor & Inspector (Read-only institutional audit actor)
 }
 
 export interface ActorMetadata {
   code: ActorCode;
   title: string;
-  category: 'System' | 'Staff' | 'Leadership' | 'Academic' | 'Family' | 'Public' | 'Governance' | 'AI';
+  category: 'System' | 'Staff' | 'Leadership' | 'Academic' | 'Family' | 'Public' | 'Governance' | 'Audit';
   authorityBoundary: string;
   requiresAppointment: boolean;
 }
@@ -139,9 +139,9 @@ export const ACTOR_REGISTRY: Record<ActorCode, ActorMetadata> = {
   },
   [ActorCode.ACT_16]: {
     code: ActorCode.ACT_16,
-    title: 'Keleme AI Chatbot',
-    category: 'AI',
-    authorityBoundary: 'Read-only grounded AI assistant (BR-032). Cannot record marks, approve payments, or invent unconfirmed school rules.',
+    title: 'Auditor & Inspector',
+    category: 'Audit',
+    authorityBoundary: 'Read-only institutional audit, telemetry inspection, and compliance oversight across immutable logs, finance receipts, and verified records.',
     requiresAppointment: false,
   },
 };

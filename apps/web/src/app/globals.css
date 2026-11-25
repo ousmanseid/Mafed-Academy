@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --stitch-primary: #0C3B2E;
+    --stitch-gold: #D99B26;
+    --stitch-surface: #FDFBF7;
+    --stitch-slate: #1E293B;
+    --stitch-border: #E2E8F0;
+  }
+
+  body {
+    background-color: var(--stitch-surface);
+    color: var(--stitch-slate);
+    font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    min-height: 100vh;
+  }
+
+  /* Support for Ethiopic / Amharic typography (UP-7) */
+  [lang="am"] {
+    font-family: 'Noto Sans Ethiopic', 'Abyssinica SIL', system-ui, sans-serif;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: 'Playfair Display', 'Plus Jakarta Sans', Georgia, serif;
+    color: #0C3B2E;
+  }
+}
+
+@layer utilities {
+  .font-serif {
+    font-family: 'Playfair Display', Georgia, serif;
+  }
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  @keyframes progress2500 {
+    0% {
+      width: 0%;
+    }
+    100% {
+      width: 100%;
+    }
+  }
+
+  .animate-progress-2500 {
+    animation: progress2500 2500ms linear forwards;
+  }
+}
+
+/* Purposeful motion must never impede users who prefer reduced motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

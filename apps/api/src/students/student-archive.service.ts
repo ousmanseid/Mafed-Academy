@@ -60,7 +60,7 @@ export class StudentArchiveService {
             section: true,
             studentMarks: {
               include: {
-                assessmentItem: true,
+                assessmentComponent: true,
               },
             },
           },

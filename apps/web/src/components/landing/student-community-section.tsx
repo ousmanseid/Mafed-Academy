@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Atom, Compass, Users, CheckCircle, ArrowUpRight, BookOpen, Layers } from 'lucide-react';
+import { AnimatedCounter } from '../ui/animated-counter';
 
 export interface StreamCommunityData {
   naturalScience: {
@@ -20,25 +21,26 @@ export interface StreamCommunityData {
   };
 }
 
-const DEFAULT_STREAM_DATA: StreamCommunityData = {
+// ZERO-MOCK: stream composition comes only from the live enrollment registry.
+const EMPTY_STREAM_DATA: StreamCommunityData = {
   naturalScience: {
     name: 'Natural Science (STEM)',
-    total: 642,
-    male: 338,
-    female: 304,
-    keyFocus: ['Advanced Physics', 'Chemistry', 'Biology', 'Technical Drawing', 'ICT & Algorithms'],
+    total: 0,
+    male: 0,
+    female: 0,
+    keyFocus: [],
   },
   socialScience: {
     name: 'Social Science (Humanities & Business)',
-    total: 588,
-    male: 284,
-    female: 304,
-    keyFocus: ['Economics', 'History', 'Geography', 'Business & Accounting', 'Sociology & English'],
+    total: 0,
+    male: 0,
+    female: 0,
+    keyFocus: [],
   },
 };
 
 export const StudentCommunitySection: React.FC = () => {
-  const [streamData, setStreamData] = useState<StreamCommunityData>(DEFAULT_STREAM_DATA);
+  const [streamData, setStreamData] = useState<StreamCommunityData>(EMPTY_STREAM_DATA);
 
   useEffect(() => {
     let isMounted = true;
@@ -116,7 +118,7 @@ export const StudentCommunitySection: React.FC = () => {
               {/* Total Figure */}
               <div className="flex items-baseline gap-3 pt-2">
                 <span className="text-4xl sm:text-5xl font-serif font-black text-[#0C3B2E] tracking-tight">
-                  {nat.total.toLocaleString()}
+                  <AnimatedCounter value={nat.total} />
                 </span>
                 <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">
                   Enrolled Students
@@ -130,10 +132,10 @@ export const StudentCommunitySection: React.FC = () => {
                     Male Students
                   </span>
                   <div className="text-2xl font-serif font-bold text-blue-900">
-                    {nat.male.toLocaleString()}
+                    <AnimatedCounter value={nat.male} />
                   </div>
                   <span className="text-xs font-medium text-blue-700">
-                    {natMalePct}% of cohort
+                    <AnimatedCounter value={natMalePct} suffix="%" /> of cohort
                   </span>
                 </div>
                 <div className="space-y-1 border-l border-slate-100 pl-4">
@@ -141,10 +143,10 @@ export const StudentCommunitySection: React.FC = () => {
                     Female Students
                   </span>
                   <div className="text-2xl font-serif font-bold text-purple-900">
-                    {nat.female.toLocaleString()}
+                    <AnimatedCounter value={nat.female} />
                   </div>
                   <span className="text-xs font-medium text-purple-700">
-                    {natFemPct}% of cohort
+                    <AnimatedCounter value={natFemPct} suffix="%" /> of cohort
                   </span>
                 </div>
               </div>
@@ -218,7 +220,7 @@ export const StudentCommunitySection: React.FC = () => {
               {/* Total Figure */}
               <div className="flex items-baseline gap-3 pt-2">
                 <span className="text-4xl sm:text-5xl font-serif font-black text-[#0C3B2E] tracking-tight">
-                  {soc.total.toLocaleString()}
+                  <AnimatedCounter value={soc.total} />
                 </span>
                 <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">
                   Enrolled Students
@@ -232,10 +234,10 @@ export const StudentCommunitySection: React.FC = () => {
                     Male Students
                   </span>
                   <div className="text-2xl font-serif font-bold text-blue-900">
-                    {soc.male.toLocaleString()}
+                    <AnimatedCounter value={soc.male} />
                   </div>
                   <span className="text-xs font-medium text-blue-700">
-                    {socMalePct}% of cohort
+                    <AnimatedCounter value={socMalePct} suffix="%" /> of cohort
                   </span>
                 </div>
                 <div className="space-y-1 border-l border-slate-100 pl-4">
@@ -243,10 +245,10 @@ export const StudentCommunitySection: React.FC = () => {
                     Female Students
                   </span>
                   <div className="text-2xl font-serif font-bold text-purple-900">
-                    {soc.female.toLocaleString()}
+                    <AnimatedCounter value={soc.female} />
                   </div>
                   <span className="text-xs font-medium text-purple-700">
-                    {socFemPct}% of cohort
+                    <AnimatedCounter value={socFemPct} suffix="%" /> of cohort
                   </span>
                 </div>
               </div>

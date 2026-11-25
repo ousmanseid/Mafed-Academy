@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
-  Phone,
+  Clock,
   Mail,
   MapPin,
   Search,
@@ -12,8 +12,10 @@ import {
   Menu,
   X,
   Lock,
+  ArrowRight,
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
+import { clearAllStudentState } from '@/lib/use-student-store';
 
 export interface PublicHeaderProps {
   currentLang?: 'en' | 'am';
@@ -125,7 +127,7 @@ const NAV_ITEMS: NavItem[] = [
     id: 'gallery',
     labelEn: 'GALLERY',
     labelAm: 'ፎቶ ጋለሪ',
-    href: '#gallery',
+    href: '/gallery',
   },
   {
     id: 'contact',
@@ -142,6 +144,74 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
+
+  // Authenticated User State & Profile Dropdown
+  const [authUser, setAuthUser] = useState<{
+    id: string;
+    name: string;
+    roleTitle: string;
+    actorCode: string;
+    dashboardUrl: string;
+    avatarInitials: string;
+  } | null>(null);
+  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem('mafed_user_session');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (parsed?.actorCode) {
+          const initials = (parsed.name || 'User')
+            .split(' ')
+            .map((n: string) => n[0])
+            .join('')
+            .toUpperCase()
+            .slice(0, 2);
+
+          const actorRouteMap: Record<string, string> = {
+            'ACT-01': '/admin/super',
+            'ACT-02': '/admin',
+            'ACT-03': '/director',
+            'ACT-04': '/registrar',
+            'ACT-05': '/admissions/portal',
+            'ACT-06': '/hr',
+            'ACT-07': '/finance',
+            'ACT-08': '/teacher',
+            'ACT-09': '/department-head',
+            'ACT-10': '/grade-head',
+            'ACT-11': '/student',
+            'ACT-12': '/parent',
+            'ACT-13': '/applicant',
+            'ACT-14': '/it-support',
+            'ACT-15': '/board',
+          };
+
+          setAuthUser({
+            id: parsed.id || 'usr-local',
+            name: parsed.name || 'Authenticated User',
+            roleTitle: parsed.roleTitle || 'Authorized Staff',
+            actorCode: parsed.actorCode,
+            dashboardUrl: parsed.dashboardUrl || actorRouteMap[parsed.actorCode] || '/login',
+            avatarInitials: initials,
+          });
+        }
+      }
+    } catch {
+      // No active session
+    }
+  }, []);
+
+  const handleSignOut = () => {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('mafed_user_session');
+      localStorage.removeItem('mafed_saved_identifier');
+      clearAllStudentState();
+    }
+    setAuthUser(null);
+    setProfileDropdownOpen(false);
+    window.location.href = '/login';
+  };
 
   // Active page & hover tracking for the dynamic sliding indicator
   const [activeNavId, setActiveNavId] = useState<string>('home');
@@ -228,18 +298,9 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
       {/* 1. TOP UTILITY STRIP (Exact Reference: Deep Forest Green #082D22) */}
       <div className="bg-[#082D22] text-white text-xs py-2 px-4 sm:px-6 lg:px-8 border-b border-emerald-950/40 hidden md:block">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          {/* Contact Details Left: Phone, Email, Location with Exact Amber Outline Icons */}
+          {/* Contact Details Left: Email, Office Hours, Location with Amber Outline Icons */}
           <div className="flex items-center space-x-7 text-emerald-100 text-[12px] font-medium tracking-wide">
-            {/* Phone */}
-            <a
-              href="tel:+251912344908"
-              className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
-            >
-              <Phone className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span className="text-white/95 font-sans font-medium">+251 912 344 908</span>
-            </a>
-
-            {/* Email */}
+            {/* Primary Email */}
             <a
               href="mailto:info@mafedschool.edu.et"
               className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
@@ -248,10 +309,16 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               <span className="text-white/95 font-sans font-medium">info@mafedschool.edu.et</span>
             </a>
 
+            {/* Office Hours */}
+            <div className="flex items-center gap-2 text-white/90 font-sans">
+              <Clock className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
+              <span>Mon–Fri: 8:00 AM – 5:00 PM</span>
+            </div>
+
             {/* Location */}
             <div className="flex items-center gap-2 text-white/95 font-sans font-medium">
               <MapPin className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span>Bole Sub-City, Addis Ababa, Ethiopia</span>
+              <span>Bole Bulbula &amp; Saris, Addis Ababa</span>
             </div>
           </div>
 
@@ -271,12 +338,63 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               News &amp; Events
             </a>
             <span className="text-white/30 select-none">|</span>
-            <Link
-              href="/login"
-              className="text-white hover:text-[#E5A93C] font-semibold transition-colors"
-            >
-              Login
-            </Link>
+            {authUser ? (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
+                  className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer focus:outline-none border border-white/20"
+                >
+                  <div className="w-5 h-5 rounded-full bg-[#E5A93C] text-[#0C3B2E] font-bold text-[10px] flex items-center justify-center">
+                    {authUser.avatarInitials}
+                  </div>
+                  <span className="text-[11px] font-bold max-w-[120px] truncate">{authUser.name}</span>
+                  <ChevronDown className="w-3 h-3 text-[#E5A93C]" />
+                </button>
+
+                {profileDropdownOpen && (
+                  <div className="absolute right-0 top-8 w-56 bg-white text-slate-800 rounded-xl shadow-2xl border border-slate-100 p-2 z-50 normal-case">
+                    <div className="p-2 border-b border-slate-100">
+                      <p className="font-bold text-xs text-slate-900 truncate">{authUser.name}</p>
+                      <p className="text-[10px] text-slate-500 font-medium">{authUser.roleTitle}</p>
+                    </div>
+                    <div className="py-1">
+                      <Link
+                        href={authUser.dashboardUrl}
+                        onClick={() => setProfileDropdownOpen(false)}
+                        className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E] rounded-lg transition-colors"
+                      >
+                        <span>Workspace Dashboard</span>
+                        <ArrowRight className="w-3 h-3 text-[#E5A93C]" />
+                      </Link>
+                      <Link
+                        href={`${authUser.dashboardUrl}/profile`}
+                        onClick={() => setProfileDropdownOpen(false)}
+                        className="block px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E] rounded-lg transition-colors"
+                      >
+                        My Profile
+                      </Link>
+                    </div>
+                    <div className="pt-1 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="w-full text-left px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                      >
+                        Sign Out
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                className="text-white hover:text-[#E5A93C] font-semibold transition-colors"
+              >
+                Login
+              </Link>
+            )}
 
             {/* Dynamic Admission CTA Button (Exact Golden Rounded Rectangle) */}
             <div className="ml-2">
@@ -382,17 +500,15 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
                         }}
-                        className={`flex items-center gap-1 py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${
-                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
-                        }`}
+                        className={`flex items-center gap-1 py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                          }`}
                       >
                         <span>{label}</span>
                         <ChevronDown
-                          className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                            isDropdownOpen
-                              ? 'rotate-180 text-[#0C3B2E]'
-                              : 'text-slate-400 group-hover:text-[#0C3B2E]'
-                          }`}
+                          className={`w-3.5 h-3.5 transition-transform duration-200 ${isDropdownOpen
+                            ? 'rotate-180 text-[#0C3B2E]'
+                            : 'text-slate-400 group-hover:text-[#0C3B2E]'
+                            }`}
                         />
                       </button>
 
@@ -438,9 +554,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
                         }}
-                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
-                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
-                        }`}
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                          }`}
                       >
                         {label}
                       </Link>
@@ -451,9 +566,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
                         }}
-                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${
-                          isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
-                        }`}
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                          }`}
                       >
                         {label}
                       </a>
@@ -534,9 +648,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-1.5 transition-colors ${
-                        isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
-                      }`}
+                      className={`block py-1.5 transition-colors ${isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
+                        }`}
                     >
                       {label}
                     </Link>
@@ -547,9 +660,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-1.5 transition-colors uppercase ${
-                        isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
-                      }`}
+                      className={`block py-1.5 transition-colors uppercase ${isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
+                        }`}
                     >
                       {label}
                     </a>
@@ -580,13 +692,32 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
 
           {/* Quick Mobile Action Links */}
           <div className="pt-2 border-t border-slate-100 flex flex-col space-y-2">
-            <Link
-              href="/login"
-              onClick={() => setMobileMenuOpen(false)}
-              className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded"
-            >
-              Portal Login
-            </Link>
+            {authUser ? (
+              <div className="space-y-2">
+                <Link
+                  href={authUser.dashboardUrl}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded block"
+                >
+                  Go to Dashboard ({authUser.name})
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="w-full text-center py-2 text-xs font-bold text-red-600 bg-red-50 rounded block border border-red-200"
+                >
+                  Sign Out
+                </button>
+              </div>
+            ) : (
+              <Link
+                href="/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded"
+              >
+                Portal Login
+              </Link>
+            )}
             {isAdmissionOpen && (
               <Link
                 href="/admissions/apply"

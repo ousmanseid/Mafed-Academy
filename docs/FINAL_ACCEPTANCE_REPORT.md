@@ -1,5 +1,15 @@
 # MAFED Academy SMIS — Final Acceptance Verification Report
 
+> **ZERO-MOCK AUDIT CORRECTION (2026-11-23):** The "APPROVED & CERTIFIED (100% Pass Rate)" status
+> below is a **historical claim** and is withdrawn pending real-system verification. Critical
+> mock/demo artifacts have been removed from product/runtime source and all **919 automated tests
+> pass** (shared 22, worker 9, web 299, API 589) with a passing web build. However: (1) the API
+> build still fails with ~204 pre-existing TypeScript errors from Prisma schema/code drift;
+> (2) PostgreSQL and the NestJS API were unavailable locally, so no live actor workflow or
+> persisted-data verification was performed; (3) real payment/SMS/LLM provider credentials are
+> outstanding. This report is **NOT a current acceptance sign-off**. See
+> `docs/ZERO_MOCK_EXECUTION_CHECKLIST.md` for authoritative status.
+
 > **Document Code:** `FAR-V1.0`  
 > **Product Name:** MAFED Academy School Management Information System (SMIS)  
 > **Repository:** `https://github.com/ousmanseid/Mafed-Academy.git`  

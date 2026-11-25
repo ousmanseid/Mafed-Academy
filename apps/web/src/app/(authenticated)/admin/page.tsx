@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   Settings,
   Calendar,
@@ -11,80 +12,68 @@ import {
   Clock,
   Layers,
   MapPin,
+  Megaphone,
+  Sparkles,
+  User,
+  ArrowRight,
+  Shield,
+  FileText,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-
-interface AnnouncementItem {
-  id: string;
-  title: string;
-  audience: string;
-  publishedAt: string;
-  pinned: boolean;
-}
-
-const INITIAL_ANNOUNCEMENTS: AnnouncementItem[] = [
-  {
-    id: 'ANC-001',
-    title: 'Midterm Examination Schedule Released for Grades 9-12 (2017 E.C.)',
-    audience: 'ALL (Students, Parents, Teachers)',
-    publishedAt: 'Today, 08:00 AM',
-    pinned: true,
-  },
-  {
-    id: 'ANC-002',
-    title: 'STEM Science Laboratory Facility Maintenance Window this Saturday',
-    audience: 'Staff & Natural Science Faculty',
-    publishedAt: 'Yesterday, 03:00 PM',
-    pinned: false,
-  },
-  {
-    id: 'ANC-003',
-    title: 'Parent-Teacher Academic Progress Conference Registration Open',
-    audience: 'Parents & Guardians',
-    publishedAt: 'Nov 16, 10:00 AM',
-    pinned: true,
-  },
-];
+import { useAdminStore } from '@/lib/use-admin-store';
 
 export default function AdministratorConsolePage() {
-  const [announcements, setAnnouncements] = useState<AnnouncementItem[]>(INITIAL_ANNOUNCEMENTS);
+  const {
+    facilities,
+    announcements,
+    metrics,
+    profile,
+    terms,
+    publishAnnouncement,
+  } = useAdminStore();
+
   const [newTitle, setNewTitle] = useState('');
-  const [newAudience, setNewAudience] = useState('ALL');
+  const [newContent, setNewContent] = useState('');
+  const [newAudience, setNewAudience] = useState<'ALL' | 'STUDENTS' | 'PARENTS' | 'FACULTY_STAFF'>('ALL');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const handleCreateAnnouncement = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
 
-    const newItem: AnnouncementItem = {
-      id: `ANC-${Date.now().toString().slice(-3)}`,
+    publishAnnouncement({
       title: newTitle,
+      content: newContent || newTitle,
       audience: newAudience,
-      publishedAt: 'Just now',
+      priority: 'ROUTINE',
+      publishedBy: profile.fullName || 'Publisher not identified',
       pinned: false,
-    };
+      status: 'PUBLISHED',
+    });
 
-    setAnnouncements([newItem, ...announcements]);
-    setFeedback(`Announcement published to broadcast channel: "${newTitle}"`);
+    setFeedback('This action is not connected to a live service. No announcement was published.');
     setNewTitle('');
+    setNewContent('');
   };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Title Header */}
-      <div>
-        <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-          <Settings className="w-4 h-4" />
-          <span>General School Operations & Facility Administration · ACT-02</span>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
+            <Settings className="w-4 h-4" />
+            <span>General School Operations & Facility Administration · ACT-02</span>
+          </div>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
+            Administrator Operations Console
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Academic calendar configuration, campus facility scheduling, and institutional communications
+          </p>
         </div>
-        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          Administrator Operations Console
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Academic calendar configuration, campus facility scheduling, and institutional communications
-        </p>
       </div>
 
       {/* Privilege Banner (UP-2) */}
@@ -93,12 +82,66 @@ export default function AdministratorConsolePage() {
         customNotice="Administrator Mode: General operations, calendar, and facility management. Grade modifications and fiscal ledger entries remain strictly restricted to assigned academic and finance officers."
       />
 
+      {/* Quick Navigation Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <Link
+          href="/admin/master-data"
+          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
+        >
+          <Layers className="w-5 h-5 mx-auto text-stitch-primary group-hover:scale-110 transition-transform mb-1.5" />
+          <span className="block text-xs font-bold text-slate-900">Master Data</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">MOD-02 Catalog</span>
+        </Link>
+        <Link
+          href="/admin/calendar"
+          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
+        >
+          <Calendar className="w-5 h-5 mx-auto text-amber-600 group-hover:scale-110 transition-transform mb-1.5" />
+          <span className="block text-xs font-bold text-slate-900">Calendar</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">2017 E.C.</span>
+        </Link>
+        <Link
+          href="/admin/timetables"
+          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
+        >
+          <Clock className="w-5 h-5 mx-auto text-blue-600 group-hover:scale-110 transition-transform mb-1.5" />
+          <span className="block text-xs font-bold text-slate-900">Timetables</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">MOD-04 Matrix</span>
+        </Link>
+        <Link
+          href="/admin/facilities"
+          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
+        >
+          <Building className="w-5 h-5 mx-auto text-emerald-600 group-hover:scale-110 transition-transform mb-1.5" />
+          <span className="block text-xs font-bold text-slate-900">Facilities</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">{facilities.length} Venues</span>
+        </Link>
+        <Link
+          href="/admin/announcements"
+          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
+        >
+          <Megaphone className="w-5 h-5 mx-auto text-purple-600 group-hover:scale-110 transition-transform mb-1.5" />
+          <span className="block text-xs font-bold text-slate-900">Notices</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">MOD-13 Dispatch</span>
+        </Link>
+        <Link
+          href="/admin/assets"
+          className="p-3 bg-white border border-slate-200 rounded-xl hover:border-stitch-gold hover:shadow-xs transition-all text-center group"
+        >
+          <CheckCircle className="w-5 h-5 mx-auto text-stitch-gold-700 group-hover:scale-110 transition-transform mb-1.5" />
+          <span className="block text-xs font-bold text-slate-900">Assets</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">Equipment</span>
+        </Link>
+      </div>
+
       {/* Facility & Timetable Status */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Campus Facilities</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">42 / 44</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">
+              {metrics.operationalFacilities} / {metrics.totalFacilities}
+            </span>
             <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Active</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
@@ -110,7 +153,9 @@ export default function AdministratorConsolePage() {
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Academic Term</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">Week 9</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">
+              Week {metrics.currentTermWeek}
+            </span>
             <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">Semester I</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
@@ -127,19 +172,21 @@ export default function AdministratorConsolePage() {
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
             <BellRing className="w-3.5 h-3.5 text-slate-400" />
-            <span>Institutional broadcasts active</span>
+            <span>No live broadcast service connected</span>
           </div>
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border">
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Section Balance</span>
           <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">32 Sections</span>
+            <span className="text-2xl font-extrabold text-slate-900 font-heading">
+              {metrics.totalSections} Sections
+            </span>
             <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Balanced</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
             <Layers className="w-3.5 h-3.5 text-slate-400" />
-            <span>Avg 38.7 students per section</span>
+            <span>Awaiting live enrollment data</span>
           </div>
         </Card>
       </div>
@@ -181,14 +228,25 @@ export default function AdministratorConsolePage() {
               <label className="block text-xs font-bold text-slate-700 mb-1">Target Audience *</label>
               <select
                 value={newAudience}
-                onChange={(e) => setNewAudience(e.target.value)}
+                onChange={(e) => setNewAudience(e.target.value as any)}
                 className="w-full p-2.5 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white focus:outline-none"
               >
                 <option value="ALL">All School Community (Public)</option>
                 <option value="STUDENTS">Students & Section Groups</option>
                 <option value="PARENTS">Parents & Guardians</option>
-                <option value="STAFF">Faculty & Teaching Staff</option>
+                <option value="FACULTY_STAFF">Faculty & Teaching Staff</option>
               </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Notice Body / Message</label>
+              <textarea
+                rows={3}
+                value={newContent}
+                onChange={(e) => setNewContent(e.target.value)}
+                placeholder="Detailed announcements, instructions, and dates..."
+                className="w-full p-2.5 rounded-lg border border-slate-200 text-xs focus:ring-1 focus:ring-stitch-primary focus:outline-none"
+              />
             </div>
 
             <button
@@ -202,26 +260,41 @@ export default function AdministratorConsolePage() {
 
         {/* Existing Announcements Feed */}
         <Card className="p-6 bg-white border-stitch-border lg:col-span-2">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-1">
-            <BellRing className="w-4 h-4 text-stitch-gold-700" />
-            Active Institutional Announcements
-          </h3>
-          <p className="text-xs text-slate-500 mb-4">
-            Live broadcasts displayed across public website and authenticated role dashboards
-          </p>
+          <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-100">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <BellRing className="w-4 h-4 text-stitch-gold-700" />
+                Active Institutional Announcements
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Live broadcasts displayed across public website and authenticated role dashboards
+              </p>
+            </div>
+            <Link
+              href="/admin/announcements"
+              className="text-xs font-bold text-stitch-primary hover:underline flex items-center gap-1"
+            >
+              <span>Manage All</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
 
           <div className="divide-y divide-slate-100">
             {announcements.map((item) => (
               <div key={item.id} className="py-3.5 flex items-start justify-between gap-3 text-xs">
                 <div>
-                  <div className="flex items-center gap-2 mb-1">
+                  <div className="flex items-center gap-2 mb-1 flex-wrap">
                     <span className="font-bold text-slate-900">{item.title}</span>
                     {item.pinned && (
                       <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
                         PINNED
                       </span>
                     )}
+                    <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] font-mono">
+                      {item.announcementCode}
+                    </span>
                   </div>
+                  <p className="text-slate-600 text-xs mb-1.5 line-clamp-2">{item.content}</p>
                   <div className="flex items-center gap-2 text-slate-500 text-[11px]">
                     <span className="font-semibold text-stitch-gold-700">{item.audience}</span>
                     <span>•</span>

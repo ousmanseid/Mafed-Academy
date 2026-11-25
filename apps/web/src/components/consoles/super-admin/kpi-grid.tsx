@@ -38,17 +38,18 @@ export interface SuperAdminKpiGridProps {
   className?: string;
 }
 
+// ZERO-MOCK: replaced fabricated defaults with honest empty state.
 const DEFAULT_KPI_DATA: SuperAdminKpiData = {
-  totalUsers: 1482,
-  activeUsers: 1394,
-  privilegedUsers: 48,
-  activeSessions: 14,
-  failedLogins24h: 3,
+  totalUsers: 0,
+  activeUsers: 0,
+  privilegedUsers: 0,
+  activeSessions: 0,
+  failedLogins24h: 0,
   activeLockouts: 0,
-  securityHealthScore: 98,
-  dbHealthStatus: 'HEALTHY',
-  lastBackupAgeHours: 2.5,
-  backupSizeMb: 412,
+  securityHealthScore: 0,
+  dbHealthStatus: '—' as SuperAdminKpiData['dbHealthStatus'],
+  lastBackupAgeHours: 0,
+  backupSizeMb: 0,
 };
 
 export const SuperAdminKpiGrid: React.FC<SuperAdminKpiGridProps> = ({

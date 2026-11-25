@@ -83,6 +83,30 @@ const config: Config = {
         'stitch-hover': '0 10px 25px -5px rgba(12, 59, 46, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.05)',
         'stitch-gold': '0 4px 14px 0 rgba(217, 155, 38, 0.35)',
       },
+      keyframes: {
+        'fade-in-up': {
+          '0%': { opacity: '0', transform: 'translateY(10px)' },
+          '100%': { opacity: '1', transform: 'translateY(0)' },
+        },
+        'slide-in-right': {
+          '0%': { opacity: '0', transform: 'translateX(16px)' },
+          '100%': { opacity: '1', transform: 'translateX(0)' },
+        },
+        'pulse-soft': {
+          '0%, 100%': { opacity: '1' },
+          '50%': { opacity: '0.45' },
+        },
+        shimmer: {
+          '0%': { backgroundPosition: '-500px 0' },
+          '100%': { backgroundPosition: '500px 0' },
+        },
+      },
+      animation: {
+        'fade-in-up': 'fade-in-up 350ms cubic-bezier(0.16, 1, 0.3, 1) both',
+        'slide-in-right': 'slide-in-right 250ms cubic-bezier(0.16, 1, 0.3, 1) both',
+        'pulse-soft': 'pulse-soft 2s ease-in-out infinite',
+        shimmer: 'shimmer 1.6s linear infinite',
+      },
     },
   },
   plugins: [],

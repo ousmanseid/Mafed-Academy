@@ -3,7 +3,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
-import { Errors } from '@mafed/shared';
+import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 
 export interface CreateCorrectionRequestDto {
@@ -248,7 +248,7 @@ export class MarksAuditAdjustmentService {
       // 5. Emit EV-06
       await this.outbox.emit(
         {
-          eventType: 'results.published',
+          eventType: OutboxEventType.EV_06_RESULTS_PUBLISHED,
           aggregateType: 'result_publication',
           aggregateId: newPublication.id,
           payload: {

@@ -72,7 +72,7 @@ export class ParentStudentLinkService {
     // Check IC-03: unique link per guardian + student
     const existingLink = await this.prisma.parentStudentLink.findUnique({
       where: {
-        guardianId_studentId: {
+        ic_03_unique_guardian_student: {
           guardianId,
           studentId: student.id,
         },

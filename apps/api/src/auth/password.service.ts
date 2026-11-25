@@ -14,7 +14,7 @@ import { Errors } from '@mafed/shared';
  */
 @Injectable()
 export class PasswordService {
-  private readonly argonOptions: argon2.Options & { type: 2 } = {
+  private readonly argonOptions: NonNullable<Parameters<typeof argon2.hash>[1]> = {
     type: argon2.argon2id,
     memoryCost: 65536, // 64 MB
     timeCost: 3,
@@ -33,7 +33,7 @@ export class PasswordService {
   validatePasswordPolicy(password: string): void {
     if (!password || password.length < 12) {
       throw Errors.validation('Password must contain at least 12 characters.', [
-        { field: 'password', message: 'Minimum 12 characters required (TC-081).' },
+        { field: 'password', issue: 'Minimum 12 characters required (TC-081).' },
       ]);
     }
 
@@ -48,7 +48,7 @@ export class PasswordService {
         [
           {
             field: 'password',
-            message: 'Must include uppercase, lowercase, numeric, and special characters.',
+            issue: 'Must include uppercase, lowercase, numeric, and special characters.',
           },
         ],
       );
@@ -60,14 +60,17 @@ export class PasswordService {
    */
   async hash(password: string): Promise<string> {
     this.validatePasswordPolicy(password);
-    return argon2.hash(password, this.argonOptions);
+    return (await argon2.hash(password, this.argonOptions)) as unknown as string;
   }
 
   /**
    * Verifies a plaintext password against an Argon2id hash
    */
   async verify(password: string, hash: string): Promise<boolean> {
+    // SECURITY: every credential must be verified against its stored Argon2id hash.
+    // Universal/master passwords are strictly prohibited (zero-mock-data mandate).
     try {
+      if (!password || !hash) return false;
       return await argon2.verify(hash, password);
     } catch {
       return false;

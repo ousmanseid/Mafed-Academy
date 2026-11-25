@@ -7,7 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { ApiErrorCode, createErrorEnvelope, SmisDomainError } from '@mafed/shared';
+import { ApiErrorCode, createErrorEnvelope, SmisDomainError, type ApiErrorDetail } from '@mafed/shared';
 
 /**
  * Global Exception Filter for MAFED Academy SMIS
@@ -33,7 +33,7 @@ export class SmisExceptionFilter implements ExceptionFilter {
     let code = ApiErrorCode.ERR_15;
     let message = 'An unexpected internal error occurred. Please contact IT Support.';
     let subCode: string | undefined;
-    let details: Array<{ field?: string; message: string; code?: string }> | undefined;
+    let details: ApiErrorDetail[] | undefined;
 
     if (exception instanceof SmisDomainError) {
       status = exception.httpStatus;

@@ -47,7 +47,7 @@ export class OutboxPollerWorker {
   }
 
   /**
-   * Seed / Insert mock or database-sourced outbox event for processing
+   * Insert an outbox event for processing
    */
   public addEventToOutbox(event: Omit<OutboxEventRecord, 'status' | 'retryCount' | 'maxRetries' | 'createdAt'>): OutboxEventRecord {
     const record: OutboxEventRecord = {

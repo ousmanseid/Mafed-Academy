@@ -1,41 +1,76 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { CookieOptions } from 'express';
 import { ActorCode, Errors } from '@mafed/shared';
+import { PrismaService } from '../database/prisma.service.js';
 
 export interface SmisSession {
   id: string;
+  sessionRecordId?: string;
   userId: string;
   personId: string;
+  username?: string;
+  name?: string;
+  email?: string;
   actorCode: ActorCode;
+  roleTitle?: string;
   roles: string[];
   permissions: string[];
+  dashboardUrl?: string;
+  mustChangePassword?: boolean;
   mfaVerified: boolean;
   createdAt: Date;
   lastActivityAt: Date;
+  expiresAt?: Date;
   ipAddress?: string;
   userAgent?: string;
 }
 
+const ROLE_DASHBOARD_MAP: Record<string, string> = {
+  [ActorCode.ACT_01]: '/admin/super',
+  [ActorCode.ACT_02]: '/admin',
+  [ActorCode.ACT_03]: '/director',
+  [ActorCode.ACT_04]: '/registrar',
+  [ActorCode.ACT_05]: '/admissions/portal',
+  [ActorCode.ACT_06]: '/hr',
+  [ActorCode.ACT_07]: '/finance',
+  [ActorCode.ACT_08]: '/teacher',
+  [ActorCode.ACT_09]: '/department-head',
+  [ActorCode.ACT_10]: '/grade-head',
+  [ActorCode.ACT_11]: '/student',
+  [ActorCode.ACT_12]: '/parent',
+  [ActorCode.ACT_13]: '/applicant',
+  [ActorCode.ACT_14]: '/it-support',
+  [ActorCode.ACT_15]: '/board',
+  [ActorCode.ACT_16]: '/auditor',
+};
+
 /**
- * Enterprise Session Management Service
+ * Enterprise Persistent PostgreSQL Session Management Service
  * Source Authority: SC-09, SC-11, SR-01
  *
  * Rules:
- * - Cookie attributes: HttpOnly, Secure (prod), SameSite=Strict
+ * - Stored in PostgreSQL `session` table as SHA-256 `tokenHash` (never plain token in DB)
+ * - Cookie attributes: HttpOnly, Secure (prod), SameSite=Strict, Signed
  * - Maximum lifetime: 8 hours
  * - Idle timeout: 30 minutes
- * - Revocation on security events or explicit logout
+ * - Revocation persists across server restarts
  */
 @Injectable()
 export class SessionService {
   private readonly logger = new Logger(SessionService.name);
-  private readonly sessions = new Map<string, SmisSession>();
   private readonly maxAgeMs = 8 * 60 * 60 * 1000; // 8 hours (SR-01)
   private readonly idleTimeoutMs = 30 * 60 * 1000; // 30 minutes (SR-01)
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
+  ) { }
+
+  private hashToken(sessionToken: string): string {
+    return createHash('sha256').update(sessionToken).digest('hex');
+  }
 
   /**
    * Generates production-hardened cookie configuration (SC-09, SC-11)
@@ -44,9 +79,9 @@ export class SessionService {
     const isProduction = this.config.get<string>('NODE_ENV') === 'production';
 
     return {
-      httpOnly: true, // SC-11: Prevent client-side JS access (mitigate XSS)
-      secure: isProduction, // HTTPS only in production
-      sameSite: 'strict', // SC-09: Prevent CSRF cookie attachment on cross-site requests
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: 'strict',
       maxAge: this.maxAgeMs,
       path: '/',
       signed: true,
@@ -54,7 +89,7 @@ export class SessionService {
   }
 
   /**
-   * Creates a new authenticated session
+   * Creates a persistent authenticated session in PostgreSQL
    */
   async createSession(params: {
     userId: string;
@@ -65,76 +100,250 @@ export class SessionService {
     mfaVerified?: boolean;
     ipAddress?: string;
     userAgent?: string;
+    mustChangePassword?: boolean;
+    username?: string;
+    name?: string;
+    email?: string;
+    roleTitle?: string;
   }): Promise<SmisSession> {
-    const sessionId = `sess_${randomBytes(24).toString('hex')}`;
+    const sessionToken = `sess_${randomBytes(24).toString('hex')}`;
+    const tokenHash = this.hashToken(sessionToken);
     const now = new Date();
+    const expiresAt = new Date(now.getTime() + this.maxAgeMs);
 
-    const session: SmisSession = {
-      id: sessionId,
+    const record = await this.prisma.session.create({
+      data: {
+        userId: params.userId,
+        tokenHash,
+        ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
+        userAgent: params.userAgent ?? null,
+        expiresAt,
+        lastActivityAt: now,
+        revokeReason: params.mfaVerified === false ? 'MFA_PENDING' : null,
+      },
+    });
+
+    return {
+      id: sessionToken,
+      sessionRecordId: record.id,
       userId: params.userId,
       personId: params.personId,
+      username: params.username,
+      name: params.name,
+      email: params.email,
       actorCode: params.actorCode,
+      roleTitle: params.roleTitle,
       roles: params.roles,
       permissions: params.permissions,
-      mfaVerified: params.mfaVerified ?? false,
-      createdAt: now,
-      lastActivityAt: now,
-      ipAddress: params.ipAddress,
-      userAgent: params.userAgent,
+      dashboardUrl: ROLE_DASHBOARD_MAP[params.actorCode] || '/dashboard',
+      mustChangePassword: params.mustChangePassword ?? false,
+      mfaVerified: params.mfaVerified ?? true,
+      createdAt: record.createdAt,
+      lastActivityAt: record.lastActivityAt,
+      expiresAt: record.expiresAt,
+      ipAddress: record.ipAddress ?? undefined,
+      userAgent: record.userAgent ?? undefined,
     };
-
-    this.sessions.set(sessionId, session);
-    return session;
   }
 
   /**
-   * Retrieves and updates the activity timestamp of a valid session
+   * Retrieves active session from PostgreSQL, enforces 8h absolute and 30m idle expiry,
+   * and updates lastActivityAt cleanly.
    */
-  async getSession(sessionId: string): Promise<SmisSession> {
-    const session = this.sessions.get(sessionId);
+  async getSession(sessionToken: string): Promise<SmisSession> {
+    if (!sessionToken || typeof sessionToken !== 'string') {
+      throw Errors.unauthorized('Invalid or expired session. Please log in.');
+    }
 
-    if (!session) {
+    const tokenHash = this.hashToken(sessionToken);
+    const record = await this.prisma.session.findUnique({
+      where: { tokenHash },
+      include: {
+        user: {
+          include: {
+            person: true,
+            userRoles: {
+              where: { revokedAt: null },
+              orderBy: { assignedAt: 'asc' },
+              include: {
+                role: {
+                  include: {
+                    rolePermissions: {
+                      include: { permission: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!record || record.revokedAt) {
       throw Errors.unauthorized('Invalid or expired session. Please log in.');
     }
 
     const now = new Date();
 
-    // Check absolute expiration (8 hours)
-    if (now.getTime() - session.createdAt.getTime() > this.maxAgeMs) {
-      this.sessions.delete(sessionId);
+    if (
+      now.getTime() > record.expiresAt.getTime() ||
+      now.getTime() - record.createdAt.getTime() > this.maxAgeMs
+    ) {
+      await this.prisma.session.update({
+        where: { id: record.id },
+        data: { revokedAt: now, revokeReason: 'ExpiredMaxAge' },
+      });
       throw Errors.unauthorized('Session has exceeded maximum allowable duration (8 hours).');
     }
 
-    // Check idle timeout (30 minutes)
-    if (now.getTime() - session.lastActivityAt.getTime() > this.idleTimeoutMs) {
-      this.sessions.delete(sessionId);
+    if (now.getTime() - record.lastActivityAt.getTime() > this.idleTimeoutMs) {
+      await this.prisma.session.update({
+        where: { id: record.id },
+        data: { revokedAt: now, revokeReason: 'IdleTimeout' },
+      });
       throw Errors.unauthorized('Session expired due to inactivity (30 minutes).');
     }
 
-    // Touch last activity
-    session.lastActivityAt = now;
-    return session;
-  }
+    await this.prisma.session.update({
+      where: { id: record.id },
+      data: { lastActivityAt: now },
+    });
 
-  /**
-   * Revokes a single session (Logout)
-   */
-  async revokeSession(sessionId: string): Promise<void> {
-    this.sessions.delete(sessionId);
-  }
-
-  /**
-   * Revokes all active sessions for a specific user (Password reset, security lockout)
-   */
-  async revokeAllUserSessions(userId: string): Promise<number> {
-    let count = 0;
-    for (const [id, session] of this.sessions.entries()) {
-      if (session.userId === userId) {
-        this.sessions.delete(id);
-        count++;
-      }
+    const user = record.user;
+    const activeRoles = user.userRoles ?? [];
+    const primaryRole = activeRoles[0]?.role;
+    const actorCode = primaryRole?.code as ActorCode | undefined;
+    if (!actorCode) {
+      throw Errors.forbidden('User account has no active institutional role.', 'NO_ACTIVE_ROLE');
     }
-    this.logger.log(`Revoked ${count} active session(s) for user ${userId}`);
-    return count;
+
+    const permissions = Array.from(
+      new Set(
+        activeRoles.flatMap((ur) =>
+          (ur.role?.rolePermissions ?? []).map((rp) => rp.permission.code),
+        ),
+      ),
+    );
+    const firstName = user.person?.firstName ?? '';
+    const lastName = user.person?.lastName ?? '';
+    const name = `${firstName} ${lastName}`.trim() || user.username;
+
+    return {
+      id: sessionToken,
+      sessionRecordId: record.id,
+      userId: user.id,
+      personId: user.personId,
+      username: user.username,
+      name,
+      email: user.email || user.person?.primaryEmail || '',
+      actorCode,
+      roleTitle: primaryRole?.name || 'Institutional Staff',
+      roles: activeRoles.map((ur) => ur.role.code),
+      permissions,
+      dashboardUrl: ROLE_DASHBOARD_MAP[actorCode] || '/dashboard',
+      mustChangePassword: Boolean(user.mustChangePassword),
+      mfaVerified: record.revokeReason !== 'MFA_PENDING',
+      createdAt: record.createdAt,
+      lastActivityAt: now,
+      expiresAt: record.expiresAt,
+      ipAddress: record.ipAddress ?? undefined,
+      userAgent: record.userAgent ?? undefined,
+    };
+  }
+
+  /**
+   * Revokes a single session by raw token (Logout)
+   */
+  async revokeSession(sessionToken: string, reason = 'UserLogout'): Promise<void> {
+    if (!sessionToken) return;
+    const tokenHash = this.hashToken(sessionToken);
+    await this.prisma.session.updateMany({
+      where: { tokenHash, revokedAt: null },
+      data: { revokedAt: new Date(), revokeReason: reason },
+    });
+  }
+
+  /**
+   * Revokes a session by DB row UUID (Super Admin / IT Support console)
+   */
+  async revokeSessionById(sessionId: string, reason = 'AdminRevoked'): Promise<void> {
+    await this.prisma.session.updateMany({
+      where: { id: sessionId, revokedAt: null },
+      data: { revokedAt: new Date(), revokeReason: reason },
+    });
+  }
+
+  /**
+   * Lists currently active sessions for Super Admin telemetry & revocation
+   */
+  async listActiveSessions() {
+    const now = new Date();
+    const idleCutoff = new Date(now.getTime() - this.idleTimeoutMs);
+    const rows = await this.prisma.session.findMany({
+      where: {
+        revokedAt: null,
+        expiresAt: { gt: now },
+        lastActivityAt: { gt: idleCutoff },
+      },
+      orderBy: { lastActivityAt: 'desc' },
+      take: 200,
+      include: {
+        user: {
+          select: {
+            id: true,
+            username: true,
+            email: true,
+            status: true,
+            person: { select: { firstName: true, lastName: true } },
+            userRoles: {
+              where: { revokedAt: null },
+              include: { role: { select: { code: true, name: true } } },
+            },
+          },
+        },
+      },
+    });
+
+    return rows.map((row) => ({
+      id: row.id,
+      userId: row.userId,
+      username: row.user.username,
+      fullName:
+        `${row.user.person?.firstName ?? ''} ${row.user.person?.lastName ?? ''}`.trim() ||
+        row.user.username,
+      email: row.user.email,
+      actorCode: row.user.userRoles[0]?.role?.code ?? null,
+      roleName: row.user.userRoles[0]?.role?.name ?? null,
+      ipAddress: row.ipAddress,
+      userAgent: row.userAgent,
+      createdAt: row.createdAt,
+      lastActivityAt: row.lastActivityAt,
+      expiresAt: row.expiresAt,
+    }));
+  }
+
+  /**
+   * Revokes all active sessions for a specific user (Password reset, suspension, lockout)
+   */
+  async revokeAllUserSessions(
+    userId: string,
+    reason = 'SecurityEvent',
+    exceptSessionToken?: string,
+  ): Promise<number> {
+    const excludeHash = exceptSessionToken ? this.hashToken(exceptSessionToken) : undefined;
+    const result = await this.prisma.session.updateMany({
+      where: {
+        userId,
+        revokedAt: null,
+        ...(excludeHash ? { tokenHash: { not: excludeHash } } : {}),
+      },
+      data: {
+        revokedAt: new Date(),
+        revokeReason: reason,
+      },
+    });
+    this.logger.log(`Revoked ${result.count} active session(s) for user ${userId}`);
+    return result.count;
   }
 }

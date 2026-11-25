@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   BookOpen,
   CheckCircle,
@@ -11,85 +12,71 @@ import {
   AlertTriangle,
   ChevronRight,
   TrendingUp,
+  ArrowUpRight,
+  FileSpreadsheet,
+  Clock,
+  Layers,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-
-interface SubmittedMarkBatch {
-  id: string;
-  courseTitle: string;
-  gradeSection: string;
-  instructorName: string;
-  studentCount: number;
-  averageScore: number;
-  submittedAt: string;
-  status: 'PENDING_MODERATION' | 'VERIFIED' | 'RETURNED_FOR_REVISION';
-}
-
-const INITIAL_BATCHES: SubmittedMarkBatch[] = [
-  {
-    id: 'BATCH-2026-01',
-    courseTitle: 'Grade 11 Chemistry',
-    gradeSection: 'Section 11-A',
-    instructorName: 'Kidanemariam Tesfaye (TCH-004)',
-    studentCount: 38,
-    averageScore: 82.4,
-    submittedAt: 'Today, 10:00 AM',
-    status: 'PENDING_MODERATION',
-  },
-  {
-    id: 'BATCH-2026-02',
-    courseTitle: 'Grade 11 Chemistry',
-    gradeSection: 'Section 11-B',
-    instructorName: 'Kidanemariam Tesfaye (TCH-004)',
-    studentCount: 37,
-    averageScore: 80.8,
-    submittedAt: 'Today, 10:15 AM',
-    status: 'PENDING_MODERATION',
-  },
-  {
-    id: 'BATCH-2026-03',
-    courseTitle: 'Grade 10 General Science',
-    gradeSection: 'Section 10-A',
-    instructorName: 'Rahel Desta (TCH-002)',
-    studentCount: 40,
-    averageScore: 78.5,
-    submittedAt: 'Yesterday, 03:30 PM',
-    status: 'VERIFIED',
-  },
-];
+import { useDeptHeadStore } from '@/lib/use-depthead-store';
 
 export default function DepartmentHeadConsolePage() {
-  const [batches, setBatches] = useState<SubmittedMarkBatch[]>(INITIAL_BATCHES);
+  const {
+    profile,
+    metrics,
+    moderationBatches,
+    moderateBatch,
+  } = useDeptHeadStore();
+
   const [notice, setNotice] = useState<string | null>(null);
 
   const handleModeration = (id: string, decision: 'VERIFIED' | 'RETURNED_FOR_REVISION') => {
-    setBatches((prev) =>
-      prev.map((b) => (b.id === id ? { ...b, status: decision } : b))
-    );
+    moderateBatch(id, decision);
     setNotice(
-      `Assessment batch ${id} marked as ${decision}. Moderation status recorded in academic audit log.`
+      `Assessment batch ${id} marked as ${decision}. Moderation status recorded in academic audit log under BR-005.`
     );
+    setTimeout(() => setNotice(null), 5000);
   };
 
-  const pendingCount = batches.filter((b) => b.status === 'PENDING_MODERATION').length;
+  const pendingCount = moderationBatches.filter((b) => b.status === 'PENDING_MODERATION').length;
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
       {/* Title Header */}
-      <div>
-        <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-          <BookOpen className="w-4 h-4" />
-          <span>Appointed Academic Leadership · ACT-09</span>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
+              Department Head Moderation Console
+            </h1>
+            <Badge variant="neutral" className="bg-purple-50 text-purple-900 border-purple-200 text-xs">
+              Natural Sciences Directorate
+            </Badge>
+          </div>
+          <p className="text-sm text-slate-500 mt-1">
+            Appointed Academic Leadership · ACT-09 · Department Head: {profile.fullName}
+          </p>
         </div>
-        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          Department Head Moderation Console
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Natural Sciences & STEM Department — curriculum moderation, continuous assessment review, and faculty guidance
-        </p>
+
+        <div className="flex items-center gap-2">
+          <Link
+            href="/department-head/moderation"
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#c98d20] shadow-sm transition-colors"
+          >
+            <CheckCircle className="w-4 h-4" />
+            Moderation Docket ({pendingCount})
+          </Link>
+          <Link
+            href="/department-head/curriculum"
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 shadow-sm transition-colors"
+          >
+            <BookOpen className="w-4 h-4" />
+            Curriculum Pacing
+          </Link>
+        </div>
       </div>
 
       {/* Privilege Banner (UP-2) */}
@@ -98,136 +85,218 @@ export default function DepartmentHeadConsolePage() {
         customNotice="Department Head Authority: Curriculum review, continuous assessment moderation, and departmental faculty mentorship. Grade modifications outside Natural Sciences or after final publication are restricted."
       />
 
-      {/* Department KPI Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Department Faculty</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">18 Teachers</span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Active</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Chemistry, Physics, Biology & Math
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Batches Under Review</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">{pendingCount}</span>
-            <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded">Pending</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            WF-06 Mark Moderation Queue
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Dept Average GPA</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">3.52</span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">+0.22 YoY</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Natural Sciences STEM Stream
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Syllabus Completion</span>
-          <div className="flex items-baseline justify-between mt-2">
-            <span className="text-2xl font-extrabold text-slate-900 font-heading">94.0%</span>
-            <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">On Schedule</span>
-          </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Week 9 Milestone Achieved
-          </div>
-        </Card>
-      </div>
-
+      {/* Toast Notice */}
       {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
+        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between text-xs text-emerald-900">
+          <div className="flex items-center gap-2">
+            <CheckCircle className="w-4 h-4 text-emerald-600" />
+            <span>{notice}</span>
+          </div>
+          <button onClick={() => setNotice(null)} className="text-slate-400 hover:text-slate-600 font-bold">
+            ×
           </button>
         </div>
       )}
 
-      {/* Moderation Batches Table */}
-      <Card className="p-6 bg-white border-stitch-border">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
+      {/* Key Metrics */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="p-4 border-slate-200 bg-white">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
+            <span>Pending Mark Batches</span>
+            <CheckCircle className="w-4 h-4 text-amber-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 font-mono">
+            {pendingCount} Batches
+          </div>
+          <p className="text-xs text-amber-700 mt-2 font-medium">
+            Requires statistical moderation (BR-005)
+          </p>
+        </Card>
+
+        <Card className="p-4 border-slate-200 bg-white">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
+            <span>Curriculum Coverage</span>
+            <TrendingUp className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 font-mono">
+            {metrics.curriculumCoverageAvgPct}%
+          </div>
+          <p className="text-xs text-slate-400 mt-2">
+            Aligned with MOE Pacing Guide
+          </p>
+        </Card>
+
+        <Card className="p-4 border-slate-200 bg-white">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
+            <span>Supervised Faculty</span>
+            <Users className="w-4 h-4 text-blue-600" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 font-mono">
+            {metrics.activeFacultyMembers} Instructors
+          </div>
+          <p className="text-xs text-slate-400 mt-2">
+            Mathematics, Physics, Chemistry, Biology
+          </p>
+        </Card>
+
+        <Card className="p-4 border-slate-200 bg-white">
+          <div className="flex items-center justify-between text-slate-500 text-xs font-semibold mb-2">
+            <span>Department GPA Average</span>
+            <Award className="w-4 h-4 text-stitch-gold" />
+          </div>
+          <div className="text-xl font-bold text-slate-900 font-mono">
+            {metrics.departmentGpa} / 4.00
+          </div>
+          <p className="text-xs text-slate-400 mt-2">
+            Across {metrics.totalDepartmentStudents} STEM Students
+          </p>
+        </Card>
+      </div>
+
+      {/* Department Assessment Moderation Docket Table */}
+      <Card className="p-5 border-slate-200 bg-white">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <FileCheck className="w-4 h-4 text-stitch-gold-700" />
-              Department Assessment Moderation Docket (WF-06, IC-05)
-            </h3>
+            <h2 className="text-base font-bold text-slate-900 font-serif">
+              Department Assessment Moderation Docket
+            </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Review class score distributions, verify grading fairness, and sign off for Registrar publishing
+              Continuous assessment grade submission verification and statistical outlier checks (WF-06, BR-005)
             </p>
           </div>
-          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800">
-            {pendingCount} Awaiting Sign-off
-          </span>
+
+          <Link
+            href="/department-head/moderation"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-stitch-primary hover:underline"
+          >
+            <span>View Full Docket</span>
+            <ChevronRight className="w-4 h-4" />
+          </Link>
         </div>
 
-        <div className="mt-4 divide-y divide-slate-100">
-          {batches.map((b) => (
-            <div key={b.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-900">{b.courseTitle}</span>
-                  <span className="font-mono text-stitch-primary font-bold">{b.gradeSection}</span>
-                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[10px]">
-                    {b.id}
-                  </span>
-                </div>
-                <div className="text-slate-500 text-[11px] flex items-center gap-2">
-                  <span>Instructor: <strong className="text-slate-700">{b.instructorName}</strong></span>
-                  <span>•</span>
-                  <span>Cohort: <strong className="text-slate-700">{b.studentCount} Students</strong></span>
-                  <span>•</span>
-                  <span>Class Mean: <strong className="text-slate-900 font-mono">{b.averageScore}%</strong></span>
-                  <span>•</span>
-                  <span className="text-slate-400 font-mono">{b.submittedAt}</span>
-                </div>
-              </div>
-
-              {b.status === 'PENDING_MODERATION' ? (
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleModeration(b.id, 'VERIFIED')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 shadow-2xs"
-                  >
-                    <CheckCircle className="w-3.5 h-3.5" />
-                    <span>Approve & Sign-off</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleModeration(b.id, 'RETURNED_FOR_REVISION')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-200 text-amber-800 bg-amber-50 text-xs font-bold hover:bg-amber-100"
-                  >
-                    <XCircle className="w-3.5 h-3.5" />
-                    <span>Request Revision</span>
-                  </button>
-                </div>
-              ) : (
-                <span
-                  className={
-                    b.status === 'VERIFIED'
-                      ? 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 font-bold'
-                      : 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 font-bold'
-                  }
-                >
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  {b.status}
-                </span>
-              )}
-            </div>
-          ))}
+        <div className="overflow-x-auto mt-4">
+          <table className="w-full text-left text-xs text-slate-600">
+            <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
+              <tr>
+                <th className="py-2.5 px-3">Batch Code</th>
+                <th className="py-2.5 px-3">Subject / Course</th>
+                <th className="py-2.5 px-3">Section</th>
+                <th className="py-2.5 px-3">Instructor</th>
+                <th className="py-2.5 px-3 text-center">Roster Size</th>
+                <th className="py-2.5 px-3 text-center">Class Avg</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Moderation Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {moderationBatches.map((batch) => (
+                <tr key={batch.id} className="hover:bg-slate-50/70 transition-colors">
+                  <td className="py-3 px-3 font-mono font-bold text-slate-900">
+                    {batch.batchCode}
+                  </td>
+                  <td className="py-3 px-3 font-semibold text-slate-800">
+                    {batch.courseTitle}
+                  </td>
+                  <td className="py-3 px-3">{batch.gradeSection}</td>
+                  <td className="py-3 px-3 text-slate-700">{batch.instructorName}</td>
+                  <td className="py-3 px-3 text-center font-mono">{batch.studentCount}</td>
+                  <td className="py-3 px-3 text-center font-mono font-bold text-slate-900">
+                    {batch.averageScore}%
+                  </td>
+                  <td className="py-3 px-3">
+                    {batch.status === 'PENDING_MODERATION' && (
+                      <Badge variant="neutral" className="bg-amber-50 text-amber-800 border-amber-200 text-[10px]">
+                        Pending Moderation
+                      </Badge>
+                    )}
+                    {batch.status === 'VERIFIED' && (
+                      <Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]">
+                        Verified & Passed
+                      </Badge>
+                    )}
+                    {batch.status === 'RETURNED_FOR_REVISION' && (
+                      <Badge variant="neutral" className="bg-red-50 text-red-800 border-red-200 text-[10px]">
+                        Returned to Teacher
+                      </Badge>
+                    )}
+                  </td>
+                  <td className="py-3 px-3 text-right">
+                    {batch.status === 'PENDING_MODERATION' ? (
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => handleModeration(batch.id, 'VERIFIED')}
+                          className="px-2.5 py-1 bg-emerald-600 text-white rounded font-medium text-[10px] hover:bg-emerald-700 transition-colors"
+                        >
+                          Verify Mark
+                        </button>
+                        <button
+                          onClick={() => handleModeration(batch.id, 'RETURNED_FOR_REVISION')}
+                          className="px-2 py-1 bg-red-100 text-red-700 rounded font-medium text-[10px] hover:bg-red-200 transition-colors"
+                        >
+                          Return
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-slate-400 font-mono">Sealed (IC-05)</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </Card>
+
+      {/* Navigation Quick Cards */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <Link
+          href="/department-head/lesson-reviews"
+          className="p-4 rounded-xl border border-slate-200 bg-white hover:border-stitch-gold/60 hover:shadow-sm transition-all group"
+        >
+          <div className="flex items-center justify-between text-slate-800 font-bold text-sm mb-1">
+            <span className="flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-stitch-gold" />
+              Lesson Plan Quality Reviews
+            </span>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
+          </div>
+          <p className="text-xs text-slate-500">
+            Inspect weekly curriculum lesson plans across Mathematics, Physics, Chemistry and Biology (MOD-06).
+          </p>
+        </Link>
+
+        <Link
+          href="/department-head/faculty"
+          className="p-4 rounded-xl border border-slate-200 bg-white hover:border-stitch-gold/60 hover:shadow-sm transition-all group"
+        >
+          <div className="flex items-center justify-between text-slate-800 font-bold text-sm mb-1">
+            <span className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-stitch-gold" />
+              Faculty Peer Observations
+            </span>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
+          </div>
+          <p className="text-xs text-slate-500">
+            Record classroom observation rubrics and monitor instructional workload allocations (MOD-12).
+          </p>
+        </Link>
+
+        <Link
+          href="/department-head/keleme"
+          className="p-4 rounded-xl border border-slate-200 bg-white hover:border-stitch-gold/60 hover:shadow-sm transition-all group"
+        >
+          <div className="flex items-center justify-between text-slate-800 font-bold text-sm mb-1">
+            <span className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-stitch-gold" />
+              Keleme Curriculum Copilot
+            </span>
+            <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
+          </div>
+          <p className="text-xs text-slate-500">
+            AI curricular advisor for pacing discrepancy resolution, standard cross-referencing, and STEM syllabi.
+          </p>
+        </Link>
+      </div>
     </div>
   );
 }

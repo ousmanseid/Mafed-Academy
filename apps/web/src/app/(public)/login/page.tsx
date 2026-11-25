@@ -1,200 +1,281 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  GraduationCap,
-  Lock,
-  Mail,
-  ShieldCheck,
-  ArrowRight,
-  AlertCircle,
-  Eye,
-  EyeOff,
-  Sparkles,
-  CheckCircle2,
-} from 'lucide-react';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { ActorCode } from '@mafed/shared';
+import { Lock, User, AlertCircle, Loader2, Eye, EyeOff, ArrowRight, ShieldCheck, KeyRound } from 'lucide-react';
 
-export default function LoginPage() {
+export default function PortalLoginPage() {
   const router = useRouter();
-  const [identifier, setIdentifier] = useState('superadmin@mafed.edu.et');
-  const [password, setPassword] = useState('••••••••••••');
-  const [selectedRole, setSelectedRole] = useState<string>(ActorCode.ACT_01);
+
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [bootstrapRequired, setBootstrapRequired] = useState(false);
+  const [showRecoveryInfo, setShowRecoveryInfo] = useState(false);
 
-  const handleQuickRoleSelect = (actor: string, email: string) => {
-    setSelectedRole(actor);
-    setIdentifier(email);
-    setPassword('P@ssw0rd2026!');
-  };
+  useEffect(() => {
+    fetch('/api/v1/auth/bootstrap', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.bootstrapRequired) {
+          setBootstrapRequired(true);
+        }
+      })
+      .catch(() => {});
 
-  const handleSignIn = (e: React.FormEvent) => {
+    fetch('/api/v1/auth/me', { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.user?.mustChangePassword) {
+          router.replace('/change-password');
+        } else if (data?.user?.dashboardUrl) {
+          router.replace(data.user.dashboardUrl);
+        }
+      })
+      .catch(() => {});
+  }, [router]);
+
+  const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsLoading(true);
     setErrorMessage(null);
 
-    setTimeout(() => {
+    if (!username.trim() || !password) {
+      setErrorMessage('Please enter both your username and password.');
+      return;
+    }
+
+    setIsLoading(true);
+    try {
+      const response = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          identifier: username.trim(),
+          password,
+        }),
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data?.user) {
+        const serverMsg =
+          typeof data?.message === 'string'
+            ? data.message
+            : typeof data?.error === 'string'
+              ? data.error
+              : 'Invalid username or password. Please verify your credentials and try again.';
+        setErrorMessage(serverMsg);
+        return;
+      }
+
+      const displayName = data.user.name || data.user.username;
+      const parts = displayName.trim().split(/\s+/);
+      const initials =
+        parts.length >= 2
+          ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+          : displayName.substring(0, 2).toUpperCase();
+
+      localStorage.setItem(
+        'mafed_user_session',
+        JSON.stringify({
+          id: data.user.id,
+          username: data.user.username,
+          name: displayName,
+          email: data.user.email || '',
+          actorCode: data.user.actorCode,
+          roleTitle: data.user.roleTitle,
+          avatarInitials: initials,
+          dashboardUrl: data.user.dashboardUrl,
+        }),
+      );
+
+      if (data.mustChangePassword || data.user.mustChangePassword) {
+        router.push('/change-password');
+        return;
+      }
+
+      router.push(data.user.dashboardUrl || '/dashboard');
+    } catch {
+      setErrorMessage('Unable to connect to authentication service. Please verify API connectivity.');
+    } finally {
       setIsLoading(false);
-      // Route based on role
-      if (selectedRole === ActorCode.ACT_01) router.push('/admin/super');
-      else if (selectedRole === ActorCode.ACT_03) router.push('/director');
-      else if (selectedRole === ActorCode.ACT_04) router.push('/registrar');
-      else if (selectedRole === ActorCode.ACT_08) router.push('/teacher');
-      else if (selectedRole === ActorCode.ACT_11) router.push('/student');
-      else if (selectedRole === ActorCode.ACT_12) router.push('/parent');
-      else router.push('/dashboard');
-    }, 600);
+    }
   };
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-stitch-surface">
-      <div className="max-w-md w-full space-y-8">
-        {/* Brand Header */}
-        <div className="text-center">
-          <Link href="/" className="inline-flex items-center gap-3 group">
-            <div className="w-14 h-14 rounded-xl bg-[#0C3B2E] text-[#D99B26] flex items-center justify-center shadow-lg border border-[#0C3B2E] group-hover:scale-105 transition-transform">
-              <span className="font-serif font-black text-3xl">M</span>
-            </div>
-          </Link>
-          <h2 className="mt-3 text-3xl font-serif font-black text-[#0C3B2E] tracking-wider leading-none">
-            MAFED ACADEMY
-          </h2>
-          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#D99B26] mt-1">
-            School Management Information System
-          </p>
-          <p className="text-xs text-slate-500 mt-2">
-            Secure single sign-on portal with 5-layer authorization controls
-          </p>
+    <div className="min-h-screen bg-[#144D3D] flex flex-col justify-center items-center p-4 sm:p-6 relative overflow-hidden">
+      <div className="w-full max-w-md mb-4 flex justify-between items-center text-white/80 text-xs">
+        <Link href="/" className="hover:text-white font-semibold flex items-center gap-1.5">
+          <span>← Back to Public Portal</span>
+        </Link>
+        <Link href="/admissions/status" className="hover:text-white font-semibold">
+          Track Application →
+        </Link>
+      </div>
+
+      <div className="w-full max-w-md bg-white rounded-[32px] sm:rounded-[36px] shadow-2xl p-7 sm:p-10 border border-white/40 relative z-10 backdrop-blur-xs animate-fade-in-up">
+        <div className="flex justify-center mb-3">
+          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-b from-white to-slate-50 p-2 shadow-md border border-slate-100 flex items-center justify-center">
+            <Image
+              src="/images/mafed-crest.png"
+              alt="MAFED Academy Official Logo"
+              width={80}
+              height={88}
+              className="object-contain drop-shadow-xs"
+            />
+          </div>
         </div>
 
-        {/* Sign In Card */}
-        <Card className="p-8 bg-white border-stitch-border shadow-stitch-card rounded-2xl">
-          {errorMessage && (
-            <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
+        <div className="text-center mb-6">
+          <h1 className="text-2xl sm:text-3xl font-black text-[#144D3D] tracking-tight font-heading">
+            MAFED ACADEMY
+          </h1>
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest mt-1">
+            School Management Information System
+          </p>
+          <div className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-0.5 rounded-full bg-[#96C2AE]/20 text-[#144D3D] text-[11px] font-bold border border-[#96C2AE]/30">
+            <span>Sign In to Workspace</span>
+          </div>
+        </div>
 
-          <form onSubmit={handleSignIn} className="space-y-5">
+        {bootstrapRequired && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+            <div className="font-bold flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4 text-amber-700" />
+              <span>Initial System Setup Required</span>
+            </div>
+            <p className="leading-relaxed">
+              No primary Super Administrator exists in PostgreSQL yet. Complete one-time protected setup first.
+            </p>
+            <Link
+              href="/setup"
+              className="inline-flex items-center gap-1 font-bold text-[#144D3D] hover:underline"
+            >
+              <span>Open One-Time Setup Console</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5 shadow-xs">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                Institutional Email or ID
+              <p className="font-bold text-red-900">Authentication Failed</p>
+              <p className="mt-0.5 leading-relaxed">{errorMessage}</p>
+            </div>
+          </div>
+        )}
+
+        {showRecoveryInfo && (
+          <div className="mb-5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+            <p className="font-bold text-slate-900">Account Activation &amp; Recovery Policy</p>
+            <p>
+              Activation and password reset links are sent exclusively to your registered email by IT Support, Registrar, or Super Admin.
+            </p>
+          </div>
+        )}
+
+        <form onSubmit={handleSignIn} action="javascript:void(0);" method="POST" className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 ml-1">
+              Username or Email
+            </label>
+            <div className="relative">
+              <User className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2] pointer-events-none" />
+              <input
+                type="text"
+                required
+                autoFocus
+                autoComplete="username"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder="Enter your username or email"
+                className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all font-medium"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5 ml-1">
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Password
               </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  required
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="e.g. staff.name@mafed.edu.et"
-                  className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-stitch-primary/20 focus:border-stitch-primary focus:outline-none"
-                />
-              </div>
+              <button
+                type="button"
+                onClick={() => setShowRecoveryInfo((prev) => !prev)}
+                className="text-xs font-semibold text-slate-500 hover:text-[#144D3D] transition-colors cursor-pointer"
+              >
+                Forgot Password?
+              </button>
             </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1.5">Password</label>
-              <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your institutional password"
-                  className="w-full pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 text-xs focus:ring-2 focus:ring-stitch-primary/20 focus:border-stitch-primary focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
+            <div className="relative">
+              <Lock className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 stroke-[2] pointer-events-none" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all font-medium"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 transition-colors p-1"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
+          </div>
 
-            <div className="flex items-center justify-between text-xs">
-              <label className="flex items-center gap-2 text-slate-600 cursor-pointer">
-                <input
-                  type="checkbox"
-                  defaultChecked
-                  className="rounded border-slate-300 text-stitch-primary focus:ring-stitch-primary"
-                />
-                <span>Remember session</span>
-              </label>
-              <a href="#" className="font-semibold text-stitch-gold-700 hover:underline">
-                Forgot password?
-              </a>
-            </div>
+          <div className="flex items-center justify-between pt-1">
+            <label className="flex items-center gap-2 cursor-pointer select-none text-xs font-semibold text-slate-600">
+              <input
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="w-4 h-4 rounded text-[#144D3D] focus:ring-[#144D3D] border-slate-300 accent-[#144D3D]"
+              />
+              <span>Keep me signed in</span>
+            </label>
+          </div>
 
-            <Button
+          <div className="pt-2">
+            <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3 rounded-xl bg-stitch-primary text-white font-bold text-xs hover:bg-stitch-primary-600 transition-colors shadow-stitch-card flex items-center justify-center gap-2"
+              className="w-full py-4 rounded-2xl bg-[#144D3D] hover:bg-[#0C3B2E] text-white font-bold text-sm shadow-md hover:shadow-lg transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed group"
             >
-              <span>{isLoading ? 'Authenticating...' : 'Sign In to Workspace'}</span>
-              <ArrowRight className="w-4 h-4 text-stitch-gold" />
-            </Button>
-          </form>
-
-          {/* Demo Quick Role Switcher */}
-          <div className="mt-6 pt-5 border-t border-slate-100">
-            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2 text-center">
-              Demonstration Role Switcher (Development Mode)
-            </span>
-            <div className="grid grid-cols-2 gap-2 text-[11px]">
-              <button
-                type="button"
-                onClick={() => handleQuickRoleSelect(ActorCode.ACT_01, 'superadmin@mafed.edu.et')}
-                className="p-2 rounded-lg bg-slate-50 border border-slate-200 hover:bg-stitch-primary-50 text-slate-700 font-medium text-left truncate"
-              >
-                Super Admin (ACT-01)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickRoleSelect(ActorCode.ACT_03, 'director@mafed.edu.et')}
-                className="p-2 rounded-lg bg-slate-50 border border-slate-200 hover:bg-stitch-primary-50 text-slate-700 font-medium text-left truncate"
-              >
-                Director (ACT-03)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickRoleSelect(ActorCode.ACT_08, 'teacher.kidanemariam@mafed.edu.et')}
-                className="p-2 rounded-lg bg-slate-50 border border-slate-200 hover:bg-stitch-primary-50 text-slate-700 font-medium text-left truncate"
-              >
-                Teacher (ACT-08)
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickRoleSelect(ActorCode.ACT_11, 'student.dawit@mafed.edu.et')}
-                className="p-2 rounded-lg bg-slate-50 border border-slate-200 hover:bg-stitch-primary-50 text-slate-700 font-medium text-left truncate"
-              >
-                Student (ACT-11)
-              </button>
-            </div>
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin text-white" />
+                  <span>Signing in...</span>
+                </>
+              ) : (
+                <>
+                  <span>Login</span>
+                  <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
+                </>
+              )}
+            </button>
           </div>
-        </Card>
+        </form>
 
-        {/* Security & Support Footer */}
-        <div className="text-center space-y-2 text-xs text-slate-500">
-          <div className="flex items-center justify-center gap-1.5 text-emerald-700 font-semibold">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>Encrypted with SHA-256 Nonces & SC-02 Lockout Protection</span>
+        <div className="mt-8 pt-5 border-t border-slate-100 text-center space-y-1.5">
+          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 bg-slate-50 px-3 py-1 rounded-full border border-slate-100">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <span>PostgreSQL Authenticated · HttpOnly Session Cookie</span>
           </div>
-          <p>
-            Prospective student?{' '}
-            <Link href="/admissions/apply" className="font-bold text-stitch-gold-700 hover:underline">
-              Submit an Admission Application
-            </Link>
+          <p className="text-[11px] text-slate-400">
+            MAFED Academy • Bole Bulbula &amp; Saris Campuses • Addis Ababa
           </p>
         </div>
       </div>

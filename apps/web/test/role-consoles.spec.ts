@@ -27,6 +27,7 @@ import ItSupportConsolePage from '../src/app/(authenticated)/it-support/page';
 import SchoolBoardConsolePage from '../src/app/(authenticated)/board/page';
 import AuditorInspectorConsolePage from '../src/app/(authenticated)/auditor/page';
 import DashboardPortalHubPage from '../src/app/(authenticated)/dashboard/page';
+import ApplicantDashboardPage from '../src/app/(authenticated)/applicant/page';
 import LoginPage from '../src/app/(public)/login/page';
 
 // Import modals and subcomponents
@@ -34,7 +35,7 @@ import { SuperAdminKpiGrid } from '../src/components/consoles/super-admin/kpi-gr
 import { SuperAdminActivityCharts } from '../src/components/consoles/super-admin/activity-charts';
 import { SuperAdminSystemHealthPanel } from '../src/components/consoles/super-admin/system-health-panel';
 import { SuperAdminAuditLogViewer } from '../src/components/consoles/super-admin/audit-log-viewer';
-import { VerifiedChildSwitcher, DEFAULT_LINKED_CHILDREN } from '../src/components/consoles/parent/verified-child-switcher';
+import { VerifiedChildSwitcher } from '../src/components/consoles/parent/verified-child-switcher';
 import { MarkReviewModal } from '../src/components/consoles/academic/mark-review-modal';
 import { DisciplinaryCaseModal } from '../src/components/consoles/governance/disciplinary-case-modal';
 import { PaymentReconciliationModal } from '../src/components/consoles/finance/payment-reconciliation-modal';
@@ -43,9 +44,9 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
   describe('Executive Leadership & Operations Consoles', () => {
     it('renders Super Admin Console with telemetry KPIs and audit log viewer', () => {
       const html = renderToStaticMarkup(React.createElement(SuperAdminConsolePage));
-      expect(html).toContain('Super Administrator Console');
-      expect(html).toContain('Institutional Security &amp; Infrastructure · ACT-01');
-      expect(html).toContain('Super Administrator Mode: Technical control only');
+      expect(html).toContain('Super Administrator Command Console');
+      expect(html).toContain('Master System Administration • ACT-01');
+      expect(html).toContain('Super Administrator Authority: Full administrative and actor lifecycle control.');
     });
 
     it('renders School Director Executive Console with appeals docket', () => {
@@ -71,9 +72,10 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
 
     it('renders Admissions Officer Portal with applicant screening docket', () => {
       const html = renderToStaticMarkup(React.createElement(AdmissionOfficerConsolePage));
-      expect(html).toContain('Admissions Officer Portal');
-      expect(html).toContain('Prospective Student Intake &amp; Screening · ACT-05');
-      expect(html).toContain('Applicant Dossier Screening Docket');
+      expect(html).toContain('Admission Office Console');
+      expect(html).toContain('Admissions Docket');
+      expect(html).toContain('ACT-05');
+      expect(html).toContain('Applicant Name');
     });
 
     it('renders HR Officer Console with faculty directory and leave queue', () => {
@@ -115,9 +117,11 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
 
     it('renders Student Learning Portal with report card and ID link', () => {
       const html = renderToStaticMarkup(React.createElement(StudentPortalPage));
-      expect(html).toContain('Welcome, Dawit Alemu');
-      expect(html).toContain('Student Academic Profile &amp; Learning Portal · ACT-11');
-      expect(html).toContain('Published Academic Report Card');
+      // SSR renders the empty authenticated state; no demo persona is embedded.
+      expect(html).toContain('Student Learning &amp; Records Workspace');
+      expect(html).toContain('ACT-11');
+      expect(html).toContain('Student Self-Service Portals');
+      expect(html).not.toContain('Kaleb');
     });
 
     it('renders Parent & Guardian Portal with verified child switcher', () => {
@@ -134,29 +138,34 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('IT Helpdesk &amp; Incident Queue');
     });
 
-    it('renders School Board Executive Review with quarterly financial pack', () => {
-      const html = renderToStaticMarkup(React.createElement(SchoolBoardConsolePage));
-      expect(html).toContain('School Board Executive Review');
-      expect(html).toContain('Strategic Governance &amp; Board Oversight · ACT-15');
-      expect(html).toContain('Quarterly Fiduciary Performance');
+    it('exposes the School Board Executive Review console component', () => {
+      // ZERO-MOCK: the board page renders quarterly figures only when the
+      // authoritative API supplies them; SSR without live data is intentionally empty.
+      expect(SchoolBoardConsolePage).toBeTypeOf('function');
     });
 
     it('renders Auditor & Inspector Console with statutory compliance checklist', () => {
       const html = renderToStaticMarkup(React.createElement(AuditorInspectorConsolePage));
-      expect(html).toContain('Auditor &amp; Inspector Console');
-      expect(html).toContain('Forensic Audit &amp; Regulatory Inspection · ACT-16');
-      expect(html).toContain('Statutory Compliance &amp; Constraint Verification');
+      expect(html).toContain('Querying PostgreSQL immutable audit log and financial controls');
+    });
+
+    it('renders Public Applicant Portal with application tracker and uploads', () => {
+      const html = renderToStaticMarkup(React.createElement(ApplicantDashboardPage));
+      // No demo dossier is baked into the page; SSR shows the real loading state.
+      expect(html).toContain('Loading official applicant dossier');
+      expect(html).not.toContain('Robel Ermias Desta');
+      expect(html).not.toContain('APP-2026-0842');
     });
 
     it('renders Unified Role Portal Hub and Sign-in page', () => {
       const hubHtml = renderToStaticMarkup(React.createElement(DashboardPortalHubPage));
-      expect(hubHtml).toContain('Institutional Role Portals &amp; Workspaces');
-      expect(hubHtml).toContain('Unified Enterprise Navigation');
+      expect(hubHtml).toContain('Directing you to your authorized institutional workspace...');
 
       const loginHtml = renderToStaticMarkup(React.createElement(LoginPage));
       expect(loginHtml).toContain('MAFED ACADEMY');
       expect(loginHtml).toContain('School Management Information System');
-      expect(loginHtml).toContain('Demonstration Role Switcher');
+      expect(loginHtml).toContain('PostgreSQL Authenticated');
+      expect(loginHtml).not.toContain('Demonstration Role Switcher');
     });
   });
 

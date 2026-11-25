@@ -76,7 +76,7 @@ describe('AccountController User Activation & Reset (UC-01, UC-02, SR-09, WF-10)
     expect(mockPasswordService.hash).toHaveBeenCalledWith(validSecret);
     expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
     expect(mockAudit.log).toHaveBeenCalledWith(
-      expect.objectContaining({ entityType: 'UserAccount', action: 'UPDATE' }),
+      expect.objectContaining({ entityType: 'UserAccount', action: 'ACCOUNT_ACTIVATED' }),
     );
   });
 
@@ -100,7 +100,7 @@ describe('AccountController User Activation & Reset (UC-01, UC-02, SR-09, WF-10)
     });
 
     expect(result.success).toBe(true);
-    expect(mockSessionService.revokeAllUserSessions).toHaveBeenCalledWith('user_reset_1');
+    expect(mockSessionService.revokeAllUserSessions).toHaveBeenCalledWith('user_reset_1', 'PasswordReset');
   });
 
   it('rejects activation submission if passwords do not match', async () => {

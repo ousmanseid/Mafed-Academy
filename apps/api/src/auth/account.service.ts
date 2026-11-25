@@ -14,7 +14,9 @@ export interface ActivationTokenRecord {
   tokenHash: string;
   userId: string;
   expiresAt: Date;
+  /** Legacy field name used by existing domain callers and persisted records. */
   usedAt?: Date;
+  consumedAt?: Date | null;
 }
 
 /**
@@ -50,7 +52,7 @@ export class AccountService {
       throw Errors.notFound('Activation or password recovery token is invalid or has expired.');
     }
 
-    if (record.usedAt) {
+    if (record.usedAt || record.consumedAt) {
       throw Errors.illegalState(
         'This token has already been consumed. Please request a new activation link.',
         'TOKEN_ALREADY_USED',

@@ -34,13 +34,13 @@ describe('C265 - Authenticated Console Shell Components (UP-1, UP-2)', () => {
     expect(CONSOLE_NAV_ITEMS.length).toBeGreaterThanOrEqual(15);
   });
 
-  it('renders AuthenticatedLayout markup containing brand header and boundary card', () => {
+  it('renders AuthenticatedLayout markup containing brand header and workspace navigation', () => {
     const html = renderToStaticMarkup(
       React.createElement(AuthenticatedLayout, { user: TEST_USER }, React.createElement('div', null, 'Main Workspace Content'))
     );
     expect(html).toContain('MAFED ACADEMY');
     expect(html).toContain('SMIS Enterprise');
-    expect(html).toContain('Boundary of Authority');
+    expect(html).toContain('Authorized Workspace (ACT-01)');
     expect(html).toContain('Ousman Seid');
     expect(html).toContain('Super Administrator');
     expect(html).toContain('Main Workspace Content');
@@ -94,9 +94,8 @@ describe('C265 - Authenticated Console Shell Components (UP-1, UP-2)', () => {
         unreadNotificationsCount: 3,
       })
     );
-    expect(html).toContain('2017 E.C.');
-    expect(html).toContain('Semester I (2026/2027)');
-    expect(html).toContain('Bole Campus (HQ)');
+    expect(html).toContain('Bole Campus All Systems');
+    expect(html).toContain('Active Academic Year');
     expect(html).toContain('3');
   });
 

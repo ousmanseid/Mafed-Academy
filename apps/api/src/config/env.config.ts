@@ -49,17 +49,20 @@ export const envSchema = z.object({
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
   SMTP_FROM_EMAIL: z.string().email().default('notifications@mafed.edu.et'),
-  SMS_PROVIDER: z.enum(['mock', 'ethiotelecom', 'twilio']).default('mock'),
+  // ZERO-MOCK: simulated providers are not an accepted configuration value.
+  SMS_PROVIDER: z.enum(['ethiotelecom', 'twilio']).default('ethiotelecom'),
   SMS_API_KEY: z.string().optional().default(''),
   SMS_SENDER_ID: z.string().default('MAFED'),
 
   // Payment Gateways (INT-04..INT-06, SC-14..SC-18)
+  TELEBIRR_API_KEY: z.string().optional().default(''),
   TELEBIRR_WEBHOOK_SECRET: z.string().default('dev_telebirr_secret_at_least_32_chars_len'),
+  CBE_BIRR_SECRET_KEY: z.string().optional().default(''),
   CBE_BIRR_WEBHOOK_SECRET: z.string().default('dev_cbe_secret_at_least_32_chars_len'),
 
   // Keleme AI (MOD-14, INT-11)
   KELEME_AI_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(true),
-  KELEME_AI_PROVIDER: z.enum(['mock', 'local_ollama', 'google_gemini']).default('mock'),
+  KELEME_AI_PROVIDER: z.enum(['local_ollama', 'google_gemini']).default('local_ollama'),
   KELEME_AI_MODEL: z.string().default('gemini-1.5-flash'),
   KELEME_AI_API_KEY: z.string().optional().default(''),
   KELEME_LOCAL_ENDPOINT: z.string().url().default('http://localhost:11434'),
@@ -73,6 +76,49 @@ export const envSchema = z.object({
   // Backup (SC-32)
   BACKUP_ENCRYPTION_KEY: z.string().min(16).default('backup_encryption_key_dev_32_chars!'),
   BACKUP_STORAGE_PATH: z.string().default('./storage/backups'),
+}).superRefine((env, ctx) => {
+  if (env.NODE_ENV !== 'production') return;
+
+  const fail = (path: string, message: string) =>
+    ctx.addIssue({ code: 'custom', path: [path], message });
+
+  // SC-30 / ZERO-MOCK: simulated providers are rejected by the schema itself,
+  // so no simulated mode can be selected in any environment.
+  if (!env.TELEBIRR_API_KEY || env.TELEBIRR_API_KEY.length < 16) {
+    fail('TELEBIRR_API_KEY', 'A real TELEBIRR_API_KEY is required in production.');
+  }
+  if (!env.CBE_BIRR_SECRET_KEY || env.CBE_BIRR_SECRET_KEY.length < 16) {
+    fail('CBE_BIRR_SECRET_KEY', 'A real CBE_BIRR_SECRET_KEY is required in production.');
+  }
+
+  const developmentSecretPattern = /dev_|_dev_|development|mock|placeholder|replace_in_production|change_me/i;
+  const productionSecrets: [keyof typeof env, string][] = [
+    ['SESSION_SECRET', env.SESSION_SECRET],
+    ['COOKIE_SIGNING_SECRET', env.COOKIE_SIGNING_SECRET],
+    ['TOKEN_ENCRYPTION_KEY', env.TOKEN_ENCRYPTION_KEY],
+    ['CSRF_SECRET', env.CSRF_SECRET],
+    ['BACKUP_ENCRYPTION_KEY', env.BACKUP_ENCRYPTION_KEY],
+    ['TELEBIRR_WEBHOOK_SECRET', env.TELEBIRR_WEBHOOK_SECRET],
+    ['CBE_BIRR_WEBHOOK_SECRET', env.CBE_BIRR_WEBHOOK_SECRET],
+  ];
+  for (const [key, value] of productionSecrets) {
+    if (!value || developmentSecretPattern.test(value)) {
+      fail(String(key), 'Development, mock, or placeholder secrets are prohibited in production.');
+    }
+  }
+
+  if (env.CORS_ALLOWED_ORIGINS.split(',').some((origin) => /localhost|127\.0\.0\.1/i.test(origin))) {
+    fail('CORS_ALLOWED_ORIGINS', ' localhost/127.0.0.1 origins are prohibited in production.');
+  }
+  if (/mailtrap/i.test(env.SMTP_HOST)) {
+    fail('SMTP_HOST', 'A live SMTP provider is required in production.');
+  }
+  if (!env.CLAMAV_ENABLED) {
+    fail('CLAMAV_ENABLED', 'Malware scanning must be enabled in production.');
+  }
+  if (/localhost|127\.0\.0\.1/i.test(env.API_BASE_URL) || /localhost|127\.0\.0\.1/i.test(env.WEB_BASE_URL)) {
+    fail('API_BASE_URL', 'Public HTTPS base URLs are required in production.');
+  }
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

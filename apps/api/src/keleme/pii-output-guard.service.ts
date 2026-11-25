@@ -54,9 +54,9 @@ export class PiiOutputGuardService {
 
     // 4. Redact Personal Bank Account Numbers (e.g. 1000... with >10 digits)
     const bankAccountRegex = /\b1000[0-9]{9,13}\b/g;
-    sanitized = sanitized.replace(bankAccountRegex, (match) => {
-      // Allow official MAFED CBE account
-      if (match === '1000192847291') return match;
+    sanitized = sanitized.replace(bankAccountRegex, () => {
+      // ZERO-MOCK: no hard-coded "official" account is exempt. Verified payment
+      // details must come from the configured fee version, never from AI output.
       redactedCategories.push('BANK_ACCOUNT');
       piiDetected = true;
       return '[REDACTED ACCOUNT]';

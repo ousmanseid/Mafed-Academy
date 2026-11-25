@@ -32,14 +32,14 @@ describe('ParentPortalController (MOD-05, UC-17..UC-19)', () => {
   });
 
   it('retrieves profile for logged-in guardian', async () => {
-    const fakeSession = { personId: 'p_1', actorCode: ActorCode.ACT_10 } as any;
+    const fakeSession = { personId: 'p_1', actorCode: ActorCode.ACT_12 } as any;
     const res = await controller.getProfile(fakeSession);
     expect(res.id).toBe('guard_1');
     expect(mockProfile.getOrCreateGuardianForPerson).toHaveBeenCalledWith('p_1');
   });
 
   it('submits parent link request (UC-17)', async () => {
-    const fakeSession = { personId: 'p_1', actorCode: ActorCode.ACT_10 } as any;
+    const fakeSession = { personId: 'p_1', actorCode: ActorCode.ACT_12 } as any;
     const res = await controller.requestLink(
       {
         studentCode: 'MAFED/2026/0001',
@@ -57,7 +57,7 @@ describe('ParentPortalController (MOD-05, UC-17..UC-19)', () => {
   });
 
   it('verifies parent link by Registrar (UC-18)', async () => {
-    const fakeSession = { userId: 'reg_1', actorCode: ActorCode.ACT_03 } as any;
+    const fakeSession = { userId: 'reg_1', actorCode: ActorCode.ACT_04 } as any;
     const res = await controller.verifyLink(
       {
         linkId: '123e4567-e89b-12d3-a456-426614174000',

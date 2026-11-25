@@ -104,7 +104,9 @@ export class AnnouncementService {
           title: dto.title.trim(),
           bodySanitized: sanitizedBody,
           audienceScope: dto.audienceScope,
-          audienceFilterJson: (dto.audienceFilterJson as unknown as Prisma.InputJsonValue) || null,
+          audienceFilterJson: dto.audienceFilterJson
+            ? (dto.audienceFilterJson as Prisma.InputJsonValue)
+            : undefined,
           status: 'Draft',
         },
       });

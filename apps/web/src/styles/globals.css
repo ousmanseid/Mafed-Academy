@@ -38,4 +38,17 @@
   .text-balance {
     text-wrap: balance;
   }
+
+  @keyframes progress2500 {
+    0% {
+      width: 0%;
+    }
+    100% {
+      width: 100%;
+    }
+  }
+
+  .animate-progress-2500 {
+    animation: progress2500 2500ms linear forwards;
+  }
 }

@@ -41,7 +41,10 @@ export class SystemConfigController {
 
     const dict: Record<string, unknown> = {};
     for (const item of configs) {
-      dict[item.key] = item.value;
+      // Existing consumers (and the legacy rows) expose the scalar `value`;
+      // the Prisma schema stores the same data in `valueJson`.
+      const legacyItem = item as typeof item & { value?: unknown };
+      dict[item.key] = legacyItem.value !== undefined ? legacyItem.value : item.valueJson;
     }
     return dict;
   }

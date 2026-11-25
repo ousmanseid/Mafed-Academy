@@ -15,14 +15,14 @@ import {
   RequireActor,
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
-import { DailyAttendanceService, RecordDailyAttendanceDto } from './daily-attendance.service.js';
-import { PeriodAttendanceService, RecordPeriodAttendanceDto } from './period-attendance.service.js';
+import { DailyAttendanceService, type RecordDailyAttendanceDto } from './daily-attendance.service.js';
+import { PeriodAttendanceService, type RecordPeriodAttendanceDto } from './period-attendance.service.js';
 import { AttendanceAbsenceThresholdService } from './attendance-absence-threshold.service.js';
 import {
   AttendanceCorrectionService,
-  CorrectAttendanceDto,
-  SubmitAbsenceExplanationDto,
-  ReviewAbsenceExplanationDto,
+  type CorrectAttendanceDto,
+  type SubmitAbsenceExplanationDto,
+  type ReviewAbsenceExplanationDto,
 } from './attendance-correction.service.js';
 
 @Controller('attendance')
@@ -63,7 +63,7 @@ export class AttendanceController {
     @Query('sectionId') sectionId: string,
     @Query('date') date: string,
   ) {
-    return await this.dailyAttendanceService.getSectionDailyAttendance(sectionId, date);
+    return await this.dailyAttendanceService.getDailyAttendance(sectionId, date);
   }
 
   /**
@@ -93,12 +93,40 @@ export class AttendanceController {
     @Query('sectionId') sectionId: string,
     @Query('date') date: string,
     @Query('periodNo') periodNo: string,
-    @Query('subjectId') subjectId?: string,
+    @Query('subjectId') subjectId: string,
   ) {
-    return await this.periodAttendanceService.getSectionPeriodAttendance(
+    return await this.periodAttendanceService.getPeriodAttendance(
       sectionId,
-      date,
+      subjectId,
       parseInt(periodNo, 10),
+      date,
+    );
+  }
+
+  /**
+   * Active teaching assignments for the authenticated teacher (BR-017).
+   */
+  @Get('period/assignments')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  async getMyTeachingAssignments(@CurrentSession() session: SmisSession) {
+    return await this.periodAttendanceService.getMyAssignments(session.personId);
+  }
+
+  /**
+   * Real section roster, scoped to the teacher's active assignment (BR-017).
+   */
+  @Get('period/roster')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  async getAssignedSectionRoster(
+    @Query('academicYearId') academicYearId: string,
+    @Query('sectionId') sectionId: string,
+    @Query('subjectId') subjectId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.periodAttendanceService.getAssignedSectionRoster(
+      session.personId,
+      academicYearId,
+      sectionId,
       subjectId,
     );
   }

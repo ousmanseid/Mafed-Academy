@@ -129,7 +129,7 @@ describe('Attendance Management Integration Suite (MOD-07, WF-06, BR-008, BR-017
     } as unknown as PrismaService;
 
     dailyService = new DailyAttendanceService(prisma, audit);
-    periodService = new PeriodAttendanceService(prisma, audit, teacherAssignment);
+    periodService = new PeriodAttendanceService(prisma, audit, teacherAssignment, outbox);
     thresholdService = new AttendanceAbsenceThresholdService(prisma, outbox, audit);
     correctionService = new AttendanceCorrectionService(prisma, audit);
   });

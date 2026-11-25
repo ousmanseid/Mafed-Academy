@@ -18,19 +18,19 @@ import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode } from '@mafed/shared';
 import {
   AnnouncementService,
-  CreateAnnouncementDto,
+  type CreateAnnouncementDto,
 } from './announcement.service.js';
 import {
   InstitutionalRequestService,
-  SubmitRequestDto,
-  AddCommentDto,
-  RequestCategory,
-  RequestPriority,
-  RequestStatus,
+  type SubmitRequestDto,
+  type AddCommentDto,
+  type RequestCategory,
+  type RequestPriority,
+  type RequestStatus,
 } from './institutional-request.service.js';
 import {
   NotificationDispatcherService,
-  DispatchNotificationDto,
+  type DispatchNotificationDto,
 } from './notification-dispatcher.service.js';
 
 /**
@@ -222,7 +222,7 @@ export class CommunicationsController {
       'ACT-09',
       'ACT-10',
       'ACT-14',
-    ].includes(session.primaryActor);
+    ].includes(session.actorCode);
 
     return await this.requestService.getRequestById(id, isStaff);
   }

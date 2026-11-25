@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
-import { Errors } from '@mafed/shared';
+import { Errors, OutboxEventType } from '@mafed/shared';
 
 export interface AttendanceMetrics {
   studentEnrollmentId: string;
@@ -126,7 +126,7 @@ export class AttendanceAbsenceThresholdService {
     // Calculate current consecutive absences backwards from latest record
     let consecutiveAbsences = 0;
     for (let i = records.length - 1; i >= 0; i--) {
-      const status = records[i].status;
+      const status = records[i]?.status;
       if (status === 'AbsentUnexcused' || status === 'AbsentExcused') {
         consecutiveAbsences++;
       } else {
@@ -176,7 +176,7 @@ export class AttendanceAbsenceThresholdService {
       await this.prisma.$transaction(async (tx) => {
         await this.outbox.emit(
           {
-            eventType: 'announcement_or_alert.published',
+            eventType: OutboxEventType.EV_11_ANNOUNCEMENT_OR_ALERT_PUBLISHED,
             aggregateType: 'attendance_alert',
             aggregateId: studentEnrollmentId,
             payload: {

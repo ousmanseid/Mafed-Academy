@@ -40,7 +40,7 @@ export class PrimaryContactService {
     // Verify active verified link exists (IC-04)
     const link = await this.prisma.parentStudentLink.findUnique({
       where: {
-        guardianId_studentId: {
+        ic_03_unique_guardian_student: {
           guardianId,
           studentId,
         },

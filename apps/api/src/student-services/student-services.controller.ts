@@ -19,8 +19,8 @@ import { ActorCode } from '@mafed/shared';
 import { DigitalStudentCardService } from './digital-student-card.service.js';
 import {
   StudentServicesService,
-  CreateLostFoundDto,
-  RequestOfficialDocumentDto,
+  type CreateLostFoundDto,
+  type RequestOfficialDocumentDto,
 } from './student-services.service.js';
 
 /**

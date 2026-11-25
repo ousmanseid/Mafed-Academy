@@ -44,7 +44,7 @@ export class StudentLifecycleController {
    * Confirm official enrollment of accepted applicant (UC-13, BR-002, IC-01, TC-011)
    */
   @Post('enrollment/confirm')
-  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async confirmEnrollment(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -64,7 +64,7 @@ export class StudentLifecycleController {
    * Re-enroll returning student for a new academic year (WF-03, BR-003, TC-012)
    */
   @Post('enrollment/returning')
-  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async reEnrollReturning(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -83,7 +83,7 @@ export class StudentLifecycleController {
    * Record stream preferences for Grade 11/12 (WF-04, BR-011)
    */
   @Post('stream-preference')
-  @RequireActor(ActorCode.ACT_12, ActorCode.ACT_10, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_04, ActorCode.ACT_03)
   async recordStreamPreference(@Body() body: any) {
     const validated = StreamPreferenceSchema.parse(body);
     return await this.streamService.recordPreferences(validated);
@@ -93,7 +93,7 @@ export class StudentLifecycleController {
    * Officially assign stream to student enrollment (WF-04, BR-011, TC-013)
    */
   @Post('stream-assign')
-  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async assignStream(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -111,7 +111,7 @@ export class StudentLifecycleController {
    * Assign student to section with IC-07 capacity check (UC-14, TC-014)
    */
   @Post('section-assign')
-  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async assignSection(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -128,7 +128,7 @@ export class StudentLifecycleController {
    * Transition student lifecycle status (WF-18, BR-012, TC-015)
    */
   @Post(':id/status')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_03)
   async transitionStatus(
     @Param('id') studentId: string,
     @Body() body: any,
@@ -148,7 +148,7 @@ export class StudentLifecycleController {
    * Export complete immutable student academic portfolio (IC-01, BR-029)
    */
   @Get(':id/portfolio')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_03)
   async getStudentHistoricalPortfolio(
     @Param('id') studentId: string,
     @CurrentSession() session: SmisSession,

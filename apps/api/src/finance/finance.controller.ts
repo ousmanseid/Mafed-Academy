@@ -16,27 +16,27 @@ import {
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode } from '@mafed/shared';
-import { FeeVersionService, ProposeFeeVersionDto } from './fee-version.service.js';
-import { FeeItemService, CreateFeeItemDto } from './fee-item.service.js';
+import { FeeVersionService, type ProposeFeeVersionDto } from './fee-version.service.js';
+import { FeeItemService, type CreateFeeItemDto } from './fee-item.service.js';
 import {
   MonthlyObligationService,
-  GenerateObligationsDto,
+  type GenerateObligationsDto,
 } from './monthly-obligation.service.js';
 import {
   PaymentInitiationService,
-  InitiatePaymentDto,
+  type InitiatePaymentDto,
 } from './payment-initiation.service.js';
 import { BankDirectTransferAdapter } from './bank-transfer.adapter.js';
 import {
   PaymentAllocationService,
-  AllocationItem,
+  type AllocationItem,
 } from './payment-allocation.service.js';
-import { ReceiptService, IssueReceiptDto } from './receipt.service.js';
+import { ReceiptService, type IssueReceiptDto } from './receipt.service.js';
 import {
   RefundAdjustmentService,
-  RequestRefundDto,
-  ReviewRefundDto,
-  CreateAdjustmentDto,
+  type RequestRefundDto,
+  type ReviewRefundDto,
+  type CreateAdjustmentDto,
 } from './refund-adjustment.service.js';
 
 /**
@@ -78,11 +78,7 @@ export class FinanceController {
     @Body('effectiveFrom') effectiveFrom: string,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.feeVersionService.approveFeeVersion(
-      id,
-      session.userId,
-      effectiveFrom ? new Date(effectiveFrom) : undefined,
-    );
+    return await this.feeVersionService.approveFeeVersion(id, session.userId);
   }
 
   @Get('fee-versions/active')

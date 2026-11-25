@@ -4,7 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { TeacherSubjectAssignmentService } from '../staff/teacher-subject-assignment.service.js';
 import { AssessmentWeightingService } from './assessment-weighting.service.js';
-import { Errors } from '@mafed/shared';
+import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 
 export interface StudentScoreEntry {
@@ -317,7 +317,7 @@ export class MarkEntryService {
       // Emit Outbox Event EV-05: marks.submitted
       await this.outbox.emit(
         {
-          eventType: 'marks.submitted',
+          eventType: OutboxEventType.EV_05A_MARKS_SUBMITTED,
           aggregateType: 'mark_submission',
           aggregateId: submission.id,
           payload: {

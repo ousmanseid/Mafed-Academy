@@ -2,21 +2,43 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { ShieldCheck, CheckCircle2, ArrowLeft, Send, Copy, Check, AlertCircle } from 'lucide-react';
+import {
+  ShieldCheck,
+  CheckCircle2,
+  ArrowLeft,
+  Send,
+  Copy,
+  Check,
+  AlertCircle,
+  FileCheck,
+  User,
+  Users,
+  GraduationCap,
+  FileText,
+  Printer,
+  Edit3,
+  ExternalLink,
+  Sparkles,
+  CreditCard,
+  Receipt,
+  Wallet,
+} from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
 import { Button } from '../ui/button';
 import { Badge } from '../ui/badge';
 import { Input } from '../ui/input';
 import { Step1Data } from './step1-personal-info';
-import { Step2Data } from './step2-academic-selection';
-import { Step3Data } from './step3-document-upload';
-import { Step4Data } from './step4-payment-selection';
+import { Step2GuardianData } from './step2-guardian-info';
+import { Step3AcademicData } from './step3-academic-info';
+import { Step4Data, UploadedDoc } from './step4-document-upload';
 
 export interface CompleteApplicationData {
   step1: Step1Data;
-  step2: Step2Data;
-  step3: Step3Data;
+  step2: Step2GuardianData;
+  step3: Step3AcademicData;
   step4: Step4Data;
+  paymentMethod?: 'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH';
+  paymentReference?: string;
   declarationAgreed: boolean;
   guardianSignature: string;
   idempotencyKey: string;
@@ -25,21 +47,27 @@ export interface CompleteApplicationData {
 export interface Step5ReviewSubmitProps {
   formData: {
     step1: Step1Data;
-    step2: Step2Data;
-    step3: Step3Data;
+    step2: Step2GuardianData;
+    step3: Step3AcademicData;
     step4: Step4Data;
   };
   onBack: () => void;
+  onEditStep?: (step: number) => void;
   onSubmit: (data: CompleteApplicationData) => Promise<{ success: boolean; trackingCode: string }>;
 }
 
 export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   formData,
   onBack,
+  onEditStep,
   onSubmit,
 }) => {
   const [agreed, setAgreed] = useState(false);
-  const [signature, setSignature] = useState(formData.step1?.guardianFullName || '');
+  const [signature, setSignature] = useState(
+    formData.step2?.guardianFullName || formData.step1?.guardianFullName || ''
+  );
+  const [paymentMethod, setPaymentMethod] = useState<'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH'>('CBE_BIRR');
+  const [paymentReference, setPaymentReference] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<{
     trackingCode: string;
@@ -48,22 +76,43 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  const allDocuments = formData.step4?.documents || (formData as any).step3?.documents || [];
+
+  const ministryDoc = allDocuments.find(
+    (d: UploadedDoc) => d.docType === 'GRADE_8_MINISTRY_RESULT' || d.docType === 'ACADEMIC_TRANSCRIPT'
+  );
+
+  const formatFileSize = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
   const handleFinalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
 
-    if (!agreed) {
-      setSubmitError('You must solemnly declare and accept the accuracy of the submitted credentials.');
+    if (!ministryDoc) {
+      setSubmitError(
+        'The Grade 8 Ministry Examination Result is mandatory. Please return to Step 4 and upload your result document.'
+      );
       return;
     }
+
+    if (!agreed) {
+      setSubmitError(
+        'You must verify and agree to the declaration statement regarding the authenticity of your submitted information.'
+      );
+      return;
+    }
+
     if (!signature.trim()) {
-      setSubmitError('Guardian legal electronic signature is required.');
+      setSubmitError('Parent or guardian electronic legal signature is required.');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      // Idempotency token (PR-01)
       const idempotencyKey = `ADM-IDEMP-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
 
       const result = await onSubmit({
@@ -71,6 +120,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         step2: formData.step2,
         step3: formData.step3,
         step4: formData.step4,
+        paymentMethod,
+        paymentReference: paymentReference.trim() || undefined,
         declarationAgreed: agreed,
         guardianSignature: signature,
         idempotencyKey,
@@ -85,7 +136,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         setSubmitError('Application submission failed. Please verify your connection and try again.');
       }
     } catch (err: any) {
-      setSubmitError(err?.message || 'A network error occurred while submitting application.');
+      setSubmitError(err?.message || 'A network error occurred while submitting your application.');
     } finally {
       setIsSubmitting(false);
     }
@@ -95,63 +146,135 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
     if (submissionResult?.trackingCode && typeof navigator !== 'undefined') {
       navigator.clipboard.writeText(submissionResult.trackingCode);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 2500);
     }
   };
 
+  // POST-SUBMISSION CELEBRATION & RECEIPT VIEW
   if (submissionResult) {
     return (
-      <Card className="border-2 border-emerald-500 shadow-xl">
-        <CardContent className="p-8 sm:p-12 text-center space-y-6">
-          <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-md">
+      <Card className="border-2 border-emerald-600/60 shadow-xl overflow-hidden bg-white">
+        <div className="bg-[#0C3B2E] text-white p-8 text-center space-y-4">
+          <div className="w-16 h-16 rounded-full bg-white/10 border border-white/20 flex items-center justify-center mx-auto text-[#D99B26] shadow-sm">
             <CheckCircle2 className="w-10 h-10" />
           </div>
 
-          <div className="space-y-2">
-            <Badge variant="active" size="md">
-              Submission Idempotent & Confirmed (PR-01)
-            </Badge>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-stitch-primary font-heading">
-              Application Successfully Registered!
+          <div className="space-y-1.5">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-xs font-bold uppercase tracking-wider">
+              <Sparkles className="w-3.5 h-3.5 text-[#D99B26]" />
+              Application Successfully Registered &amp; Verified
+            </span>
+            <h2 className="text-2xl sm:text-3xl font-serif font-black text-white tracking-tight">
+              Welcome to the MAFED Scholar Registry
             </h2>
-            <p className="text-sm text-stitch-slate-muted max-w-lg mx-auto">
-              Your admissions docket has been created and assigned to the registrar screening pool (WF-01, ACT-13).
+            <p className="text-sm text-emerald-100/90 max-w-lg mx-auto font-normal">
+              Your admissions docket has been created and securely forwarded to the Admission Officer screening pool.
             </p>
           </div>
+        </div>
 
-          {/* Tracking Box */}
-          <div className="max-w-md mx-auto bg-stitch-surface p-5 rounded-xl border border-stitch-border space-y-2 text-center">
-            <span className="text-xs font-bold uppercase tracking-wider text-stitch-gold-700">
-              Official Application Tracking Code
+        <CardContent className="p-6 sm:p-10 space-y-8">
+          {/* Official Tracking Number Box */}
+          <div className="p-6 rounded-2xl bg-[#FDFBF7] border-2 border-[#D99B26]/40 text-center space-y-3">
+            <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#D99B26] block">
+              Official Application Reference Code
             </span>
-            <div className="flex items-center justify-center gap-2">
-              <span className="font-mono text-2xl font-black text-stitch-primary tracking-widest">
+            <div className="inline-flex items-center gap-3 px-5 py-3 rounded-xl bg-white border border-slate-200 shadow-xs">
+              <span className="font-mono text-2xl sm:text-3xl font-black text-[#0C3B2E] tracking-wider">
                 {submissionResult.trackingCode}
               </span>
               <button
                 type="button"
                 onClick={copyToClipboard}
-                className="p-1.5 rounded-md hover:bg-slate-200 text-stitch-slate-muted transition-colors"
-                title="Copy tracking code"
+                className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-[#0C3B2E] transition-colors cursor-pointer"
+                title="Copy reference code"
+                aria-label="Copy reference code"
               >
-                {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+                {copied ? (
+                  <Check className="w-5 h-5 text-emerald-600 stroke-[3]" />
+                ) : (
+                  <Copy className="w-5 h-5" />
+                )}
               </button>
             </div>
-            <p className="text-[11px] text-stitch-slate-muted">
-              Save this code. You will need it to track status updates and upload supplemental materials.
+            {copied && (
+              <span className="text-xs font-bold text-emerald-600 block animate-in fade-in">
+                Reference code copied to clipboard!
+              </span>
+            )}
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Please save this official reference code. You can use it to track your admission status at any time.
             </p>
           </div>
 
-          <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-4">
-            <Link href={`/admissions/status?code=${submissionResult.trackingCode}`}>
-              <Button variant="gold" size="md">
-                Track Application Status Now
-              </Button>
+          {/* Email Notice Card */}
+          <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-3.5 text-emerald-900 text-xs sm:text-sm">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <span className="font-bold block">Confirmation Email Dispatched</span>
+              <span className="text-slate-600 leading-relaxed block">
+                A formal email confirmation containing your reference number and tracking instructions has been sent to{' '}
+                <strong className="text-slate-900 font-semibold">{formData.step2?.guardianEmail}</strong>.
+              </span>
+            </div>
+          </div>
+
+          {/* Next Steps Workflow Roadmap */}
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Next Steps in the MAFED Admissions Process
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+                <span className="text-[10px] font-bold uppercase text-[#D99B26] block">Step 01</span>
+                <span className="text-xs font-bold text-[#0C3B2E] block">Admission Review</span>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Admission committee reviews your Grade 8 Ministry result and academic standing.
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+                <span className="text-[10px] font-bold uppercase text-[#D99B26] block">Step 02</span>
+                <span className="text-xs font-bold text-[#0C3B2E] block">Finance Verification</span>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Finance Office generates your official tuition invoice with verified receipt tokens.
+                </p>
+              </div>
+
+              <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
+                <span className="text-[10px] font-bold uppercase text-[#D99B26] block">Step 03</span>
+                <span className="text-xs font-bold text-[#0C3B2E] block">Registrar Matriculation</span>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Registrar mints your unique Student ID (STU-YYYY-NNNN) and sends student portal credentials.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4 border-t border-slate-100">
+            <Link
+              href={`/admissions/status?code=${submissionResult.trackingCode}`}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold hover:bg-[#07241C] transition-all shadow-sm"
+            >
+              <span>Track Application Status</span>
+              <ExternalLink className="w-4 h-4 text-[#D99B26]" />
             </Link>
-            <Link href="/">
-              <Button variant="outline" size="md">
-                Return to Home
-              </Button>
+
+            <button
+              type="button"
+              onClick={() => typeof window !== 'undefined' && window.print()}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition-colors"
+            >
+              <Printer className="w-4 h-4 text-slate-500" />
+              <span>Print Application Summary</span>
+            </button>
+
+            <Link
+              href="/"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border border-transparent text-slate-600 text-xs font-medium hover:text-[#0C3B2E] transition-colors"
+            >
+              <span>Return to Homepage</span>
             </Link>
           </div>
         </CardContent>
@@ -159,156 +282,390 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
     );
   }
 
+  // REVIEW FORM PRESENTATION
   return (
-    <form onSubmit={handleFinalSubmit}>
-      <Card>
-        <CardHeader>
-          <CardTitle>Step 5: Review & Idempotent Submission (PR-01)</CardTitle>
-          <CardDescription>
-            Carefully verify your applicant details and electronically sign the institutional declaration.
+    <form onSubmit={handleFinalSubmit} noValidate>
+      <Card className="border border-slate-200/80 shadow-md">
+        <CardHeader className="border-b border-slate-100 bg-[#FDFBF7]/60 pb-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#D99B26]">
+                Step 5 of 5
+              </span>
+              <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0C3B2E] mt-1">
+                Review &amp; Submit Application
+              </CardTitle>
+            </div>
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C3B2E]/5 border border-[#0C3B2E]/15 text-[#0C3B2E] text-xs font-semibold">
+              <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+              <span>Final Review</span>
+            </div>
+          </div>
+          <CardDescription className="text-slate-500 text-xs sm:text-sm mt-1">
+            Please carefully review the summary below before providing the guardian legal declaration and submitting.
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="space-y-8">
+        <CardContent className="p-6 sm:p-8 space-y-6">
+          {/* Error Banner */}
           {submitError && (
-            <div className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3 text-red-700 text-sm">
+            <div className="p-4 rounded-xl bg-red-50 border border-red-200 flex items-start gap-3 text-red-700 text-sm animate-in fade-in">
               <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-              <span>{submitError}</span>
+              <div className="space-y-1">
+                <span className="font-bold block">Submission Blocked</span>
+                <span className="text-xs sm:text-sm leading-relaxed">{submitError}</span>
+              </div>
             </div>
           )}
 
-          {/* Review Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Box 1: Student & Guardian */}
-            <div className="border border-stitch-border rounded-xl p-5 bg-stitch-surface space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                <span className="text-xs font-bold uppercase text-stitch-primary">
-                  Candidate & Guardian Summary
-                </span>
-                <Badge variant="primary" size="sm">
-                  Step 1
-                </Badge>
+          {/* 1. STUDENT INFORMATION SUMMARY CARD */}
+          <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
+                <User className="w-4 h-4 text-[#D99B26]" />
+                <span>1. Student Profile</span>
               </div>
-              <div className="space-y-1.5 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-stitch-slate-muted">Candidate:</span>
-                  <span className="font-bold text-stitch-slate-dark">
-                    {formData.step1?.studentFullName} ({formData.step1?.gender})
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-stitch-slate-muted">DOB:</span>
-                  <span className="font-medium text-stitch-slate-dark">{formData.step1?.dateOfBirth}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-stitch-slate-muted">Birth Cert #:</span>
-                  <span className="font-mono text-stitch-slate-dark">
-                    {formData.step1?.birthCertificateNumber}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-stitch-slate-muted">Guardian:</span>
-                  <span className="font-medium text-stitch-slate-dark">
-                    {formData.step1?.guardianFullName} ({formData.step1?.guardianRelationship})
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-stitch-slate-muted">Guardian Phone:</span>
-                  <span className="font-mono text-stitch-slate-dark">{formData.step1?.guardianPhone}</span>
-                </div>
-              </div>
+              {onEditStep && (
+                <button
+                  type="button"
+                  onClick={() => onEditStep(1)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0C3B2E] hover:text-[#D99B26] transition-colors cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
+              )}
             </div>
 
-            {/* Box 2: Academic Program & Payment */}
-            <div className="border border-stitch-border rounded-xl p-5 bg-stitch-surface space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                <span className="text-xs font-bold uppercase text-stitch-primary">
-                  Academic Placement & Payment
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+              <div>
+                <span className="text-slate-400 block font-medium">Candidate Name</span>
+                <span className="font-bold text-slate-800 text-sm">
+                  {formData.step1?.studentFullName || '—'}
                 </span>
-                <Badge variant="gold" size="sm">
-                  Steps 2 & 4
-                </Badge>
+                {formData.step1?.studentFullNameAmharic && (
+                  <span className="text-[11px] text-slate-500 block">
+                    {formData.step1.studentFullNameAmharic}
+                  </span>
+                )}
               </div>
-              <div className="space-y-1.5 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-stitch-slate-muted">Academic Year:</span>
-                  <span className="font-medium text-stitch-slate-dark">{formData.step2?.academicYear}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-stitch-slate-muted">Target Grade:</span>
-                  <span className="font-bold text-stitch-primary">{formData.step2?.targetGrade}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-stitch-slate-muted">Stream Preference:</span>
-                  <span className="font-bold text-stitch-primary">{formData.step2?.streamPreference}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-stitch-slate-muted">Prior School / Avg:</span>
-                  <span className="text-stitch-slate-dark">
-                    {formData.step2?.previousSchoolName} ({formData.step2?.previousGradeAverage}%)
-                  </span>
-                </div>
-                <div className="flex justify-between border-t border-slate-200 pt-1 font-bold">
-                  <span className="text-stitch-primary">Prospective Fee:</span>
-                  <span className="text-stitch-primary">
-                    {formData.step4?.totalAmountEtb || 1250}.00 ETB via {formData.step4?.paymentMethod}
-                  </span>
-                </div>
+
+              <div>
+                <span className="text-slate-400 block font-medium">Date of Birth &amp; Gender</span>
+                <span className="font-semibold text-slate-800">
+                  {formData.step1?.dateOfBirth || '—'} • {formData.step1?.gender || '—'}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block font-medium">Requested Grade</span>
+                <span className="font-bold text-[#0C3B2E]">
+                  {(formData.step1?.targetGrade || (formData as any).step2?.targetGrade || 'GRADE_9').replace('GRADE_', 'Grade ')}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block font-medium">Academic Year</span>
+                <span className="font-semibold text-slate-800">
+                  {formData.step1?.academicYear || (formData as any).step2?.academicYear || '2026/2027'}
+                </span>
               </div>
             </div>
           </div>
 
-          {/* Legal Declaration */}
-          <div className="p-5 rounded-xl border border-stitch-border bg-white space-y-4">
-            <div className="flex items-start gap-3">
-              <input
-                type="checkbox"
-                id="declaration"
-                checked={agreed}
-                onChange={(e) => setAgreed(e.target.checked)}
-                className="mt-1 h-4 w-4 rounded border-stitch-border text-stitch-primary focus:ring-stitch-gold cursor-pointer"
-              />
-              <label htmlFor="declaration" className="text-xs text-stitch-slate-body leading-relaxed cursor-pointer select-none">
-                <strong className="text-stitch-slate-dark block mb-0.5">
-                  Institutional Truthfulness & Integrity Declaration:
-                </strong>
-                I hereby solemnly certify that all personal information and uploaded academic credentials
-                contained in this registration docket are authentic, unadulterated, and true. I understand
-                that submitting forged or fraudulent documents results in immediate cancellation of
-                admission, forfeiture of fees, and notification of the Addis Ababa Education Bureau.
-              </label>
+          {/* 2. PARENT / GUARDIAN SUMMARY CARD */}
+          <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
+                <Users className="w-4 h-4 text-[#D99B26]" />
+                <span>2. Parent / Guardian Information</span>
+              </div>
+              {onEditStep && (
+                <button
+                  type="button"
+                  onClick={() => onEditStep(2)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0C3B2E] hover:text-[#D99B26] transition-colors cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
+              )}
             </div>
 
-            <Input
-              label="Guardian Electronic Signature (Full Legal Name)"
-              placeholder="Abebe Kebede Tesfaye"
-              required
-              value={signature}
-              onChange={(e) => setSignature(e.target.value)}
-              helperText="Typing your full legal name constitutes an electronic signature under Ethiopian e-commerce law."
-            />
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+              <div>
+                <span className="text-slate-400 block font-medium">Guardian Name</span>
+                <span className="font-bold text-slate-800 text-sm">
+                  {formData.step2?.guardianFullName || formData.step1?.guardianFullName || '—'}
+                </span>
+                <span className="text-[11px] text-slate-500 block capitalize">
+                  {formData.step2?.guardianRelationship?.toLowerCase() || formData.step1?.guardianRelationship?.toLowerCase() || 'Parent'}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block font-medium">Phone Number</span>
+                <span className="font-semibold text-slate-800">
+                  {formData.step2?.guardianPhone || formData.step1?.guardianPhone || '—'}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block font-medium">Email Address</span>
+                <span className="font-semibold text-slate-800 truncate block">
+                  {formData.step2?.guardianEmail || formData.step1?.guardianEmail || '—'}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block font-medium">National / Kebele ID</span>
+                <span className="font-semibold text-slate-800">
+                  {formData.step2?.guardianNationalId || formData.step1?.guardianNationalId || '—'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* 3. ACADEMIC BACKGROUND SUMMARY CARD */}
+          <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
+                <GraduationCap className="w-4 h-4 text-[#D99B26]" />
+                <span>3. Academic History &amp; Standing</span>
+              </div>
+              {onEditStep && (
+                <button
+                  type="button"
+                  onClick={() => onEditStep(3)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0C3B2E] hover:text-[#D99B26] transition-colors cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit</span>
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+              <div>
+                <span className="text-slate-400 block font-medium">Previous School</span>
+                <span className="font-bold text-slate-800 text-sm">
+                  {formData.step3?.previousSchoolName || (formData as any).step2?.previousSchoolName || '—'}
+                </span>
+                <span className="text-[11px] text-slate-500 block">
+                  {formData.step3?.previousSchoolRegion || (formData as any).step2?.previousSchoolRegion || 'Addis Ababa'}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block font-medium">Grade Completed</span>
+                <span className="font-semibold text-slate-800">
+                  {formData.step3?.previousGradeCompleted || (formData as any).step2?.previousGradeCompleted || 'Grade 8'}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block font-medium">Academic Average</span>
+                <span className="font-bold text-[#0C3B2E]">
+                  {formData.step3?.previousGradeAverage || (formData as any).step2?.previousGradeAverage
+                    ? `${formData.step3?.previousGradeAverage || (formData as any).step2?.previousGradeAverage}%`
+                    : '—'}
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-400 block font-medium">Stream Preference</span>
+                <span className="font-semibold text-slate-800">
+                  {(formData.step3?.streamPreference || (formData as any).step2?.streamPreference) === 'NATURAL_SCIENCE'
+                    ? 'Natural Science (STEM)'
+                    : (formData.step3?.streamPreference || (formData as any).step2?.streamPreference) === 'SOCIAL_SCIENCE'
+                    ? 'Social Science'
+                    : 'General Secondary'}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. DOCUMENT VERIFICATION SUMMARY CARD */}
+          <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
+                <FileCheck className="w-4 h-4 text-[#D99B26]" />
+                <span>4. Required Document Verification</span>
+              </div>
+              {onEditStep && (
+                <button
+                  type="button"
+                  onClick={() => onEditStep(4)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0C3B2E] hover:text-[#D99B26] transition-colors cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit / Replace</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-2.5">
+              {/* Mandatory Grade 8 Ministry Result Item */}
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <FileCheck className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-emerald-950 block truncate">
+                      {ministryDoc ? ministryDoc.fileName : 'Grade 8 Ministry Examination Result (Missing!)'}
+                    </span>
+                    <span className="text-[11px] text-emerald-700 block">
+                      {ministryDoc ? `${formatFileSize(ministryDoc.fileSize)} • Ready for Committee Screening` : 'Required document not yet attached.'}
+                    </span>
+                  </div>
+                </div>
+
+                <Badge variant={ministryDoc ? 'active' : 'error'} size="sm">
+                  {ministryDoc ? 'Verified & Ready' : 'Required'}
+                </Badge>
+              </div>
+
+              {/* Optional Files (Transfer letter or birth cert) */}
+              {formData.step4?.documents
+                ?.filter((d) => d.docType !== 'GRADE_8_MINISTRY_RESULT' && d.docType !== 'ACADEMIC_TRANSCRIPT')
+                .map((doc) => (
+                  <div key={doc.fileName} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <FileText className="w-5 h-5 text-slate-400 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="text-xs font-semibold text-slate-800 block truncate">
+                          {doc.fileName}
+                        </span>
+                        <span className="text-[10px] text-slate-500 block">
+                          {doc.docType === 'TRANSFER_LETTER' ? 'Transfer Clearance / Report Card' : 'Birth Certificate'} • {formatFileSize(doc.fileSize)}
+                        </span>
+                      </div>
+                    </div>
+                    <Badge variant="neutral" size="sm">
+                      Supplementary
+                    </Badge>
+                  </div>
+                ))}
+            </div>
+          </div>
+
+          {/* 5. APPLICATION & REGISTRATION FEE PAYMENT INFORMATION */}
+          <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-4 shadow-xs">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
+                <Receipt className="w-4 h-4 text-[#D99B26]" />
+                <span>5. Admission &amp; Registration Fee Payment</span>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold font-mono border border-emerald-200">
+                Fee: {formData.step1?.targetGrade?.includes('10') || formData.step1?.targetGrade?.includes('11') || formData.step1?.targetGrade?.includes('12') ? '6,250 ETB' : '5,750 ETB'}
+              </span>
+            </div>
+
+            <p className="text-xs text-slate-500">
+              Select your payment method and provide the transaction reference number or bank deposit slip code. Finance will audit this against bank records.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                  Payment Channel / Method
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { value: 'CBE_BIRR', label: 'CBE Birr / Bank', icon: '🏦' },
+                    { value: 'TELEBIRR', label: 'Telebirr', icon: '📱' },
+                    { value: 'BANK_TRANSFER', label: 'Deposit Slip', icon: '📄' },
+                    { value: 'CASH', label: 'Finance Cashier', icon: '💵' },
+                  ].map((ch) => (
+                    <button
+                      key={ch.value}
+                      type="button"
+                      onClick={() => setPaymentMethod(ch.value as any)}
+                      className={`p-2.5 rounded-xl border text-left text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
+                        paymentMethod === ch.value
+                          ? 'border-[#0C3B2E] bg-[#0C3B2E]/5 text-[#0C3B2E] ring-1 ring-[#0C3B2E]'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white'
+                      }`}
+                    >
+                      <span className="text-base">{ch.icon}</span>
+                      <span>{ch.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Input
+                  label="Transaction Reference / Deposit Slip Number"
+                  placeholder="e.g. CBE-TXN-982144 or TB-88219941"
+                  value={paymentReference}
+                  onChange={(e) => setPaymentReference(e.target.value)}
+                  leftIcon={<CreditCard className="w-4 h-4 text-slate-400" />}
+                  helperText="MAFED CBE Account: 1000289192411 • Telebirr Pay: 8812"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* 6. LEGAL DECLARATION & SIGNATURE */}
+          <div className="p-5 sm:p-6 rounded-2xl bg-[#FDFBF7] border border-slate-200/90 space-y-4">
+            <span className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
+              6. Guardian Legal Declaration &amp; Electronic Signature
+            </span>
+
+            {/* Declaration Checkbox */}
+            <label className="flex items-start gap-3 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={agreed}
+                onChange={(e) => setAgreed(e.target.checked)}
+                className="mt-1 w-4 h-4 text-[#0C3B2E] rounded-md border-slate-300 focus:ring-[#0C3B2E] cursor-pointer"
+              />
+              <span className="text-xs sm:text-sm text-slate-700 leading-relaxed font-normal">
+                I, as the parent or authorized legal guardian of the candidate, hereby solemnly declare
+                that all personal information and academic records uploaded in this application are authentic,
+                complete, and verifiable against official Ministry records.
+              </span>
+            </label>
+
+            {/* Electronic Legal Signature Input */}
+            <div className="pt-2">
+              <Input
+                label="Parent / Guardian Electronic Legal Signature"
+                placeholder="Type your full legal name as digital signature"
+                required
+                value={signature}
+                onChange={(e) => setSignature(e.target.value)}
+                leftIcon={<Edit3 className="w-4 h-4 text-slate-400" />}
+                helperText="Typing your full legal name constitutes an electronic legal signature under Ethiopian law."
+              />
+            </div>
           </div>
         </CardContent>
 
-        <CardFooter className="flex items-center justify-between">
+        <CardFooter className="flex items-center justify-between p-6 bg-slate-50/60 border-t border-slate-100">
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
+            size="md"
             onClick={onBack}
             disabled={isSubmitting}
             leftIcon={<ArrowLeft className="w-4 h-4 mr-1" />}
+            className="px-5 py-2.5 rounded-xl border-slate-300 text-slate-700 hover:bg-white"
           >
-            Back to Step 4
+            Back to Step 4: Documents
           </Button>
 
           <Button
             type="submit"
-            variant="gold"
+            variant="primary"
             size="md"
             isLoading={isSubmitting}
             rightIcon={<Send className="w-4 h-4 ml-1" />}
+            className="px-8 py-3.5 bg-[#0C3B2E] hover:bg-[#07241C] text-white shadow-md font-bold rounded-xl"
           >
-            Submit Official Application (PR-01)
+            {isSubmitting ? 'Submitting Application...' : 'Submit Admission Application'}
           </Button>
         </CardFooter>
       </Card>

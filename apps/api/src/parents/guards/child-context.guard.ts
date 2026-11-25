@@ -33,22 +33,22 @@ export class ChildContextGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const session: SmisSession = request.userSession;
 
-    // Staff actors (SuperAdmin, Director, Registrar, Teacher) bypass parent-child switcher
+    // Staff actors (SuperAdmin, Admin, Director, Registrar, Admissions, Teacher, Auditor) bypass parent-child switcher
     const staffActors = [
       ActorCode.ACT_01,
       ActorCode.ACT_02,
       ActorCode.ACT_03,
       ActorCode.ACT_04,
       ActorCode.ACT_05,
-      ActorCode.ACT_06,
-      ActorCode.ACT_07,
+      ActorCode.ACT_08,
+      ActorCode.ACT_16,
     ];
 
     if (session && staffActors.includes(session.actorCode)) {
       return true;
     }
 
-    if (!session || session.actorCode !== ActorCode.ACT_10) {
+    if (!session || session.actorCode !== ActorCode.ACT_12) {
       // Non-parents attempting to use child context
       throw Errors.notFound('Requested resource not found.');
     }
@@ -78,7 +78,7 @@ export class ChildContextGuard implements CanActivate {
     // Check link between guardian and target student
     const link = await this.prisma.parentStudentLink.findUnique({
       where: {
-        guardianId_studentId: {
+        ic_03_unique_guardian_student: {
           guardianId: guardian.id,
           studentId,
         },

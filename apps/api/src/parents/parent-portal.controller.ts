@@ -37,7 +37,7 @@ export class ParentPortalController {
    * Get logged-in guardian profile (MOD-05)
    */
   @Get('profile')
-  @RequireActor(ActorCode.ACT_10)
+  @RequireActor(ActorCode.ACT_12)
   async getProfile(@CurrentSession() session: SmisSession) {
     return await this.profileService.getOrCreateGuardianForPerson(session.personId);
   }
@@ -46,7 +46,7 @@ export class ParentPortalController {
    * Update guardian profile and notification preferences (BR-013)
    */
   @Put('profile')
-  @RequireActor(ActorCode.ACT_10)
+  @RequireActor(ActorCode.ACT_12)
   async updateProfile(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -59,7 +59,7 @@ export class ParentPortalController {
    * List all linked children with verification status (IC-04, UC-17)
    */
   @Get('children')
-  @RequireActor(ActorCode.ACT_10)
+  @RequireActor(ActorCode.ACT_12)
   async getChildren(@CurrentSession() session: SmisSession) {
     const guardian = await this.profileService.getOrCreateGuardianForPerson(session.personId);
     return await this.profileService.getGuardianChildren(guardian.id);
@@ -69,7 +69,7 @@ export class ParentPortalController {
    * Request parent-student link using student permanent ID (UC-17, WF-08)
    */
   @Post('link-request')
-  @RequireActor(ActorCode.ACT_10)
+  @RequireActor(ActorCode.ACT_12)
   async requestLink(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -88,7 +88,7 @@ export class ParentPortalController {
    * Officially verify or reject parent link (Registrar / Director) (UC-18, WF-08, TC-018)
    */
   @Post('links/verify')
-  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async verifyLink(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -109,7 +109,7 @@ export class ParentPortalController {
    * Revoke existing parent link (Registrar / Director) (WF-08, IC-04)
    */
   @Post('links/:id/revoke')
-  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async revokeLink(
     @Param('id') linkId: string,
     @Body() body: any,
@@ -122,7 +122,7 @@ export class ParentPortalController {
    * Designate primary financial payer or emergency contact (BR-013)
    */
   @Post('primary-contact')
-  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async setPrimaryContact(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -140,7 +140,7 @@ export class ParentPortalController {
    * Child overview protected by ChildContextGuard (SC-07, SC-08, UC-19)
    */
   @Get('children/:studentId/overview')
-  @RequireActor(ActorCode.ACT_10)
+  @RequireActor(ActorCode.ACT_12)
   @UseGuards(ChildContextGuard)
   async getChildOverview(@Req() req: any) {
     const childContext: ChildContext = req.childContext;

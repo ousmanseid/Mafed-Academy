@@ -101,8 +101,10 @@ export class SchoolBoardPackService {
 
     // 5. Fetch Capacity Aggregates
     const capacities = await this.prisma.seatCapacity.findMany({
-      where: dto.academicYearId ? { academicYearId: dto.academicYearId } : undefined,
-      select: { capacity: true },
+      where: dto.academicYearId
+        ? { campaign: { academicYearId: dto.academicYearId } }
+        : undefined,
+      select: { approvedSeats: true },
     });
 
     const reservationsCount = await this.prisma.seatReservation.count({

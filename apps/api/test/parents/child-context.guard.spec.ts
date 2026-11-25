@@ -38,7 +38,7 @@ describe('ChildContextGuard (SC-07, SC-08, TC-019, TC-085)', () => {
   });
 
   it('throws validation error if parent does not provide student identifier', async () => {
-    const ctx = createMockContext({ actorCode: ActorCode.ACT_10, personId: 'p_1' });
+    const ctx = createMockContext({ actorCode: ActorCode.ACT_12, personId: 'p_1' });
     await expect(guard.canActivate(ctx as any)).rejects.toThrow(SmisDomainError);
   });
 
@@ -46,7 +46,7 @@ describe('ChildContextGuard (SC-07, SC-08, TC-019, TC-085)', () => {
     vi.spyOn(mockPrisma.guardian, 'findUnique').mockResolvedValue(null);
 
     const ctx = createMockContext(
-      { actorCode: ActorCode.ACT_10, personId: 'p_1' },
+      { actorCode: ActorCode.ACT_12, personId: 'p_1' },
       { 'x-child-student-id': 'stud_123' },
     );
 
@@ -61,7 +61,7 @@ describe('ChildContextGuard (SC-07, SC-08, TC-019, TC-085)', () => {
     vi.spyOn(mockPrisma.parentStudentLink, 'findUnique').mockResolvedValue(null);
 
     const ctx = createMockContext(
-      { actorCode: ActorCode.ACT_10, personId: 'p_1' },
+      { actorCode: ActorCode.ACT_12, personId: 'p_1' },
       { 'x-child-student-id': 'stud_unlinked' },
     );
 
@@ -79,7 +79,7 @@ describe('ChildContextGuard (SC-07, SC-08, TC-019, TC-085)', () => {
     } as never);
 
     const ctx = createMockContext(
-      { actorCode: ActorCode.ACT_10, personId: 'p_1' },
+      { actorCode: ActorCode.ACT_12, personId: 'p_1' },
       { 'x-child-student-id': 'stud_1' },
     );
 
@@ -102,7 +102,7 @@ describe('ChildContextGuard (SC-07, SC-08, TC-019, TC-085)', () => {
     } as never);
 
     const { switchToHttp, request } = createMockContext(
-      { actorCode: ActorCode.ACT_10, personId: 'p_1' },
+      { actorCode: ActorCode.ACT_12, personId: 'p_1' },
       { 'x-child-student-id': 'stud_verified' },
     );
 

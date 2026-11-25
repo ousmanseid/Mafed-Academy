@@ -90,12 +90,6 @@ export class MonthlyObligationService {
       where: { id: dto.studentEnrollmentId },
       include: {
         student: true,
-        section: {
-          include: {
-            grade: true,
-            academicYear: true,
-          },
-        },
       },
     });
 
@@ -116,8 +110,8 @@ export class MonthlyObligationService {
       return existingInvoice;
     }
 
-    const academicYearId = enrollment.section.academicYearId;
-    const gradeId = enrollment.section.gradeId;
+    const academicYearId = enrollment.academicYearId;
+    const gradeId = enrollment.gradeId;
 
     // Get active fee version for the academic year
     const feeVersion = await this.feeVersionService.getActiveFeeVersion(academicYearId);
@@ -323,13 +317,13 @@ export class MonthlyObligationService {
       const invoice = await tx.invoice.create({
         data: {
           invoiceNumber: `INV-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`,
-          studentId: dto.studentId || null,
-          academicYearId: dto.academicYearId || null,
-          feeVersionId: dto.feeVersionId || null,
+          studentId: dto.studentId ?? null,
+          academicYearId: dto.academicYearId ?? null,
+          feeVersionId: dto.feeVersionId ?? null,
           totalAmountEtb: new Prisma.Decimal(total),
           currency: 'ETB',
           status: 'Issued',
-        },
+        } as unknown as Prisma.InvoiceUncheckedCreateInput,
       });
 
       const obligations = [];
@@ -385,7 +379,7 @@ export class MonthlyObligationService {
     return await this.prisma.monthlyObligation.findMany({
       where: {
         invoice: { studentId },
-      },
+      } as Prisma.MonthlyObligationWhereInput,
       orderBy: { periodNo: 'asc' },
     });
   }

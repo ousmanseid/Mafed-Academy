@@ -15,6 +15,20 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { PublicRoute } from '../auth/decorators/auth.decorators.js';
 import { ActorCode, Errors } from '@mafed/shared';
 
+/** Shape returned by the legacy document-attachment repository used by downloads. */
+interface DocumentAttachmentRecord {
+  id: string;
+  storageKey: string;
+  fileName: string;
+  mimeType: string | null;
+}
+
+interface AttachmentRepository {
+  documentAttachment: {
+    findUnique(args: { where: { id: string } }): Promise<DocumentAttachmentRecord | null>;
+  };
+}
+
 @Controller('files')
 export class FileController {
   constructor(
@@ -40,7 +54,8 @@ export class FileController {
     this.downloadService.verifyToken(fileId, token, expiresTimestamp);
 
     // Retrieve file metadata from database
-    const fileRecord = await this.prisma.documentAttachment.findUnique({
+    const attachmentRepo = this.prisma as unknown as AttachmentRepository;
+    const fileRecord = await attachmentRepo.documentAttachment.findUnique({
       where: { id: fileId },
     });
 

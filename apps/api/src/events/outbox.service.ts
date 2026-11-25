@@ -21,25 +21,60 @@ export interface EmitOutboxEventParams<T = Record<string, unknown>> {
 export class OutboxService {
   private readonly logger = new Logger(OutboxService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   /**
    * Emits an outbox event. Requires or defaults to transaction client `tx`.
+   *
+   * The positional form is kept for domain services that predate the params
+   * object; aggregate metadata is derived from the event payload in that case.
    */
+  async emit<T = Record<string, unknown>>(
+    eventType: OutboxEventType,
+    payload: T,
+    tx?: Prisma.TransactionClient,
+  ): Promise<void>;
   async emit<T = Record<string, unknown>>(
     params: EmitOutboxEventParams<T>,
     tx?: Prisma.TransactionClient,
+  ): Promise<void>;
+  async emit<T = Record<string, unknown>>(
+    paramsOrEventType: EmitOutboxEventParams<T> | OutboxEventType,
+    payloadOrTx?: T | Prisma.TransactionClient,
+    tx?: Prisma.TransactionClient,
   ): Promise<void> {
-    const client = tx || this.prisma;
+    let params: EmitOutboxEventParams<T>;
+    let transactionClient: Prisma.TransactionClient | undefined;
+
+    if (typeof paramsOrEventType === 'string') {
+      const payload = (payloadOrTx ?? {}) as T;
+      const payloadRecord = payload as Record<string, unknown>;
+      params = {
+        eventType: paramsOrEventType,
+        aggregateType:
+          typeof payloadRecord.aggregateType === 'string'
+            ? payloadRecord.aggregateType
+            : 'DomainEvent',
+        aggregateId:
+          typeof payloadRecord.aggregateId === 'string' ? payloadRecord.aggregateId : '',
+        payload,
+      };
+      transactionClient = tx;
+    } else {
+      params = paramsOrEventType;
+      transactionClient = payloadOrTx as Prisma.TransactionClient | undefined;
+    }
+
+    const client = transactionClient || this.prisma;
 
     await client.outboxEvent.create({
       data: {
         eventType: params.eventType,
         aggregateType: params.aggregateType,
-        aggregateId: params.aggregateId,
+        aggregateId: params.aggregateId || '00000000-0000-0000-0000-000000000000',
         payload: params.payload as unknown as Prisma.InputJsonValue,
         status: 'Pending',
-        retryCount: 0,
+        attempts: 0,
       },
     });
 

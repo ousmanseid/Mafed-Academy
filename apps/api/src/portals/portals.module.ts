@@ -1,0 +1,28 @@
+import { Module } from '@nestjs/common';
+import { DatabaseModule } from '../database/database.module.js';
+import { AuditModule } from '../audit/audit.module.js';
+import { AuthModule } from '../auth/auth.module.js';
+import { IamModule } from '../iam/iam.module.js';
+import { EnrollmentWorkflowService } from './enrollment-workflow.service.js';
+import {
+  AdmissionsWorkflowController,
+  FinanceWorkflowController,
+  RegistrarWorkflowController,
+  StudentWorkflowController,
+} from './enrollment-workflow.controller.js';
+import { OperationsPortalService } from './operations-portal.service.js';
+import { OperationsPortalController } from './operations-portal.controller.js';
+
+@Module({
+  imports: [DatabaseModule, AuditModule, AuthModule, IamModule],
+  controllers: [
+    AdmissionsWorkflowController,
+    FinanceWorkflowController,
+    RegistrarWorkflowController,
+    StudentWorkflowController,
+    OperationsPortalController,
+  ],
+  providers: [EnrollmentWorkflowService, OperationsPortalService],
+  exports: [EnrollmentWorkflowService, OperationsPortalService],
+})
+export class PortalsModule {}

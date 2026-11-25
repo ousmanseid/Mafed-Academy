@@ -1,13 +1,18 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { SessionService } from '../../src/auth/session.service.js';
+import { PrismaService } from '../../src/database/prisma.service.js';
 import { ActorCode, SmisDomainError } from '@mafed/shared';
 
 describe('SessionService (SC-09, SC-11, SR-01)', () => {
   let service: SessionService;
   let mockConfig: ConfigService;
+  let rows: Map<string, any>;
+  let mockPrisma: PrismaService;
 
   beforeEach(() => {
+    rows = new Map();
+
     mockConfig = {
       get: vi.fn((key: string) => {
         if (key === 'NODE_ENV') return 'production';
@@ -15,7 +20,62 @@ describe('SessionService (SC-09, SC-11, SR-01)', () => {
       }),
     } as unknown as ConfigService;
 
-    service = new SessionService(mockConfig);
+    mockPrisma = {
+      session: {
+        create: vi.fn(async ({ data }: any) => {
+          const row = {
+            id: `row_${rows.size + 1}`,
+            ...data,
+            revokedAt: null,
+            createdAt: new Date(),
+            user: {
+              id: data.userId,
+              personId: `p_${data.userId}`,
+              username: 'test_user',
+              email: 'test@mafed.edu.et',
+              mustChangePassword: false,
+              person: { firstName: 'Test', lastName: 'User', primaryEmail: 'test@mafed.edu.et' },
+              userRoles: [
+                {
+                  role: {
+                    code: data.userId === 'u_103' ? ActorCode.ACT_01 : data.userId === 'u_104' ? ActorCode.ACT_12 : ActorCode.ACT_08,
+                    name: 'Staff',
+                    rolePermissions: [],
+                  },
+                },
+              ],
+            },
+          };
+          rows.set(data.tokenHash, row);
+          return row;
+        }),
+        findUnique: vi.fn(async ({ where }: any) => rows.get(where.tokenHash) ?? null),
+        update: vi.fn(async ({ where, data }: any) => {
+          for (const row of rows.values()) {
+            if (row.id === where.id) {
+              Object.assign(row, data);
+              return row;
+            }
+          }
+          return null;
+        }),
+        updateMany: vi.fn(async ({ where, data }: any) => {
+          let count = 0;
+          for (const row of rows.values()) {
+            const matchToken = !where.tokenHash || row.tokenHash === where.tokenHash;
+            const matchUser = !where.userId || row.userId === where.userId;
+            const matchUnrevoked = where.revokedAt === undefined || row.revokedAt === where.revokedAt;
+            if (matchToken && matchUser && matchUnrevoked) {
+              Object.assign(row, data);
+              count++;
+            }
+          }
+          return { count };
+        }),
+      },
+    } as unknown as PrismaService;
+
+    service = new SessionService(mockConfig, mockPrisma);
   });
 
   describe('Cookie Security Options (SC-09, SC-11)', () => {
@@ -30,18 +90,20 @@ describe('SessionService (SC-09, SC-11, SR-01)', () => {
   });
 
   describe('Session Lifecycle & Inactivity Timeout (SR-01)', () => {
-    it('creates active session with valid parameters', async () => {
+    it('creates active persistent session storing hashed token in PostgreSQL', async () => {
       const session = await service.createSession({
         userId: 'u_101',
         personId: 'p_101',
         actorCode: ActorCode.ACT_08,
-        roles: ['Teacher'],
-        permissions: ['record:attendance', 'submit:marks'],
+        roles: ['ACT-08'],
+        permissions: ['teaching.attendance.record', 'exams.marks.submit'],
       });
 
       expect(session.id).toMatch(/^sess_[0-9a-f]{48}$/);
       expect(session.userId).toBe('u_101');
       expect(session.actorCode).toBe(ActorCode.ACT_08);
+      expect(rows.has(session.id)).toBe(false); // Never stored unhashed
+      expect(rows.size).toBe(1);
     });
 
     it('retrieves active session and touches lastActivityAt', async () => {
@@ -49,7 +111,7 @@ describe('SessionService (SC-09, SC-11, SR-01)', () => {
         userId: 'u_101',
         personId: 'p_101',
         actorCode: ActorCode.ACT_08,
-        roles: ['Teacher'],
+        roles: ['ACT-08'],
         permissions: [],
       });
 
@@ -62,13 +124,13 @@ describe('SessionService (SC-09, SC-11, SR-01)', () => {
       const session = await service.createSession({
         userId: 'u_102',
         personId: 'p_102',
-        actorCode: ActorCode.ACT_03,
-        roles: ['Registrar'],
+        actorCode: ActorCode.ACT_04,
+        roles: ['ACT-04'],
         permissions: [],
       });
 
-      // Simulate 31 minutes of idle time
-      session.lastActivityAt = new Date(Date.now() - 31 * 60 * 1000);
+      const stored = Array.from(rows.values())[0];
+      stored.lastActivityAt = new Date(Date.now() - 31 * 60 * 1000);
 
       await expect(service.getSession(session.id)).rejects.toThrow(SmisDomainError);
     });
@@ -78,12 +140,13 @@ describe('SessionService (SC-09, SC-11, SR-01)', () => {
         userId: 'u_103',
         personId: 'p_103',
         actorCode: ActorCode.ACT_01,
-        roles: ['Super Admin'],
+        roles: ['ACT-01'],
         permissions: [],
       });
 
-      // Simulate 8 hours + 1 minute of session existence
-      session.createdAt = new Date(Date.now() - (8 * 60 + 1) * 60 * 1000);
+      const stored = Array.from(rows.values())[0];
+      stored.createdAt = new Date(Date.now() - (8 * 60 + 1) * 60 * 1000);
+      stored.expiresAt = new Date(Date.now() - 60 * 1000);
 
       await expect(service.getSession(session.id)).rejects.toThrow(SmisDomainError);
     });
@@ -92,8 +155,8 @@ describe('SessionService (SC-09, SC-11, SR-01)', () => {
       const session = await service.createSession({
         userId: 'u_104',
         personId: 'p_104',
-        actorCode: ActorCode.ACT_10,
-        roles: ['Parent'],
+        actorCode: ActorCode.ACT_12,
+        roles: ['ACT-12'],
         permissions: [],
       });
 
@@ -106,7 +169,7 @@ describe('SessionService (SC-09, SC-11, SR-01)', () => {
         userId: 'u_shared',
         personId: 'p_shared',
         actorCode: ActorCode.ACT_08,
-        roles: ['Teacher'],
+        roles: ['ACT-08'],
         permissions: [],
       });
 
@@ -114,7 +177,7 @@ describe('SessionService (SC-09, SC-11, SR-01)', () => {
         userId: 'u_shared',
         personId: 'p_shared',
         actorCode: ActorCode.ACT_08,
-        roles: ['Teacher'],
+        roles: ['ACT-08'],
         permissions: [],
       });
 

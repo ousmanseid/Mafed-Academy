@@ -7,7 +7,21 @@ const __dirname = path.dirname(__filename);
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: ['@mafed/shared'],
-  webpack: (config) => {
+  async rewrites() {
+    if (process.env.NEXT_PUBLIC_API_URL) {
+      return [
+        {
+          source: '/api/v1/:path*',
+          destination: `${process.env.NEXT_PUBLIC_API_URL}/api/v1/:path*`,
+        },
+      ];
+    }
+    return [];
+  },
+  webpack: (config, { dev }) => {
+    if (dev) {
+      config.cache = false;
+    }
     config.resolve.alias['@'] = path.resolve(__dirname, 'src');
     config.resolve.extensionAlias = {
       '.js': ['.ts', '.tsx', '.js'],

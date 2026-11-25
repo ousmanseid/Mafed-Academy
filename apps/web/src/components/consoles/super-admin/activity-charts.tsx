@@ -28,28 +28,15 @@ export interface ActivityChartsProps {
   className?: string;
 }
 
-const DEFAULT_14D_ACTIVITY: DailyActivity[] = [
-  { dayLabel: '06', dateStr: 'Nov 06', successful: 210, failed: 2 },
-  { dayLabel: '07', dateStr: 'Nov 07', successful: 340, failed: 4 },
-  { dayLabel: '08', dateStr: 'Nov 08', successful: 410, failed: 1 },
-  { dayLabel: '09', dateStr: 'Nov 09', successful: 380, failed: 5 },
-  { dayLabel: '10', dateStr: 'Nov 10', successful: 490, failed: 3 },
-  { dayLabel: '11', dateStr: 'Nov 11', successful: 120, failed: 0 },
-  { dayLabel: '12', dateStr: 'Nov 12', successful: 95, failed: 0 },
-  { dayLabel: '13', dateStr: 'Nov 13', successful: 512, failed: 6 },
-  { dayLabel: '14', dateStr: 'Nov 14', successful: 530, failed: 2 },
-  { dayLabel: '15', dateStr: 'Nov 15', successful: 480, failed: 1 },
-  { dayLabel: '16', dateStr: 'Nov 16', successful: 460, failed: 3 },
-  { dayLabel: '17', dateStr: 'Nov 17', successful: 520, failed: 4 },
-  { dayLabel: '18', dateStr: 'Nov 18', successful: 110, failed: 1 },
-  { dayLabel: '19', dateStr: 'Nov 19', successful: 495, failed: 2 },
-];
+// ZERO-MOCK: replaced fabricated defaults with honest empty state.
+const DEFAULT_14D_ACTIVITY: DailyActivity[] = [];
 
+// ZERO-MOCK: replaced fabricated defaults with honest empty state.
 const DEFAULT_DISTRIBUTION: AccountDistribution = {
-  active: 1394,
-  pending: 64,
-  locked: 6,
-  inactive: 18,
+  active: 0,
+  pending: 0,
+  locked: 0,
+  inactive: 0,
 };
 
 export const SuperAdminActivityCharts: React.FC<ActivityChartsProps> = ({

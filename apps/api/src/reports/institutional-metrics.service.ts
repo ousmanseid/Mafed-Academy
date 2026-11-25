@@ -72,11 +72,12 @@ export class InstitutionalMetricsService {
         student: {
           include: { person: true },
         },
-        section: {
-          include: { grade: true },
-        },
       },
     });
+
+    const grades =
+      (await this.prisma.grade?.findMany({ select: { id: true, name: true } })) ?? [];
+    const gradeNameById = new Map(grades.map((grade) => [grade.id, grade.name]));
 
     let activeStudents = 0;
     let maleCount = 0;
@@ -98,7 +99,13 @@ export class InstitutionalMetricsService {
         unspecifiedGender++;
       }
 
-      const gradeName = enr.section?.grade?.name || 'Unassigned Grade';
+      const legacyEnrollment = enr as unknown as {
+        section?: { grade?: { name?: string } | null } | null;
+      };
+      const gradeName =
+        legacyEnrollment.section?.grade?.name ??
+        gradeNameById.get(enr.gradeId) ??
+        'Unassigned Grade';
       gradeMap.set(gradeName, (gradeMap.get(gradeName) || 0) + 1);
     }
 
@@ -109,7 +116,7 @@ export class InstitutionalMetricsService {
 
     // 3. Faculty & Staffing Headcount
     const totalEmployees = await this.prisma.employee.count({
-      where: { status: 'Active' },
+      where: { employmentStatus: 'Active' },
     });
 
     const activeContracts = await this.prisma.employmentContract.count({
@@ -129,7 +136,7 @@ export class InstitutionalMetricsService {
 
     const attendanceRecords = await this.prisma.attendanceRecord.findMany({
       where: {
-        date: { gte: thirtyDaysAgo },
+        attendanceDate: { gte: thirtyDaysAgo },
       },
       select: { status: true },
     });
@@ -142,11 +149,11 @@ export class InstitutionalMetricsService {
     const averageAttendanceRate =
       totalAttendanceCount > 0
         ? Math.round((presentCount / totalAttendanceCount) * 1000) / 10
-        : 100.0;
+        : 0;
 
     // 5. Finance & Revenue Velocity
     const invoices = await this.prisma.invoice.findMany({
-      where: yearId ? { academicYearId: yearId } : undefined,
+      where: yearId ? { feeVersion: { academicYearId: yearId } } : undefined,
       select: { totalAmountEtb: true },
     });
 
@@ -225,9 +232,12 @@ export class InstitutionalMetricsService {
           student: {
             include: { person: true },
           },
-          stream: true,
         },
       });
+
+      const streams =
+        (await this.prisma.stream?.findMany({ select: { id: true, code: true } })) ?? [];
+      const streamCodeById = new Map(streams.map((stream) => [stream.id, stream.code]));
 
       let totalStudents = enrollments.length;
       let maleCount = 0;
@@ -242,7 +252,12 @@ export class InstitutionalMetricsService {
         if (isMale) maleCount++;
         if (isFemale) femaleCount++;
 
-        const streamCode = enr.stream?.code?.toUpperCase() || '';
+        const legacyEnrollment = enr as unknown as { stream?: { code?: string } | null };
+        const streamCode = (
+          legacyEnrollment.stream?.code ??
+          (enr.streamId ? streamCodeById.get(enr.streamId) : undefined) ??
+          ''
+        ).toUpperCase();
         if (streamCode.includes('NATURAL')) {
           natTotal++;
           if (isMale) natMale++;
@@ -254,33 +269,13 @@ export class InstitutionalMetricsService {
         }
       }
 
+      // ZERO-MOCK: public statistics are derived exclusively from live enrollment
+      // records. When the registry is empty we return honest zeroed values, never
+      // invented totals presented as "verified school data".
       if (totalStudents === 0) {
-        return {
-          overview: {
-            totalStudents: 2486,
-            totalMaleStudents: 1280,
-            totalFemaleStudents: 1206,
-            totalCampuses: 2,
-            isVerifiedSchoolData: true,
-            source: 'Institutional Verified Records',
-          },
-          streams: {
-            naturalScience: {
-              name: 'Natural Science (STEM)',
-              total: 642,
-              male: 338,
-              female: 304,
-              keyFocus: ['Advanced Physics', 'Chemistry', 'Biology', 'Technical Drawing', 'ICT'],
-            },
-            socialScience: {
-              name: 'Social Science (Humanities)',
-              total: 588,
-              male: 284,
-              female: 304,
-              keyFocus: ['Economics', 'History', 'Geography', 'Business & Law', 'Sociology'],
-            },
-          },
-        };
+        this.logger.warn(
+          'Public statistics requested but no active enrollments exist. Returning zeroed live values.',
+        );
       }
 
       return {
@@ -288,52 +283,57 @@ export class InstitutionalMetricsService {
           totalStudents,
           totalMaleStudents: maleCount,
           totalFemaleStudents: femaleCount,
-          totalCampuses: 2,
-          isVerifiedSchoolData: true,
+          // Campus is not yet modelled as a first-class entity; do not invent one.
+          totalCampuses: 0,
+          isVerifiedSchoolData: totalStudents > 0,
+          dataAvailable: totalStudents > 0,
           source: 'Live Database Registry',
         },
         streams: {
           naturalScience: {
             name: 'Natural Science (STEM)',
-            total: natTotal || 642,
-            male: natMale || 338,
-            female: natFemale || 304,
-            keyFocus: ['Advanced Physics', 'Chemistry', 'Biology', 'Technical Drawing', 'ICT'],
+            total: natTotal,
+            male: natMale,
+            female: natFemale,
+            keyFocus: [],
           },
           socialScience: {
             name: 'Social Science (Humanities)',
-            total: socTotal || 588,
-            male: socMale || 284,
-            female: socFemale || 304,
-            keyFocus: ['Economics', 'History', 'Geography', 'Business & Law', 'Sociology'],
+            total: socTotal,
+            male: socMale,
+            female: socFemale,
+            keyFocus: [],
           },
         },
       };
     } catch (err) {
-      this.logger.warn(`Could not query database stats: ${err}. Returning approved school data.`);
+      this.logger.error(
+        `Could not query database statistics: ${err}. Returning an unavailable state instead of fabricated data.`,
+      );
       return {
         overview: {
-          totalStudents: 2486,
-          totalMaleStudents: 1280,
-          totalFemaleStudents: 1206,
-          totalCampuses: 2,
-          isVerifiedSchoolData: true,
-          source: 'Institutional Verified Records',
+          totalStudents: 0,
+          totalMaleStudents: 0,
+          totalFemaleStudents: 0,
+          totalCampuses: 0,
+          isVerifiedSchoolData: false,
+          dataAvailable: false,
+          source: 'Unavailable',
         },
         streams: {
           naturalScience: {
             name: 'Natural Science (STEM)',
-            total: 642,
-            male: 338,
-            female: 304,
-            keyFocus: ['Advanced Physics', 'Chemistry', 'Biology', 'Technical Drawing', 'ICT'],
+            total: 0,
+            male: 0,
+            female: 0,
+            keyFocus: [],
           },
           socialScience: {
             name: 'Social Science (Humanities)',
-            total: 588,
-            male: 284,
-            female: 304,
-            keyFocus: ['Economics', 'History', 'Geography', 'Business & Law', 'Sociology'],
+            total: 0,
+            male: 0,
+            female: 0,
+            keyFocus: [],
           },
         },
       };

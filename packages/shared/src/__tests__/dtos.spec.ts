@@ -6,7 +6,7 @@ import { CreateGradeSchema } from '../dtos/academics.dto.js';
 describe('Shared Zod DTO Contracts (SC-20, PKG-1)', () => {
   describe('Password Policy (TC-081, D-52)', () => {
     it('accepts strong passwords meeting all requirements', () => {
-      const valid = 'Mafed2026!Pass';
+      const valid = 'Str0ng!Test#Pass2026';
       expect(PasswordSchema.safeParse(valid).success).toBe(true);
     });
 
@@ -15,7 +15,8 @@ describe('Shared Zod DTO Contracts (SC-20, PKG-1)', () => {
       expect(PasswordSchema.safeParse('ALLUPPERCASE1!').success).toBe(false);
       expect(PasswordSchema.safeParse('NoSpecialChar123').success).toBe(false);
       expect(PasswordSchema.safeParse('NoNumbers!Pass').success).toBe(false);
-      expect(PasswordSchema.safeParse('Short1!').success).toBe(false); // < 8 chars
+      expect(PasswordSchema.safeParse('Short1!').success).toBe(false); // < 12 chars
+      expect(PasswordSchema.safeParse('TenChar1!A').success).toBe(false); // < 12 chars
     });
   });
 

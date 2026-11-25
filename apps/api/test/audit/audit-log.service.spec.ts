@@ -51,15 +51,15 @@ describe('AuditLogService (SC-21, IC-14, TC-077)', () => {
 
     expect(mockPrisma.auditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
-        entityType: 'UserAccount',
-        entityId: 'user_456',
+        targetEntity: 'UserAccount',
+        targetId: 'user_456',
         action: 'UPDATE',
-        actorCode: ActorCode.ACT_01,
-        beforeState: expect.objectContaining({
+        actorRole: ActorCode.ACT_01,
+        beforeRedacted: expect.objectContaining({
           status: 'Invited',
           passwordHash: '[REDACTED]',
         }),
-        afterState: expect.objectContaining({
+        afterRedacted: expect.objectContaining({
           status: 'Active',
           passwordHash: '[REDACTED]',
         }),

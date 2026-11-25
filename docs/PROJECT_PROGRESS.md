@@ -1,5 +1,13 @@
 # MAFED Academy SMIS — Development Progress Ledger
 
+> **ZERO-MOCK AUDIT CORRECTION (2026-11-23):** The historical "100% Delivered" / "All Phases
+> Complete" claims in this ledger predate the zero-mock audit and are **not a current sign-off**.
+> Critical demo/mock artifacts have since been removed and all **919 tests pass** (shared 22,
+> worker 9, web 299, API 589); the web build passes. The **API build still fails with ~204
+> pre-existing TypeScript errors** (Prisma schema/code drift), and live workflow verification
+> requires PostgreSQL and real institutional provider credentials. Authoritative current status:
+> `docs/ZERO_MOCK_EXECUTION_CHECKLIST.md`.
+
 > **Product Name:** MAFED Academy School Management Information System (SMIS)  
 > **Repository:** `https://github.com/ousmanseid/Mafed-Academy.git`  
 > **Default Integration Branch:** `main` (Active development on `develop`)  
