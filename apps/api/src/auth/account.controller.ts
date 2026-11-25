@@ -60,6 +60,13 @@ export class AccountController {
     }
 
     const user = tokenRecord!.user;
+    if (user.status === 'Suspended' || user.status === 'Archived' || user.status === 'Deactivated') {
+      return {
+        valid: false,
+        reason: 'This user account is suspended or deactivated. Please contact IT Support.',
+      };
+    }
+
     const role = user.userRoles?.[0]?.role;
 
     return {
@@ -84,7 +91,7 @@ export class AccountController {
   async activate(@Body() body: ActivateAccountDto): Promise<{ success: boolean; message: string }> {
     const parsed = ActivateAccountSchema.safeParse(body);
     if (!parsed.success) {
-      throw Errors.validation('Invalid activation submission details.');
+      throw Errors.validation(parsed.error.issues[0]?.message || 'Invalid activation submission details.');
     }
     const { token, password } = parsed.data;
 

@@ -3,10 +3,13 @@ import { randomBytes, createHash } from 'node:crypto';
 import { Errors } from '@mafed/shared';
 
 export enum AccountStatus {
+  PENDING_ACTIVATION = 'PendingActivation',
   INVITED = 'Invited',
   ACTIVE = 'Active',
   SUSPENDED = 'Suspended',
   LOCKED = 'Locked',
+  RESTRICTED = 'Restricted',
+  ARCHIVED = 'Archived',
   DEACTIVATED = 'Deactivated',
 }
 
@@ -71,11 +74,14 @@ export class AccountService {
    * Enforces Account State Transitions (WF-10)
    */
   assertCanTransition(fromStatus: AccountStatus, toStatus: AccountStatus): void {
-    const allowedTransitions: Record<AccountStatus, AccountStatus[]> = {
-      [AccountStatus.INVITED]: [AccountStatus.ACTIVE, AccountStatus.DEACTIVATED],
-      [AccountStatus.ACTIVE]: [AccountStatus.LOCKED, AccountStatus.SUSPENDED, AccountStatus.DEACTIVATED],
-      [AccountStatus.LOCKED]: [AccountStatus.ACTIVE, AccountStatus.DEACTIVATED],
-      [AccountStatus.SUSPENDED]: [AccountStatus.ACTIVE, AccountStatus.DEACTIVATED],
+    const allowedTransitions: Record<string, string[]> = {
+      [AccountStatus.PENDING_ACTIVATION]: [AccountStatus.ACTIVE, AccountStatus.DEACTIVATED, AccountStatus.ARCHIVED],
+      [AccountStatus.INVITED]: [AccountStatus.ACTIVE, AccountStatus.DEACTIVATED, AccountStatus.ARCHIVED],
+      [AccountStatus.ACTIVE]: [AccountStatus.LOCKED, AccountStatus.SUSPENDED, AccountStatus.RESTRICTED, AccountStatus.DEACTIVATED, AccountStatus.ARCHIVED],
+      [AccountStatus.LOCKED]: [AccountStatus.ACTIVE, AccountStatus.DEACTIVATED, AccountStatus.ARCHIVED],
+      [AccountStatus.SUSPENDED]: [AccountStatus.ACTIVE, AccountStatus.DEACTIVATED, AccountStatus.ARCHIVED],
+      [AccountStatus.RESTRICTED]: [AccountStatus.ACTIVE, AccountStatus.SUSPENDED, AccountStatus.DEACTIVATED, AccountStatus.ARCHIVED],
+      [AccountStatus.ARCHIVED]: [],
       [AccountStatus.DEACTIVATED]: [], // Final state
     };
 

@@ -1,9 +1,22 @@
 'use client';
 
-import React, { useEffect, useState, Suspense } from 'react';
+import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ShieldCheck, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, UserCheck, Sparkles } from 'lucide-react';
+import {
+  ShieldCheck,
+  Lock,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  AlertCircle,
+  UserCheck,
+  Sparkles,
+  Check,
+  X,
+  ArrowRight,
+  RefreshCw,
+} from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
@@ -17,6 +30,22 @@ interface TokenValidationData {
   roleTitle?: string | null;
   expiresAt?: string;
   reason?: string;
+}
+
+function extractErrorMessage(data: any, fallback = 'Could not complete password setup.'): string {
+  if (!data) return fallback;
+  if (typeof data === 'string') return data;
+  if (typeof data.message === 'string' && data.message.trim()) return data.message;
+  if (data.error) {
+    if (typeof data.error === 'string' && data.error.trim()) return data.error;
+    if (typeof data.error.message === 'string' && data.error.message.trim()) return data.error.message;
+    if (Array.isArray(data.error.details) && data.error.details.length > 0) {
+      const first = data.error.details[0];
+      if (typeof first?.message === 'string') return first.message;
+      if (typeof first?.issue === 'string') return first.issue;
+    }
+  }
+  return fallback;
 }
 
 function AccountActivationContent() {
@@ -36,23 +65,43 @@ function AccountActivationContent() {
   const [formError, setFormError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
 
+  // Live password complexity evaluations
+  const checks = useMemo(() => {
+    return {
+      minLen: password.length >= 12,
+      hasUpper: /[A-Z]/.test(password),
+      hasLower: /[a-z]/.test(password),
+      hasDigit: /\d/.test(password),
+      hasSpecial: /[^A-Za-z0-9]/.test(password),
+      matches: password.length > 0 && password === confirmPassword,
+    };
+  }, [password, confirmPassword]);
+
+  const allChecksMet =
+    checks.minLen &&
+    checks.hasUpper &&
+    checks.hasLower &&
+    checks.hasDigit &&
+    checks.hasSpecial &&
+    checks.matches;
+
   useEffect(() => {
     if (!token) {
-      setTokenError('No activation token was provided in the link.');
+      setTokenError('No activation or recovery token was provided in the link.');
       setIsLoading(false);
       return;
     }
 
     fetch(`/api/v1/auth/activate?token=${encodeURIComponent(token)}`, { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((data: TokenValidationData) => {
-        if (data?.valid) {
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data?.valid) {
           setTokenData(data);
         } else {
-          setTokenError(data?.reason || 'Activation or recovery link is invalid or expired.');
+          setTokenError(extractErrorMessage(data, 'Activation or recovery link is invalid or has expired.'));
         }
       })
-      .catch(() => setTokenError('Failed to verify activation token with backend API.'))
+      .catch(() => setTokenError('Failed to verify activation token with backend service. Please check your connection.'))
       .finally(() => setIsLoading(false));
   }, [token]);
 
@@ -62,8 +111,12 @@ function AccountActivationContent() {
     e.preventDefault();
     setFormError(null);
 
-    if (password.length < 12) {
-      setFormError('Password must be at least 12 characters with uppercase, lowercase, digit, and special character.');
+    if (!checks.minLen) {
+      setFormError('Password must be at least 12 characters.');
+      return;
+    }
+    if (!checks.hasUpper || !checks.hasLower || !checks.hasDigit || !checks.hasSpecial) {
+      setFormError('Password must contain at least one uppercase letter, lowercase letter, number, and special character.');
       return;
     }
     if (password !== confirmPassword) {
@@ -83,129 +136,161 @@ function AccountActivationContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+
+      const data = await res.json().catch(() => ({}));
+
       if (!res.ok || !data.success) {
-        setFormError(data.message || data.error || 'Could not complete password setup.');
+        setFormError(extractErrorMessage(data, 'Could not complete password setup. Please try again.'));
         return;
       }
+
       setIsSuccess(true);
     } catch {
-      setFormError('Network error communicating with authentication service.');
+      setFormError('Network communication error with authentication service.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-stitch-surface flex flex-col justify-center items-center p-4 sm:p-6">
+    <div className="min-h-screen bg-[#F8FAF9] flex flex-col justify-center items-center p-4 sm:p-6 font-sans">
       <div className="w-full max-w-md space-y-6">
+        {/* Header */}
         <div className="text-center space-y-2">
-          <div className="w-12 h-12 rounded-2xl bg-stitch-primary text-white flex items-center justify-center mx-auto shadow-md">
-            <Lock className="w-6 h-6 text-stitch-gold" />
+          <div className="w-14 h-14 rounded-2xl bg-[#144D3D] text-white flex items-center justify-center mx-auto shadow-md">
+            <Lock className="w-7 h-7 text-[#C5A572]" />
           </div>
-          <h1 className="text-2xl font-serif font-black text-stitch-primary">MAFED Academy</h1>
-          <p className="text-xs text-slate-500">
-            {isResetFlow ? 'Password Recovery Verification' : 'Institutional Account Activation'}
+          <h1 className="text-2xl font-serif font-black text-[#144D3D] tracking-tight">MAFED Academy</h1>
+          <p className="text-xs text-slate-500 font-medium">
+            {isResetFlow ? 'Secure Password Recovery Verification' : 'Institutional Actor Account Activation'}
           </p>
         </div>
 
+        {/* Loading state */}
         {isLoading && (
-          <Card className="p-8 bg-white border-stitch-border text-center space-y-3 shadow-lg rounded-3xl">
-            <div className="w-8 h-8 border-2 border-stitch-primary border-t-transparent rounded-full animate-spin mx-auto" />
-            <p className="text-xs font-semibold text-slate-600">Verifying one-time token...</p>
+          <Card className="p-8 bg-white border border-slate-200/80 text-center space-y-3 shadow-lg rounded-3xl">
+            <RefreshCw className="w-8 h-8 text-[#144D3D] animate-spin mx-auto" />
+            <p className="text-xs font-semibold text-slate-600">Verifying one-time security token with database...</p>
           </Card>
         )}
 
+        {/* Invalid or Expired Token State */}
         {!isLoading && tokenError && (
-          <Card className="p-8 bg-white border-rose-200 text-center space-y-4 shadow-xl rounded-3xl">
-            <AlertCircle className="w-10 h-10 text-rose-600 mx-auto" />
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">Link Expired or Invalid</h2>
-              <p className="text-xs text-slate-600 mt-2">{tokenError}</p>
+          <Card className="p-8 bg-white border border-rose-200 text-center space-y-5 shadow-xl rounded-3xl">
+            <div className="w-12 h-12 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto">
+              <AlertCircle className="w-6 h-6" />
             </div>
-            <Link
-              href="/login"
-              className="inline-block w-full py-2.5 px-4 bg-stitch-primary text-white text-xs font-bold rounded-xl"
-            >
-              Return to Portal Login
-            </Link>
+            <div className="space-y-1">
+              <h2 className="text-base font-bold text-slate-900">Activation Link Invalid or Expired</h2>
+              <p className="text-xs text-slate-600 leading-relaxed max-w-xs mx-auto">{tokenError}</p>
+            </div>
+            <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+              <Link
+                href="/login"
+                className="w-full py-3 bg-[#144D3D] hover:bg-[#0f3d30] text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
+              >
+                <span>Return to Portal Login</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
           </Card>
         )}
 
+        {/* Activation Success State */}
         {!isLoading && !tokenError && isSuccess && (
-          <Card className="p-8 bg-white border-emerald-200 text-center space-y-5 shadow-xl rounded-3xl">
-            <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
-            <div>
+          <Card className="p-8 bg-white border border-emerald-200 text-center space-y-6 shadow-xl rounded-3xl animate-in fade-in duration-300">
+            <div className="w-14 h-14 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto">
+              <CheckCircle2 className="w-8 h-8" />
+            </div>
+            <div className="space-y-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800">
+                <Check className="w-3 h-3 text-emerald-600" />
+                <span>Account Activated & Verified</span>
+              </span>
               <h2 className="text-xl font-serif font-black text-slate-900">
                 {isResetFlow ? 'Password Reset Complete' : `Welcome, ${tokenData?.fullName}`}
               </h2>
-              <p className="text-xs text-slate-600 mt-2">
-                Your personal password is stored using Argon2id hashing. Sign in with username{' '}
-                <strong className="font-mono">{tokenData?.username}</strong>.
+              <p className="text-xs text-slate-600 leading-relaxed max-w-sm mx-auto">
+                Your new password has been hashed with Argon2id and committed to the database. You may now sign in using username{' '}
+                <strong className="font-mono text-[#144D3D] bg-slate-100 px-1.5 py-0.5 rounded text-xs">{tokenData?.username}</strong>.
               </p>
             </div>
+
             <Button
-              onClick={() => router.push('/login')}
-              className="w-full py-3 bg-stitch-primary text-white font-bold text-xs rounded-xl cursor-pointer"
+              onClick={() => {
+                const target = tokenData?.username
+                  ? `/login?activated=true&username=${encodeURIComponent(tokenData.username)}`
+                  : '/login?activated=true';
+                router.push(target);
+              }}
+              className="w-full py-3.5 bg-[#144D3D] hover:bg-[#0f3d30] text-white font-bold text-xs rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
-              Sign In to Workspace
+              <span>Sign In to Workspace</span>
+              <ArrowRight className="w-4 h-4 text-[#C5A572]" />
             </Button>
           </Card>
         )}
 
+        {/* Form State */}
         {!isLoading && !tokenError && !isSuccess && tokenData && (
-          <Card className="p-8 bg-white border-stitch-border shadow-2xl rounded-3xl space-y-6">
+          <Card className="p-8 bg-white border border-slate-200/80 shadow-2xl rounded-3xl space-y-6">
             <div className="space-y-1 text-center">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-stitch-gold/20 text-stitch-gold-700">
-                <Sparkles className="w-3 h-3 text-stitch-gold" />
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#C5A572]/20 text-[#8c6b2d]">
+                <Sparkles className="w-3 h-3 text-[#C5A572]" />
                 <span>Identity Verified</span>
               </span>
               <h2 className="text-xl font-serif font-black text-slate-900 mt-2">
                 {isResetFlow ? 'Set New Account Password' : 'Create Your Account Password'}
               </h2>
+              <p className="text-xs text-slate-500">
+                Establish your private credentials to access your authorized workspace.
+              </p>
             </div>
 
-            <div className="bg-stitch-surface p-4 rounded-2xl border border-stitch-border space-y-2 text-xs">
+            {/* Actor identity verification summary card */}
+            <div className="bg-[#F8FAF9] p-4 rounded-2xl border border-slate-200/60 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-slate-800">
-                <UserCheck className="w-4 h-4 text-stitch-primary" />
+                <UserCheck className="w-4 h-4 text-[#144D3D]" />
                 <span>{tokenData.fullName}</span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-1 border-t border-slate-200/60 font-mono">
+              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-2 border-t border-slate-200/60 font-mono">
                 <div>
-                  <span className="text-slate-400 block text-[9px] uppercase font-sans">Username:</span>
-                  <span className="font-bold text-stitch-primary">{tokenData.username}</span>
+                  <span className="text-slate-400 block text-[9px] uppercase font-sans font-bold">Username:</span>
+                  <span className="font-bold text-[#144D3D]">{tokenData.username}</span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block text-[9px] uppercase font-sans">Role:</span>
-                  <span className="font-bold text-slate-800">{tokenData.roleTitle || tokenData.actorCode || 'User'}</span>
+                  <span className="text-slate-400 block text-[9px] uppercase font-sans font-bold">Role:</span>
+                  <span className="font-bold text-slate-800">{tokenData.roleTitle || tokenData.actorCode || 'Staff'}</span>
                 </div>
               </div>
             </div>
 
             {formError && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{formError}</span>
+              <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                <span className="leading-snug">{formError}</span>
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  New Password (Min 12 characters)
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  New Password <span className="text-slate-400 font-normal">(Min 12 characters)</span>
                 </label>
                 <div className="relative">
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Min 12 chars (upper, lower, number, symbol)"
+                    placeholder="Enter strong password"
                     required
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs pr-10"
+                    autoFocus
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs pr-10 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
+                    tabIndex={-1}
                     className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -214,23 +299,66 @@ function AccountActivationContent() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Confirm Password</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Confirm Password</label>
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
                   required
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all"
                 />
+              </div>
+
+              {/* Live Password Policy Checklist */}
+              <div className="p-3 bg-slate-50/80 rounded-xl border border-slate-200/50 space-y-1.5 text-[11px]">
+                <p className="font-bold text-slate-600 text-[10px] uppercase tracking-wider mb-1">
+                  Institutional Security Policy:
+                </p>
+                <div className="grid grid-cols-2 gap-1.5 text-slate-600">
+                  <span className={`flex items-center gap-1.5 ${checks.minLen ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                    {checks.minLen ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
+                    12+ characters
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${checks.hasUpper ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                    {checks.hasUpper ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
+                    Uppercase letter
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${checks.hasLower ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                    {checks.hasLower ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
+                    Lowercase letter
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${checks.hasDigit ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                    {checks.hasDigit ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
+                    Numerical digit
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${checks.hasSpecial ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                    {checks.hasSpecial ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
+                    Special symbol
+                  </span>
+                  <span className={`flex items-center gap-1.5 ${checks.matches ? 'text-emerald-700 font-medium' : 'text-slate-400'}`}>
+                    {checks.matches ? <Check className="w-3 h-3 text-emerald-600" /> : <X className="w-3 h-3 text-slate-300" />}
+                    Passwords match
+                  </span>
+                </div>
               </div>
 
               <Button
                 type="submit"
-                disabled={isSubmitting}
-                className="w-full py-3 bg-stitch-primary text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                disabled={isSubmitting || !allChecksMet}
+                className="w-full py-3.5 bg-[#144D3D] hover:bg-[#0f3d30] disabled:opacity-50 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md mt-2"
               >
-                <ShieldCheck className="w-4 h-4 text-stitch-gold" />
-                <span>{isSubmitting ? 'Saving...' : isResetFlow ? 'Update Password' : 'Activate Account & Save Password'}</span>
+                {isSubmitting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin text-[#C5A572]" />
+                    <span>Committing to Database...</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="w-4 h-4 text-[#C5A572]" />
+                    <span>{isResetFlow ? 'Update Password' : 'Activate Account & Set Password'}</span>
+                  </>
+                )}
               </Button>
             </form>
           </Card>
@@ -242,7 +370,7 @@ function AccountActivationContent() {
 
 export default function AccountActivationPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-stitch-surface" />}>
+    <Suspense fallback={<div className="min-h-screen bg-[#F8FAF9]" />}>
       <AccountActivationContent />
     </Suspense>
   );
