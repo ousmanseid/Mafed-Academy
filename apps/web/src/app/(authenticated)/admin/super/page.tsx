@@ -92,6 +92,23 @@ const SYSTEM_ROLE_OPTIONS = [
   { code: ActorCode.ACT_16, title: 'Internal Auditor', dept: 'Compliance & Audit' },
 ];
 
+function extractErrorMessage(data: any, fallback: string): string {
+  if (!data) return fallback;
+  if (typeof data === 'string') return data;
+  if (typeof data.message === 'string') return data.message;
+  if (Array.isArray(data.message)) return data.message.join(', ');
+  if (typeof data.error === 'string') return data.error;
+  if (data.error && typeof data.error.message === 'string') return data.error.message;
+  if (typeof data.error === 'object' && data.error !== null) {
+    try {
+      return JSON.stringify(data.error);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
+}
+
 export default function SuperAdminConsolePage() {
   const [activeTab, setActiveTab] = useState<'actors' | 'audit' | 'roles' | 'overview'>('actors');
   const [actors, setActors] = useState<ActorAccount[]>([]);
@@ -176,10 +193,10 @@ export default function SuperAdminConsolePage() {
           }));
         }
       } else {
-        setNotice({ type: 'error', message: data.message || data.error || 'Failed to fetch actors from live database.' });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to fetch actors from live database.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err.message || 'Network error fetching actors.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error fetching actors.' });
     } finally {
       setIsLoading(false);
     }
@@ -277,7 +294,7 @@ export default function SuperAdminConsolePage() {
 
         setNotice({
           type: 'success',
-          message: `Official actor account created for ${data.data.actor.fullName} (${data.data.actor.username})! Credentials issued.`,
+          message: `Official actor account created for ${createdActor.fullName} (${createdActor.username})! Credentials issued.`,
         });
 
         setIsCreateModalOpen(false);
@@ -290,10 +307,10 @@ export default function SuperAdminConsolePage() {
         await fetchActorsAndMetrics();
         await fetchAuditLogs();
       } else {
-        setNotice({ type: 'error', message: data.error || 'Failed to create actor account.' });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to create actor account.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err.message || 'Network error creating actor.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error creating actor.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -335,10 +352,10 @@ export default function SuperAdminConsolePage() {
         await fetchActorsAndMetrics();
         await fetchAuditLogs();
       } else {
-        setNotice({ type: 'error', message: data.message || data.error || 'Failed to update actor.' });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update actor.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err.message || 'Network error updating actor.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error updating actor.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -376,10 +393,10 @@ export default function SuperAdminConsolePage() {
         await fetchActorsAndMetrics();
         await fetchAuditLogs();
       } else {
-        setNotice({ type: 'error', message: data.message || data.error || 'Failed to update actor status.' });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update actor status.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err.message || 'Network error updating status.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error updating status.' });
     }
   };
 
@@ -420,10 +437,10 @@ export default function SuperAdminConsolePage() {
         await fetchActorsAndMetrics();
         await fetchAuditLogs();
       } else {
-        setNotice({ type: 'error', message: data.message || data.error || 'Failed to issue password recovery.' });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to issue password recovery.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err.message || 'Network error resetting password.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error resetting password.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -455,10 +472,10 @@ export default function SuperAdminConsolePage() {
         await fetchActorsAndMetrics();
         await fetchAuditLogs();
       } else {
-        setNotice({ type: 'error', message: data.error || 'Failed to delete actor.' });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to delete actor.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err.message || 'Network error deleting actor.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error deleting actor.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -545,7 +562,7 @@ export default function SuperAdminConsolePage() {
             ) : (
               <AlertTriangle className="w-4 h-4 text-rose-600" />
             )}
-            {notice.message}
+            {typeof notice.message === 'string' ? notice.message : String(notice.message)}
           </span>
           <button onClick={() => setNotice(null)} className="font-bold hover:underline ml-4">
             Dismiss
