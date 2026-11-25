@@ -1,20 +1,19 @@
-import { NextResponse } from 'next/server';
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
-/**
- * ZERO-MOCK: no authoritative backend endpoint exists for IT support tickets
- * yet. This route intentionally returns 501 instead of serving fixture data.
- */
-function notConnected() {
-  return NextResponse.json(
-    { message: 'Not yet connected to a live backend', data: [] },
-    { status: 501 }
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  return proxyApiResponse('/itsupport/tickets', {}, request);
+}
+
+export async function POST(request: Request) {
+  return proxyApiResponse(
+    '/itsupport/tickets',
+    {
+      method: 'POST',
+      headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+      body: await request.text(),
+    },
+    request,
   );
-}
-
-export async function GET() {
-  return notConnected();
-}
-
-export async function POST() {
-  return notConnected();
 }

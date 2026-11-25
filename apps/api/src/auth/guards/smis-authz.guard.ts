@@ -64,11 +64,30 @@ export class SmisAuthzGuard implements CanActivate {
     // Verify that user account is active in database
     const userAccount = await this.prisma.userAccount.findUnique({
       where: { id: session.userId },
-      select: { id: true, status: true },
+      select: { id: true, status: true, mustChangePassword: true },
     });
 
     if (!userAccount || userAccount.status !== 'Active') {
       throw Errors.forbidden('User account is not in an active state (WF-10).', 'ACCOUNT_INACTIVE');
+    }
+
+    const requestPath = (request.originalUrl || request.url || '').split('?')[0] ?? '';
+    const allowedPasswordFlowPaths = [
+      '/api/v1/auth/me',
+      '/api/v1/auth/logout',
+      '/api/v1/auth/change-password',
+      '/auth/me',
+      '/auth/logout',
+      '/auth/change-password',
+    ];
+    if (
+      userAccount.mustChangePassword === true &&
+      !allowedPasswordFlowPaths.some((p) => requestPath.endsWith(p))
+    ) {
+      throw Errors.forbidden(
+        'Mandatory password change required before accessing system resources.',
+        'PASSWORD_CHANGE_REQUIRED',
+      );
     }
 
     // =========================================================================
@@ -87,8 +106,18 @@ export class SmisAuthzGuard implements CanActivate {
     // Rule BR-030: Super Admin technical boundary check
     // Super Admin cannot execute academic mark approvals or fee authorisations
     if (session.actorCode === ActorCode.ACT_01) {
+      const restrictedForSuperAdmin = [
+        'mark:approve',
+        'marks:publish',
+        'fee_version:approve',
+        'exams.marks.approve_subject',
+        'exams.marks.approve_grade',
+        'exams.results.publish',
+        'exams.results.correct',
+        'finance.fees.approve',
+      ];
       const hasAcademicApprovalReq = requiredPermissions?.some((p) =>
-        ['mark:approve', 'marks:publish', 'fee_version:approve'].includes(p),
+        restrictedForSuperAdmin.includes(p),
       );
       if (hasAcademicApprovalReq) {
         throw Errors.separationOfDuties(
@@ -131,8 +160,8 @@ export class SmisAuthzGuard implements CanActivate {
       const now = new Date();
       const activeAppointment = await this.prisma.appointment.findFirst({
         where: {
-          personId: session.personId,
-          roleTitle: requiredAppointment,
+          employee: { personId: session.personId },
+          appointmentType: requiredAppointment,
           status: 'Active',
           startDate: { lte: now },
           endDate: { gte: now },
@@ -181,11 +210,11 @@ export class SmisAuthzGuard implements CanActivate {
       return;
     }
 
-    // If caller is a Parent (ACT-10), verify that a 'Verified' parent_student_link exists (IC-04, BR-014)
-    if (session.actorCode === ActorCode.ACT_10) {
+    // If caller is a Parent (ACT-12), verify that a 'Verified' parent_student_link exists (IC-04, BR-014)
+    if (session.actorCode === ActorCode.ACT_12) {
       const verifiedLink = await this.prisma.parentStudentLink.findFirst({
         where: {
-          parentPersonId: session.personId,
+          guardian: { personId: session.personId },
           studentId: targetStudentId,
           verificationStatus: 'Verified',
         },
@@ -197,8 +226,8 @@ export class SmisAuthzGuard implements CanActivate {
       }
     }
 
-    // If caller is a Student (ACT-09), verify caller's personId matches the target student record
-    if (session.actorCode === ActorCode.ACT_09) {
+    // If caller is a Student (ACT-11), verify caller's personId matches the target student record
+    if (session.actorCode === ActorCode.ACT_11) {
       const student = await this.prisma.student.findUnique({
         where: { id: targetStudentId },
         select: { personId: true },

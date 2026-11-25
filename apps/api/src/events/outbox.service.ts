@@ -21,7 +21,7 @@ export interface EmitOutboxEventParams<T = Record<string, unknown>> {
 export class OutboxService {
   private readonly logger = new Logger(OutboxService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   /**
    * Emits an outbox event. Requires or defaults to transaction client `tx`.
@@ -71,10 +71,10 @@ export class OutboxService {
       data: {
         eventType: params.eventType,
         aggregateType: params.aggregateType,
-        aggregateId: params.aggregateId,
+        aggregateId: params.aggregateId || '00000000-0000-0000-0000-000000000000',
         payload: params.payload as unknown as Prisma.InputJsonValue,
         status: 'Pending',
-        retryCount: 0,
+        attempts: 0,
       },
     });
 

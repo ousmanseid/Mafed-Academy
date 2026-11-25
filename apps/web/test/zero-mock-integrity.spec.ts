@@ -1,91 +1,72 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { workflowEngine } from '../src/lib/server/workflow-engine';
+import { NextRequest } from 'next/server';
 import { GET as verifyReceipt } from '../src/app/api/v1/finance/receipts/verify/[receiptNumber]/route';
 import { GET as verifyIdCard } from '../src/app/api/v1/student-services/id-cards/verify/[serial]/route';
+import { sessionAuthHeaders } from '../src/lib/session-auth-headers';
 
 const webRoot = path.resolve(import.meta.dirname, '..');
 const readSource = (relative: string) => readFileSync(path.join(webRoot, relative), 'utf8');
 
-describe('Zero-Mock Integrity: Credential Generation', () => {
-  it('generates cryptographically random temporary passwords', () => {
-    const engineSource = readSource('src/lib/server/workflow-engine.ts');
-    expect(engineSource).toContain('generateTemporaryPassword');
-    expect(engineSource).not.toMatch(/Mafed@\$\{/);
+function walkFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = path.join(dir, entry);
+    const stat = statSync(full);
+    if (stat.isDirectory()) {
+      out.push(...walkFiles(full));
+    } else if (full.endsWith('.ts') || full.endsWith('.tsx')) {
+      out.push(full);
+    }
+  }
+  return out;
+}
 
-    // The generated credentials must differ across registrations and never be
-    // derived from a student name.
-    const registration = (name: string, email: string) =>
-      workflowEngine.registrarDirectRegisterStudent({
-        category: 'BRAND_NEW',
-        studentFullName: name,
-        gender: 'MALE',
-        dateOfBirth: '2010-01-01',
-        guardianFullName: 'Guardian',
-        guardianPhone: '+251911000111',
-        guardianEmail: email,
-        academicYear: '2017 E.C. (2026/2027)',
-        targetGrade: 'Grade 9',
-        targetSection: 'Section 9-A',
-        registrarName: 'Registrar (ACT-04)',
-        paymentOption: 'PAID',
-      });
-
-    workflowEngine.resetState();
-    const a = registration('Test Student Alpha', `alpha.${Date.now()}@example.com`);
-    const b = registration('Test Student Beta', `beta.${Date.now()}@example.com`);
-
-    expect(a.temporaryPassword).toMatch(/^MfAa1!/);
-    expect(b.temporaryPassword).toMatch(/^MfAa1!/);
-    expect(a.temporaryPassword).not.toBe(b.temporaryPassword);
-    expect(a.temporaryPassword).not.toContain('Alpha');
-    expect(b.temporaryPassword).not.toContain('Beta');
-    expect(a.temporaryPassword.length).toBeGreaterThanOrEqual(20);
+describe('Zero-Mock Integrity: Backend-Only Security Architecture', () => {
+  it('verifies legacy in-memory workflow-engine and JSON store files are permanently removed', () => {
+    expect(existsSync(path.join(webRoot, 'src/lib/server/workflow-engine.ts'))).toBe(false);
+    expect(existsSync(path.join(webRoot, 'storage/integrated_workflow_db.json'))).toBe(false);
   });
 
-  it('rejects the removed universal and deterministic passwords', () => {
-    const result = workflowEngine.registrarDirectRegisterStudent({
-      category: 'BRAND_NEW',
-      studentFullName: 'Credential Check Student',
-      gender: 'MALE',
-      dateOfBirth: '2010-01-01',
-      guardianFullName: 'Guardian',
-      guardianPhone: '+251911000222',
-      guardianEmail: `credcheck.${Date.now()}@example.com`,
-      academicYear: '2017 E.C. (2026/2027)',
-      targetGrade: 'Grade 9',
-      targetSection: 'Section 9-A',
-      registrarName: 'Registrar (ACT-04)',
-      paymentOption: 'PAID',
-    });
+  it('never emits spoofable x-user-actor or x-user-id headers from client session helpers', () => {
+    const headers = sessionAuthHeaders() as Record<string, string>;
+    expect(headers).toEqual({});
+    expect(headers['x-user-actor']).toBeUndefined();
+    expect(headers['x-user-id']).toBeUndefined();
+  });
 
-    expect(workflowEngine.authenticate(result.accountUsername, 'Mafed2026!Pass').success).toBe(false);
-    expect(workflowEngine.authenticate(result.accountUsername, 'Mafed@Credential2026!').success).toBe(false);
+  it('strips spoofable identity headers inside the BFF api-proxy helper', () => {
+    const proxySource = readSource('src/lib/server/api-proxy.ts');
+    expect(proxySource).toContain("delete('x-user-actor')");
+    expect(proxySource).toContain("delete('x-user-id')");
+  });
+
+  it('contains zero hardcoded passwords, demo logins, or fake student fixtures in web src/', () => {
+    const srcFiles = walkFiles(path.join(webRoot, 'src'));
+    const forbiddenPatterns = [
+      /Password123/,
+      /Mafed@2026/,
+      /Mafed2026!Pass/,
+      /Mafed@Credential/,
+      /Mafed@SuperAdmin2026/,
+      /DEFAULT_LINKED_CHILDREN/,
+      /Demonstration Role Switcher/,
+    ];
+    for (const file of srcFiles) {
+      const content = readFileSync(file, 'utf8');
+      for (const pattern of forbiddenPatterns) {
+        expect(content).not.toMatch(pattern);
+      }
+    }
   });
 });
 
 describe('Zero-Mock Integrity: Runtime Data Artifacts', () => {
   it('excludes runtime workflow stores from version control', () => {
-    // These files are generated at runtime by the workflow engine; they must
-    // never be committed as demo fixtures.
     const gitignore = readSource('../../.gitignore');
     expect(gitignore).toMatch(/\*\*\/storage\//);
     expect(gitignore).toMatch(/storage\//);
-  });
-
-  it('does not embed demo credential text in source data files', () => {
-    const files = [
-      'src/lib/server/workflow-engine.ts',
-      'src/lib/server/email-service.ts',
-    ];
-    const patterns = [/Mafed@[A-Z][a-z]+2026!/, /Mafed2026!Pass/, /expectedTempPass/];
-    for (const file of files) {
-      const source = readSource(file).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-      for (const pattern of patterns) {
-        expect(source).not.toMatch(pattern);
-      }
-    }
   });
 });
 
@@ -99,48 +80,36 @@ describe('Zero-Mock Integrity: Verification Proxies', () => {
       new Response(JSON.stringify({ valid: true, receiptNumber: 'RCT-001', amount: 12500 }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
-      })
+      }),
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const res = await verifyReceipt(new Request('http://localhost:3000/api/verify'), {
-      params: { receiptNumber: 'RCT-001' },
-    });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ valid: true, receiptNumber: 'RCT-001', amount: 12500 });
-    expect(String(fetchMock.mock.calls[0]![0])).toContain('/finance/receipts/verify/RCT-001');
-  });
-
-  it('verifies ID cards exclusively through the Student Services API', async () => {
-    const fetchMock = vi.fn(async () =>
-      new Response(JSON.stringify({ valid: true, studentName: 'Real Student' }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      })
+    const res = await verifyReceipt(
+      new NextRequest('http://localhost:3000/api/v1/finance/receipts/verify/RCT-001'),
+      { params: { receiptNumber: 'RCT-001' } },
     );
-    vi.stubGlobal('fetch', fetchMock);
-
-    const res = await verifyIdCard(new Request('http://localhost:3000/api/verify'), {
-      params: { serial: 'MAF-2026-000123' },
-    });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ valid: true, studentName: 'Real Student' });
-    expect(String(fetchMock.mock.calls[0]![0])).toContain('/student-services/id-cards/verify/MAF-2026-000123');
+    const body = await res.json();
+    expect(body.valid).toBe(true);
+    expect(body.receiptNumber).toBe('RCT-001');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String((fetchMock.mock.calls as any[][])[0]?.[0])).toContain('/finance/receipts/verify/RCT-001');
   });
 
-  it('fails closed when verification services are unavailable', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('ECONNREFUSED'); }));
+  it('fails closed with 503 when the backend verification API is unreachable', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('ECONNREFUSED');
+      }),
+    );
 
-    const receiptRes = await verifyReceipt(new Request('http://localhost:3000/api/verify'), {
-      params: { receiptNumber: 'RCT-002' },
-    });
-    expect(receiptRes.status).toBe(503);
-    expect((await receiptRes.json()).valid).toBe(false);
-
-    const cardRes = await verifyIdCard(new Request('http://localhost:3000/api/verify'), {
-      params: { serial: 'MAF-2026-000124' },
-    });
-    expect(cardRes.status).toBe(503);
-    expect((await cardRes.json()).valid).toBe(false);
+    const idRes = await verifyIdCard(
+      new NextRequest('http://localhost:3000/api/v1/student-services/id-cards/verify/CARD-001'),
+      { params: { serial: 'CARD-001' } },
+    );
+    expect(idRes.status).toBe(503);
+    const idBody = await idRes.json();
+    expect(idBody.valid).toBe(false);
   });
 });

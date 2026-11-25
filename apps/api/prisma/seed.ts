@@ -18,6 +18,7 @@ import { ActorCode } from '@mafed/shared';
 import {
   SEED_ROLES,
   SEED_PERMISSIONS,
+  SEED_ROLE_PERMISSIONS,
   SEED_GRADES,
   SEED_STREAMS,
   SEED_DEPARTMENTS,
@@ -42,19 +43,36 @@ async function main() {
   console.log('Seeding MAFED Academy reference data (no mock records)...');
 
   // Roles & permissions (institutional authority registry)
+  const rolesMap = new Map<string, string>();
   for (const role of SEED_ROLES) {
-    await prisma.role.upsert({
+    const r = await prisma.role.upsert({
       where: { code: role.code },
       update: { name: role.name, authorityBoundary: role.authorityBoundary },
       create: role,
     });
+    rolesMap.set(role.code, r.id);
   }
+  const permsMap = new Map<string, string>();
   for (const perm of SEED_PERMISSIONS) {
-    await prisma.permission.upsert({
+    const p = await prisma.permission.upsert({
       where: { code: perm.code },
       update: { description: perm.description },
       create: perm,
     });
+    permsMap.set(perm.code, p.id);
+  }
+  for (const [roleCode, permCodes] of Object.entries(SEED_ROLE_PERMISSIONS)) {
+    const roleId = rolesMap.get(roleCode);
+    if (!roleId) continue;
+    for (const permCode of permCodes) {
+      const permissionId = permsMap.get(permCode);
+      if (!permissionId) continue;
+      await prisma.rolePermission.upsert({
+        where: { roleId_permissionId: { roleId, permissionId } },
+        update: {},
+        create: { roleId, permissionId },
+      });
+    }
   }
 
   // Academic structure reference data
@@ -126,14 +144,22 @@ async function main() {
     });
   }
 
-  // Single bootstrap administrator — never seeded without explicit secure input
+  // Single one-time bootstrap administrator — never seeded without explicit secure input,
+  // and permanently skipped once ACT-01 or iam.bootstrap_completed exists.
+  const bootstrapFlag = await prisma.systemConfig.findUnique({ where: { key: 'iam.bootstrap_completed' } });
+  const existingSuperAdmins = await prisma.userRole.count({
+    where: { revokedAt: null, role: { code: ActorCode.ACT_01 }, user: { status: { not: 'Archived' } } },
+  });
+
   const username = cleanEnv('BOOTSTRAP_ADMIN_USERNAME');
   const password = cleanEnv('BOOTSTRAP_ADMIN_PASSWORD');
-  if (username && password) {
+  if (bootstrapFlag?.valueJson === true || existingSuperAdmins > 0) {
+    console.log('Bootstrap already locked (ACT-01 present). Skipping administrator creation.');
+  } else if (username && password) {
     if (password.length < 12) {
       throw new Error('BOOTSTRAP_ADMIN_PASSWORD must be at least 12 characters.');
     }
-    const email = cleanEnv('BOOTSTRAP_ADMIN_EMAIL') || `${username}@mafed.edu.et`;
+    const email = (cleanEnv('BOOTSTRAP_ADMIN_EMAIL') || `${username}@mafed.edu.et`).toLowerCase();
     const firstName = cleanEnv('BOOTSTRAP_ADMIN_FIRST_NAME') || 'System';
     const lastName = cleanEnv('BOOTSTRAP_ADMIN_LAST_NAME') || 'Administrator';
 
@@ -144,7 +170,7 @@ async function main() {
           firstName,
           middleName: cleanEnv('BOOTSTRAP_ADMIN_MIDDLE_NAME') || '',
           lastName,
-          gender: cleanEnv('BOOTSTRAP_ADMIN_GENDER') || 'MALE',
+          gender: cleanEnv('BOOTSTRAP_ADMIN_GENDER') || 'UNSPECIFIED',
           primaryPhone: cleanEnv('BOOTSTRAP_ADMIN_PHONE') || '',
           primaryEmail: email,
         },
@@ -158,21 +184,34 @@ async function main() {
       parallelism: 4,
     });
 
-    const user = await prisma.userAccount.upsert({
-      where: { username },
-      update: { email, passwordHash, status: 'Active' },
-      create: { personId: person.id, username, email, passwordHash, status: 'Active' },
+    const user = await prisma.userAccount.create({
+      data: {
+        personId: person.id,
+        username: username.toLowerCase(),
+        email,
+        passwordHash,
+        status: 'Active',
+        mustChangePassword: true,
+        isProtected: true,
+        activatedAt: new Date(),
+        department: 'Executive Governance',
+      },
     });
 
     const role = await prisma.role.findUnique({ where: { code: ActorCode.ACT_01 } });
     if (!role) throw new Error('Super administrator role (ACT-01) was not seeded.');
 
-    const existingUserRole = await prisma.userRole.findFirst({
-      where: { userId: user.id, roleId: role.id },
+    await prisma.userRole.create({ data: { userId: user.id, roleId: role.id } });
+    await prisma.systemConfig.upsert({
+      where: { key: 'iam.bootstrap_completed' },
+      update: { valueJson: true, updatedByUserId: user.id },
+      create: {
+        key: 'iam.bootstrap_completed',
+        valueJson: true,
+        category: 'Security',
+        updatedByUserId: user.id,
+      },
     });
-    if (!existingUserRole) {
-      await prisma.userRole.create({ data: { userId: user.id, roleId: role.id } });
-    }
 
     console.log('Bootstrap administrator provisioned from environment. Password rotation required on first login.');
   } else {

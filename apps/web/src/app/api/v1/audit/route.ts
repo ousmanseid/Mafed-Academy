@@ -1,28 +1,9 @@
-import { NextResponse } from 'next/server';
-import { workflowEngine } from '@/lib/server/workflow-engine';
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
-export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const actor = searchParams.get('actor') || undefined;
+export const dynamic = 'force-dynamic';
 
-    // We can read audit logs directly from engine
-    const state = (workflowEngine as any).state;
-    let logs = state?.auditLogs || [];
-
-    if (actor && actor !== 'ALL') {
-      logs = logs.filter((l: any) => l.actorCode === actor);
-    }
-
-    return NextResponse.json({
-      success: true,
-      total: logs.length,
-      data: logs,
-    });
-  } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err.message || 'Failed to retrieve audit trail' },
-      { status: 500 }
-    );
-  }
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/audit${q ? `?${q}` : ''}`, {}, request);
 }

@@ -8,16 +8,20 @@ const __dirname = path.dirname(__filename);
 const nextConfig = {
   transpilePackages: ['@mafed/shared'],
   async rewrites() {
-    return [
-      {
-        source: '/api/v1/:path*',
-        destination: process.env.NEXT_PUBLIC_API_URL
-          ? `${process.env.NEXT_PUBLIC_API_URL}/api/v1/:path*`
-          : 'http://localhost:4000/api/v1/:path*',
-      },
-    ];
+    if (process.env.NEXT_PUBLIC_API_URL) {
+      return [
+        {
+          source: '/api/v1/:path*',
+          destination: `${process.env.NEXT_PUBLIC_API_URL}/api/v1/:path*`,
+        },
+      ];
+    }
+    return [];
   },
-  webpack: (config) => {
+  webpack: (config, { dev }) => {
+    if (dev) {
+      config.cache = false;
+    }
     config.resolve.alias['@'] = path.resolve(__dirname, 'src');
     config.resolve.extensionAlias = {
       '.js': ['.ts', '.tsx', '.js'],

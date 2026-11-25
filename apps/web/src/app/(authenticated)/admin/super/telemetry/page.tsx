@@ -3,48 +3,89 @@
 import React, { useState } from 'react';
 import {
   Activity,
-  Server,
-  Database,
-  Cpu,
   CheckCircle,
   RefreshCw,
   AlertTriangle,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
-import { SystemServiceTelemetry } from '@/lib/superadmin-data';
 
 export default function SystemTelemetryPage() {
-  const { telemetry, metrics } = useSuperAdminStore();
+  const { telemetry, refresh } = useSuperAdminStore();
   const [notice, setNotice] = useState<string | null>(null);
+  const [probing, setProbing] = useState(false);
 
-  const handlePing = () => {
-    setNotice('This action is not connected to a live service. No health probe was run.');
+  const handlePing = async () => {
+    setProbing(true);
+    try {
+      await refresh();
+      setNotice('Live system telemetry refreshed from PostgreSQL and runtime providers.');
+    } finally {
+      setProbing(false);
+    }
   };
+
+  const serviceCards = [
+    {
+      serviceId: 'postgres',
+      tier: 'DATA TIER',
+      serviceName: 'PostgreSQL / Neon Primary Database',
+      healthy: Boolean(telemetry?.databaseConnected),
+      detail: `${telemetry?.counts.users ?? 0} users · ${telemetry?.counts.students ?? 0} students`,
+    },
+    {
+      serviceId: 'audit-trigger',
+      tier: 'COMPLIANCE',
+      serviceName: 'Immutable Audit Trail Trigger (IC-14)',
+      healthy: Boolean(telemetry?.immutableAuditTriggerActive),
+      detail: `${telemetry?.counts.auditLogs ?? 0} audit log entries`,
+    },
+    {
+      serviceId: 'smtp',
+      tier: 'MESSAGING',
+      serviceName: 'SMTP Transactional Mailer',
+      healthy: Boolean(telemetry?.mailerConfigured),
+      detail: telemetry?.mailerConfigured ? 'SMTP credentials active' : 'SMTP credentials unconfigured',
+    },
+    {
+      serviceId: 'sms',
+      tier: 'MESSAGING',
+      serviceName: 'SMS Gateway Provider',
+      healthy: Boolean(telemetry?.smsConfigured),
+      detail: telemetry?.smsConfigured ? 'API key configured' : 'Awaiting SMS_API_KEY configuration',
+    },
+    {
+      serviceId: 'keleme',
+      tier: 'AI COPILOT',
+      serviceName: 'Keleme AI Inference Endpoint',
+      healthy: Boolean(telemetry?.kelemeAiConfigured),
+      detail: telemetry?.kelemeAiConfigured ? 'Provider endpoint configured' : 'Awaiting Keleme endpoint/key',
+    },
+  ];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Activity className="w-4 h-4" />
-            <span>Infrastructure Telemetry & Cluster Health Diagnostics</span>
+            <span>Infrastructure Telemetry &amp; Health Diagnostics</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            System Telemetry & Multi-Tier Service Monitor
+            System Telemetry &amp; Live Service Monitor
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Microsecond edge latencies, Neon database pool telemetry, and Keleme AI neural inference throughput
+            Live database connectivity, immutable audit trigger verification, and configured integration probes
           </p>
         </div>
         <button
           type="button"
+          disabled={probing}
           onClick={handlePing}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 shadow-sm transition-colors"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 shadow-sm transition-colors disabled:opacity-50"
         >
-          <RefreshCw className="w-4 h-4" />
-          <span>Probe Heartbeats</span>
+          <RefreshCw className={`w-4 h-4 ${probing ? 'animate-spin' : ''}`} />
+          <span>{probing ? 'Probing...' : 'Probe Heartbeats'}</span>
         </button>
       </div>
 
@@ -57,62 +98,53 @@ export default function SystemTelemetryPage() {
         </div>
       )}
 
-      {/* High-Level Cluster Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Overall Availability</span>
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Database Status</span>
           <div className="mt-1 text-2xl font-extrabold text-emerald-600 font-heading">
-            {metrics.systemUptimePct}%
+            {telemetry?.databaseConnected ? 'Connected' : 'Pending'}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Trailing 90-day SLA compliance</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">PostgreSQL schema verified</div>
         </Card>
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Average Cluster Latency</span>
-          <div className="mt-1 text-2xl font-extrabold text-stitch-primary font-heading">18 ms</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Addis Ababa & Global Edge</div>
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Pending Outbox Events</span>
+          <div className="mt-1 text-2xl font-extrabold text-stitch-primary font-heading">
+            {telemetry?.counts.pendingOutboxEvents ?? 0}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Queued domain notifications</div>
         </Card>
         <Card className="p-4 bg-white border-stitch-border">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Active User Sessions</span>
           <div className="mt-1 text-2xl font-extrabold text-slate-900 font-heading">
-            {metrics.activeSessionsCount} Sessions
+            {telemetry?.counts.activeSessions ?? 0} Sessions
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Concurrent authenticated tokens</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Live PostgreSQL session tokens</div>
         </Card>
         <Card className="p-4 bg-white border-stitch-border">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Audit Events Ingested</span>
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Audit Events Logged</span>
           <div className="mt-1 text-2xl font-extrabold text-stitch-gold-700 font-heading">
-            {metrics.auditEventsLoggedTotal.toLocaleString()}
+            {(telemetry?.counts.auditLogs ?? 0).toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Awaiting live audit data</div>
+          <div className="text-[11px] text-slate-500 mt-0.5">Immutable AuditLog table count</div>
         </Card>
       </div>
 
-      {/* Services Telemetry Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {telemetry.map((srv) => (
+        {serviceCards.map((srv) => (
           <Card key={srv.serviceId} className="p-5 bg-white border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <span className="text-xs font-mono font-bold text-slate-400">{srv.tier}</span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                <CheckCircle className="w-3 h-3" />
-                {srv.endpointStatus}
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  srv.healthy ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                }`}
+              >
+                {srv.healthy ? <CheckCircle className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                {srv.healthy ? 'OPERATIONAL' : 'UNCONFIGURED'}
               </span>
             </div>
             <h4 className="text-sm font-bold text-slate-900 mt-2">{srv.serviceName}</h4>
-            <div className="mt-3 pt-3 border-t border-slate-100 text-xs space-y-1.5">
-              <div className="flex justify-between">
-                <span className="text-slate-400">Response Latency:</span>
-                <span className="font-mono font-bold text-stitch-primary">{srv.latencyMs} ms</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">SLA Uptime:</span>
-                <span className="font-mono font-bold text-emerald-600">{srv.uptimePct}%</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Heartbeat:</span>
-                <span className="text-slate-600 text-[11px]">{srv.lastHealthCheck}</span>
-              </div>
-            </div>
+            <p className="text-xs text-slate-600 mt-2">{srv.detail}</p>
           </Card>
         ))}
       </div>

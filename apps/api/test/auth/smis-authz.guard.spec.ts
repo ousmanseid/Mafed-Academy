@@ -185,7 +185,7 @@ describe('SmisAuthzGuard 5-Layer Security Engine (SC-04..SC-08, BR-030, IC-04, I
         id: 'sess_parent',
         userId: 'u_parent',
         personId: 'p_parent',
-        actorCode: ActorCode.ACT_10, // Parent
+        actorCode: ActorCode.ACT_12, // Parent
         roles: ['Parent'],
         permissions: [],
       } as unknown as SmisSession);

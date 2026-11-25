@@ -1,37 +1,18 @@
-import { NextResponse } from 'next/server';
-import { workflowEngine } from '@/lib/server/workflow-engine';
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
-interface RouteContext {
-  params: Promise<{ caseId: string }>;
-}
+export const dynamic = 'force-dynamic';
 
-export async function POST(req: Request, context: RouteContext) {
-  try {
-    const { caseId } = await context.params;
-    const body = await req.json();
-    const { registrarName, confirmedSection } = body;
-
-    if (!confirmedSection) {
-      return NextResponse.json(
-        { success: false, error: 'confirmedSection is required (e.g. "Section 10-A").' },
-        { status: 400 }
-      );
-    }
-
-    const result = workflowEngine.registrarConfirmReturningStudentEnrollment(caseId, {
-      registrarName: registrarName || 'Registrar not identified',
-      confirmedSection,
-    });
-
-    return NextResponse.json({
-      success: true,
-      message: `Returning student ${result.student.fullName} (${result.student.studentId}) successfully enrolled in ${result.student.currentGrade} (${confirmedSection}) for ${result.student.currentAcademicYear}. Existing login credentials preserved.`,
-      data: result,
-    });
-  } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err.message || 'Failed to confirm returning student enrollment' },
-      { status: 500 }
-    );
-  }
+export async function POST(
+  request: Request,
+  context: { params: { caseId: string } },
+) {
+  return proxyApiResponse(
+    `/students/returning/${encodeURIComponent(context.params.caseId)}/confirm`,
+    {
+      method: 'POST',
+      headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+      body: await request.text(),
+    },
+    request,
+  );
 }

@@ -126,7 +126,7 @@ describe('Parent Linking Integration Suite (WF-08, IC-03, IC-04, TC-018, TC-019,
     } as never);
 
     const pendingCtx = createMockContext(
-      { actorCode: ActorCode.ACT_10, personId: 'p_parent_1' },
+      { actorCode: ActorCode.ACT_12, personId: 'p_parent_1' },
       { 'x-child-student-id': 'stud_1' },
     );
 
@@ -204,7 +204,7 @@ describe('Parent Linking Integration Suite (WF-08, IC-03, IC-04, TC-018, TC-019,
     } as never);
 
     const { switchToHttp, request } = createMockContext(
-      { actorCode: ActorCode.ACT_10, personId: 'p_parent_1' },
+      { actorCode: ActorCode.ACT_12, personId: 'p_parent_1' },
       { 'x-child-student-id': 'stud_1' },
     );
 

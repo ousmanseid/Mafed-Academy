@@ -45,90 +45,15 @@ export function clearAllStudentState(): void {
   }
 }
 
-function getStored<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const item = localStorage.getItem(STORAGE_KEY_PREFIX + key);
-    return item ? JSON.parse(item) : fallback;
-  } catch {
-    return fallback;
-  }
+function getStored<T>(_key: string, fallback: T): T {
+  return fallback;
 }
 
-function setStored<T>(key: string, value: T): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_KEY_PREFIX + key, JSON.stringify(value));
-  } catch {
-    // quota exceeded or private mode
-  }
+function setStored<T>(_key: string, _value: T): void {
+  // Persisted only in the PostgreSQL database via authenticated API endpoints.
 }
 
 function getInitialProfile(): StudentProfile {
-  if (typeof window === 'undefined') return EMPTY_STUDENT_PROFILE;
-  try {
-    const sessionStr = localStorage.getItem('mafed_user_session');
-    if (sessionStr) {
-      const session = JSON.parse(sessionStr);
-      if (session && (session.actorCode === 'ACT_11' || session.actorCode === 'act_11')) {
-        const stored = localStorage.getItem(STORAGE_KEY_PREFIX + 'profile');
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (
-            parsed &&
-            ((session.studentId && parsed.studentIdNumber === session.studentId) ||
-              (session.username && parsed.email?.includes(session.username)) ||
-              (session.name && parsed.fullName === session.name))
-          ) {
-            return parsed;
-          }
-        }
-        const name = session.name || 'Student';
-        const parts = name.trim().split(/\s+/);
-        const firstName = parts[0] || 'Student';
-        const middleName = parts.length > 2 ? parts[1] : '';
-        const lastName = parts.length > 1 ? parts[parts.length - 1] : '';
-        const studentId = session.studentId || '';
-        const cleanSeq = studentId.replace(/[^0-9]/g, '').slice(-4) || '0000';
-        const grade = session.grade || 'Grade 10';
-        const section = session.section || 'Section 10-A';
-        const stream =
-          grade.includes('11') || grade.includes('12')
-            ? 'Natural Science STEM Stream'
-            : 'Foundation Secondary Stream';
-
-        return {
-          id: session.id || 'stu-session',
-          studentIdNumber: studentId,
-          cardSerial: `MAF-2026-${cleanSeq}`,
-          qrTokenHash: `MAF-2026-SECURE-${studentId || 'SCHOLAR'}`,
-          fullName: name,
-          firstName,
-          middleName,
-          lastName,
-          gender: 'MALE',
-          dateOfBirth: '',
-          email: session.email || `${session.username || 'student'}@student.mafed.edu.et`,
-          phone: '',
-          addressSubcity: '',
-          addressCity: '',
-          grade,
-          section,
-          stream,
-          academicYear: session.academicYear || '2026/2027 (2017 E.C.)',
-          term: 'Semester I',
-          enrollmentStatus: 'Active',
-          campus: 'Bole Bulbula Campus (HQ)',
-          homeroomTeacher: '',
-          homeroomTeacherEmail: '',
-          guardianName: '',
-          guardianPhone: '',
-          guardianEmail: session.email || '',
-          guardianRelation: 'Guardian / Parent',
-        };
-      }
-    }
-  } catch {}
   return EMPTY_STUDENT_PROFILE;
 }
 
@@ -173,147 +98,52 @@ export function useStudentStore() {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Authenticated Student Session & Live Database Data Synchronization
+  // Authenticated Student Session & Live PostgreSQL Synchronization
   useEffect(() => {
-    let syncInterval: number | undefined;
     if (typeof window === 'undefined') return;
-    try {
-      const sessionStr = localStorage.getItem('mafed_user_session');
-      if (!sessionStr) return;
+    let active = true;
+    clearAllStudentState();
+    setIsLoading(true);
 
-      const session = JSON.parse(sessionStr);
-      if (!session || (session.actorCode !== 'ACT_11' && session.actorCode !== 'act_11')) return;
-
-      const activeIdentifier = session.username || session.studentId || session.id;
-      const lastActiveIdentifier = localStorage.getItem(STORAGE_KEY_PREFIX + 'active_student_identifier');
-
-      // Account Switch Isolation: If a different student is logging in, purge old student cache immediately
-      if (lastActiveIdentifier && lastActiveIdentifier !== activeIdentifier) {
-        clearAllStudentState();
-      }
-      localStorage.setItem(STORAGE_KEY_PREFIX + 'active_student_identifier', activeIdentifier);
-
-      // Fetch authentic, live student database record
-      setIsLoading(true);
-      fetch(`/api/v1/students/me?identifier=${encodeURIComponent(activeIdentifier)}`, {
-        headers: {
-          'x-user-id': session.id || '',
-          'x-user-username': session.username || '',
-          'x-user-actor': session.actorCode || 'ACT_11',
-          'x-student-id': session.studentId || '',
-        },
+    const fetchMyStudentProfile = () =>
+      fetch('/api/v1/students/me', {
+        cache: 'no-store',
+        credentials: 'include',
       })
-        .then((res) => res.json())
+        .then((res) => (res.ok ? res.json() : null))
         .then((json) => {
-          if (json.success && json.data) {
-            const data = json.data;
-            if (data.profile) {
-              setProfileState(data.profile);
-              setStored('profile', data.profile);
-            }
-            if (data.timetable) {
-              setTimetableState(data.timetable);
-              setStored('timetable', data.timetable);
-            }
-            if (data.attendance) {
-              setAttendanceState(data.attendance);
-              setStored('attendance', data.attendance);
-            }
-            if (data.assignments) {
-              setAssignmentsState(data.assignments);
-              setStored('assignments', data.assignments);
-            }
-            if (data.examinations) {
-              setExaminationsState(data.examinations);
-              setStored('examinations', data.examinations);
-            }
-            if (data.results) {
-              setResultsState(data.results);
-              setStored('results', data.results);
-            }
-            if (data.feeObligations) {
-              setFeeObligationsState(data.feeObligations);
-              setStored('fee_obligations', data.feeObligations);
-            }
-            if (data.payments) {
-              setPaymentsState(data.payments);
-              setStored('payments', data.payments);
-            }
-            if (data.priorAcademicTranscripts) {
-              setPriorAcademicTranscriptsState(data.priorAcademicTranscripts);
-              setStored('prior_academic_transcripts', data.priorAcademicTranscripts);
-            }
-            if (data.enrolledSubjects) {
-              setEnrolledSubjectsState(data.enrolledSubjects);
-              setStored('enrolled_subjects', data.enrolledSubjects);
-            }
-            setIsLoaded(true);
-          } else if (session.name) {
-            // Graceful offline fallback using authenticated session token
-            const parts = session.name.trim().split(/\s+/);
-            const first = parts[0] || 'Student';
-            const middle = parts.length > 2 ? parts[1] : '';
-            const last = parts.length > 1 ? parts[parts.length - 1] : '';
-            const studentId = session.studentId || `STU-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-
-            setProfileState((prev) => {
-              const updated: StudentProfile = {
-                ...prev,
-                fullName: session.name,
-                firstName: first,
-                middleName: middle,
-                lastName: last,
-                email: session.email || prev.email,
-                studentIdNumber: studentId,
-              };
-              setStored('profile', updated);
-              return updated;
-            });
-            setIsLoaded(true);
+          if (!active || !json?.success) return;
+          const profilePayload = json.profile || json.data?.profile;
+          if (profilePayload) {
+            setProfileState((prev) => ({ ...prev, ...profilePayload }));
           }
-        })
-        .catch((err) => {
-          console.warn('[useStudentStore] Could not fetch student profile from server:', err);
-        })
-        .finally(() => {
-          setIsLoading(false);
-        });
+          const attendanceList = json.attendance || json.data?.attendance;
+          if (Array.isArray(attendanceList)) setAttendanceState(attendanceList);
 
-      const syncInterval = window.setInterval(() => {
-        fetch(`/api/v1/students/me?identifier=${encodeURIComponent(activeIdentifier)}&t=${Date.now()}`, {
-          cache: 'no-store',
-          headers: {
-            'x-user-id': session.id || '',
-            'x-user-username': session.username || '',
-            'x-user-actor': session.actorCode || 'ACT_11',
-            'x-student-id': session.studentId || '',
-          },
-        })
-          .then((res) => res.json())
-          .then((json) => {
-            if (!json.success || !json.data) return;
-            const data = json.data;
-            if (data.profile) { setProfileState(data.profile); setStored('profile', data.profile); }
-            if (data.timetable) { setTimetableState(data.timetable); setStored('timetable', data.timetable); }
-            if (data.results) { setResultsState(data.results); setStored('results', data.results); }
-            if (data.priorAcademicTranscripts) {
-              setPriorAcademicTranscriptsState(data.priorAcademicTranscripts);
-              setStored('prior_academic_transcripts', data.priorAcademicTranscripts);
-            }
-            if (data.enrolledSubjects) {
-              setEnrolledSubjectsState(data.enrolledSubjects);
-              setStored('enrolled_subjects', data.enrolledSubjects);
-            }
-            setIsLoaded(true);
-          })
-          .catch(() => undefined);
-      }, 5000);
-    } catch {
-      // Ignored
-    }
+          const resultsList = json.results || json.data?.publishedResults;
+          if (Array.isArray(resultsList)) setResultsState(resultsList);
 
+          const transcripts = json.priorAcademicTranscripts || json.data?.academicRecords;
+          if (Array.isArray(transcripts)) setPriorAcademicTranscriptsState(transcripts);
+
+          const obligations = json.feeObligations || json.data?.finance?.invoices;
+          if (Array.isArray(obligations)) setFeeObligationsState(obligations);
+
+          const payments = json.payments || json.data?.finance?.payments;
+          if (Array.isArray(payments)) setPaymentsState(payments);
+
+          setIsLoaded(true);
+        })
+        .catch(() => {});
+
+    fetchMyStudentProfile().finally(() => {
+      if (active) setIsLoading(false);
+    });
+
+    const syncInterval = window.setInterval(fetchMyStudentProfile, 15000);
     return () => {
-      if (syncInterval) window.clearInterval(syncInterval);
+      active = false;
+      window.clearInterval(syncInterval);
     };
   }, []);
 

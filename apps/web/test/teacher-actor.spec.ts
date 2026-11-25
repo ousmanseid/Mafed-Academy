@@ -172,17 +172,21 @@ describe('ACT-08: Teacher / Subject Faculty Specification & Classroom Governance
   });
 
   it('validates Assignments API endpoint (POST /api/v1/teacher/assignments)', async () => {
-    // ZERO-MOCK: verify route wiring only; no fixture data is served from the web tier.
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ success: true, data: [] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    ));
+    vi.stubGlobal('fetch', fetchMock);
     const req = new Request('http://localhost:3000/api/v1/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
     });
     const res1 = await getAssignmentsRoute(req);
-    expect(res1.status).toBe(501);
-    expect((await res1.json()).data).toEqual([]);
+    expect(res1.status).toBe(200);
+    expect((await res1.json()).success).toBe(true);
     const res2 = await postAssignmentRoute(req);
-    expect(res2.status).toBe(501);
-    expect((await res2.json()).data).toEqual([]);
+    expect(res2.status).toBe(200);
+    expect((await res2.json()).success).toBe(true);
   });
 });

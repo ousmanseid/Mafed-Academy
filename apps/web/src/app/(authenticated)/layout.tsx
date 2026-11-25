@@ -1,215 +1,194 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import Link from 'next/link';
-import {
-  AuthenticatedLayout,
-  AuthenticatedUser,
-} from '@/components/layout/authenticated-layout';
-import { CommandPalette } from '@/components/layout/command-palette';
-import { NotificationDrawer } from '@/components/layout/notification-drawer';
+import { AuthenticatedLayout, AuthenticatedUser } from '@/components/layout/authenticated-layout';
 import { ActorCode } from '@mafed/shared';
-import { ShieldAlert, ArrowLeft, Lock } from 'lucide-react';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { ShieldAlert, ArrowLeft, LogOut, Loader2 } from 'lucide-react';
 
-// ZERO-MOCK: no default identity. A workspace session is resolved from the
-// signed-in account record only; otherwise the user is redirected to login.
+interface RouteAccessRule {
+  pathPrefix: string;
+  allowedActors: ActorCode[];
+  title: string;
+}
 
-// RBAC Route Permission Registry
-const ROUTE_PERMISSIONS: { pathPrefix: string; allowedActors: string[] }[] = [
-  { pathPrefix: '/admin/super', allowedActors: [ActorCode.ACT_01] },
-  { pathPrefix: '/admin', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_02] },
-  { pathPrefix: '/director', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_03] },
-  { pathPrefix: '/registrar', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_04] },
-  { pathPrefix: '/admissions', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_05] },
-  { pathPrefix: '/hr', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_06] },
-  { pathPrefix: '/finance', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_07] },
-  { pathPrefix: '/teacher', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_08] },
-  { pathPrefix: '/department-head', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_09] },
-  { pathPrefix: '/grade-head', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_10] },
-  { pathPrefix: '/student', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_11] },
-  { pathPrefix: '/parent', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_12] },
-  { pathPrefix: '/applicant', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_13] },
-  { pathPrefix: '/it-support', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14] },
-  { pathPrefix: '/board', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_15] },
-  { pathPrefix: '/auditor', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_16] },
+const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
+  { pathPrefix: '/admin/super', allowedActors: [ActorCode.ACT_01], title: 'Super Administrator Command Console' },
+  { pathPrefix: '/roles', allowedActors: [ActorCode.ACT_01], title: 'Role & Authority Management' },
+  { pathPrefix: '/sessions', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14], title: 'Session Telemetry & Lockouts' },
+  { pathPrefix: '/audit', allowedActors: [ActorCode.ACT_01, ActorCode.ACT_16], title: 'System Audit Trail' },
+  { pathPrefix: '/admin/facilities', allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03], title: 'Facilities Scheduling' },
+  { pathPrefix: '/admin', allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03], title: 'Administrator Operations Console' },
+  { pathPrefix: '/director', allowedActors: [ActorCode.ACT_03], title: 'School Director Executive Console' },
+  { pathPrefix: '/registrar', allowedActors: [ActorCode.ACT_04, ActorCode.ACT_03], title: 'Registrar Official Docket' },
+  { pathPrefix: '/admissions/portal', allowedActors: [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03], title: 'Admission Officer Portal' },
+  { pathPrefix: '/hr', allowedActors: [ActorCode.ACT_06, ActorCode.ACT_03], title: 'Human Resources Console' },
+  { pathPrefix: '/finance', allowedActors: [ActorCode.ACT_07, ActorCode.ACT_03], title: 'Finance & Bursar Console' },
+  { pathPrefix: '/teacher', allowedActors: [ActorCode.ACT_08], title: 'Teacher Classroom Workspace' },
+  { pathPrefix: '/department-head', allowedActors: [ActorCode.ACT_09, ActorCode.ACT_03], title: 'Department Head Review Desk' },
+  { pathPrefix: '/grade-head', allowedActors: [ActorCode.ACT_10, ActorCode.ACT_03], title: 'Head of Grade & Conduct Desk' },
+  { pathPrefix: '/student', allowedActors: [ActorCode.ACT_11], title: 'Student Portal' },
+  { pathPrefix: '/parent', allowedActors: [ActorCode.ACT_12], title: 'Parent & Guardian Portal' },
+  { pathPrefix: '/applicant', allowedActors: [ActorCode.ACT_13], title: 'Applicant Tracking Dashboard' },
+  { pathPrefix: '/it-support', allowedActors: [ActorCode.ACT_14], title: 'IT Support Helpdesk Console' },
+  { pathPrefix: '/board', allowedActors: [ActorCode.ACT_15, ActorCode.ACT_03], title: 'School Board Committee Portal' },
+  { pathPrefix: '/auditor', allowedActors: [ActorCode.ACT_16], title: 'Auditor & Inspector Oversight' },
+  { pathPrefix: '/dashboard', allowedActors: Object.values(ActorCode), title: 'Workspace Router' },
+  { pathPrefix: '/profile', allowedActors: Object.values(ActorCode), title: 'Account Profile' },
 ];
 
-const ACTOR_HOME_ROUTES: Record<string, string> = {
-  [ActorCode.ACT_01]: '/admin/super',
-  [ActorCode.ACT_02]: '/admin',
-  [ActorCode.ACT_03]: '/director',
-  [ActorCode.ACT_04]: '/registrar',
-  [ActorCode.ACT_05]: '/admissions/portal',
-  [ActorCode.ACT_06]: '/hr',
-  [ActorCode.ACT_07]: '/finance',
-  [ActorCode.ACT_08]: '/teacher',
-  [ActorCode.ACT_09]: '/department-head',
-  [ActorCode.ACT_10]: '/grade-head',
-  [ActorCode.ACT_11]: '/student',
-  [ActorCode.ACT_12]: '/parent',
-  [ActorCode.ACT_13]: '/applicant',
-  [ActorCode.ACT_14]: '/it-support',
-  [ActorCode.ACT_15]: '/board',
-};
-
-export default function AuthenticatedRouteLayout({
+export default function AuthenticatedGroupLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const pathname = usePathname();
+  const pathname = usePathname() || '/dashboard';
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
-  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [isAuthResolved, setIsAuthResolved] = useState(false);
+  const [isLoaded, setIsLoaded] = useState(false);
 
-  // Load session from client storage
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem('mafed_user_session');
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed?.actorCode) {
-          const initials = (parsed.name || 'User')
-            .split(' ')
-            .map((n: string) => n[0])
-            .join('')
-            .toUpperCase()
-            .slice(0, 2);
+    let active = true;
 
-          setCurrentUser({
-            id: parsed.id || 'usr-local',
-            name: parsed.name || 'Authenticated User',
-            email: parsed.email || 'user@mafed.edu.et',
-            actorCode: parsed.actorCode,
-            roleTitle: parsed.roleTitle || 'Authorized Staff',
-            scope: parsed.scope || 'Institutional System',
-            avatarInitials: initials,
-          });
-          setIsAuthResolved(true);
+    async function verifySessionWithServer() {
+      try {
+        const res = await fetch('/api/v1/auth/me', {
+          cache: 'no-store',
+          credentials: 'include',
+        });
+        if (!res.ok) {
+          localStorage.removeItem('mafed_user_session');
+          if (active) {
+            setCurrentUser(null);
+            setIsLoaded(true);
+            router.replace('/login');
+          }
           return;
         }
+        const data = await res.json();
+        const serverUser = data?.user;
+        if (!serverUser?.actorCode) {
+          localStorage.removeItem('mafed_user_session');
+          if (active) {
+            setCurrentUser(null);
+            setIsLoaded(true);
+            router.replace('/login');
+          }
+          return;
+        }
+
+        if (serverUser.mustChangePassword) {
+          if (active) {
+            setIsLoaded(true);
+            router.replace('/change-password');
+          }
+          return;
+        }
+
+        const displayName = serverUser.name || serverUser.username || 'User';
+        const parts = displayName.trim().split(/\s+/);
+        const initials =
+          parts.length >= 2
+            ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+            : displayName.substring(0, 2).toUpperCase();
+
+        const hydratedUser: AuthenticatedUser = {
+          id: serverUser.id,
+          username: serverUser.username,
+          name: displayName,
+          email: serverUser.email || '',
+          actorCode: serverUser.actorCode as ActorCode,
+          roleTitle: serverUser.roleTitle || 'Institutional User',
+          scope: serverUser.department || 'MAFED Academy Campus',
+          avatarInitials: initials,
+          dashboardUrl: serverUser.dashboardUrl || '/dashboard',
+        };
+
+        localStorage.setItem('mafed_user_session', JSON.stringify(hydratedUser));
+        if (active) {
+          setCurrentUser(hydratedUser);
+          setIsLoaded(true);
+        }
+      } catch {
+        if (active) {
+          setCurrentUser(null);
+          setIsLoaded(true);
+          router.replace('/login');
+        }
       }
-      // If no valid session, redirect to login
-      setIsAuthResolved(true);
-      router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
-    } catch {
-      setIsAuthResolved(true);
-      router.replace(`/login?redirect=${encodeURIComponent(pathname)}`);
     }
+
+    verifySessionWithServer();
+    return () => {
+      active = false;
+    };
   }, [pathname, router]);
 
-  // Loading skeleton while session is verified (prevents ANY flashing of wrong sidebar or old dashboard content)
-  if (!isAuthResolved || !currentUser) {
+  const handleSignOutAndSwitch = async () => {
+    try {
+      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch {}
+    localStorage.removeItem('mafed_user_session');
+    router.replace('/login');
+  };
+
+  if (!isLoaded) {
     return (
-      <div className="min-h-screen bg-stitch-surface flex flex-col items-center justify-center p-4">
-        <div className="flex flex-col items-center max-w-sm w-full bg-white p-8 rounded-3xl border border-stitch-border shadow-lg text-center space-y-4">
-          <div className="w-16 h-16 rounded-2xl bg-stitch-primary flex items-center justify-center text-stitch-gold font-serif font-black text-2xl shadow-md animate-pulse">
-            M
-          </div>
-          <div className="space-y-1">
-            <h2 className="text-sm font-bold text-slate-800 uppercase tracking-widest font-heading">MAFED ACADEMY</h2>
-            <p className="text-xs text-slate-500">Verifying secure workspace session...</p>
-          </div>
-          <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
-            <div className="bg-stitch-primary h-full w-2/3 animate-pulse" />
-          </div>
+      <div className="min-h-screen bg-stitch-bg flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="w-8 h-8 animate-spin text-stitch-primary" />
+          <span className="text-xs font-semibold text-slate-500">Verifying server session...</span>
         </div>
       </div>
     );
   }
 
-  // Determine if route access is permitted
-  const matchedRule = ROUTE_PERMISSIONS.find((rule) =>
-    pathname.startsWith(rule.pathPrefix)
-  );
+  if (!currentUser) {
+    return null;
+  }
 
-  const isAccessDenied =
-    matchedRule &&
-    currentUser.actorCode !== ActorCode.ACT_01 &&
-    currentUser.actorCode !== 'ACT-01' &&
-    !matchedRule.allowedActors.includes(currentUser.actorCode);
+  const matchedRule = ROUTE_ACCESS_RULES.find((r) => pathname.startsWith(r.pathPrefix));
+  const isAccessDenied = matchedRule && !matchedRule.allowedActors.includes(currentUser.actorCode);
 
-  const homeRoute = ACTOR_HOME_ROUTES[currentUser.actorCode] || '/dashboard';
-
-  return (
-    <>
-      <AuthenticatedLayout
-        user={currentUser}
-        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        onOpenNotifications={() => setNotificationsOpen(true)}
-      >
-        {isAccessDenied ? (
-          <div className="min-h-[60vh] flex items-center justify-center p-4 sm:p-6">
-            <Card className="max-w-lg w-full p-8 bg-white border border-red-200/80 rounded-3xl shadow-xl text-center space-y-5">
-              <div className="w-16 h-16 rounded-2xl bg-red-50 text-red-600 border border-red-200 flex items-center justify-center mx-auto shadow-inner">
-                <ShieldAlert className="w-8 h-8" />
-              </div>
-
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-red-600 bg-red-100/60 px-2.5 py-1 rounded-md">
-                  Institutional Security Boundary (BR-032)
-                </span>
-                <h2 className="text-xl sm:text-2xl font-serif font-black text-slate-900 mt-2">
-                  Access Restricted Docket
-                </h2>
-                <p className="text-xs text-slate-600 mt-2">
-                  Your signed-in account is categorized as{' '}
-                  <span className="font-bold text-slate-900">
-                    {currentUser.roleTitle} ({currentUser.actorCode})
-                  </span>
-                  . This workspace is strictly restricted to designated personnel with appropriate
-                  authorization clearance.
-                </p>
-              </div>
-
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 text-left text-xs text-slate-600 space-y-1">
-                <p className="flex items-center gap-1.5 font-bold text-slate-800">
-                  <Lock className="w-3.5 h-3.5 text-slate-400" />
-                  Boundary of Authority:
-                </p>
-                <p className="text-[11px] text-slate-500 pl-5">
-                  Attempted Route: <code className="text-slate-700 font-mono">{pathname}</code>
-                </p>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-3 pt-2 justify-center">
-                <Button
-                  onClick={() => router.push(homeRoute)}
-                  className="bg-[#0B3A2C] text-white hover:bg-[#0B3A2C]/90 rounded-xl px-5 py-2.5 text-xs font-bold flex items-center justify-center gap-2 shadow-xs cursor-pointer"
-                >
-                  <ArrowLeft className="w-4 h-4 text-[#D48B38]" />
-                  Return to My Workspace ({currentUser.roleTitle})
-                </Button>
-                <Link
-                  href="/login"
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center transition-colors cursor-pointer"
-                >
-                  Switch Account
-                </Link>
-              </div>
-            </Card>
+  if (isAccessDenied && matchedRule) {
+    return (
+      <AuthenticatedLayout user={currentUser}>
+        <div className="flex flex-col items-center justify-center min-h-[70vh] text-center px-4">
+          <div className="w-16 h-16 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center mb-5 border border-red-200 shadow-xs">
+            <ShieldAlert className="w-8 h-8" />
           </div>
-        ) : (
-          <div className="animate-fade-in-up">{children}</div>
-        )}
+          <h2 className="text-2xl font-bold text-slate-900 font-heading tracking-tight">
+            Unauthorized Role Access
+          </h2>
+          <p className="text-sm text-slate-600 max-w-md mt-2 leading-relaxed">
+            Access to <strong className="text-slate-900">{matchedRule.title}</strong> is strictly limited to authorized roles. Your session role{' '}
+            <span className="font-mono text-xs font-bold bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">
+              {currentUser.actorCode} ({currentUser.roleTitle})
+            </span>{' '}
+            does not permit this route.
+          </p>
+
+          <div className="mt-7 flex flex-col sm:flex-row gap-3">
+            <button
+              onClick={() => router.replace(currentUser.dashboardUrl || '/dashboard')}
+              className="px-5 py-2.5 rounded-xl bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Return to Authorized Workspace</span>
+            </button>
+
+            <button
+              onClick={handleSignOutAndSwitch}
+              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
       </AuthenticatedLayout>
+    );
+  }
 
-      {/* Global Interactive Command Palette (⌘K) */}
-      <CommandPalette
-        isOpen={commandPaletteOpen}
-        onClose={() => setCommandPaletteOpen(false)}
-      />
-
-      {/* Global Notifications Drawer */}
-      <NotificationDrawer
-        isOpen={notificationsOpen}
-        onClose={() => setNotificationsOpen(false)}
-      />
-    </>
-  );
+  return <AuthenticatedLayout user={currentUser}>{children}</AuthenticatedLayout>;
 }

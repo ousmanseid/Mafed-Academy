@@ -1,0 +1,180 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { Activity, ShieldAlert, Unlock, PowerOff, Loader2, RefreshCw } from 'lucide-react';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+
+export default function SessionsAndLockoutsPage() {
+  const [sessions, setSessions] = useState<any[]>([]);
+  const [lockedAccounts, setLockedAccounts] = useState<any[]>([]);
+  const [recentFailures, setRecentFailures] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const [sessRes, lockRes] = await Promise.all([
+        fetch('/api/v1/superadmin/sessions', { cache: 'no-store' }),
+        fetch('/api/v1/superadmin/lockouts', { cache: 'no-store' }),
+      ]);
+      if (sessRes.ok) {
+        const sData = await sessRes.json();
+        setSessions(sData.sessions || []);
+      }
+      if (lockRes.ok) {
+        const lData = await lockRes.json();
+        setLockedAccounts(lData.lockedAccounts || []);
+        setRecentFailures(lData.recentFailures || []);
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const handleRevokeSession = async (id: string) => {
+    const res = await fetch(`/api/v1/superadmin/sessions/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+    });
+    if (res.ok) {
+      setMessage('Active session revoked immediately.');
+      await loadData();
+    }
+  };
+
+  const handleUnlockAccount = async (userId: string) => {
+    const res = await fetch(`/api/v1/superadmin/lockouts/${encodeURIComponent(userId)}/unlock`, {
+      method: 'POST',
+    });
+    if (res.ok) {
+      setMessage('Account brute-force lock cleared and restored to Active.');
+      await loadData();
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between border-b border-stitch-border pb-4">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 font-heading">Active Sessions &amp; Lockouts</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Live PostgreSQL session table and BR-032 brute-force lockout controls.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={loadData} className="text-xs flex items-center gap-1.5">
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>Refresh</span>
+        </Button>
+      </div>
+
+      {message && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+          {message}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="py-12 flex justify-center">
+          <Loader2 className="w-6 h-6 animate-spin text-stitch-primary" />
+        </div>
+      ) : (
+        <div className="space-y-6">
+          <Card className="p-6 bg-white border-stitch-border">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+              <Activity className="w-4 h-4 text-stitch-primary" />
+              Active PostgreSQL Sessions ({sessions.length})
+            </h2>
+            {sessions.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">No active sessions recorded.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 mt-2">
+                {sessions.map((s) => (
+                  <div key={s.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        {s.fullName} <span className="font-mono text-slate-500">(@{s.username})</span>
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Role: <span className="font-mono">{s.actorCode}</span> · IP: {s.ipAddress || 'local'} · Last activity:{' '}
+                        {new Date(s.lastActivityAt).toLocaleString()}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleRevokeSession(s.id)}
+                      className="text-rose-700 border-rose-200 hover:bg-rose-50 text-xs flex items-center gap-1"
+                    >
+                      <PowerOff className="w-3.5 h-3.5" />
+                      <span>Revoke</span>
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-6 bg-white border-stitch-border">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+              <ShieldAlert className="w-4 h-4 text-amber-600" />
+              Locked &amp; Flagged Accounts ({lockedAccounts.length})
+            </h2>
+            {lockedAccounts.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">No locked accounts at this time.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 mt-2">
+                {lockedAccounts.map((acc) => (
+                  <div key={acc.userId} className="py-3 flex items-center justify-between text-xs">
+                    <div>
+                      <div className="font-bold text-slate-900">
+                        {acc.fullName} (@{acc.username})
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Status: <strong>{acc.status}</strong> · Failed Attempts: {acc.failedLoginCount}
+                      </div>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => handleUnlockAccount(acc.userId)}
+                      className="bg-stitch-primary text-white text-xs flex items-center gap-1"
+                    >
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>Unlock Account</span>
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="p-6 bg-white border-stitch-border">
+            <h2 className="text-sm font-bold text-slate-900 pb-3 border-b border-slate-100">
+              Recent Failed Authentication History ({recentFailures.length})
+            </h2>
+            {recentFailures.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">No failed login attempts recorded.</p>
+            ) : (
+              <div className="divide-y divide-slate-100 mt-2 text-xs">
+                {recentFailures.slice(0, 20).map((f) => (
+                  <div key={f.id} className="py-2 flex items-center justify-between">
+                    <span>
+                      <strong className="font-mono">{f.outcome}</strong> — {f.user?.username || 'unknown identifier'} ({f.ipAddress || 'local'})
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-400">
+                      {new Date(f.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+    </div>
+  );
+}

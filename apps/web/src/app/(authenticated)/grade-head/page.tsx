@@ -371,7 +371,7 @@ export default function HeadOfGradeConsolePage() {
                   required
                   value={newStudentName}
                   onChange={(e) => setNewStudentName(e.target.value)}
-                  placeholder="e.g. Dawit Alemu Haile"
+                  placeholder="Enter full student name"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
                 />
               </div>

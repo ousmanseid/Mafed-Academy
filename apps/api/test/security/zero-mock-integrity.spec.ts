@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { envSchema, validateEnv } from '../../src/config/env.config';
 import { PasswordService } from '../../src/auth/password.service';
@@ -108,9 +108,10 @@ describe('Zero-Mock Integrity: Prisma Seed', () => {
     expect(structure).not.toMatch(/demo|sample|persona|fake/i);
   });
 
-  it('does not embed deterministic student credentials', () => {
-    const source = readSource('../web/src/lib/server/workflow-engine.ts');
-    expect(source).toContain('generateTemporaryPassword');
-    expect(source).not.toMatch(/Mafed@\$\{|Mafed2026!Pass/i);
+  it('confirms the legacy in-memory workflow engine and JSON store are permanently removed', () => {
+    const legacyEnginePath = path.resolve(apiRoot, '../web/src/lib/server/workflow-engine.ts');
+    const legacyJsonPath = path.resolve(apiRoot, '../web/storage/integrated_workflow_db.json');
+    expect(existsSync(legacyEnginePath)).toBe(false);
+    expect(existsSync(legacyJsonPath)).toBe(false);
   });
 });

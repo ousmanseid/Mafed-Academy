@@ -15,7 +15,8 @@ describe('Shared Zod DTO Contracts (SC-20, PKG-1)', () => {
       expect(PasswordSchema.safeParse('ALLUPPERCASE1!').success).toBe(false);
       expect(PasswordSchema.safeParse('NoSpecialChar123').success).toBe(false);
       expect(PasswordSchema.safeParse('NoNumbers!Pass').success).toBe(false);
-      expect(PasswordSchema.safeParse('Short1!').success).toBe(false); // < 8 chars
+      expect(PasswordSchema.safeParse('Short1!').success).toBe(false); // < 12 chars
+      expect(PasswordSchema.safeParse('TenChar1!A').success).toBe(false); // < 12 chars
     });
   });
 

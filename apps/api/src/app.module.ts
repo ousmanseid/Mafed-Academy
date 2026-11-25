@@ -20,6 +20,8 @@ import { CommunicationsModule } from './communications/communications.module.js'
 import { StudentServicesModule } from './student-services/student-services.module.js';
 import { HealthModule } from './health/health.module.js';
 import { KelemeModule } from './keleme/keleme.module.js';
+import { IamModule } from './iam/iam.module.js';
+import { PortalsModule } from './portals/portals.module.js';
 import { SmisExceptionFilter } from './common/filters/smis-exception.filter.js';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
 
@@ -45,6 +47,8 @@ import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
     StudentServicesModule,
     HealthModule,
     KelemeModule,
+    IamModule,
+    PortalsModule,
   ],
   providers: [
     {

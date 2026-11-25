@@ -11,6 +11,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { PasswordService } from './password.service.js';
 import { SessionService, type SmisSession } from './session.service.js';
 import { MfaService } from './mfa.service.js';
@@ -19,8 +20,17 @@ import { RateLimiterGuard, AuthRateLimit } from '../common/guards/rate-limiter.g
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { PublicRoute, CurrentSession } from './decorators/auth.decorators.js';
-import { ActorCode, Errors, LoginSchema, type LoginDto } from '@mafed/shared';
-import { SESSION_COOKIE_NAME } from './guards/smis-authz.guard.js';
+import {
+  ActorCode,
+  BootstrapAdminSchema,
+  ChangePasswordSchema,
+  Errors,
+  LoginSchema,
+  type BootstrapAdminDto,
+  type ChangePasswordDto,
+  type LoginDto,
+} from '@mafed/shared';
+import { SESSION_COOKIE_NAME, SmisAuthzGuard } from './guards/smis-authz.guard.js';
 
 export const ACTOR_DASHBOARDS: Record<string, string> = {
   [ActorCode.ACT_01]: '/admin/super',
@@ -41,7 +51,22 @@ export const ACTOR_DASHBOARDS: Record<string, string> = {
   [ActorCode.ACT_16]: '/auditor',
 };
 
+const LOCKOUT_MAX_ATTEMPTS = 5;
+const LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+
+function hashIdentifier(identifier: string): string {
+  return createHash('sha256').update(identifier.trim().toLowerCase()).digest('hex');
+}
+
+function safeTokenEquals(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
+}
+
 @Controller('auth')
+@UseGuards(SmisAuthzGuard)
 export class AuthController {
   constructor(
     private readonly passwordService: PasswordService,
@@ -51,6 +76,223 @@ export class AuthController {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
   ) {}
+
+  private async recordLoginAttempt(params: {
+    userId?: string | null;
+    identifier: string;
+    outcome: 'Success' | 'FailedCredentials' | 'Locked' | 'MfaRequired' | 'Suspended';
+    ipAddress?: string;
+    userAgent?: string;
+  }) {
+    if (!this.prisma.loginHistory?.create) return;
+    await this.prisma.loginHistory.create({
+      data: {
+        userId: params.userId ?? null,
+        identifierHash: hashIdentifier(params.identifier),
+        outcome: params.outcome,
+        ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
+        userAgent: params.userAgent ?? null,
+      },
+    });
+  }
+
+  /**
+   * One-time initial bootstrap check (no credentials or user data leaked)
+   */
+  @PublicRoute()
+  @Get('bootstrap/status')
+  async bootstrapStatus() {
+    const [flag, activeSuperAdminCount] = await Promise.all([
+      this.prisma.systemConfig.findUnique({ where: { key: 'iam.bootstrap_completed' } }),
+      this.prisma.userRole.count({
+        where: {
+          revokedAt: null,
+          role: { code: ActorCode.ACT_01 },
+          user: { status: { not: 'Archived' } },
+        },
+      }),
+    ]);
+
+    const locked = Boolean(flag?.valueJson === true || activeSuperAdminCount > 0);
+    const bootstrapTokenConfigured = (process.env.BOOTSTRAP_ADMIN_TOKEN?.trim().length ?? 0) >= 16;
+
+    return {
+      bootstrapRequired: !locked,
+      bootstrapLocked: locked,
+      bootstrapTokenConfigured,
+    };
+  }
+
+  /**
+   * One-time protected Super Administrator bootstrap endpoint.
+   * Permanently self-disables after the primary ACT-01 administrator is provisioned.
+   */
+  @PublicRoute()
+  @UseGuards(RateLimiterGuard)
+  @AuthRateLimit()
+  @Post('bootstrap')
+  @HttpCode(HttpStatus.CREATED)
+  async bootstrapSuperAdmin(
+    @Body() body: BootstrapAdminDto,
+    @Req() req: Request,
+  ) {
+    const [flag, activeSuperAdminCount] = await Promise.all([
+      this.prisma.systemConfig.findUnique({ where: { key: 'iam.bootstrap_completed' } }),
+      this.prisma.userRole.count({
+        where: {
+          revokedAt: null,
+          role: { code: ActorCode.ACT_01 },
+          user: { status: { not: 'Archived' } },
+        },
+      }),
+    ]);
+
+    if (flag?.valueJson === true || activeSuperAdminCount > 0) {
+      await this.audit.log({
+        entityType: 'SystemBootstrap',
+        entityId: 'iam.bootstrap_completed',
+        eventCategory: 'Auth',
+        action: 'BOOTSTRAP_ATTEMPT_BLOCKED',
+        reason: 'Bootstrap attempted after primary Super Administrator was already provisioned',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      throw Errors.forbidden(
+        'Initial administrator bootstrap has already completed and is permanently disabled.',
+        'BOOTSTRAP_PERMANENTLY_DISABLED',
+      );
+    }
+
+    const expectedToken = process.env.BOOTSTRAP_ADMIN_TOKEN?.trim();
+    if (!expectedToken || expectedToken.length < 16) {
+      throw Errors.forbidden(
+        'Web bootstrap is disabled until BOOTSTRAP_ADMIN_TOKEN (min 16 chars) is configured, or provision via CLI: pnpm --filter @mafed/api run bootstrap:admin.',
+        'BOOTSTRAP_TOKEN_NOT_CONFIGURED',
+      );
+    }
+
+    const parsed = BootstrapAdminSchema.safeParse(body);
+    if (!parsed.success) {
+      throw Errors.validation(parsed.error.issues[0]?.message || 'Invalid bootstrap input.');
+    }
+
+    const { fullName, username, email, phone, password, bootstrapToken } = parsed.data;
+    if (!safeTokenEquals(bootstrapToken, expectedToken)) {
+      await this.audit.log({
+        entityType: 'SystemBootstrap',
+        entityId: 'iam.bootstrap_completed',
+        eventCategory: 'Auth',
+        action: 'BOOTSTRAP_INVALID_TOKEN',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      throw Errors.forbidden('Invalid bootstrap setup token.', 'BOOTSTRAP_INVALID_TOKEN');
+    }
+
+    this.passwordService.validatePasswordPolicy(password);
+    const passwordHash = await this.passwordService.hash(password);
+    const nameParts = fullName.trim().split(/\s+/);
+    const firstName = nameParts[0] || 'Super';
+    const lastName = nameParts.slice(1).join(' ') || 'Administrator';
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanUsername = username.trim().toLowerCase();
+
+    const createdUser = await this.prisma.$transaction(async (tx) => {
+      const role = await tx.role.findUnique({ where: { code: ActorCode.ACT_01 } });
+      if (!role) {
+        throw Errors.validation('Role ACT-01 is missing. Run reference data seed first.');
+      }
+
+      const existingCount = await tx.userRole.count({
+        where: { revokedAt: null, roleId: role.id, user: { status: { not: 'Archived' } } },
+      });
+      if (existingCount > 0) {
+        throw Errors.forbidden(
+          'Initial administrator bootstrap is permanently disabled.',
+          'BOOTSTRAP_PERMANENTLY_DISABLED',
+        );
+      }
+
+      const person = await tx.person.create({
+        data: {
+          firstName,
+          middleName: '',
+          lastName,
+          gender: 'UNSPECIFIED',
+          primaryPhone: phone?.trim() || '',
+          primaryEmail: cleanEmail,
+        },
+      });
+
+      const user = await tx.userAccount.create({
+        data: {
+          personId: person.id,
+          username: cleanUsername,
+          email: cleanEmail,
+          phone: phone?.trim() || null,
+          passwordHash,
+          status: 'Active',
+          mustChangePassword: false,
+          activatedAt: new Date(),
+          isProtected: true,
+          department: 'Executive Governance',
+        },
+      });
+
+      await tx.userRole.create({
+        data: {
+          userId: user.id,
+          roleId: role.id,
+          assignedByUserId: user.id,
+        },
+      });
+
+      await tx.systemConfig.upsert({
+        where: { key: 'iam.bootstrap_completed' },
+        update: { valueJson: true, updatedByUserId: user.id },
+        create: {
+          key: 'iam.bootstrap_completed',
+          valueJson: true,
+          category: 'Security',
+          updatedByUserId: user.id,
+        },
+      });
+
+      await this.audit.log(
+        {
+          entityType: 'UserAccount',
+          entityId: user.id,
+          eventCategory: 'Auth',
+          action: 'SUPER_ADMIN_BOOTSTRAPPED',
+          actorUserId: user.id,
+          actorCode: ActorCode.ACT_01,
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+          afterState: {
+            username: cleanUsername,
+            email: cleanEmail,
+            role: ActorCode.ACT_01,
+            bootstrapLocked: true,
+          },
+        },
+        tx,
+      );
+
+      return user;
+    });
+
+    return {
+      success: true,
+      bootstrapLocked: true,
+      user: {
+        id: createdUser.id,
+        username: createdUser.username,
+        email: createdUser.email,
+        actorCode: ActorCode.ACT_01,
+      },
+      message: 'Primary Super Administrator provisioned. Bootstrap mechanism is now permanently disabled.',
+    };
+  }
 
   /**
    * Secure Login Endpoint (UC-03, SC-02, SC-11, SC-12)
@@ -66,6 +308,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<{
     requiresMfa: boolean;
+    mustChangePassword?: boolean;
     user?: {
       id: string;
       username: string;
@@ -76,31 +319,42 @@ export class AuthController {
       roles: string[];
       permissions: string[];
       dashboardUrl: string;
+      mustChangePassword: boolean;
     };
   }> {
-    // 1. Zod payload validation
     const parsed = LoginSchema.safeParse(body);
     if (!parsed.success) {
       throw Errors.validation('Invalid login credentials format.');
     }
     const { identifier, password } = parsed.data;
+    const normalizedIdentifier = identifier.trim().toLowerCase();
 
-    // 2. Check brute-force lockout (BR-032, TC-083)
-    if (this.rateLimiter.isAccountLocked(identifier)) {
+    if (this.rateLimiter.isAccountLocked(normalizedIdentifier)) {
+      await this.recordLoginAttempt({
+        identifier,
+        outcome: 'Locked',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
       throw Errors.forbidden(
         'Account is temporarily locked due to multiple consecutive failed login attempts (BR-032).',
         'ACCOUNT_LOCKED',
       );
     }
 
-    // 3. Find user in database by username or email with roles and permissions
     const user = await this.prisma.userAccount.findFirst({
       where: {
-        OR: [{ username: identifier }, { person: { primaryEmail: identifier } }],
+        OR: [
+          { username: { equals: normalizedIdentifier, mode: 'insensitive' } },
+          { email: { equals: normalizedIdentifier, mode: 'insensitive' } },
+          { person: { primaryEmail: { equals: normalizedIdentifier, mode: 'insensitive' } } },
+        ],
       },
       include: {
         person: true,
         userRoles: {
+          where: { revokedAt: null },
+          orderBy: { assignedAt: 'asc' },
           include: {
             role: {
               include: {
@@ -116,17 +370,94 @@ export class AuthController {
       },
     });
 
-    if (!user || user.status !== 'Active') {
-      this.rateLimiter.recordFailedLogin(identifier);
-      // Uniform timing-safe credentials rejection
+    if (user?.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
+      await this.recordLoginAttempt({
+        userId: user.id,
+        identifier,
+        outcome: 'Locked',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      throw Errors.forbidden(
+        'Account is temporarily locked due to multiple consecutive failed login attempts (BR-032).',
+        'ACCOUNT_LOCKED',
+      );
+    }
+
+    if (user && (user.status === 'Suspended' || user.status === 'Archived')) {
+      await this.recordLoginAttempt({
+        userId: user.id,
+        identifier,
+        outcome: 'Suspended',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+      await this.audit.log({
+        entityType: 'UserAccount',
+        entityId: user.id,
+        eventCategory: 'Auth',
+        action: 'LOGIN_BLOCKED_INACTIVE',
+        actorUserId: user.id,
+        ipAddress: req.ip,
+        afterState: { status: user.status },
+      });
+      throw Errors.forbidden(
+        'This account is currently suspended or archived. Contact your system administrator.',
+        'ACCOUNT_SUSPENDED',
+      );
+    }
+
+    if (!user || user.status === 'PendingActivation' || user.status === 'Invited') {
+      this.rateLimiter.recordFailedLogin(normalizedIdentifier);
+      await this.recordLoginAttempt({
+        userId: user?.id ?? null,
+        identifier,
+        outcome: 'FailedCredentials',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
       throw Errors.unauthorized('Invalid username or password.');
     }
 
-    // 4. Verify Argon2id password hash (SC-12)
     const isPasswordValid = await this.passwordService.verify(password, user.passwordHash);
     if (!isPasswordValid) {
-      const lockResult = this.rateLimiter.recordFailedLogin(identifier);
-      if (lockResult.isLocked) {
+      const lockResult = this.rateLimiter.recordFailedLogin(normalizedIdentifier);
+      const nextFailures = (user.failedLoginCount ?? 0) + 1;
+      const shouldLock = lockResult.isLocked || nextFailures >= LOCKOUT_MAX_ATTEMPTS;
+
+      if (this.prisma.userAccount?.update) {
+        await this.prisma.userAccount.update({
+          where: { id: user.id },
+          data: {
+            failedLoginCount: nextFailures,
+            ...(shouldLock
+              ? {
+                  status: 'Locked',
+                  lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS),
+                }
+              : {}),
+          },
+        });
+      }
+
+      await this.recordLoginAttempt({
+        userId: user.id,
+        identifier,
+        outcome: shouldLock ? 'Locked' : 'FailedCredentials',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      if (shouldLock) {
+        await this.audit.log({
+          entityType: 'UserAccount',
+          entityId: user.id,
+          eventCategory: 'Auth',
+          action: 'ACCOUNT_LOCKED',
+          actorUserId: user.id,
+          ipAddress: req.ip,
+          afterState: { failedLoginCount: nextFailures },
+        });
         throw Errors.forbidden(
           'Account is now locked due to 5 consecutive failed attempts (BR-032, TC-083).',
           'ACCOUNT_LOCKED',
@@ -135,38 +466,51 @@ export class AuthController {
       throw Errors.unauthorized('Invalid username or password.');
     }
 
-    // Reset failed login counter on success
-    this.rateLimiter.resetFailedLogins(identifier);
+    this.rateLimiter.resetFailedLogins(normalizedIdentifier);
+    if (this.prisma.userAccount?.update) {
+      await this.prisma.userAccount.update({
+        where: { id: user.id },
+        data: {
+          failedLoginCount: 0,
+          lockedUntil: null,
+          lastLoginAt: new Date(),
+          ...(user.status === 'Locked' ? { status: 'Active' } : {}),
+        },
+      });
+    }
 
-    // 5. Resolve roles, actorCode, and permissions
     const userRoles = (user as any).userRoles || [];
     const primaryRole = userRoles[0]?.role;
-    const actorCode =
-      (primaryRole?.code as ActorCode) || ((user as any).actorCode as ActorCode);
+    const actorCode = (primaryRole?.code as ActorCode) || ((user as any).actorCode as ActorCode);
     if (!actorCode) {
-      // ZERO-MOCK / SC-01: never silently promote an unassigned account to
-      // Super Admin. An account without a role is not allowed to sign in.
-      throw new ForbiddenException('This account has no assigned institutional role. Contact IT Support.');
+      throw new ForbiddenException(
+        'This account has no assigned institutional role. Contact IT Support.',
+      );
     }
+
     const roleTitle = primaryRole?.name || 'Institutional Staff';
-    const roles =
+    const roles: string[] =
+      userRoles.length > 0 ? userRoles.map((ur: any) => ur.role.code) : [actorCode.toString()];
+    const permissions: string[] =
       userRoles.length > 0
-        ? userRoles.map((ur: any) => ur.role.code)
-        : [actorCode.toString()];
-    const permissions =
-      userRoles.length > 0
-        ? userRoles.flatMap((ur: any) =>
-            ur.role?.rolePermissions ? ur.role.rolePermissions.map((rp: any) => rp.permission.code) : []
+        ? Array.from(
+            new Set(
+              userRoles.flatMap((ur: any) =>
+                ur.role?.rolePermissions
+                  ? ur.role.rolePermissions.map((rp: any) => rp.permission.code)
+                  : [],
+              ),
+            ),
           )
         : [];
     const dashboardUrl = ACTOR_DASHBOARDS[actorCode] || '/dashboard';
     const firstName = user.person?.firstName || '';
     const lastName = user.person?.lastName || '';
-    const fullName = (firstName || lastName) ? `${firstName} ${lastName}`.trim() : user.username;
+    const fullName = firstName || lastName ? `${firstName} ${lastName}`.trim() : user.username;
     const userEmail = user.email || user.person?.primaryEmail || '';
+    const mustChangePassword = Boolean(user.mustChangePassword);
 
     if (user.mfaEnabled) {
-      // Create partial session requiring MFA verification
       const mfaSession = await this.sessionService.createSession({
         userId: user.id,
         personId: user.personId,
@@ -174,6 +518,19 @@ export class AuthController {
         roles,
         permissions,
         mfaVerified: false,
+        mustChangePassword,
+        username: user.username,
+        name: fullName,
+        email: userEmail,
+        roleTitle,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      });
+
+      await this.recordLoginAttempt({
+        userId: user.id,
+        identifier,
+        outcome: 'MfaRequired',
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
@@ -182,7 +539,6 @@ export class AuthController {
       return { requiresMfa: true };
     }
 
-    // 6. Complete Session Creation (SC-09, SC-11)
     const session = await this.sessionService.createSession({
       userId: user.id,
       personId: user.personId,
@@ -190,25 +546,41 @@ export class AuthController {
       roles,
       permissions,
       mfaVerified: true,
+      mustChangePassword,
+      username: user.username,
+      name: fullName,
+      email: userEmail,
+      roleTitle,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
 
     res.cookie(SESSION_COOKIE_NAME, session.id, this.sessionService.getCookieOptions());
 
-    // 7. Audit Log (SC-21)
-    await this.audit.log({
-      entityType: 'UserAccount',
-      entityId: user.id,
-      action: 'LOGIN',
-      actorCode,
-      performedByPersonId: user.personId,
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-    });
+    await Promise.all([
+      this.recordLoginAttempt({
+        userId: user.id,
+        identifier,
+        outcome: 'Success',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+      }),
+      this.audit.log({
+        entityType: 'UserAccount',
+        entityId: user.id,
+        eventCategory: 'Auth',
+        action: 'LOGIN',
+        actorCode,
+        actorUserId: user.id,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        afterState: { username: user.username, actorCode },
+      }),
+    ]);
 
     return {
       requiresMfa: false,
+      mustChangePassword,
       user: {
         id: user.id,
         username: user.username,
@@ -219,7 +591,73 @@ export class AuthController {
         roles,
         permissions,
         dashboardUrl,
+        mustChangePassword,
       },
+    };
+  }
+
+  /**
+   * Mandatory / voluntary authenticated password rotation endpoint
+   */
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  async changePassword(
+    @CurrentSession() session: SmisSession,
+    @Body() body: ChangePasswordDto,
+    @Req() req: Request,
+  ) {
+    const parsed = ChangePasswordSchema.safeParse(body);
+    if (!parsed.success) {
+      throw Errors.validation(parsed.error.issues[0]?.message || 'Invalid password change payload.');
+    }
+
+    const { currentPassword, newPassword } = parsed.data;
+    const user = await this.prisma.userAccount.findUnique({ where: { id: session.userId } });
+    if (!user) {
+      throw Errors.unauthorized('User account no longer exists.');
+    }
+
+    const validCurrent = await this.passwordService.verify(currentPassword, user.passwordHash);
+    if (!validCurrent) {
+      throw Errors.unauthorized('Current password is incorrect.');
+    }
+
+    if (currentPassword === newPassword) {
+      throw Errors.validation('New password must be different from your current password.');
+    }
+
+    this.passwordService.validatePasswordPolicy(newPassword);
+    const passwordHash = await this.passwordService.hash(newPassword);
+
+    await this.prisma.userAccount.update({
+      where: { id: user.id },
+      data: {
+        passwordHash,
+        mustChangePassword: false,
+      },
+    });
+
+    await this.sessionService.revokeAllUserSessions(
+      user.id,
+      'PasswordRotated',
+      session.id,
+    );
+
+    await this.audit.log({
+      entityType: 'UserAccount',
+      entityId: user.id,
+      eventCategory: 'Auth',
+      action: 'PASSWORD_CHANGED',
+      actorUserId: user.id,
+      actorCode: session.actorCode,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+
+    return {
+      success: true,
+      mustChangePassword: false,
+      dashboardUrl: session.dashboardUrl || ACTOR_DASHBOARDS[session.actorCode] || '/dashboard',
     };
   }
 
@@ -233,13 +671,14 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<{ success: boolean }> {
     if (session?.id) {
-      await this.sessionService.revokeSession(session.id);
+      await this.sessionService.revokeSession(session.id, 'ExplicitLogout');
       await this.audit.log({
         entityType: 'UserAccount',
         entityId: session.userId,
-        action: 'REVOKE',
+        eventCategory: 'Auth',
+        action: 'LOGOUT',
         actorCode: session.actorCode,
-        performedByPersonId: session.personId,
+        actorUserId: session.userId,
       });
     }
 
@@ -248,10 +687,86 @@ export class AuthController {
   }
 
   /**
-   * Current Authenticated Profile Endpoint
+   * Current Authenticated Profile Endpoint (live from PostgreSQL)
    */
   @Get('me')
-  async me(@CurrentSession() session: SmisSession): Promise<SmisSession> {
-    return session;
+  async me(@CurrentSession() session: SmisSession) {
+    const user = await this.prisma.userAccount.findUnique({
+      where: { id: session.userId },
+      select: {
+        id: true,
+        personId: true,
+        username: true,
+        email: true,
+        phone: true,
+        department: true,
+        status: true,
+        mustChangePassword: true,
+        mfaEnabled: true,
+        lastLoginAt: true,
+        person: {
+          select: {
+            firstName: true,
+            middleName: true,
+            lastName: true,
+            primaryPhone: true,
+            primaryEmail: true,
+          },
+        },
+        userRoles: {
+          where: { revokedAt: null },
+          include: {
+            role: {
+              select: {
+                code: true,
+                name: true,
+                rolePermissions: {
+                  select: { permission: { select: { code: true } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw Errors.unauthorized('Authenticated account not found.');
+    }
+
+    const activeRoles = user.userRoles ?? [];
+    const actorCode = (activeRoles[0]?.role?.code as ActorCode) || session.actorCode;
+    const roleTitle = activeRoles[0]?.role?.name || session.roleTitle || 'Institutional Staff';
+    const permissions = Array.from(
+      new Set(
+        activeRoles.flatMap((ur) => ur.role.rolePermissions.map((rp) => rp.permission.code)),
+      ),
+    );
+    const fullName =
+      `${user.person?.firstName ?? ''} ${user.person?.middleName ?? ''} ${user.person?.lastName ?? ''}`
+        .replace(/\s+/g, ' ')
+        .trim() || user.username;
+
+    return {
+      authenticated: true,
+      user: {
+        id: user.id,
+        personId: user.personId,
+        username: user.username,
+        name: fullName,
+        email: user.email || user.person?.primaryEmail || '',
+        phone: user.phone || user.person?.primaryPhone || '',
+        department: user.department || '',
+        status: user.status,
+        actorCode,
+        roleTitle,
+        roles: activeRoles.map((ur) => ur.role.code),
+        permissions,
+        dashboardUrl: ACTOR_DASHBOARDS[actorCode] || '/dashboard',
+        mustChangePassword: user.mustChangePassword,
+        mfaEnabled: user.mfaEnabled,
+        lastLoginAt: user.lastLoginAt,
+      },
+    };
   }
 }

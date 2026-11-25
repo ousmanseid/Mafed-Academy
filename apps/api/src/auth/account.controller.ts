@@ -1,4 +1,4 @@
-import { Controller, Post, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, HttpCode, HttpStatus } from '@nestjs/common';
 import { AccountService, AccountStatus } from './account.service.js';
 import { PasswordService } from './password.service.js';
 import { SessionService } from './session.service.js';
@@ -25,6 +25,57 @@ export class AccountController {
   ) {}
 
   /**
+   * Inspect an activation/recovery token before setting password (does NOT consume token)
+   */
+  @PublicRoute()
+  @Get('activate')
+  async inspectToken(@Query('token') token?: string) {
+    if (!token || token.trim().length < 16) {
+      return { valid: false, reason: 'Invalid activation token format.' };
+    }
+
+    const tokenHash = this.accountService.hashToken(token.trim());
+    const tokenRecord = await this.prisma.activationToken.findUnique({
+      where: { tokenHash },
+      include: {
+        user: {
+          include: {
+            person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+            userRoles: {
+              where: { revokedAt: null },
+              include: { role: { select: { code: true, name: true } } },
+            },
+          },
+        },
+      },
+    });
+
+    try {
+      this.accountService.validateTokenRecord(tokenRecord);
+    } catch (error: any) {
+      return {
+        valid: false,
+        reason: error?.message || 'Activation token is expired or already consumed.',
+      };
+    }
+
+    const user = tokenRecord!.user;
+    const role = user.userRoles?.[0]?.role;
+
+    return {
+      valid: true,
+      purpose: tokenRecord!.purpose,
+      username: user.username,
+      email: user.email || user.person?.primaryEmail || '',
+      fullName:
+        `${user.person?.firstName ?? ''} ${user.person?.lastName ?? ''}`.trim() || user.username,
+      actorCode: role?.code ?? null,
+      roleTitle: role?.name ?? null,
+      expiresAt: tokenRecord!.expiresAt,
+    };
+  }
+
+  /**
    * One-time user account activation (UC-01, UC-02, SR-09, WF-10)
    */
   @PublicRoute()
@@ -37,15 +88,21 @@ export class AccountController {
     }
     const { token, password } = parsed.data;
 
-    // Validate password complexity (TC-081)
     this.passwordService.validatePasswordPolicy(password);
-
     const tokenHash = this.accountService.hashToken(token);
 
-    // Look up token record
     const tokenRecord = await this.prisma.activationToken.findUnique({
       where: { tokenHash },
-      include: { user: true },
+      include: {
+        user: {
+          include: {
+            userRoles: {
+              where: { revokedAt: null },
+              include: { role: { select: { code: true } } },
+            },
+          },
+        },
+      },
     });
 
     this.accountService.validateTokenRecord(tokenRecord);
@@ -53,32 +110,34 @@ export class AccountController {
     const user = this.resolveActivationUser(tokenRecord);
     this.accountService.assertCanTransition(user.status as AccountStatus, AccountStatus.ACTIVE);
 
-    // Hash password via Argon2id (SC-12)
     const passwordHash = await this.passwordService.hash(password);
+    const now = new Date();
 
-    // Atomically activate user and mark token used
     await this.prisma.$transaction([
       this.prisma.userAccount.update({
         where: { id: user.id },
         data: {
           status: 'Active',
           passwordHash,
-          activatedAt: new Date(),
+          activatedAt: now,
+          mustChangePassword: false,
+          failedLoginCount: 0,
+          lockedUntil: null,
         },
       }),
       this.prisma.activationToken.update({
         where: { id: tokenRecord!.id },
-        data: { consumedAt: new Date() },
+        data: { consumedAt: now },
       }),
     ]);
 
-    // Audit Log (SC-21)
     await this.audit.log({
       entityType: 'UserAccount',
       entityId: user.id,
-      action: 'UPDATE',
+      eventCategory: 'Auth',
+      action: 'ACCOUNT_ACTIVATED',
       actorCode: user.actorCode as ActorCode,
-      performedByPersonId: user.personId,
+      actorUserId: user.id,
       afterState: { status: 'Active' },
     });
 
@@ -99,49 +158,71 @@ export class AccountController {
     const { token, newPassword } = parsed.data;
 
     this.passwordService.validatePasswordPolicy(newPassword);
-
     const tokenHash = this.accountService.hashToken(token);
 
     const tokenRecord = await this.prisma.activationToken.findUnique({
       where: { tokenHash },
-      include: { user: true },
+      include: {
+        user: {
+          include: {
+            userRoles: {
+              where: { revokedAt: null },
+              include: { role: { select: { code: true } } },
+            },
+          },
+        },
+      },
     });
 
     this.accountService.validateTokenRecord(tokenRecord);
 
     const user = this.resolveActivationUser(tokenRecord);
+    if (user.status === 'Suspended' || user.status === 'Archived') {
+      throw Errors.forbidden(
+        'Cannot reset password for a suspended or archived account.',
+        'ACCOUNT_INACTIVE',
+      );
+    }
+
     const passwordHash = await this.passwordService.hash(newPassword);
+    const now = new Date();
 
     await this.prisma.$transaction([
       this.prisma.userAccount.update({
         where: { id: user.id },
-        data: { passwordHash, updatedAt: new Date() },
+        data: {
+          passwordHash,
+          mustChangePassword: false,
+          failedLoginCount: 0,
+          lockedUntil: null,
+          status: user.status === 'Locked' || user.status === 'PendingActivation' || user.status === 'Invited' ? 'Active' : user.status,
+          activatedAt: now,
+          updatedAt: now,
+        },
       }),
       this.prisma.activationToken.update({
         where: { id: tokenRecord!.id },
-        data: { consumedAt: new Date() },
+        data: { consumedAt: now },
       }),
     ]);
 
-    // Revoke all existing sessions for this user on password reset (SR-01)
-    await this.sessionService.revokeAllUserSessions(user.id);
+    await this.sessionService.revokeAllUserSessions(user.id, 'PasswordReset');
 
     await this.audit.log({
       entityType: 'UserAccount',
       entityId: user.id,
-      action: 'UPDATE',
+      eventCategory: 'Auth',
+      action: 'PASSWORD_RESET_COMPLETED',
       actorCode: user.actorCode as ActorCode,
-      performedByPersonId: user.personId,
+      actorUserId: user.id,
     });
 
-    return { success: true, message: 'Password has been reset. All previous sessions have been revoked.' };
+    return {
+      success: true,
+      message: 'Password has been reset. All previous sessions have been revoked.',
+    };
   }
 
-  /**
-   * Older activation-token payloads expose the related account as `userAccount`
-   * while the Prisma relation is named `user`. Accept both shapes so existing
-   * callers and persisted records keep working.
-   */
   private resolveActivationUser(tokenRecord: unknown): {
     id: string;
     status: string;
@@ -150,7 +231,13 @@ export class AccountController {
   } {
     const record = tokenRecord as {
       userAccount?: { id: string; status: string; personId: string; actorCode?: string } | null;
-      user?: { id: string; status: string; personId: string; actorCode?: string } | null;
+      user?: {
+        id: string;
+        status: string;
+        personId: string;
+        actorCode?: string;
+        userRoles?: Array<{ role?: { code?: string } }>;
+      } | null;
     } | null;
 
     const user = record?.userAccount ?? record?.user;
@@ -158,6 +245,11 @@ export class AccountController {
       throw Errors.notFound('Activation token has no linked user account.');
     }
 
-    return user;
+    return {
+      id: user.id,
+      status: user.status,
+      personId: user.personId,
+      actorCode: user.actorCode ?? record?.user?.userRoles?.[0]?.role?.code,
+    };
   }
 }

@@ -46,7 +46,7 @@ interface ApplicationRecordView {
 }
 
 export default function AdmissionStatusPage() {
-  const [searchCode, setSearchCode] = useState('ADM-2026-000101');
+  const [searchCode, setSearchCode] = useState('');
   const [result, setResult] = useState<ApplicationRecordView | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -164,7 +164,7 @@ export default function AdmissionStatusPage() {
         <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-3">
           <div className="flex-1">
             <Input
-              placeholder="e.g. ADM-2026-000101"
+              placeholder="Enter reference e.g. ADM-YYYY-NNNNNN"
               value={searchCode}
               onChange={(e) => setSearchCode(e.target.value)}
               leftIcon={<Search className="w-4 h-4" />}
@@ -394,7 +394,7 @@ export default function AdmissionStatusPage() {
                   </div>
                   <div className="pt-2 flex items-center justify-between">
                     <p className="text-[11px] text-emerald-700">
-                      You can now log in to the Student Portal using your username and temporary credentials.
+                      You can now activate your account via email and log in to the Student Portal using your username.
                     </p>
                     <Link
                       href="/login"

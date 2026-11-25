@@ -35,7 +35,7 @@ describe('OutboxService Transactional Publisher (DBR-04, EV-01..14)', () => {
         aggregateType: 'AdmissionApplication',
         aggregateId: 'app_999',
         status: 'Pending',
-        retryCount: 0,
+        attempts: 0,
         payload: expect.objectContaining({
           applicationId: 'app_999',
           applicantName: 'Tadesse Bekele',

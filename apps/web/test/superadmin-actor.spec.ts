@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   INITIAL_SUPERADMIN_PROFILE,
   INITIAL_SUPERADMIN_METRICS,
@@ -9,11 +9,15 @@ import {
   INITIAL_SERVICE_TELEMETRY,
 } from '../src/lib/superadmin-data';
 import { SUPER_ADMIN_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
-import { GET as getAuditRoute, POST as postAuditRoute } from '../src/app/api/v1/superadmin/audit/route';
+import { GET as getAuditRoute } from '../src/app/api/v1/superadmin/audit/route';
 import { GET as getBackupsRoute, POST as postBackupRoute } from '../src/app/api/v1/superadmin/backups/route';
-import { GET as getLockoutsRoute, POST as postLockoutRoute } from '../src/app/api/v1/superadmin/lockouts/route';
+import { GET as getLockoutsRoute } from '../src/app/api/v1/superadmin/lockouts/route';
+import { POST as postUnlockRoute } from '../src/app/api/v1/superadmin/lockouts/[userId]/unlock/route';
 
 describe('ACT-01: Super Administrator Specification & Security Governance', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
   it('defines the official 10 dedicated Super Administrator navigation items', () => {
     expect(SUPER_ADMIN_NAV_ITEMS).toHaveLength(10);
 
@@ -79,48 +83,52 @@ describe('ACT-01: Super Administrator Specification & Security Governance', () =
     INITIAL_SERVICE_TELEMETRY.forEach((item) => { expect(item).toBeDefined(); });
   });
 
-  it('processes GET and POST on /api/v1/superadmin/audit route handler (SC-21)', async () => {
-    // ZERO-MOCK: verify route wiring only; no fixture data is served from the web tier.
-    const req = new Request('http://localhost:3000/api/v1/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    });
+  it('processes GET on /api/v1/superadmin/audit route handler (SC-21)', async () => {
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ success: true, logs: [] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    const req = new Request('http://localhost:3000/api/v1/superadmin/audit?limit=50');
     const res1 = await getAuditRoute(req);
-    expect(res1.status).toBe(501);
-    expect((await res1.json()).data).toEqual([]);
-    const res2 = await postAuditRoute(req);
-    expect(res2.status).toBe(501);
-    expect((await res2.json()).data).toEqual([]);
+    expect(res1.status).toBe(200);
+    expect((await res1.json()).success).toBe(true);
+    expect(String((fetchMock.mock.calls as any[][])[0]?.[0])).toContain('/superadmin/audit?limit=50');
   });
 
   it('processes GET and POST on /api/v1/superadmin/backups route handler (SC-15)', async () => {
-    // ZERO-MOCK: verify route wiring only; no fixture data is served from the web tier.
-    const req = new Request('http://localhost:3000/api/v1/test', {
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ success: true, backups: [] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    const req = new Request('http://localhost:3000/api/v1/superadmin/backups', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
     });
     const res1 = await getBackupsRoute(req);
-    expect(res1.status).toBe(501);
-    expect((await res1.json()).data).toEqual([]);
+    expect(res1.status).toBe(200);
+    expect((await res1.json()).backups).toEqual([]);
     const res2 = await postBackupRoute(req);
-    expect(res2.status).toBe(501);
-    expect((await res2.json()).data).toEqual([]);
+    expect(res2.status).toBe(200);
+    expect((await res2.json()).success).toBe(true);
   });
 
-  it('processes GET and POST on /api/v1/superadmin/lockouts route handler (SC-02)', async () => {
-    // ZERO-MOCK: verify route wiring only; no fixture data is served from the web tier.
-    const req = new Request('http://localhost:3000/api/v1/test', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{}',
-    });
-    const res1 = await getLockoutsRoute(req);
-    expect(res1.status).toBe(501);
-    expect((await res1.json()).data).toEqual([]);
-    const res2 = await postLockoutRoute(req);
-    expect(res2.status).toBe(501);
-    expect((await res2.json()).data).toEqual([]);
+  it('processes GET /lockouts and POST /lockouts/:userId/unlock route handlers (SC-02)', async () => {
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ success: true, lockedAccounts: [] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+    const res1 = await getLockoutsRoute(new Request('http://localhost:3000/api/v1/superadmin/lockouts'));
+    expect(res1.status).toBe(200);
+    expect((await res1.json()).lockedAccounts).toEqual([]);
+    const res2 = await postUnlockRoute(
+      new Request('http://localhost:3000/api/v1/superadmin/lockouts/usr-1/unlock', { method: 'POST' }),
+      { params: { userId: 'usr-1' } },
+    );
+    expect(res2.status).toBe(200);
+    expect((await res2.json()).success).toBe(true);
   });
 });

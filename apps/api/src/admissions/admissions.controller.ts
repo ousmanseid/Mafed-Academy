@@ -2,12 +2,15 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Post,
+  Req,
   UseGuards,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   ActorCode,
   AdmissionDecisionSchema,
@@ -28,6 +31,7 @@ import { DocumentVerificationService } from './document-verification.service.js'
 import { AdmissionDecisionService } from './admission-decision.service.js';
 import { SeatReservationService } from './seat-reservation.service.js';
 import { OfferAcceptanceService } from './offer-acceptance.service.js';
+import { EnrollmentWorkflowService } from '../portals/enrollment-workflow.service.js';
 
 @Controller('admissions')
 @UseGuards(SmisAuthzGuard)
@@ -39,6 +43,7 @@ export class AdmissionsController {
     private readonly decisionService: AdmissionDecisionService,
     private readonly reservationService: SeatReservationService,
     private readonly offerAcceptanceService: OfferAcceptanceService,
+    @Optional() private readonly workflowService?: EnrollmentWorkflowService,
   ) {}
 
   /**
@@ -110,7 +115,23 @@ export class AdmissionsController {
    */
   @Post('applications')
   @PublicRoute()
-  async submitApplication(@Body() body: any, @CurrentSession() session?: SmisSession) {
+  async submitApplication(
+    @Body() body: any,
+    @CurrentSession() session?: SmisSession,
+    @Req() req?: Request,
+  ) {
+    if (
+      this.workflowService &&
+      !body?.applicantPersonId &&
+      !body?.campaignId &&
+      (body?.studentName || body?.applicantFullName)
+    ) {
+      return await this.workflowService.submitApplication(body, {
+        userId: session?.userId,
+        ipAddress: req?.ip,
+        userAgent: req?.headers['user-agent'],
+      });
+    }
     const validated = SubmitAdmissionApplicationSchema.parse(body);
     return await this.applicationService.submitApplication(validated, session?.userId ?? '');
   }
@@ -119,7 +140,7 @@ export class AdmissionsController {
    * Verify uploaded applicant document (UC-06, BR-031, UAT-01)
    */
   @Post('documents/:id/verify')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async verifyDocument(
     @Param('id') documentId: string,
     @Body() body: any,
@@ -137,7 +158,7 @@ export class AdmissionsController {
    * Reject uploaded applicant document with mandatory rejection reason (UAT-01)
    */
   @Post('documents/:id/reject')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async rejectDocument(
     @Param('id') documentId: string,
     @Body() body: any,
@@ -154,7 +175,7 @@ export class AdmissionsController {
    * Record committee admission decision (UC-08, BR-010, UAT-01)
    */
   @Post('decisions')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async recordDecision(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -172,7 +193,7 @@ export class AdmissionsController {
    * Issue admission offer & atomic seat reservation (UC-09, IC-10, TC-010)
    */
   @Post('offers')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async issueOffer(
     @Body() body: any,
     @CurrentSession() session: SmisSession,

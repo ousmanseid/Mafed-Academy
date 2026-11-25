@@ -280,20 +280,19 @@ export function useAdmissionsStore() {
     [setCampaigns]
   );
 
-  // 7. Register New Applicant (Intake)
+  // 7. Register New Applicant via Backend API
   const registerNewApplicant = useCallback(
-    (newApp: Omit<ApplicantDossierItem, 'id' | 'applicationNumber' | 'submittedAt' | 'status' | 'documentsVerified' | 'appFeeVerified'>) => {
-      const appNum = `ADM-2026-000${Math.floor(Math.random() * 800) + 110}`;
-      const created: ApplicantDossierItem = {
-        id: `app-${Date.now()}`,
-        applicationNumber: appNum,
-        ...newApp,
-        submittedAt: 'Just now',
-        status: 'Submitted',
-        documentsVerified: false,
-        appFeeVerified: true,
-      };
-
+    async (newApp: Omit<ApplicantDossierItem, 'id' | 'applicationNumber' | 'submittedAt' | 'status' | 'documentsVerified' | 'appFeeVerified'>) => {
+      const res = await fetch('/api/v1/admissions/applications', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(newApp),
+      });
+      const json = await res.json();
+      if (!res.ok || !json?.data) {
+        throw new Error(json?.message || json?.error || 'Failed to submit application to backend database.');
+      }
+      const created: ApplicantDossierItem = json.data;
       setApplicants((prev) => [created, ...prev]);
       return created;
     },

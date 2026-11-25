@@ -1,141 +1,114 @@
-import { describe, it, expect } from 'vitest';
-import { workflowEngine } from '../src/lib/server/workflow-engine';
+// @vitest-environment node
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { NextRequest } from 'next/server';
 import { POST as loginPost } from '../src/app/api/v1/auth/login/route';
+import { GET as authMeGet } from '../src/app/api/v1/auth/me/route';
+import { POST as activatePost } from '../src/app/api/v1/auth/activate/route';
 import { POST as directRegPost } from '../src/app/api/v1/registrar/direct-registration/route';
 import { GET as studentMeGet } from '../src/app/api/v1/students/me/route';
 import { ActorCode } from '@mafed/shared';
 
-/**
- * Student account activation & authentication integrity.
- * The student is created through the real Registrar workflow; no demo persona,
- * universal password, or deterministic name-based credential is used.
- */
-const PERSONAL_PASSWORD = 'Secure!Student2026';
-
-async function registerStudent(fullName: string, guardianEmail: string) {
-  const req = new Request('http://localhost:3000/api/v1/registrar/direct-registration', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      category: 'BRAND_NEW',
-      studentFullName: fullName,
-      gender: 'MALE',
-      dateOfBirth: '2010-03-12',
-      guardianFullName: 'Test Guardian',
-      guardianPhone: '+251911000000',
-      guardianEmail,
-      academicYear: '2017 E.C. (2026/2027)',
-      targetGrade: 'Grade 9',
-      targetSection: 'Section 9-A',
-      streamPreference: 'Foundation Secondary',
-      paymentOption: 'PAID',
-      registrarName: 'Meseret Berhanu Kassa (ACT-04)',
-    }),
-  });
-  const response = await directRegPost(req);
-  expect(response.status).toBe(200);
-  const body = await response.json();
-  expect(body.data.accountCreated).toBe(true);
-
-  const token = new URL(body.data.activationUrl).searchParams.get('token');
-  expect(token).toBeTruthy();
-  expect(workflowEngine.activateStudentAccount(token!, PERSONAL_PASSWORD).success).toBe(true);
-  return body.data;
-}
-
-describe('Student Account Activation & Authentication Integrity (zero mock credentials)', () => {
-  it('rejects the removed universal password and deterministic name-based passwords', async () => {
-    const registration = await registerStudent(
-      'Ousman Seid Aragaw',
-      `ousman.negative.${Date.now()}@example.com`
-    );
-
-    expect(workflowEngine.authenticate(registration.accountUsername, 'Mafed2026!Pass').success).toBe(false);
-    expect(workflowEngine.authenticate(registration.accountUsername, 'Mafed@Ousman2026!').success).toBe(false);
-    expect(workflowEngine.authenticate(registration.accountUsername, PERSONAL_PASSWORD).success).toBe(true);
+describe('Student Account Activation & Authentication BFF Proxy Integrity (Zero Mock)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
-  it('authenticates an activated student through the direct engine and HTTP login', async () => {
-    const registration = await registerStudent(
-      'Ousman Seid Aragaw',
-      `ousman.${Date.now()}@example.com`,
-      'auth'
-    );
-
-    const directAuth = workflowEngine.authenticate(registration.accountUsername, PERSONAL_PASSWORD);
-    expect(directAuth.success).toBe(true);
-    expect(directAuth.user?.actorCode).toBe(ActorCode.ACT_11);
-    expect(directAuth.user?.name).toBe('Ousman Seid Aragaw');
-    expect(directAuth.user?.dashboardUrl).toBe('/student');
-
-    const req = new Request('http://localhost:3000/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: registration.accountUsername, password: PERSONAL_PASSWORD }),
-    });
-    const res = await loginPost(req);
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.user.username).toBe(registration.accountUsername);
-    expect(body.user.actorCode).toBe(ActorCode.ACT_11);
-    expect(body.user.dashboardUrl).toBe('/student');
-  });
-
-  it('accepts a permanent Student ID as identifier and normalizes quoting/backticks', async () => {
-    const registration = await registerStudent(
-      'Ousman Seid Aragaw',
-      `ousman.id.${Date.now()}@example.com`,
-      'id'
-    );
-
-    const byId = workflowEngine.authenticate(
-      registration.studentMaster.studentId,
-      PERSONAL_PASSWORD
-    );
-    expect(byId.success).toBe(true);
-    expect(byId.user?.name).toBe('Ousman Seid Aragaw');
-
-    const req = new Request('http://localhost:3000/api/v1/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        identifier: `\`${registration.accountUsername}\``,
-        password: `\`${PERSONAL_PASSWORD}\``,
+  it('forwards student activation requests to backend without client password generation', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ success: true, status: 'Active', mustChangePassword: false }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
       }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const activateReq = new Request('http://localhost:3000/api/v1/auth/activate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'tok-abc-123', newPassword: 'Valid!Password2026' }),
     });
-    const res = await loginPost(req);
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.user.username).toBe(registration.accountUsername);
-  });
-
-  it('loads the authenticated student profile from /api/v1/students/me', async () => {
-    const registration = await registerStudent(
-      'Ousman Seid Aragaw',
-      `ousman.profile.${Date.now()}@example.com`,
-      'profile'
-    );
-
-    const req = new Request(
-      `http://localhost:3000/api/v1/students/me?identifier=${encodeURIComponent(registration.accountUsername)}`,
-      { method: 'GET' }
-    );
-    const res = await studentMeGet(req);
+    const res = await activatePost(activateReq);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.success).toBe(true);
-    expect(body.data.profile.fullName).toBe('Ousman Seid Aragaw');
-    expect(body.data.profile.studentIdNumber).toBe(registration.studentMaster.studentId);
+    expect(String((fetchMock.mock.calls as any[][])[0]?.[0])).toContain('/accounts/activate');
   });
 
-  it('rejects incorrect password attempts', async () => {
-    const registration = await registerStudent(
-      'Ousman Seid Aragaw',
-      `ousman.wrong.${Date.now()}@example.com`,
-      'wrong'
+  it('proxies login to NestJS auth and forwards HttpOnly Set-Cookie without exposing passwords', async () => {
+    const fetchMock = vi.fn(async () => {
+      const headers = new Headers({ 'Content-Type': 'application/json' });
+      headers.append('set-cookie', 'smis_sid=opaque-token-value; Path=/; HttpOnly; SameSite=Lax');
+      return new Response(
+        JSON.stringify({
+          user: {
+            id: 'usr-ousman',
+            username: 'student.ousman',
+            name: 'Ousman Seid Aragaw',
+            actorCode: ActorCode.ACT_11,
+            dashboardUrl: '/student',
+          },
+        }),
+        { status: 200, headers },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const req = new Request('http://localhost:3000/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'student.ousman', password: 'UserProvided!2026' }),
+    });
+    const res = await loginPost(req);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.user.actorCode).toBe(ActorCode.ACT_11);
+    expect(body.user.dashboardUrl).toBe('/student');
+    expect(res.headers.get('set-cookie')).toContain('smis_sid=opaque-token-value');
+  });
+
+  it('forwards authenticated cookie to /auth/me and /students/me and strips forged actor headers', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          profile: {
+            id: 'stu-ousman',
+            studentIdNumber: 'MAFED-2026-0001',
+            fullName: 'Ousman Seid Aragaw',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
     );
-    const res = workflowEngine.authenticate(registration.accountUsername, 'WrongPassword123!');
-    expect(res.success).toBe(false);
-    expect(res.user).toBeUndefined();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const meReq = new NextRequest('http://localhost:3000/api/v1/students/me', {
+      headers: {
+        'x-user-actor': ActorCode.ACT_01,
+        'x-user-id': 'forged-user',
+      },
+    });
+    meReq.cookies.set('smis_sid', 'verified-session-cookie');
+    const res = await studentMeGet(meReq);
+    expect(res.status).toBe(200);
+
+    const forwardedInit = (fetchMock.mock.calls as any[][])[0]?.[1] as RequestInit;
+    const forwardedHeaders = forwardedInit.headers as Headers;
+    expect(forwardedHeaders.get('cookie')).toBe('smis_sid=verified-session-cookie');
+    expect(forwardedHeaders.get('x-user-actor')).toBeNull();
+    expect(forwardedHeaders.get('x-user-id')).toBeNull();
+
+    const authMeReq = new NextRequest('http://localhost:3000/api/v1/auth/me');
+    authMeReq.cookies.set('smis_sid', 'verified-session-cookie');
+    await authMeGet(authMeReq);
+    expect(String((fetchMock.mock.calls as any[][])[1]?.[0])).toContain('/auth/me');
+
+    await directRegPost(
+      new Request('http://localhost:3000/api/v1/registrar/direct-registration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      }),
+    );
+    expect(String((fetchMock.mock.calls as any[][])[2]?.[0])).toContain('/registrar/direct-registration');
   });
 });

@@ -1,47 +1,21 @@
-import { NextResponse } from 'next/server';
-import { workflowEngine } from '@/lib/server/workflow-engine';
+import { proxyApiResponse } from '@/lib/server/api-proxy';
 
-export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const actor = searchParams.get('actor') || undefined;
+export const dynamic = 'force-dynamic';
 
-    const notifs = workflowEngine.getNotifications(actor);
-    return NextResponse.json({
-      success: true,
-      total: notifs.length,
-      unreadCount: notifs.filter((n) => !n.read).length,
-      data: notifs,
-    });
-  } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err.message || 'Failed to get notifications' },
-      { status: 500 }
-    );
-  }
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const q = searchParams.toString();
+  return proxyApiResponse(`/communications/notifications${q ? `?${q}` : ''}`, {}, request);
 }
 
-export async function PATCH(req: Request) {
-  try {
-    const body = await req.json();
-    const { notificationId } = body;
-
-    if (!notificationId) {
-      return NextResponse.json(
-        { success: false, error: 'notificationId is required' },
-        { status: 400 }
-      );
-    }
-
-    workflowEngine.markNotificationRead(notificationId);
-    return NextResponse.json({
-      success: true,
-      message: 'Notification marked as read',
-    });
-  } catch (err: any) {
-    return NextResponse.json(
-      { success: false, error: err.message || 'Failed to mark notification read' },
-      { status: 500 }
-    );
-  }
+export async function POST(request: Request) {
+  return proxyApiResponse(
+    '/communications/notifications/read-all',
+    {
+      method: 'POST',
+      headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+      body: await request.text(),
+    },
+    request,
+  );
 }

@@ -112,18 +112,23 @@ describe('ACT-02: System & Operational Administrator Specification', () => {
   });
 
   it('processes GET and POST on /api/v1/admin/facilities route handler (MOD-10)', async () => {
-    // ZERO-MOCK: verify route wiring only; no fixture data is served from the web tier.
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ success: true, data: [] }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    ));
+    vi.stubGlobal('fetch', fetchMock);
     const req = new Request('http://localhost:3000/api/v1/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: '{}',
     });
     const res1 = await getFacilitiesRoute(req);
-    expect(res1.status).toBe(501);
-    expect((await res1.json()).data).toEqual([]);
+    expect(res1.status).toBe(200);
+    expect((await res1.json()).success).toBe(true);
     const res2 = await postFacilityRoute(req);
-    expect(res2.status).toBe(501);
-    expect((await res2.json()).data).toEqual([]);
+    expect(res2.status).toBe(200);
+    expect((await res2.json()).success).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('processes GET and POST on /api/v1/admin/calendar route handler (MOD-01)', async () => {

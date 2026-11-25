@@ -50,10 +50,16 @@ model UserAccount {
   status           String    @default("PendingActivation") @db.VarChar(40) // PendingActivation, Active, Locked, Suspended, Restricted, Archived
   failedLoginCount Int       @default(0) @map("failed_login_count")
   lockedUntil      DateTime? @map("locked_until") @db.Timestamptz
-  mfaEnabled       Boolean   @default(false) @map("mfa_enabled")
-  mfaSecretEnc     String?   @map("mfa_secret_enc") @db.Text
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  mfaEnabled         Boolean   @default(false) @map("mfa_enabled")
+  mfaSecretEnc       String?   @map("mfa_secret_enc") @db.Text
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  activatedAt        DateTime? @map("activated_at") @db.Timestamptz
+  lastLoginAt        DateTime? @map("last_login_at") @db.Timestamptz
+  isProtected        Boolean   @default(false) @map("is_protected")
+  department         String?   @db.VarChar(100)
+  createdByUserId    String?   @map("created_by_user_id") @db.Uuid
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   person           Person            @relation(fields: [personId], references: [id], onDelete: Restrict)
   userRoles        UserRole[]
@@ -123,10 +129,11 @@ model Session {
   tokenHash    String    @unique @map("token_hash") @db.Char(64)
   ipAddress    String?   @map("ip_address") @db.VarChar(45)
   userAgent    String?   @map("user_agent") @db.Text
-  expiresAt    DateTime  @map("expires_at") @db.Timestamptz
-  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz
-  revokeReason String?   @map("revoke_reason") @db.VarChar(80)
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz
+  lastActivityAt DateTime  @default(now()) @map("last_activity_at") @db.Timestamptz
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
+  revokeReason   String?   @map("revoke_reason") @db.VarChar(80)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   user UserAccount @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -312,6 +319,7 @@ model Student {
   disciplinaryCases  DisciplinaryCase[]
   academicRecords    StudentAcademicRecord[]
   registrationAudits RegistrationAudit[]
+  returningCases     ReturningCase[]
 
   @@map("student")
 }
@@ -378,6 +386,33 @@ model RegistrationAudit {
 
   @@index([studentId, registeredAt])
   @@map("registration_audit")
+}
+
+model ReturningCase {
+  id               String   @id @default(uuid()) @db.Uuid
+  caseCode         String   @unique @map("case_code") @db.VarChar(40)
+  studentId        String   @map("student_id") @db.Uuid
+  academicYearId   String   @map("academic_year_id") @db.Uuid
+  currentGrade     String   @map("current_grade") @db.VarChar(40)
+  targetGrade      String   @map("target_grade") @db.VarChar(40)
+  promotionStatus  String   @map("promotion_status") @db.VarChar(40)
+  annualAverage    Decimal? @map("annual_average") @db.Decimal(6, 2)
+  streamRequested  String?  @map("stream_requested") @db.VarChar(60)
+  parentApproved   Boolean  @default(false) @map("parent_approved")
+  financeCleared   Boolean  @default(false) @map("finance_cleared")
+  financeStatus    String   @default("Pending") @map("finance_status") @db.VarChar(40)
+  paymentReference String?  @map("payment_reference") @db.VarChar(120)
+  registrarStatus  String   @default("PendingFinance") @map("registrar_status") @db.VarChar(40)
+  status           String   @default("Draft") @db.VarChar(40)
+  notes            String?  @db.Text
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, academicYearId])
+  @@index([status, financeStatus])
+  @@map("returning_reenrollment_case")
 }
 
 model Guardian {
@@ -507,12 +542,31 @@ model Application {
   pathway           String    @db.VarChar(30) // New, Transfer
   targetGradeId     String    @map("target_grade_id") @db.Uuid
   targetStreamId    String?   @map("target_stream_id") @db.Uuid
-  status            String    @default("Draft") @db.VarChar(30) // Draft, Submitted, UnderReview, Accepted, Rejected, OfferIssued, Enrolled, Withdrawn
+  status            String    @default("Draft") @db.VarChar(40) // Draft, Submitted, UnderReview, NeedsCorrection, ApprovedByAdmissions, FinancePending, PaymentVerified, Rejected, OfferIssued, Enrolled, Withdrawn
+  studentName       String?   @map("student_name") @db.VarChar(180)
+  applicantEmail    String?   @map("applicant_email") @db.VarChar(160)
+  applicantPhone    String?   @map("applicant_phone") @db.VarChar(50)
+  admissionCycle    String?   @map("admission_cycle") @db.VarChar(40)
+  gradeLevel        String?   @map("grade_level") @db.VarChar(40)
+  streamName        String?   @map("stream_name") @db.VarChar(60)
+  personalInfoJson  Json?     @map("personal_info_json")
+  parentContactJson Json?     @map("parent_contact_json")
+  paymentInfoJson   Json?     @map("payment_info_json")
+  previousSchool    String?   @map("previous_school") @db.VarChar(200)
+  academicAverage   Decimal?  @map("academic_average") @db.Decimal(6, 2)
+  admissionNotes    String?   @map("admission_notes") @db.Text
+  rejectionReason   String?   @map("rejection_reason") @db.Text
+  correctionReason  String?   @map("correction_reason") @db.Text
+  financeStatus     String?   @default("Pending") @map("finance_status") @db.VarChar(40)
+  financeVerifiedBy String?   @map("finance_verified_by") @db.Uuid
+  financeVerifiedAt DateTime? @map("finance_verified_at") @db.Timestamptz
+  registrarStatus   String?   @default("NotReady") @map("registrar_status") @db.VarChar(40)
+  enrolledStudentId String?   @map("enrolled_student_id") @db.Uuid
   submittedAt       DateTime? @map("submitted_at") @db.Timestamptz
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  campaign             AdmissionCampaign     @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  campaign             AdmissionCampaign        @relation(fields: [campaignId], references: [id], onDelete: Restrict)
   seatReservations     SeatReservation[]
   applicationDocuments ApplicationDocument[]
   admissionDecisions   AdmissionDecision[]
@@ -522,6 +576,7 @@ model Application {
   statusHistory        ApplicationStatusHistory[]
 
   @@index([campaignId, status])
+  @@index([applicantEmail, admissionCycle])
   @@map("application")
 }
 

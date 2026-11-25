@@ -1,205 +1,218 @@
 'use client';
 
-// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
-
 import { useState, useEffect, useCallback } from 'react';
-import {
-  SuperAdminProfile,
-  SecurityKpiMetrics,
-  RbacRoleDefinition,
-  ForensicAuditEntry,
-  DatabaseBackupEntry,
-  AccountLockoutItem,
-  SystemServiceTelemetry,
-} from './superadmin-data';
 
-const STORAGE_KEY = 'mafed_superadmin_store_v1';
+export interface TelemetryData {
+  databaseConnected: boolean;
+  immutableAuditTriggerActive: boolean;
+  mailerConfigured: boolean;
+  smsConfigured: boolean;
+  kelemeAiConfigured: boolean;
+  counts: {
+    users: number;
+    activeSessions: number;
+    students: number;
+    applications: number;
+    payments: number;
+    auditLogs: number;
+    pendingOutboxEvents: number;
+  };
+  latestBackup: {
+    id: string;
+    status: string;
+    byteSize: number;
+    createdAt: string;
+    restoreVerifiedAt?: string | null;
+  } | null;
+}
 
-const EMPTY_SUPERADMIN_PROFILE: SuperAdminProfile = {
-  id: '',
-  fullName: '',
-  staffId: '',
-  roleTitle: '',
-  email: '',
-  phone: '',
-  officeLocation: '',
-  securityClearance: '',
-  academicYear: '',
-  authorityStatement: '',
-};
+export interface BackupEntry {
+  id: string;
+  backupType: string;
+  encryptedArchivePath: string;
+  sha256Checksum: string;
+  byteSize: number;
+  status: string;
+  restoreVerifiedAt?: string | null;
+  createdAt: string;
+}
 
-const EMPTY_SECURITY_KPI_METRICS: SecurityKpiMetrics = {
-  systemUptimePct: 0,
-  activeSessionsCount: 0,
-  failedLogins24h: 0,
-  activeLockoutsCount: 0,
-  databaseSizeMb: 0,
-  lastBackupTimestamp: '',
-  encryptionStandard: '',
-  auditEventsLoggedTotal: 0,
-};
+export interface RoleDefinitionEntry {
+  id: string;
+  code: string;
+  name: string;
+  isSystemRole: boolean;
+  authorityBoundary: string | null;
+  assignedUsers: number;
+  permissions: string[];
+}
 
-interface SuperAdminStoreState {
-  profile: SuperAdminProfile;
-  metrics: SecurityKpiMetrics;
-  roles: RbacRoleDefinition[];
-  auditLogs: ForensicAuditEntry[];
-  backups: DatabaseBackupEntry[];
-  lockouts: AccountLockoutItem[];
-  telemetry: SystemServiceTelemetry[];
+export interface LockoutEntry {
+  userId: string;
+  username: string;
+  fullName: string;
+  email: string;
+  roleCode: string | null;
+  status: string;
+  failedLoginCount: number;
+  lockedUntil: string | null;
+}
+
+export interface ActiveSessionEntry {
+  id: string;
+  userId: string;
+  actorCode: string;
+  ipAddress?: string | null;
+  userAgent?: string | null;
+  createdAt: string;
+  lastActivityAt: string;
+  expiresAt: string;
+  user?: { username: string; email: string | null };
+}
+
+export interface SuperAdminProfileEntry {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  department: string;
+  roleTitle: string;
+  actorCode: string;
+  isProtected?: boolean;
+  lastLoginAt?: string | null;
 }
 
 export function useSuperAdminStore() {
-  const [state, setState] = useState<SuperAdminStoreState>({
-    profile: EMPTY_SUPERADMIN_PROFILE,
-    metrics: EMPTY_SECURITY_KPI_METRICS,
-    roles: [],
-    auditLogs: [],
-    backups: [],
-    lockouts: [],
-    telemetry: [],
-  });
-
+  const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
+  const [backups, setBackups] = useState<BackupEntry[]>([]);
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [roles, setRoles] = useState<RoleDefinitionEntry[]>([]);
+  const [lockouts, setLockouts] = useState<LockoutEntry[]>([]);
+  const [recentFailures, setRecentFailures] = useState<any[]>([]);
+  const [sessions, setSessions] = useState<ActiveSessionEntry[]>([]);
+  const [profile, setProfile] = useState<SuperAdminProfileEntry | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Hydrate from localStorage
-  useEffect(() => {
+  const refresh = useCallback(async () => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setState((prev) => ({
-          ...prev,
-          ...parsed,
-        }));
+      const [telRes, bakRes, audRes, roleRes, lockRes, sessRes, meRes] = await Promise.all([
+        fetch('/api/v1/superadmin/telemetry', { cache: 'no-store' }),
+        fetch('/api/v1/superadmin/backups', { cache: 'no-store' }),
+        fetch('/api/v1/superadmin/audit?limit=50', { cache: 'no-store' }),
+        fetch('/api/v1/superadmin/roles', { cache: 'no-store' }),
+        fetch('/api/v1/superadmin/lockouts', { cache: 'no-store' }),
+        fetch('/api/v1/superadmin/sessions', { cache: 'no-store' }),
+        fetch('/api/v1/auth/me', { cache: 'no-store' }),
+      ]);
+      if (telRes.ok) setTelemetry(await telRes.json());
+      if (bakRes.ok) {
+        const b = await bakRes.json();
+        setBackups(b.backups || []);
       }
-    } catch {
-      // Fallback
+      if (audRes.ok) {
+        const a = await audRes.json();
+        setAuditLogs(a.logs || []);
+      }
+      if (roleRes.ok) {
+        const r = await roleRes.json();
+        setRoles(r.roles || []);
+      }
+      if (lockRes.ok) {
+        const l = await lockRes.json();
+        setLockouts(l.lockedAccounts || []);
+        setRecentFailures(l.recentFailures || []);
+      }
+      if (sessRes.ok) {
+        const s = await sessRes.json();
+        setSessions(s.sessions || []);
+      }
+      if (meRes.ok) {
+        const me = await meRes.json();
+        const u = me.user || me;
+        if (u?.id) {
+          setProfile({
+            id: u.id,
+            username: u.username || '',
+            fullName: u.name || u.fullName || '',
+            email: u.email || '',
+            phone: u.phone || '',
+            department: u.department || 'Executive Administration',
+            roleTitle: u.roleTitle || 'Super Administrator',
+            actorCode: u.actorCode || 'ACT-01',
+            isProtected: Boolean(u.isProtected),
+            lastLoginAt: u.lastLoginAt || null,
+          });
+        }
+      }
     } finally {
       setIsLoaded(true);
     }
   }, []);
 
-  const persistState = useCallback((updater: (prev: SuperAdminStoreState) => SuperAdminStoreState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // SSR
-      }
-      return next;
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const triggerManualBackup = async () => {
+    const res = await fetch('/api/v1/superadmin/backups', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.success) {
+      await refresh();
+    }
+    return data;
+  };
+
+  const releaseLockout = async (userId: string) => {
+    const res = await fetch(`/api/v1/superadmin/lockouts/${encodeURIComponent(userId)}/unlock`, {
+      method: 'POST',
     });
-  }, []);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.success) {
+      await refresh();
+    }
+    return data;
+  };
 
-  /**
-   * SC-15: Trigger database backup snapshot
-   */
-  const createBackup = useCallback(
-    (_backupType: DatabaseBackupEntry['backupType'] = 'MANUAL_SNAPSHOT') => {
-      // ZERO-MOCK: a backup cannot be fabricated in the browser. Real snapshot
-      // creation must be issued against the authoritative backup service.
-      // This local store no longer invents a size, checksum, target or verifier.
-      return false;
-    },
-    []
-  );
+  const revokeSession = async (sessionId: string) => {
+    const res = await fetch(`/api/v1/superadmin/sessions/${encodeURIComponent(sessionId)}/revoke`, {
+      method: 'POST',
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.success) {
+      await refresh();
+    }
+    return data;
+  };
 
-  /**
-   * SC-02: Release account lockout
-   */
-  const releaseLockout = useCallback(
-    (lockoutId: string) => {
-      persistState((prev) => {
-        const updated = prev.lockouts.map((l) =>
-          l.lockoutId === lockoutId ? { ...l, status: 'RELEASED' as const } : l
-        );
-        const activeCount = updated.filter((l) => l.status === 'LOCKED').length;
-
-        return {
-          ...prev,
-          lockouts: updated,
-          metrics: {
-            ...prev.metrics,
-            activeLockoutsCount: activeCount,
-          },
-        };
-      });
-    },
-    [persistState]
-  );
-
-  /**
-   * SC-21 / SC-29: Record an immutable forensic audit event
-   */
-  const recordAuditEvent = useCallback(
-    (event: Omit<ForensicAuditEntry, 'id' | 'timestamp' | 'hashPreview'>) => {
-      persistState((prev) => {
-        const randHash = Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
-        const newEntry: ForensicAuditEntry = {
-          ...event,
-          id: `aud-${Date.now()}`,
-          timestamp: new Date().toISOString().replace('T', ' ').slice(0, 19),
-          hashPreview: `${randHash.slice(0, 8)}...${randHash.slice(8)}`,
-        };
-
-        const updatedLogs = [newEntry, ...prev.auditLogs];
-
-        return {
-          ...prev,
-          auditLogs: updatedLogs,
-          metrics: {
-            ...prev.metrics,
-            auditEventsLoggedTotal: prev.metrics.auditEventsLoggedTotal + 1,
-          },
-        };
-      });
-    },
-    [persistState]
-  );
-
-  /**
-   * Update RBAC Role definition
-   */
-  const updateRbacRole = useCallback(
-    (actorCode: string, patch: Partial<RbacRoleDefinition>) => {
-      persistState((prev) => ({
-        ...prev,
-        roles: prev.roles.map((r) => (r.actorCode === actorCode ? { ...r, ...patch } : r)),
-      }));
-    },
-    [persistState]
-  );
-
-  /**
-   * Update Super Admin Profile
-   */
-  const updateProfile = useCallback(
-    (patch: Partial<SuperAdminProfile>) => {
-      persistState((prev) => ({
-        ...prev,
-        profile: {
-          ...prev.profile,
-          ...patch,
-        },
-      }));
-    },
-    [persistState]
-  );
+  const updateProfile = async (payload: { email?: string; phone?: string; department?: string }) => {
+    if (!profile?.id) return { success: false, message: 'No authenticated profile loaded.' };
+    const res = await fetch(`/api/v1/superadmin/actors/${encodeURIComponent(profile.id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.success !== false) {
+      await refresh();
+    }
+    return data;
+  };
 
   return {
     isLoaded,
-    profile: state.profile,
-    metrics: state.metrics,
-    roles: state.roles,
-    auditLogs: state.auditLogs,
-    backups: state.backups,
-    lockouts: state.lockouts,
-    telemetry: state.telemetry,
-    createBackup,
+    telemetry,
+    backups,
+    auditLogs,
+    roles,
+    lockouts,
+    recentFailures,
+    sessions,
+    profile,
+    refresh,
+    triggerManualBackup,
     releaseLockout,
-    recordAuditEvent,
-    updateRbacRole,
+    revokeSession,
     updateProfile,
   };
 }

@@ -113,6 +113,25 @@ describe('ACT-12: Parent / Guardian Actor Specification & Data Integrity', () =>
   });
 
   it('verifies POST /api/v1/parents/link-request route queues request with 48h SLA', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { studentCode: 'STD-2026-0500', status: 'Pending', slaHours: 48 },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: false, message: 'Missing required field' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
     const validReq = new Request('http://localhost:3000/api/v1/parents/link-request', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -133,7 +152,6 @@ describe('ACT-12: Parent / Guardian Actor Specification & Data Integrity', () =>
     expect(body.data.status).toBe('Pending');
     expect(body.data.slaHours).toBe(48);
 
-    // Missing required field returns 400
     const badReq = new Request('http://localhost:3000/api/v1/parents/link-request', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

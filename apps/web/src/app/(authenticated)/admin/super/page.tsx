@@ -47,7 +47,7 @@ export interface ActorAccount {
   email: string;
   phone: string;
   department?: string;
-  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  status: 'Active' | 'PendingActivation' | 'Suspended' | 'Locked' | 'Archived' | 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   mustChangePassword?: boolean;
   isProtected?: boolean;
   createdAt: string;
@@ -58,6 +58,8 @@ export interface ActorAccount {
 export interface SystemMetrics {
   totalActors: number;
   activeActors: number;
+  suspendedActors: number;
+  inactiveActors?: number;
   totalStudents: number;
   auditLogsCount: number;
   systemHealth: string;
@@ -96,6 +98,7 @@ export default function SuperAdminConsolePage() {
   const [metrics, setMetrics] = useState<SystemMetrics>({
     totalActors: 0,
     activeActors: 0,
+    suspendedActors: 0,
     totalStudents: 0,
     auditLogsCount: 0,
     systemHealth: 'OPERATIONAL',
@@ -125,7 +128,6 @@ export default function SuperAdminConsolePage() {
   const [createEmail, setCreateEmail] = useState('');
   const [createPhone, setCreatePhone] = useState('');
   const [createDepartment, setCreateDepartment] = useState('Office of the Registrar');
-  const [createPassword, setCreatePassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Form states for edit
@@ -134,9 +136,6 @@ export default function SuperAdminConsolePage() {
   const [editDepartment, setEditDepartment] = useState('');
   const [editRoleCode, setEditRoleCode] = useState<string>('');
   const [editRoleTitle, setEditRoleTitle] = useState('');
-
-  // Password reset state
-  const [newCustomPassword, setNewCustomPassword] = useState('');
 
   // Success credential display card
   const [credentialCard, setCredentialCard] = useState<{
@@ -161,15 +160,23 @@ export default function SuperAdminConsolePage() {
   const fetchActorsAndMetrics = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/superadmin/actors');
+      const res = await fetch('/api/v1/superadmin/actors', { cache: 'no-store' });
       const data = await res.json();
-      if (res.ok && data.success) {
-        setActors(data.data.actors || []);
-        if (data.data.metrics) {
-          setMetrics(data.data.metrics);
+      const rawActors = data?.actors || data?.data?.actors || [];
+      const summary = data?.summary || data?.data?.metrics;
+      if (res.ok) {
+        setActors(rawActors);
+        if (summary) {
+          setMetrics((prev) => ({
+            ...prev,
+            totalActors: summary.totalActors ?? prev.totalActors,
+            activeActors: summary.activeActors ?? prev.activeActors,
+            suspendedActors: summary.suspendedActors ?? prev.suspendedActors,
+            inactiveActors: (summary.pendingActivation ?? 0) + (summary.archivedActors ?? 0),
+          }));
         }
       } else {
-        setNotice({ type: 'error', message: data.error || 'Failed to fetch actors from live database.' });
+        setNotice({ type: 'error', message: data.message || data.error || 'Failed to fetch actors from live database.' });
       }
     } catch (err: any) {
       setNotice({ type: 'error', message: err.message || 'Network error fetching actors.' });
@@ -181,10 +188,10 @@ export default function SuperAdminConsolePage() {
   // Fetch real audit logs
   const fetchAuditLogs = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/superadmin/audit?limit=100');
+      const res = await fetch('/api/v1/superadmin/audit?limit=100', { cache: 'no-store' });
       const data = await res.json();
-      if (res.ok && data.success) {
-        setAuditLogs(data.data || []);
+      if (res.ok) {
+        setAuditLogs(data.logs || data.data || []);
       }
     } catch {
       // ignore
@@ -244,27 +251,28 @@ export default function SuperAdminConsolePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          actorCode: createRoleCode,
-          roleTitle: createRoleTitle,
+          roleCode: createRoleCode,
+          title: createRoleTitle,
           fullName: createFullName,
           username: createUsername,
           email: createEmail,
           phone: createPhone,
           department: createDepartment,
-          password: createPassword || undefined,
+          sendInviteEmail: true,
         }),
       });
 
       const data = await res.json();
-      if (res.ok && data.success) {
+      const createdActor = data?.actor || data?.data?.actor;
+      if (res.ok && data.success && createdActor) {
         setCredentialCard({
-          username: data.data.actor.username,
-          temporaryPassword: data.data.temporaryPassword,
-          fullName: data.data.actor.fullName,
-          roleTitle: data.data.actor.roleTitle,
-          email: data.data.actor.email,
-          emailSent: data.data.emailSent,
-          emailStatus: data.data.emailStatus,
+          username: createdActor.username,
+          temporaryPassword: '',
+          fullName: createdActor.fullName,
+          roleTitle: createdActor.roleTitle,
+          email: createdActor.email,
+          emailSent: Boolean(data.inviteSent ?? data.data?.emailSent),
+          emailStatus: data.emailStatus || data.data?.emailStatus || 'SMTP_NOT_CONFIGURED',
         });
 
         setNotice({
@@ -278,7 +286,7 @@ export default function SuperAdminConsolePage() {
         setCreateUsername('');
         setCreateEmail('');
         setCreatePhone('');
-        setCreatePassword('');
+        setCreateDepartment('');
         await fetchActorsAndMetrics();
         await fetchAuditLogs();
       } else {
@@ -309,16 +317,14 @@ export default function SuperAdminConsolePage() {
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/v1/superadmin/actors', {
+      const res = await fetch(`/api/v1/superadmin/actors/${encodeURIComponent(activeActor.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: activeActor.id,
           fullName: editFullName,
           phone: editPhone,
           department: editDepartment,
-          actorCode: editRoleCode,
-          roleTitle: editRoleTitle,
+          roleCode: editRoleCode,
         }),
       });
 
@@ -329,7 +335,7 @@ export default function SuperAdminConsolePage() {
         await fetchActorsAndMetrics();
         await fetchAuditLogs();
       } else {
-        setNotice({ type: 'error', message: data.error || 'Failed to update actor.' });
+        setNotice({ type: 'error', message: data.message || data.error || 'Failed to update actor.' });
       }
     } catch (err: any) {
       setNotice({ type: 'error', message: err.message || 'Network error updating actor.' });
@@ -338,79 +344,83 @@ export default function SuperAdminConsolePage() {
     }
   };
 
-  // Toggle Actor Status (Active / Inactive / Suspended)
-  const handleStatusToggle = async (actor: ActorAccount, targetStatus: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED') => {
-    if (actor.isProtected && targetStatus !== 'ACTIVE') {
+  // Toggle Actor Status (Active / Suspended / Archived)
+  const handleStatusToggle = async (actor: ActorAccount, targetStatus: string) => {
+    if (actor.isProtected && targetStatus !== 'Active') {
       setNotice({ type: 'error', message: 'The primary Super Administrator account cannot be deactivated or suspended.' });
       return;
     }
 
+    const mappedStatus =
+      targetStatus === 'ACTIVE'
+        ? 'Active'
+        : targetStatus === 'SUSPENDED'
+          ? 'Suspended'
+          : targetStatus === 'INACTIVE'
+            ? 'Suspended'
+            : targetStatus;
+
     try {
-      const res = await fetch('/api/v1/superadmin/actors', {
+      const res = await fetch(`/api/v1/superadmin/actors/${encodeURIComponent(actor.id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: actor.id,
-          status: targetStatus,
-        }),
+        body: JSON.stringify({ status: mappedStatus }),
       });
 
       const data = await res.json();
       if (res.ok && data.success) {
         setNotice({
           type: 'success',
-          message: `Actor account "${actor.fullName}" status updated to ${targetStatus}.`,
+          message: `Actor account "${actor.fullName}" status updated to ${mappedStatus}.`,
         });
         await fetchActorsAndMetrics();
         await fetchAuditLogs();
       } else {
-        setNotice({ type: 'error', message: data.error || 'Failed to update actor status.' });
+        setNotice({ type: 'error', message: data.message || data.error || 'Failed to update actor status.' });
       }
     } catch (err: any) {
       setNotice({ type: 'error', message: err.message || 'Network error updating status.' });
     }
   };
 
-  // Submit Password Reset
+  // Submit One-Time Recovery Email Link
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeActor) return;
 
     setIsSubmitting(true);
     try {
-      const res = await fetch('/api/v1/superadmin/actors', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: activeActor.id,
-          resetPassword: true,
-          newPassword: newCustomPassword || undefined,
-        }),
-      });
+      const res = await fetch(
+        `/api/v1/superadmin/actors/${encodeURIComponent(activeActor.id)}/reset-password`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        },
+      );
 
       const data = await res.json();
       if (res.ok && data.success) {
         setCredentialCard({
           username: activeActor.username,
-          temporaryPassword: data.data.temporaryPassword,
+          temporaryPassword: '',
           fullName: activeActor.fullName,
           roleTitle: activeActor.roleTitle,
           email: activeActor.email,
-          emailSent: true,
-          emailStatus: 'DELIVERED',
+          emailSent: Boolean(data.emailSent),
+          emailStatus: data.emailStatus || (data.emailSent ? 'SENT' : 'SMTP_NOT_CONFIGURED'),
         });
 
         setNotice({
           type: 'success',
-          message: `Password successfully reset for "${activeActor.fullName}". New credentials issued.`,
+          message: `One-time password reset link generated for "${activeActor.fullName}" and previous sessions revoked.`,
         });
 
         setIsResetPasswordModalOpen(false);
-        setNewCustomPassword('');
         await fetchActorsAndMetrics();
         await fetchAuditLogs();
       } else {
-        setNotice({ type: 'error', message: data.error || 'Failed to reset password.' });
+        setNotice({ type: 'error', message: data.message || data.error || 'Failed to issue password recovery.' });
       }
     } catch (err: any) {
       setNotice({ type: 'error', message: err.message || 'Network error resetting password.' });
@@ -602,17 +612,9 @@ export default function SuperAdminConsolePage() {
             </div>
 
             <div className="p-3 bg-white rounded-xl border border-emerald-200">
-              <span className="text-slate-500 block font-medium">Temporary Password:</span>
-              <div className="flex items-center justify-between mt-0.5">
-                <code className="text-sm font-mono font-bold text-emerald-800">{credentialCard.temporaryPassword}</code>
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard(credentialCard.temporaryPassword, 'cred-password')}
-                  className="text-emerald-700 hover:text-emerald-900 p-1"
-                  title="Copy Password"
-                >
-                  {copiedField === 'cred-password' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                </button>
+              <span className="text-slate-500 block font-medium">Credential Policy:</span>
+              <div className="mt-1 text-xs font-bold text-emerald-800">
+                One-time /activate link ({credentialCard.emailStatus})
               </div>
             </div>
 
@@ -835,20 +837,25 @@ export default function SuperAdminConsolePage() {
                         </td>
 
                         <td className="py-3 px-4">
-                          {actor.status === 'ACTIVE' ? (
+                          {actor.status === 'Active' || actor.status === ('ACTIVE' as any) ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
                               Active
                             </span>
-                          ) : actor.status === 'SUSPENDED' ? (
+                          ) : actor.status === 'Suspended' || actor.status === ('SUSPENDED' as any) ? (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full border border-rose-200">
                               <span className="w-1.5 h-1.5 rounded-full bg-rose-600" />
                               Suspended
                             </span>
+                          ) : actor.status === 'Locked' ? (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-600" />
+                              Locked
+                            </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full border border-slate-200">
                               <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
-                              Inactive
+                              {actor.status}
                             </span>
                           )}
                         </td>
@@ -871,27 +878,27 @@ export default function SuperAdminConsolePage() {
                                 setIsResetPasswordModalOpen(true);
                               }}
                               className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors"
-                              title="Reset Password"
+                              title="Issue Password Recovery Link"
                             >
                               <Key className="w-3.5 h-3.5" />
                             </button>
 
-                            {actor.status === 'ACTIVE' ? (
+                            {actor.status === 'Active' || actor.status === ('ACTIVE' as any) ? (
                               <button
                                 type="button"
                                 disabled={actor.isProtected}
-                                onClick={() => handleStatusToggle(actor, 'INACTIVE')}
+                                onClick={() => handleStatusToggle(actor, 'Suspended')}
                                 className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-30 disabled:pointer-events-none"
-                                title="Deactivate Account"
+                                title="Suspend Account"
                               >
                                 <UserX className="w-3.5 h-3.5" />
                               </button>
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => handleStatusToggle(actor, 'ACTIVE')}
+                                onClick={() => handleStatusToggle(actor, 'Active')}
                                 className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-lg transition-colors"
-                                title="Activate Account"
+                                title="Reactivate Account"
                               >
                                 <UserCheck className="w-3.5 h-3.5" />
                               </button>
@@ -1119,23 +1126,10 @@ export default function SuperAdminConsolePage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">
-                  Custom Password <span className="text-slate-400 font-normal">(Leave blank to auto-generate)</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="Leave empty for auto-generated temporary password"
-                  value={createPassword}
-                  onChange={(e) => setCreatePassword(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-lg font-mono focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
-                />
-              </div>
-
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
                 <Mail className="w-4 h-4 text-stitch-primary shrink-0 mt-0.5" />
                 <span>
-                  The system will store a secure cryptographic hash in the database and automatically dispatch the account credentials to the specified email address via SMTP.
+                  The account is stored as PendingActivation with a one-time activation email link sent via SMTP so the actor configures their own private 12+ character password.
                 </span>
               </div>
 
@@ -1261,21 +1255,8 @@ export default function SuperAdminConsolePage() {
 
             <form onSubmit={handleResetPassword} className="space-y-4 text-xs">
               <p className="text-slate-600">
-                Resetting the password for <strong>@{activeActor.username}</strong> will update the stored hash and issue an immediate notification to <strong>{activeActor.email}</strong>.
+                Issuing a recovery reset for <strong>@{activeActor.username}</strong> revokes all active sessions immediately and emails a 24-hour one-time password setup link to <strong>{activeActor.email}</strong>.
               </p>
-
-              <div>
-                <label className="block text-slate-700 font-semibold mb-1">
-                  New Password <span className="text-slate-400 font-normal">(Leave blank to auto-generate)</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="Leave empty for auto-generated temporary password"
-                  value={newCustomPassword}
-                  onChange={(e) => setNewCustomPassword(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-lg font-mono focus:outline-hidden"
-                />
-              </div>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <Button
@@ -1292,7 +1273,7 @@ export default function SuperAdminConsolePage() {
                   disabled={isSubmitting}
                   className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
                 >
-                  {isSubmitting ? 'Resetting...' : 'Reset & Send Credentials'}
+                  {isSubmitting ? 'Dispatching...' : 'Send Reset Link'}
                 </Button>
               </div>
             </form>

@@ -128,7 +128,7 @@ export class GuardianProfileService {
           entityType: 'Guardian',
           entityId: guardianId,
           action: 'UPDATE',
-          actorCode: ActorCode.ACT_10, // Parent/Guardian
+          actorCode: ActorCode.ACT_12, // Parent/Guardian
           beforeState: {
             occupation: guardian.occupation,
             preferredChannel: guardian.preferredChannel,

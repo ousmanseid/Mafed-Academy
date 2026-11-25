@@ -101,36 +101,78 @@ describe('ACT-05: Admissions Officer Actor Specification & Intake Governance', (
   });
 
   it('processes document verification API with mandatory rejection reason (UC-06)', async () => {
-    // POST Verify
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, data: { status: 'Verified' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ success: false, message: 'Mandatory rejection reason required' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
     const verifyReq = new Request('http://localhost:3000/api/v1/admissions/documents/verify', {
       method: 'POST',
       body: JSON.stringify({
-        docId: 'doc-03',
+        documentId: 'doc-03',
         decision: 'Verified',
       }),
     });
     const verRes = await postVerifyDocRoute(verifyReq);
     const verData = await verRes.json();
+    expect(verRes.status).toBe(200);
     expect(verData.success).toBe(true);
     expect(verData.data.status).toBe('Verified');
 
-    // POST Reject with Missing Reason -> Must Fail (UC-06)
     const invalidRejectReq = new Request('http://localhost:3000/api/v1/admissions/documents/verify', {
       method: 'POST',
       body: JSON.stringify({
-        docId: 'doc-03',
+        documentId: 'doc-03',
         decision: 'Rejected',
-        // Missing rejectionReason
       }),
     });
     const invRes = await postVerifyDocRoute(invalidRejectReq);
     const invData = await invRes.json();
+    expect(invRes.status).toBe(400);
     expect(invData.success).toBe(false);
     expect(invData.message).toContain('Mandatory rejection reason required');
   });
 
   it('processes admission decisions API enforcing UAT-01 mandatory rejection reason', async () => {
-    // POST Accept -> Offers Extended (IC-10)
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true, data: { status: 'OfferExtended' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ success: false, message: 'Mandatory Rule UAT-01: rejection reason required' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: {
+              status: 'Rejected',
+              decisionReason: 'Prerequisite primary school leaving credentials not supplied within deadline.',
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
     const acceptReq = new Request('http://localhost:3000/api/v1/admissions/decisions', {
       method: 'POST',
       body: JSON.stringify({
@@ -143,21 +185,19 @@ describe('ACT-05: Admissions Officer Actor Specification & Intake Governance', (
     expect(accData.success).toBe(true);
     expect(accData.data.status).toBe('OfferExtended');
 
-    // POST Reject without reason -> Must Fail (UAT-01)
     const invalidRejectReq = new Request('http://localhost:3000/api/v1/admissions/decisions', {
       method: 'POST',
       body: JSON.stringify({
         applicantId: 'app-05',
         outcome: 'Rejected',
-        // Missing decisionReason
       }),
     });
     const invRes = await postDecisionRoute(invalidRejectReq);
     const invData = await invRes.json();
+    expect(invRes.status).toBe(400);
     expect(invData.success).toBe(false);
     expect(invData.message).toContain('Mandatory Rule UAT-01');
 
-    // POST Reject with reason -> Must Succeed
     const validRejectReq = new Request('http://localhost:3000/api/v1/admissions/decisions', {
       method: 'POST',
       body: JSON.stringify({

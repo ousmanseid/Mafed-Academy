@@ -42,7 +42,8 @@ describe('AuthController Login & Session Endpoints (UC-01..04, SC-02, SC-11)', (
     } as unknown as RateLimiterService;
 
     mockPrisma = {
-      userAccount: { findUnique: vi.fn(), findFirst: vi.fn() },
+      userAccount: { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+      loginHistory: { create: vi.fn() },
     } as unknown as PrismaService;
 
     mockAudit = {
@@ -135,7 +136,7 @@ describe('AuthController Login & Session Endpoints (UC-01..04, SC-02, SC-11)', (
     const result = await controller.logout(mockUserSession, res);
 
     expect(result.success).toBe(true);
-    expect(mockSession.revokeSession).toHaveBeenCalledWith('sess_to_logout');
+    expect(mockSession.revokeSession).toHaveBeenCalledWith('sess_to_logout', 'ExplicitLogout');
     expect(clearCookieMock).toHaveBeenCalledWith('mafed_session', { path: '/' });
   });
 });
