@@ -75,7 +75,7 @@ export class AuthController {
     private readonly rateLimiter: RateLimiterService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
-  ) {}
+  ) { }
 
   private async recordLoginAttempt(params: {
     userId?: string | null;
@@ -432,9 +432,9 @@ export class AuthController {
             failedLoginCount: nextFailures,
             ...(shouldLock
               ? {
-                  status: 'Locked',
-                  lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS),
-                }
+                status: 'Locked',
+                lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS),
+              }
               : {}),
           },
         });
@@ -494,14 +494,14 @@ export class AuthController {
     const permissions: string[] =
       userRoles.length > 0
         ? Array.from(
-            new Set(
-              userRoles.flatMap((ur: any) =>
-                ur.role?.rolePermissions
-                  ? ur.role.rolePermissions.map((rp: any) => rp.permission.code)
-                  : [],
-              ),
+          new Set(
+            userRoles.flatMap((ur: any) =>
+              ur.role?.rolePermissions
+                ? ur.role.rolePermissions.map((rp: any) => rp.permission.code)
+                : [],
             ),
-          )
+          ),
+        )
         : [];
     const dashboardUrl = ACTOR_DASHBOARDS[actorCode] || '/dashboard';
     const firstName = user.person?.firstName || '';

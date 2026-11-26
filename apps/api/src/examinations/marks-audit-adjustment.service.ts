@@ -39,7 +39,7 @@ export class MarksAuditAdjustmentService {
     private readonly audit: AuditLogService,
     private readonly outbox: OutboxService,
     private readonly gradeScale: GradeScaleService,
-  ) {}
+  ) { }
 
   /**
    * Submit a post-publication correction petition (WF-16, BR-020)

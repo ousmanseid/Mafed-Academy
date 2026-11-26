@@ -38,7 +38,8 @@ import {
 } from '@/lib/admissions-normalize';
 
 export default function AdmissionOfficerConsolePage() {
-  const { isOpen: isAdmissionOpen, setAdmissionStatus } = useAdmissionStatus();
+  const { isOpen: isAdmissionOpen, setAdmissionStatus, refresh: refreshAdmissionStatus } = useAdmissionStatus();
+  const [isTogglingCampaign, setIsTogglingCampaign] = useState(false);
   const { profile } = useAdmissionsStore();
   const [applications, setApplications] = useState<NormalizedApplicationRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -84,7 +85,29 @@ export default function AdmissionOfficerConsolePage() {
 
   useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
     void fetchApplications(true);
+    void refreshAdmissionStatus();
   });
+
+  const handleToggleGlobalCampaign = async () => {
+    setIsTogglingCampaign(true);
+    try {
+      const res = await setAdmissionStatus(!isAdmissionOpen);
+      if (res.success) {
+        setActionFeedback(
+          res.message ||
+            (!isAdmissionOpen
+              ? 'Admissions campaign turned ON and accepting public applications.'
+              : 'Admissions campaign turned OFF (Closed).'),
+        );
+      } else {
+        setActionFeedback(
+          `Unable to change campaign state: ${res.message || 'Please check Admission Campaigns or active Academic Year.'}`,
+        );
+      }
+    } finally {
+      setIsTogglingCampaign(false);
+    }
+  };
 
   const patchApplication = async (
     appNumber: string,
@@ -260,15 +283,26 @@ export default function AdmissionOfficerConsolePage() {
           <span className="text-xs font-semibold text-slate-700">Admissions Campaign:</span>
           <button
             type="button"
-            onClick={() => setAdmissionStatus(!isAdmissionOpen)}
-            className={`px-3 py-1 rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer ${
+            disabled={isTogglingCampaign}
+            onClick={() => void handleToggleGlobalCampaign()}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer disabled:opacity-60 ${
               isAdmissionOpen
                 ? 'bg-emerald-600 text-white hover:bg-emerald-700'
                 : 'bg-rose-600 text-white hover:bg-rose-700'
             }`}
           >
-            {isAdmissionOpen ? 'OPEN (Accepting Dossiers)' : 'CLOSED'}
+            {isTogglingCampaign
+              ? 'Updating...'
+              : isAdmissionOpen
+                ? 'OPEN (Click to Turn OFF)'
+                : 'CLOSED (Click to Turn ON)'}
           </button>
+          <Link
+            href="/admissions/campaigns"
+            className="text-[11px] font-bold text-[#0C3B2E] hover:underline px-1.5"
+          >
+            Manage
+          </Link>
         </div>
       </div>
 

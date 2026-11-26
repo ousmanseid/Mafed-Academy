@@ -47,6 +47,19 @@ export class AdmissionsController {
   ) {}
 
   /**
+   * List all admission campaigns for Admissions/Registrar/Admin/Director management
+   */
+  @Get('campaigns')
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04, ActorCode.ACT_03)
+  async listCampaigns() {
+    const campaigns = await this.campaignService.listCampaigns();
+    return {
+      success: true,
+      data: campaigns,
+    };
+  }
+
+  /**
    * Create admission campaign (UC-05, BR-001) - Admission Officer (ACT-05) / Super Admin (ACT-01)
    */
   @Post('campaigns')
@@ -59,16 +72,39 @@ export class AdmissionsController {
   }
 
   /**
+   * One-click toggle to turn admissions intake ON or OFF
+   */
+  @Post('campaigns/toggle')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04)
+  async toggleCampaign(
+    @Body() body: { open?: boolean; campaignId?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.campaignService.toggleAdmissionsState({
+      open: Boolean(body?.open),
+      userId: session.userId,
+      campaignId: body?.campaignId,
+    });
+  }
+
+  /**
    * Public admission status endpoint
    * Reflects whether admissions are currently open or closed dynamically
    */
   @Get('status')
   @PublicRoute()
   async getAdmissionStatus() {
-    const active = await this.campaignService.getActiveCampaign();
+    const [active, latestCampaign] = await Promise.all([
+      this.campaignService.getActiveCampaign(),
+      typeof (this.campaignService as any).getLatestCampaignSummary === 'function'
+        ? (this.campaignService as any).getLatestCampaignSummary()
+        : Promise.resolve(null),
+    ]);
     return {
       isOpen: !!active,
       campaign: active,
+      latestCampaign: active || latestCampaign || null,
       message: active
         ? `Admissions Open for ${active.name}`
         : 'Admissions are currently closed.',
@@ -76,29 +112,31 @@ export class AdmissionsController {
   }
 
   /**
-   * Activate admission campaign (Draft -> Active) - Admission Officer (ACT-05) / Super Admin (ACT-01)
+   * Activate / Re-open admission campaign (Draft/Closed -> Active)
    */
   @Post('campaigns/:id/activate')
+  @HttpCode(HttpStatus.OK)
   @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04)
   async activateCampaign(
     @Param('id') campaignId: string,
     @CurrentSession() session: SmisSession,
   ) {
     await this.campaignService.activateCampaign(campaignId, session.userId);
-    return { success: true, message: 'Admission campaign activated successfully.' };
+    return { success: true, isOpen: true, message: 'Admission campaign activated successfully.' };
   }
 
   /**
-   * Close active admission campaign (Active -> Closed) - Admission Officer (ACT-05) / Super Admin (ACT-01)
+   * Close active admission campaign (Active -> Closed)
    */
   @Post('campaigns/:id/close')
+  @HttpCode(HttpStatus.OK)
   @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04)
   async closeCampaign(
     @Param('id') campaignId: string,
     @CurrentSession() session: SmisSession,
   ) {
     await this.campaignService.closeCampaign(campaignId, session.userId);
-    return { success: true, message: 'Admission campaign closed successfully.' };
+    return { success: true, isOpen: false, message: 'Admission campaign closed successfully.' };
   }
 
   /**

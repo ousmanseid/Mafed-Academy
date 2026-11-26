@@ -298,13 +298,12 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
     return (
       <div
         key={slot.docType}
-        className={`p-4 sm:p-5 rounded-2xl border transition-all ${
-          uploaded
-            ? 'bg-emerald-50/70 border-emerald-400/60 shadow-xs'
-            : slot.isRequired
+        className={`p-4 sm:p-5 rounded-2xl border transition-all ${uploaded
+          ? 'bg-emerald-50/70 border-emerald-400/60 shadow-xs'
+          : slot.isRequired
             ? 'bg-amber-50/40 border-amber-300 hover:border-[#0C3B2E]'
             : 'bg-white border-slate-200 hover:border-slate-300'
-        }`}
+          }`}
       >
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="space-y-1">
@@ -313,11 +312,10 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
                 {slot.title}
               </span>
               <span
-                className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                  slot.isRequired
-                    ? 'bg-red-100 text-red-800 border border-red-200'
-                    : 'bg-slate-100 text-slate-600 border border-slate-200'
-                }`}
+                className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full ${slot.isRequired
+                  ? 'bg-red-100 text-red-800 border border-red-200'
+                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                  }`}
               >
                 {slot.isRequired ? 'Mandatory Required' : 'Optional'}
               </span>
@@ -620,7 +618,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             {/* Modal Body / Viewer */}
             <div className="flex-1 p-6 overflow-auto bg-slate-100 flex items-center justify-center min-h-[380px]">
               {previewDoc.mimeType.startsWith('image/') ||
-              /\.(jpg|jpeg|png)$/i.test(previewDoc.fileName) ? (
+                /\.(jpg|jpeg|png)$/i.test(previewDoc.fileName) ? (
                 <div
                   style={{ transform: `scale(${previewZoom})`, transition: 'transform 0.15s ease' }}
                   className="origin-center max-w-full"

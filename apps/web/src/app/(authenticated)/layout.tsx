@@ -129,7 +129,7 @@ export default function AuthenticatedGroupLayout({
   const handleSignOutAndSwitch = async () => {
     try {
       await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
-    } catch {}
+    } catch { }
     localStorage.removeItem('mafed_user_session');
     router.replace('/login');
   };

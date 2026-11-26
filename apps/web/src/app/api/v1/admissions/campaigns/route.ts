@@ -3,7 +3,7 @@ import { proxyApiResponse } from '@/lib/server/api-proxy';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  return proxyApiResponse('/admissions/campaigns/active', {}, request);
+  return proxyApiResponse('/admissions/campaigns', {}, request);
 }
 
 export async function POST(request: Request) {
