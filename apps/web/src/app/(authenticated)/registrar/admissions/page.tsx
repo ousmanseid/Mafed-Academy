@@ -190,8 +190,13 @@ export default function RegistrarAdmissionsPage() {
           curricula={curricula}
           onClose={() => setModalState(null)}
           onSuccess={(res) => {
+            const guardianNote = res.guardianResult
+              ? res.guardianResult.emailSent
+                ? ` Guardian activation email sent to ${res.guardianResult.guardian?.email}.`
+                : ` Guardian linked (${res.guardianResult.link?.verificationStatus || 'Pending'}); email status: ${res.guardianResult.emailStatus}.`
+              : '';
             setNotice(
-              `Registered ${res.fullName} (Student ID: ${res.studentId}, Username: ${res.username}). Portal credentials dispatched to ${res.recipientEmail}.`,
+              `Registered ${res.fullName} (Student ID: ${res.studentId}, Mode: ${res.accountManagementMode || 'Self'}, Username: ${res.username}). Student email ${res.emailSent ? 'sent' : 'logged'} (${res.recipientEmail}).${guardianNote}`,
             );
             setModalState(null);
             void loadQueue(true);

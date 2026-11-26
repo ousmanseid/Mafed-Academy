@@ -33,53 +33,64 @@ export default function ParentFinancePage() {
   } = useParentStore();
 
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
-  const [selectedMonth, setSelectedMonth] = useState('Month 7 (Megabit)');
-  const [paymentAmount, setPaymentAmount] = useState(4000);
-  const [transactionRef, setTransactionRef] = useState('FT2611849204');
-  const [slipFileName, setSlipFileName] = useState('CBE_Deposit_Slip.pdf');
+  const [selectedMonth, setSelectedMonth] = useState('');
+  const [paymentAmount, setPaymentAmount] = useState<number>(0);
+  const [transactionRef, setTransactionRef] = useState('');
+  const [slipFileName, setSlipFileName] = useState('');
   const [paymentSuccess, setPaymentSuccess] = useState(false);
+  const [financeActionError, setFinanceActionError] = useState<string | null>(null);
 
   // Inquiry modal state
   const [inquiryModalOpen, setInquiryModalOpen] = useState(false);
   const [inquiryNotes, setInquiryNotes] = useState('');
   const [ticketSuccess, setTicketSuccess] = useState<string | null>(null);
 
-  const handlePaymentSubmit = (e: React.FormEvent) => {
+  const handlePaymentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!transactionRef || !slipFileName) return;
-
-    submitTuitionPaymentSlip(
-      activeWard.studentCode,
-      selectedMonth,
-      paymentAmount,
-      transactionRef,
-      slipFileName
-    );
-    setPaymentSuccess(true);
-    setTimeout(() => {
-      setPaymentSuccess(false);
-      setPaymentModalOpen(false);
-      setTransactionRef('');
-    }, 1800);
+    const periodLabel = selectedMonth || activeFeeObligations[0]?.monthName || 'Tuition Settlement';
+    if (!transactionRef || !slipFileName || !activeWard.studentCode) return;
+    setFinanceActionError(null);
+    try {
+      await submitTuitionPaymentSlip(
+        activeWard.studentCode,
+        periodLabel,
+        paymentAmount,
+        transactionRef,
+        slipFileName
+      );
+      setPaymentSuccess(true);
+      setTimeout(() => {
+        setPaymentSuccess(false);
+        setPaymentModalOpen(false);
+        setTransactionRef('');
+        setSlipFileName('');
+      }, 1800);
+    } catch (err: any) {
+      setFinanceActionError(err?.message || 'Unable to submit payment slip.');
+    }
   };
 
-  const handleInquirySubmit = (e: React.FormEvent) => {
+  const handleInquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inquiryNotes) return;
-
-    const ticketNo = createParentRequest(
-      activeWard.studentCode,
-      'Fee Clarification',
-      'MEDIUM',
-      `Tuition & Invoice Clarification for ${activeWard.fullName}`,
-      inquiryNotes
-    );
-    setTicketSuccess(ticketNo);
-    setTimeout(() => {
-      setTicketSuccess(null);
-      setInquiryModalOpen(false);
-      setInquiryNotes('');
-    }, 2000);
+    if (!inquiryNotes || !activeWard.studentCode) return;
+    setFinanceActionError(null);
+    try {
+      const ticketNo = await createParentRequest(
+        activeWard.studentCode,
+        'Fee Clarification',
+        'MEDIUM',
+        `Tuition & Invoice Clarification for ${activeWard.fullName}`,
+        inquiryNotes
+      );
+      setTicketSuccess(ticketNo);
+      setTimeout(() => {
+        setTicketSuccess(null);
+        setInquiryModalOpen(false);
+        setInquiryNotes('');
+      }, 2000);
+    } catch (err: any) {
+      setFinanceActionError(err?.message || 'Unable to submit finance inquiry.');
+    }
   };
 
   if (!isFinancialAccessAllowed) {
@@ -111,7 +122,8 @@ export default function ParentFinancePage() {
             Tuition Fee Ledger for {activeWard.fullName}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {activeWard.section} · Permanent ID: {activeWard.studentCode} · Primary Payer: Awaiting assignment
+            {activeWard.grade} · {activeWard.section} · Permanent ID: {activeWard.studentCode} · Payer Status:{' '}
+            {activeWard.isPrimaryFinancialPayer ? 'Verified Primary Guardian' : activeWard.relationshipType || 'Guardian'}
           </p>
         </div>
 
@@ -426,6 +438,11 @@ export default function ParentFinancePage() {
               </div>
             ) : (
               <form onSubmit={handlePaymentSubmit} className="space-y-4 mt-4">
+                {financeActionError && (
+                  <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                    {financeActionError}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                     Select Installment Period
@@ -540,6 +557,11 @@ export default function ParentFinancePage() {
               </div>
             ) : (
               <form onSubmit={handleInquirySubmit} className="space-y-4 mt-4">
+                {financeActionError && (
+                  <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                    {financeActionError}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                     Inquiry Notes &amp; Questions

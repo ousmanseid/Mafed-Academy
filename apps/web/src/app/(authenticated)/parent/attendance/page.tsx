@@ -32,10 +32,11 @@ export default function ParentAttendancePage() {
 
   // Submit explanation modal state
   const [explanationModalOpen, setExplanationModalOpen] = useState(false);
-  const [selectedDate, setSelectedDate] = useState('2026-11-24');
+  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [explanationReason, setExplanationReason] = useState('');
-  const [evidenceFileName, setEvidenceFileName] = useState('Doctor_Clinic_Excuse.pdf');
+  const [evidenceFileName, setEvidenceFileName] = useState('');
   const [explanationSuccess, setExplanationSuccess] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Discrepancy modal state
   const [discrepancyModalOpen, setDiscrepancyModalOpen] = useState(false);
@@ -48,37 +49,51 @@ export default function ParentAttendancePage() {
       ? activeAttendance
       : activeAttendance.filter((a) => a.status === selectedStatusFilter);
 
-  const handleExplanationSubmit = (e: React.FormEvent) => {
+  const handleExplanationSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDate || !explanationReason) return;
-
-    submitAbsenceExplanation(activeWard.studentCode, selectedDate, explanationReason, evidenceFileName);
-    setExplanationSuccess(true);
-    setTimeout(() => {
-      setExplanationSuccess(false);
-      setExplanationModalOpen(false);
-      setExplanationReason('');
-    }, 1800);
+    if (!selectedDate || !explanationReason || !activeWard.studentCode) return;
+    setActionError(null);
+    try {
+      await submitAbsenceExplanation(
+        activeWard.studentCode,
+        selectedDate,
+        explanationReason,
+        evidenceFileName || undefined
+      );
+      setExplanationSuccess(true);
+      setTimeout(() => {
+        setExplanationSuccess(false);
+        setExplanationModalOpen(false);
+        setExplanationReason('');
+        setEvidenceFileName('');
+      }, 1800);
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to submit absence explanation.');
+    }
   };
 
-  const handleDiscrepancySubmit = (e: React.FormEvent) => {
+  const handleDiscrepancySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!discrepancyDate || !discrepancyNotes) return;
-
-    const ticketNo = createParentRequest(
-      activeWard.studentCode,
-      'Attendance Notice',
-      'HIGH',
-      `Attendance Discrepancy for ${activeWard.fullName} on ${discrepancyDate}`,
-      discrepancyNotes
-    );
-    setTicketSuccess(ticketNo);
-    setTimeout(() => {
-      setTicketSuccess(null);
-      setDiscrepancyModalOpen(false);
-      setDiscrepancyNotes('');
-      setDiscrepancyDate('');
-    }, 2000);
+    if (!discrepancyDate || !discrepancyNotes || !activeWard.studentCode) return;
+    setActionError(null);
+    try {
+      const ticketNo = await createParentRequest(
+        activeWard.studentCode,
+        'Attendance Notice',
+        'HIGH',
+        `Attendance Discrepancy for ${activeWard.fullName} on ${discrepancyDate}`,
+        discrepancyNotes
+      );
+      setTicketSuccess(ticketNo);
+      setTimeout(() => {
+        setTicketSuccess(null);
+        setDiscrepancyModalOpen(false);
+        setDiscrepancyNotes('');
+        setDiscrepancyDate('');
+      }, 2000);
+    } catch (err: any) {
+      setActionError(err?.message || 'Unable to log attendance discrepancy.');
+    }
   };
 
   if (!isAcademicAccessAllowed) {
@@ -110,7 +125,7 @@ export default function ParentAttendancePage() {
             Attendance Log for {activeWard.fullName}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {activeWard.section} · {activeWard.stream} · Homeroom: {activeWard.homeroomTeacher}
+            {activeWard.grade} · {activeWard.section} · {activeWard.stream} · Student ID: {activeWard.studentCode}
           </p>
         </div>
 
@@ -292,11 +307,16 @@ export default function ParentAttendancePage() {
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
                 <h4 className="text-sm font-bold text-slate-900">Parent Explanation Logged!</h4>
                 <p className="text-xs text-slate-500">
-                  The medical note has been delivered to {activeWard.homeroomTeacher} and queued for Registrar excuse certification.
+                  The medical note has been logged and queued for Registrar &amp; Faculty attendance review.
                 </p>
               </div>
             ) : (
               <form onSubmit={handleExplanationSubmit} className="space-y-4 mt-4">
+                {actionError && (
+                  <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                    {actionError}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                     Date of Absence
@@ -390,6 +410,11 @@ export default function ParentAttendancePage() {
               </div>
             ) : (
               <form onSubmit={handleDiscrepancySubmit} className="space-y-4 mt-4">
+                {actionError && (
+                  <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                    {actionError}
+                  </div>
+                )}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
                     Date of Session

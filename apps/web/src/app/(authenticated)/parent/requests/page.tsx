@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   MessageSquare,
   PlusCircle,
@@ -35,41 +35,56 @@ export default function ParentRequestsPage() {
 
   // New ticket modal state
   const [newTicketModalOpen, setNewTicketModalOpen] = useState(false);
-  const [targetStudentCode, setTargetStudentCode] = useState(wards[0]?.studentCode || 'STD-2026-0042');
+  const [targetStudentCode, setTargetStudentCode] = useState(wards[0]?.studentCode || '');
   const [category, setCategory] = useState<ParentRequestTicket['category']>('Teacher Conference');
   const [priority, setPriority] = useState<ParentRequestTicket['priority']>('MEDIUM');
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [ticketCreatedNo, setTicketCreatedNo] = useState<string | null>(null);
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Reply state
   const [replyText, setReplyText] = useState('');
 
-  const handleCreateTicket = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (!targetStudentCode && wards[0]?.studentCode) {
+      setTargetStudentCode(wards[0].studentCode);
+    }
+  }, [targetStudentCode, wards]);
+
+  const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject || !description) return;
-
-    const ticketNo = createParentRequest(
-      targetStudentCode,
-      category,
-      priority,
-      subject,
-      description
-    );
-    setTicketCreatedNo(ticketNo);
-    setTimeout(() => {
-      setTicketCreatedNo(null);
-      setNewTicketModalOpen(false);
-      setSubject('');
-      setDescription('');
-    }, 2000);
+    setTicketError(null);
+    setIsSubmitting(true);
+    try {
+      const codeToUse = targetStudentCode || wards[0]?.studentCode || '';
+      const ticketNo = await createParentRequest(
+        codeToUse,
+        category,
+        priority,
+        subject,
+        description
+      );
+      setTicketCreatedNo(ticketNo);
+      setTimeout(() => {
+        setTicketCreatedNo(null);
+        setNewTicketModalOpen(false);
+        setSubject('');
+        setDescription('');
+      }, 2000);
+    } catch (err: any) {
+      setTicketError(err?.message || 'Unable to submit request.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  const handleSendReply = (e: React.FormEvent) => {
+  const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTicket || !replyText.trim()) return;
-
-    addParentRequestComment(selectedTicket.id, replyText.trim());
+    await addParentRequestComment(selectedTicket.id, replyText.trim());
     setReplyText('');
   };
 
@@ -213,7 +228,7 @@ export default function ParentRequestsPage() {
                 </h3>
 
                 <div className="space-y-3">
-                  {currentSelected.comments.map((msg) => {
+                  {currentSelected.comments.map((msg: any) => {
                     const isParent = msg.authorRole === 'Parent';
                     return (
                       <div
@@ -309,6 +324,11 @@ export default function ParentRequestsPage() {
               </div>
             ) : (
               <form onSubmit={handleCreateTicket} className="space-y-4 mt-4">
+                {ticketError && (
+                  <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                    {ticketError}
+                  </div>
+                )}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">

@@ -1,82 +1,287 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   QrCode,
   CheckCircle,
-  AlertCircle,
   Printer,
   Search,
-  ShieldCheck,
   RotateCw,
   ExternalLink,
   CreditCard,
+  RefreshCw,
+  ShieldX,
+  Download,
+  History,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-import { useRegistrarStore } from '@/lib/use-registrar-store';
-import { RegistrarStudent } from '@/lib/registrar-data';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
+import {
+  AcademicYearDto,
+  GradeDto,
+  SectionDto,
+  extractApiError,
+} from '@/components/registrar/types';
+
+interface IdCardRegistryItem {
+  enrollmentId: string;
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  firstName: string;
+  lastName: string;
+  gender: string;
+  lifecycleStatus: string;
+  enrollmentStatus: string;
+  pathway: string;
+  academicYearId: string;
+  academicYear: string;
+  gradeId: string;
+  gradeName: string;
+  sectionId?: string | null;
+  sectionName: string;
+  streamName: string;
+  campus: string;
+  cardStatus: 'Active' | 'Revoked' | 'Expired' | 'Unissued' | string;
+  card?: {
+    id: string;
+    cardSerial: string;
+    qrTokenHash: string;
+    verifyUrl: string;
+    status: string;
+    issuedAt: string;
+    validUntil?: string | null;
+    revokedAt?: string | null;
+    revokedReason?: string | null;
+  } | null;
+  cardHistory?: Array<{
+    id: string;
+    cardSerial: string;
+    status: string;
+    issuedAt: string;
+    revokedAt?: string | null;
+    revokedReason?: string | null;
+  }>;
+}
 
 export default function RegistrarIdCardsPage() {
-  const { students, issueDigitalId, profile } = useRegistrarStore();
+  const [items, setItems] = useState<IdCardRegistryItem[]>([]);
+  const [stats, setStats] = useState({ totalEligible: 0, activeCards: 0, unissuedCards: 0, revokedCards: 0 });
+  const [years, setYears] = useState<AcademicYearDto[]>([]);
+  const [grades, setGrades] = useState<GradeDto[]>([]);
+  const [sections, setSections] = useState<SectionDto[]>([]);
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedStudentForCard, setSelectedStudentForCard] = useState<RegistrarStudent | null>(
-    students[0] || null
-  );
+  const [yearFilter, setYearFilter] = useState('ALL');
+  const [gradeFilter, setGradeFilter] = useState('ALL');
+  const [sectionFilter, setSectionFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [cardStatusFilter, setCardStatusFilter] = useState('ALL');
+
+  const [selectedId, setSelectedId] = useState<string>('');
+  const [isLoading, setIsLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
-  const filteredStudents = students.filter(
-    (s) =>
-      s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.studentCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (s.digitalIdCardSerial && s.digitalIdCardSerial.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+  const loadCards = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (searchQuery.trim()) qs.set('q', searchQuery.trim());
+      if (yearFilter !== 'ALL') qs.set('academicYearId', yearFilter);
+      if (gradeFilter !== 'ALL') qs.set('gradeId', gradeFilter);
+      if (sectionFilter !== 'ALL') qs.set('sectionId', sectionFilter);
+      if (statusFilter !== 'ALL') qs.set('registrationStatus', statusFilter);
+      if (cardStatusFilter !== 'ALL') qs.set('cardStatus', cardStatusFilter);
 
-  const handleGenerateId = (studentCode: string) => {
-    issueDigitalId(studentCode);
-    setFeedbackNotice(`Cryptographic Digital ID issued for scholar ${studentCode} (MOD-14).`);
+      const res = await fetch(`/api/v1/registrar/id-cards?${qs.toString()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        const rows: IdCardRegistryItem[] = json.items || [];
+        setItems(rows);
+        setStats(json.stats || { totalEligible: rows.length, activeCards: 0, unissuedCards: 0, revokedCards: 0 });
+        setYears(json.academicYears || []);
+        setGrades(json.grades || []);
+        setSections(json.sections || []);
+        setSelectedId((prev) =>
+          prev && rows.some((r) => r.enrollmentId === prev) ? prev : rows[0]?.enrollmentId || '',
+        );
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [searchQuery, yearFilter, gradeFilter, sectionFilter, statusFilter, cardStatusFilter]);
+
+  useEffect(() => {
+    void loadCards();
+  }, [loadCards]);
+
+  useRealtimeSync(['registrar', 'students'], () => void loadCards(true));
+
+  const selectedItem = items.find((i) => i.enrollmentId === selectedId) || items[0] || null;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  const handleIssue = async (item: IdCardRegistryItem) => {
+    setBusyId(item.enrollmentId);
+    setFeedbackNotice(null);
+    try {
+      const res = await fetch('/api/v1/registrar/id-cards/issue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ studentEnrollmentId: item.enrollmentId }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setFeedbackNotice(`Error: ${extractApiError(json, 'Could not issue digital ID card.')}`);
+        return;
+      }
+      setFeedbackNotice(
+        `Digital ID Card ${json.cardSerial} issued for ${item.fullName} (${item.studentCode}).`,
+      );
+      setSelectedId(item.enrollmentId);
+      await loadCards(true);
+    } finally {
+      setBusyId(null);
+    }
   };
+
+  const handleReissue = async (item: IdCardRegistryItem) => {
+    const reason = window.prompt(
+      `Enter reissue reason for ${item.fullName} (${item.studentCode}):`,
+      'Replacement card reissued by Registrar Office',
+    );
+    if (reason === null) return;
+    setBusyId(item.enrollmentId);
+    setFeedbackNotice(null);
+    try {
+      const res = await fetch('/api/v1/registrar/id-cards/reissue', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          studentEnrollmentId: item.enrollmentId,
+          reason: reason.trim() || 'Reissued by Registrar Office',
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setFeedbackNotice(`Error: ${extractApiError(json, 'Could not reissue digital ID card.')}`);
+        return;
+      }
+      setFeedbackNotice(
+        `Replaced old card and issued new Digital ID ${json.cardSerial} for ${item.fullName}.`,
+      );
+      setSelectedId(item.enrollmentId);
+      await loadCards(true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRevoke = async (item: IdCardRegistryItem) => {
+    if (!item.card?.cardSerial) return;
+    const reason = window.prompt(`Mandatory revocation reason for card ${item.card.cardSerial}:`);
+    if (!reason || reason.trim().length < 3) return;
+    setBusyId(item.enrollmentId);
+    try {
+      const res = await fetch(
+        `/api/v1/registrar/id-cards/${encodeURIComponent(item.card.cardSerial)}/revoke`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ reason: reason.trim() }),
+        },
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setFeedbackNotice(`Error: ${extractApiError(json, 'Could not revoke card.')}`);
+        return;
+      }
+      setFeedbackNotice(`Card ${item.card.cardSerial} has been revoked in PostgreSQL.`);
+      await loadCards(true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDownloadCardJson = (item: IdCardRegistryItem) => {
+    if (!item.card) return;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${item.card.cardSerial}</title></head>
+    <body style="font-family:Arial,sans-serif;padding:32px;background:#f8fafc;">
+    <div style="max-width:420px;margin:0 auto;border-radius:16px;padding:24px;background:#0C3B2E;color:#fff;">
+    <div style="font-size:12px;color:#D99B26;letter-spacing:2px;font-weight:bold;">MAFED ACADEMY · OFFICIAL STUDENT ID</div>
+    <h2 style="margin:8px 0 4px;">${item.fullName}</h2>
+    <div style="font-family:monospace;font-size:14px;color:#D99B26;">${item.studentCode}</div>
+    <hr style="border-color:rgba(255,255,255,0.2);margin:14px 0;"/>
+    <div style="font-size:13px;line-height:1.8;">
+      <div>Grade / Section: <strong>${item.gradeName} (${item.sectionName})</strong></div>
+      <div>Academic Year: <strong>${item.academicYear}</strong></div>
+      <div>Card Serial: <strong>${item.card.cardSerial}</strong></div>
+      <div>Verify URL: <strong>${origin}/verify/id-card/${item.card.cardSerial}</strong></div>
+    </div></div></body></html>`;
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${item.card.cardSerial}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const verifyTargetUrl = selectedItem?.card
+    ? `${origin}/verify/id-card/${encodeURIComponent(selectedItem.card.cardSerial)}`
+    : '';
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 print:hidden">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <QrCode className="w-4 h-4" />
-            <span>Digital ID Card Issuance & Cryptographic Seal · MOD-14</span>
+            <span>Digital Student ID Cards &amp; Cryptographic Verification · MOD-14</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Student ID Cards Registry & Minting
+            Student ID Cards Registry &amp; Issuance
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Issuing verifiable digital student identity cards with permanent cryptographic QR hashes
+            PostgreSQL-backed student ID card issuance, reissue, revocation, printable layouts, and scannable QR verification
           </p>
         </div>
 
         <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void loadCards(false)} className="text-xs">
+            <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
+          </Button>
           <Button
             onClick={() => window.print()}
             variant="outline"
             className="text-xs border-stitch-border flex items-center gap-1.5"
           >
             <Printer className="w-4 h-4 text-slate-600" />
-            <span>Print Batch Queue</span>
+            <span>Print Selected Card</span>
           </Button>
         </div>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Digital Student ID issuance and QR cryptographic seals (MOD-14). Replacement ID cards require invalidation of previous card serial."
-      />
+      <div className="print:hidden">
+        <PrivilegeBanner
+          actorCode={ActorCode.ACT_04}
+          customNotice="Registrar Authority: Issue, reissue, revoke, download, and verify digital Student ID cards backed by live enrollment records."
+        />
+      </div>
 
       {feedbackNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between shadow-xs">
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between shadow-xs print:hidden">
           <span className="flex items-center gap-2">
             <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
             {feedbackNotice}
@@ -87,121 +292,273 @@ export default function RegistrarIdCardsPage() {
         </div>
       )}
 
-      {/* Main Grid: Card Live Preview & Table */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: ID Card Visual Preview (1 Col) */}
-        <div className="space-y-4">
-          <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4">
-            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 print:hidden">
+        <Card className="p-4 bg-white border-stitch-border">
+          <span className="text-[11px] font-bold text-slate-500 uppercase">Total Enrollments</span>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">{stats.totalEligible}</div>
+        </Card>
+        <Card className="p-4 bg-white border-stitch-border">
+          <span className="text-[11px] font-bold text-emerald-700 uppercase">Active Cards</span>
+          <div className="text-2xl font-extrabold text-emerald-700 mt-1">{stats.activeCards}</div>
+        </Card>
+        <Card className="p-4 bg-white border-stitch-border">
+          <span className="text-[11px] font-bold text-amber-700 uppercase">Unissued</span>
+          <div className="text-2xl font-extrabold text-amber-700 mt-1">{stats.unissuedCards}</div>
+        </Card>
+        <Card className="p-4 bg-white border-stitch-border">
+          <span className="text-[11px] font-bold text-rose-700 uppercase">Revoked / Replaced</span>
+          <div className="text-2xl font-extrabold text-rose-700 mt-1">{stats.revokedCards}</div>
+        </Card>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Left: Live Card Preview & Actions */}
+        <div className="lg:col-span-4 space-y-4">
+          <Card className="p-5 bg-white border-stitch-border shadow-xs space-y-4">
+            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2 print:hidden">
               <CreditCard className="w-4 h-4 text-stitch-gold-700" />
-              <span>Official Digital ID Preview</span>
+              <span>Official Digital ID Card Preview</span>
             </h3>
 
-            {selectedStudentForCard ? (
-              <div className="bg-gradient-to-br from-stitch-primary to-[#06241c] text-white rounded-2xl p-5 shadow-xl border border-stitch-primary-700/60 space-y-4 relative overflow-hidden">
-                {/* Background decorative watermark */}
-                <div className="absolute right-0 top-0 translate-x-6 -translate-y-6 w-32 h-32 rounded-full bg-stitch-gold/10 blur-xl pointer-events-none" />
-
-                {/* Card Header */}
-                <div className="flex items-center justify-between border-b border-white/20 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded bg-stitch-gold flex items-center justify-center font-serif font-black text-stitch-primary text-xs">
-                      M
+            {selectedItem ? (
+              <>
+                <div className="bg-gradient-to-br from-stitch-primary to-[#06241c] text-white rounded-2xl p-5 shadow-xl border border-stitch-primary-700/60 space-y-4 relative overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-white/20 pb-3">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-lg bg-stitch-gold flex items-center justify-center font-serif font-black text-stitch-primary text-sm">
+                        M
+                      </div>
+                      <div>
+                        <span className="block font-serif font-black text-xs tracking-wider text-white uppercase">
+                          MAFED ACADEMY
+                        </span>
+                        <span className="block text-[9px] tracking-widest text-[#D99B26] font-mono">
+                          OFFICIAL STUDENT ID
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <span className="block font-serif font-black text-xs tracking-wider text-white uppercase">
-                        MAFED ACADEMY
-                      </span>
-                      <span className="block text-[8px] tracking-widest text-[#D99B26] font-mono">
-                        STUDENT IDENTITY CARD
-                      </span>
-                    </div>
-                  </div>
-                  <span className="text-[10px] font-mono bg-white/20 px-2 py-0.5 rounded text-white font-semibold">
-                    {selectedStudentForCard.grade}
-                  </span>
-                </div>
-
-                {/* Photo & Details */}
-                <div className="flex items-center gap-3.5">
-                  <div className="w-16 h-16 rounded-xl bg-slate-800/80 border-2 border-stitch-gold/60 flex items-center justify-center text-white font-bold text-xl shrink-0 shadow-inner">
-                    {selectedStudentForCard.firstName[0]}
-                  </div>
-
-                  <div className="space-y-1">
-                    <h4 className="font-bold text-white text-sm leading-tight">
-                      {selectedStudentForCard.fullName}
-                    </h4>
-                    <div className="text-[11px] font-mono text-stitch-gold font-bold">
-                      {selectedStudentForCard.studentCode}
-                    </div>
-                    <div className="text-[10px] text-slate-300">
-                      {selectedStudentForCard.stream}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Card Metadata Grid */}
-                <div className="grid grid-cols-2 gap-2 text-[10px] pt-3 border-t border-white/15">
-                  <div>
-                    <span className="text-slate-400 block">Card Serial:</span>
-                    <span className="font-mono font-semibold text-white">
-                      {selectedStudentForCard.digitalIdCardSerial || 'Pending'}
+                    <span className="text-[10px] font-mono bg-white/20 px-2 py-0.5 rounded text-white font-semibold">
+                      {selectedItem.gradeName}
                     </span>
                   </div>
-                  <div>
-                    <span className="text-slate-400 block">Valid Thru:</span>
-                    <span className="font-semibold text-white">August 2027</span>
+
+                  <div className="flex items-center gap-3.5">
+                    <div className="w-14 h-14 rounded-xl bg-slate-800/80 border-2 border-stitch-gold/60 flex items-center justify-center text-white font-bold text-lg shrink-0">
+                      {(selectedItem.firstName || selectedItem.fullName)[0] || 'S'}
+                    </div>
+                    <div className="space-y-0.5 min-w-0">
+                      <h4 className="font-bold text-white text-sm leading-tight truncate">
+                        {selectedItem.fullName}
+                      </h4>
+                      <div className="text-[11px] font-mono text-stitch-gold font-bold">
+                        {selectedItem.studentCode}
+                      </div>
+                      <div className="text-[10px] text-slate-300">
+                        {selectedItem.sectionName} · {selectedItem.streamName}
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-slate-400 block">Campus:</span>
-                    <span className="font-semibold text-white truncate block">{selectedStudentForCard.campus}</span>
+
+                  <div className="grid grid-cols-2 gap-2 text-[10px] pt-3 border-t border-white/15">
+                    <div>
+                      <span className="text-slate-400 block">Card Serial:</span>
+                      <span className="font-mono font-semibold text-white">
+                        {selectedItem.card?.cardSerial || 'Not Issued'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Academic Year:</span>
+                      <span className="font-semibold text-white">{selectedItem.academicYear}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Card Status:</span>
+                      <span className="font-semibold text-stitch-gold">{selectedItem.cardStatus}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400 block">Issue Date:</span>
+                      <span className="font-semibold text-white">
+                        {selectedItem.card?.issuedAt
+                          ? new Date(selectedItem.card.issuedAt).toLocaleDateString()
+                          : 'Pending'}
+                      </span>
+                    </div>
                   </div>
-                  <div>
-                    <span className="text-slate-400 block">Registrar Stamp:</span>
-                    <span className="font-semibold text-stitch-gold">Verified</span>
+
+                  <div className="pt-2 flex items-center justify-between gap-2 border-t border-white/10">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="text-[8px] text-slate-400 font-mono uppercase">
+                        Public QR Verification Link
+                      </div>
+                      <div className="text-[9px] text-stitch-gold font-mono truncate">
+                        {selectedItem.card
+                          ? `/verify/id-card/${selectedItem.card.cardSerial}`
+                          : 'Issue card to generate QR'}
+                      </div>
+                    </div>
+                    {selectedItem.card && verifyTargetUrl ? (
+                      <QrCodeSvg value={verifyTargetUrl} size={76} className="shrink-0" />
+                    ) : (
+                      <div className="w-[76px] h-[76px] bg-white/10 rounded flex items-center justify-center text-[10px] text-slate-300">
+                        Unissued
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* QR Seal & Security Verification */}
-                <div className="pt-2 flex items-center justify-between border-t border-white/10">
-                  <div className="space-y-0.5">
-                    <div className="text-[8px] text-slate-400 font-mono uppercase">Cryptographic Token</div>
-                    <div className="text-[9px] text-stitch-gold font-mono truncate max-w-[170px]">
-                      {selectedStudentForCard.digitalIdQrHash?.slice(0, 20)}...
-                    </div>
-                  </div>
-                  <div className="p-1 bg-white rounded-lg shrink-0">
-                    <QrCode className="w-9 h-9 text-slate-900" />
-                  </div>
+                {/* Card Controls */}
+                <div className="flex flex-wrap gap-2 print:hidden">
+                  {!selectedItem.card || selectedItem.cardStatus !== 'Active' ? (
+                    <Button
+                      size="sm"
+                      disabled={busyId === selectedItem.enrollmentId || selectedItem.enrollmentStatus !== 'Active'}
+                      onClick={() => void handleIssue(selectedItem)}
+                      className="flex-1 bg-[#0C3B2E] text-white text-xs font-bold"
+                    >
+                      <QrCode className="w-3.5 h-3.5 mr-1" /> Issue Digital ID
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        size="sm"
+                        disabled={busyId === selectedItem.enrollmentId}
+                        onClick={() => void handleReissue(selectedItem)}
+                        className="bg-[#0C3B2E] text-white text-xs font-bold"
+                      >
+                        <RotateCw className="w-3.5 h-3.5 mr-1" /> Reissue
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId === selectedItem.enrollmentId}
+                        onClick={() => void handleRevoke(selectedItem)}
+                        className="text-rose-700 border-rose-200 text-xs"
+                      >
+                        <ShieldX className="w-3.5 h-3.5 mr-1" /> Revoke
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleDownloadCardJson(selectedItem)}
+                        className="text-xs"
+                      >
+                        <Download className="w-3.5 h-3.5 mr-1" /> Download
+                      </Button>
+                      <Link
+                        href={`/verify/id-card/${encodeURIComponent(selectedItem.card.cardSerial)}`}
+                        target="_blank"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Verify Page
+                      </Link>
+                    </>
+                  )}
                 </div>
-              </div>
+
+                {selectedItem.cardHistory && selectedItem.cardHistory.length > 0 && (
+                  <div className="pt-3 border-t border-slate-100 space-y-1.5 text-[11px] print:hidden">
+                    <div className="font-bold text-slate-700 flex items-center gap-1">
+                      <History className="w-3.5 h-3.5" /> Card Issuance History
+                    </div>
+                    {selectedItem.cardHistory.map((h) => (
+                      <div key={h.id} className="flex justify-between items-center text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded">
+                        <span className="font-mono font-semibold">{h.cardSerial}</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                            h.status === 'Active'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-rose-100 text-rose-800'
+                          }`}
+                        >
+                          {h.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
             ) : (
               <div className="text-center py-12 text-slate-400 text-xs">
-                Select a student to preview their digital card
+                Select a student enrollment row to preview or issue their Digital ID Card.
               </div>
             )}
           </Card>
         </div>
 
-        {/* Right: Students ID Card Management Table (2 Cols) */}
-        <div className="lg:col-span-2 space-y-4">
-          <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pb-3 border-b border-slate-100">
-              <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        {/* Right: Student & Enrollment Registry + Combined Filters */}
+        <div className="lg:col-span-8 space-y-4 print:hidden">
+          <Card className="p-5 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
-                  placeholder="Search student or card serial..."
+                  placeholder="Search Student ID, Name, Serial..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:ring-1 focus:ring-stitch-primary focus:outline-none"
+                  className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300"
                 />
               </div>
 
-              <div className="text-xs text-slate-500 font-medium">
-                {students.filter((s) => s.digitalIdIssued).length} of {students.length} Cards Minted
-              </div>
+              <select
+                value={yearFilter}
+                onChange={(e) => setYearFilter(e.target.value)}
+                className="p-2 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="ALL">All Academic Years</option>
+                {years.map((y) => (
+                  <option key={y.id} value={y.id}>{y.name}</option>
+                ))}
+              </select>
+
+              <select
+                value={gradeFilter}
+                onChange={(e) => {
+                  setGradeFilter(e.target.value);
+                  setSectionFilter('ALL');
+                }}
+                className="p-2 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="ALL">All Grades</option>
+                {grades.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+
+              <select
+                value={sectionFilter}
+                onChange={(e) => setSectionFilter(e.target.value)}
+                className="p-2 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="ALL">All Sections</option>
+                {sections
+                  .filter((s) => gradeFilter === 'ALL' || s.gradeId === gradeFilter)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="p-2 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="ALL">All Enrollment Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Withdrawn">Withdrawn</option>
+                <option value="Completed">Completed</option>
+              </select>
+
+              <select
+                value={cardStatusFilter}
+                onChange={(e) => setCardStatusFilter(e.target.value)}
+                className="p-2 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="ALL">All Card Statuses</option>
+                <option value="Active">Active Card</option>
+                <option value="Unissued">Unissued</option>
+                <option value="Revoked">Revoked</option>
+              </select>
             </div>
 
             <div className="overflow-x-auto">
@@ -209,71 +566,98 @@ export default function RegistrarIdCardsPage() {
                 <thead>
                   <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
                     <th className="py-2.5 px-3">Student</th>
-                    <th className="py-2.5 px-3">Grade</th>
+                    <th className="py-2.5 px-3">Year / Grade / Section</th>
                     <th className="py-2.5 px-3">Card Serial</th>
                     <th className="py-2.5 px-3">Status</th>
-                    <th className="py-2.5 px-3 text-right">Action</th>
+                    <th className="py-2.5 px-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filteredStudents.map((std) => (
-                    <tr
-                      key={std.id}
-                      onClick={() => setSelectedStudentForCard(std)}
-                      className={`cursor-pointer transition-colors ${
-                        selectedStudentForCard?.id === std.id ? 'bg-emerald-50/60' : 'hover:bg-slate-50/50'
-                      }`}
-                    >
-                      <td className="py-3 px-3">
-                        <div className="font-semibold text-slate-900">{std.fullName}</div>
-                        <div className="text-[10px] font-mono text-stitch-primary">{std.studentCode}</div>
-                      </td>
-                      <td className="py-3 px-3 text-slate-700">
-                        {std.grade} ({std.section})
-                      </td>
-                      <td className="py-3 px-3 font-mono text-slate-600">
-                        {std.digitalIdCardSerial || (
-                          <span className="text-slate-400 italic">Not minted</span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3">
-                        {std.digitalIdIssued ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            Active
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                            Unissued
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        {!std.digitalIdIssued ? (
-                          <Button
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleGenerateId(std.studentCode);
-                            }}
-                            className="bg-stitch-primary hover:bg-stitch-primary-800 text-white text-[10px] font-bold px-2.5 py-1 rounded"
-                          >
-                            Mint ID
-                          </Button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedStudentForCard(std);
-                            }}
-                            className="text-stitch-gold-700 font-bold hover:underline text-[11px]"
-                          >
-                            Preview
-                          </button>
-                        )}
+                  {items.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-slate-400">
+                        {isLoading ? 'Loading ID card registry from PostgreSQL...' : 'No student enrollments match the selected filters.'}
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    items.map((item) => (
+                      <tr
+                        key={item.enrollmentId}
+                        onClick={() => setSelectedId(item.enrollmentId)}
+                        className={`cursor-pointer transition-colors ${
+                          selectedItem?.enrollmentId === item.enrollmentId ? 'bg-emerald-50/70' : 'hover:bg-slate-50/70'
+                        }`}
+                      >
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-slate-900">{item.fullName}</div>
+                          <div className="text-[11px] font-mono text-[#0C3B2E] font-bold">{item.studentCode}</div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-medium text-slate-800">{item.gradeName} ({item.sectionName})</div>
+                          <div className="text-[10px] text-slate-500">{item.academicYear} · {item.enrollmentStatus}</div>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-slate-700">
+                          {item.card?.cardSerial || <span className="text-slate-400 italic">Not Issued</span>}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              item.cardStatus === 'Active'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : item.cardStatus === 'Unissued'
+                                ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}
+                          >
+                            {item.cardStatus}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {!item.card || item.cardStatus !== 'Active' ? (
+                              <Button
+                                size="sm"
+                                disabled={busyId === item.enrollmentId || item.enrollmentStatus !== 'Active'}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleIssue(item);
+                                }}
+                                className="bg-[#0C3B2E] text-white text-[11px] font-bold px-2.5 py-1"
+                              >
+                                Issue ID
+                              </Button>
+                            ) : (
+                              <>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busyId === item.enrollmentId}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleReissue(item);
+                                  }}
+                                  className="text-[11px]"
+                                >
+                                  Reissue
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedId(item.enrollmentId);
+                                  }}
+                                  className="text-[11px]"
+                                >
+                                  Preview
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>

@@ -145,9 +145,19 @@ export class FileController {
     }
 
     if (session.actorCode === ActorCode.ACT_12) {
+      const ownGuardianDoc = await this.prisma.parentStudentLink.findFirst({
+        where: {
+          legalDocumentFileId: fileId,
+          guardian: { person: { userAccount: { id: session.userId } } },
+        },
+        select: { id: true },
+      });
+      if (ownGuardianDoc) return;
+
       const guardianLinks = await this.prisma.parentStudentLink.findMany({
         where: {
           verificationStatus: 'Verified',
+          isActive: true,
           guardian: { person: { userAccount: { id: session.userId } } },
         },
         include: { student: { select: { personId: true } } },

@@ -191,8 +191,26 @@ export class RegistrarWorkflowController {
 
   @Get('enrollments')
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
-  async getEnrollments() {
-    return await this.workflow.listRegistrarQueue();
+  async getEnrollments(
+    @Query('q') q?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeId') gradeId?: string,
+    @Query('sectionId') sectionId?: string,
+    @Query('semester') semester?: string,
+    @Query('registrationStatus') registrationStatus?: string,
+    @Query('pathway') pathway?: string,
+    @Query('accountManagementMode') accountManagementMode?: string,
+  ) {
+    return await this.workflow.listRegistrarQueue({
+      q,
+      academicYearId,
+      gradeId,
+      sectionId,
+      semester,
+      registrationStatus,
+      pathway,
+      accountManagementMode,
+    });
   }
 
   @Post('enrollments')
@@ -233,8 +251,65 @@ export class RegistrarWorkflowController {
     ActorCode.ACT_09,
     ActorCode.ACT_10,
   )
-  async listStudents() {
-    return await this.workflow.listRegistrarQueue();
+  async listStudents(
+    @Query('q') q?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeId') gradeId?: string,
+    @Query('sectionId') sectionId?: string,
+    @Query('semester') semester?: string,
+    @Query('registrationStatus') registrationStatus?: string,
+    @Query('pathway') pathway?: string,
+    @Query('accountManagementMode') accountManagementMode?: string,
+  ) {
+    return await this.workflow.listRegistrarQueue({
+      q,
+      academicYearId,
+      gradeId,
+      sectionId,
+      semester,
+      registrationStatus,
+      pathway,
+      accountManagementMode,
+    });
+  }
+
+  @Patch('students')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async updateStudentProfileRoot(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    const target = String(body?.studentId || body?.id || body?.studentCode || '').trim();
+    return await this.workflow.updateStudentProfile(target, body, {
+      userId: session.userId,
+      actorCode: session.actorCode,
+    });
+  }
+
+  @Patch('students/:id')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async updateStudentProfile(
+    @Param('id') studentId: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.workflow.updateStudentProfile(studentId, body, {
+      userId: session.userId,
+      actorCode: session.actorCode,
+    });
+  }
+
+  @Post('students/:id/enroll-year')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async enrollStudentAdditionalYear(
+    @Param('id') studentId: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.workflow.enrollStudentAdditionalYear(studentId, body, {
+      userId: session.userId,
+      actorCode: session.actorCode,
+    });
   }
 
   @Post('resend-credentials')

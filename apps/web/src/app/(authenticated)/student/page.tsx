@@ -44,7 +44,6 @@ export default function StudentDashboardPage() {
     announcements,
     notifications,
     overallAveragePct,
-    termGpa,
     attendanceRate,
     outstandingBalanceEtb,
     totalPaidEtb,
@@ -233,7 +232,7 @@ export default function StudentDashboardPage() {
           </div>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {overallAveragePct ? `${Number(overallAveragePct).toFixed(1)}%` : termGpa}
+              {`${Number(overallAveragePct || 0).toFixed(1)}%`}
             </span>
             <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
               {Number(overallAveragePct) >= 50 ? 'Passing' : 'Numerical Scale'}

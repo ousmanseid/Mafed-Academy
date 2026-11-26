@@ -22,13 +22,16 @@ import {
   Layers,
   UserX,
   FolderOpen,
+  CalendarPlus,
+  Edit3,
+  Eye,
+  ShieldCheck,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-import { useRegistrarStore } from '@/lib/use-registrar-store';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   AcademicYearDto,
@@ -51,15 +54,22 @@ import {
   StudentRecordsModal,
   ReturningAndWithdrawnPanel,
 } from '@/components/registrar/student-records-modal';
+import {
+  AddAcademicYearModal,
+  EditStudentModal,
+  StudentProfileModal,
+} from '@/components/registrar/student-management-modals';
 
 export default function RegistrarConsolePage() {
-  const { profile } = useRegistrarStore();
-
   const [activeTab, setActiveTab] = useState<
     'PENDING_ENROLLMENTS' | 'ROSTER' | 'STRUCTURE' | 'RETURNING'
   >('PENDING_ENROLLMENTS');
   const [searchQuery, setSearchQuery] = useState('');
+  const [yearFilter, setYearFilter] = useState('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
+  const [sectionFilter, setSectionFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [modeFilter, setModeFilter] = useState('ALL');
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -73,6 +83,10 @@ export default function RegistrarConsolePage() {
   const [curricula, setCurricula] = useState<CurriculumItemDto[]>([]);
   const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>([]);
   const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
+  const [officerProfile, setOfficerProfile] = useState<{ fullName: string; roleTitle: string }>({
+    fullName: 'Registrar Office',
+    roleTitle: 'ACT-04 · Official Registry',
+  });
 
   // Modals
   const [enrollModalState, setEnrollModalState] = useState<{
@@ -81,6 +95,9 @@ export default function RegistrarConsolePage() {
   } | null>(null);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
   const [recordsStudentId, setRecordsStudentId] = useState<string | null>(null);
+  const [profileStudent, setProfileStudent] = useState<RegistrarStudentRow | null>(null);
+  const [editStudent, setEditStudent] = useState<RegistrarStudentRow | null>(null);
+  const [addYearStudent, setAddYearStudent] = useState<RegistrarStudentRow | null>(null);
   const [withdrawStudentTarget, setWithdrawStudentTarget] = useState<RegistrarStudentRow | null>(null);
   const [withdrawReason, setWithdrawReason] = useState('');
   const [withdrawDate, setWithdrawDate] = useState(new Date().toISOString().slice(0, 10));
@@ -94,9 +111,11 @@ export default function RegistrarConsolePage() {
     section: string;
     recipientEmail?: string;
     accountStatus?: string;
+    accountManagementMode?: string;
     emailSent?: boolean;
     emailStatus?: string;
     emailError?: string;
+    guardianResult?: any;
   } | null>(null);
   const [copiedUsername, setCopiedUsername] = useState(false);
   const [isResending, setIsResending] = useState(false);
@@ -104,10 +123,19 @@ export default function RegistrarConsolePage() {
   const loadRegistrarData = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [regRes, deptRes] = await Promise.all([
+      const [regRes, deptRes, meRes] = await Promise.all([
         fetch('/api/v1/registrar/enrollments', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         fetch('/api/v1/academics/departments', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/v1/auth/me', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
+
+      const meUser = meRes?.user || meRes?.data?.user || meRes;
+      if (meUser?.fullName || meUser?.username) {
+        setOfficerProfile({
+          fullName: meUser.fullName || meUser.username,
+          roleTitle: meUser.actorCode ? `${meUser.actorCode} · Official Registry` : 'ACT-04 · Official Registry',
+        });
+      }
 
       if (regRes?.success) {
         if (Array.isArray(regRes.academicYears)) setYears(regRes.academicYears);
@@ -231,10 +259,27 @@ export default function RegistrarConsolePage() {
       !q ||
       s.fullName.toLowerCase().includes(q) ||
       s.studentCode.toLowerCase().includes(q) ||
+      s.email.toLowerCase().includes(q) ||
+      s.phone.toLowerCase().includes(q) ||
       s.username.toLowerCase().includes(q) ||
       (s.latestEnrollment?.sectionName || '').toLowerCase().includes(q);
-    if (gradeFilter === 'ALL') return matchesSearch;
-    return matchesSearch && s.latestEnrollment?.gradeName === gradeFilter;
+    if (!matchesSearch) return false;
+    if (yearFilter !== 'ALL' && !s.enrollments?.some((e) => e.academicYearId === yearFilter)) {
+      return false;
+    }
+    if (gradeFilter !== 'ALL' && !s.enrollments?.some((e) => e.gradeId === gradeFilter || e.gradeName === gradeFilter)) {
+      return false;
+    }
+    if (sectionFilter !== 'ALL' && !s.enrollments?.some((e) => e.sectionId === sectionFilter)) {
+      return false;
+    }
+    if (statusFilter !== 'ALL' && s.lifecycleStatus !== statusFilter) {
+      return false;
+    }
+    if (modeFilter !== 'ALL' && (s.accountManagementMode || 'Self') !== modeFilter) {
+      return false;
+    }
+    return true;
   });
 
   return (
@@ -250,8 +295,8 @@ export default function RegistrarConsolePage() {
             Registrar Official Docket
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Chief Registrar: <strong className="text-slate-700">{profile.fullName}</strong> • Official Seal:{' '}
-            <span className="font-mono text-stitch-primary font-bold">{profile.officialSealNumber}</span>
+            Chief Registrar: <strong className="text-slate-700">{officerProfile.fullName}</strong> • Authority:{' '}
+            <span className="font-mono text-stitch-primary font-bold">{officerProfile.roleTitle}</span>
           </p>
         </div>
 
@@ -369,10 +414,34 @@ export default function RegistrarConsolePage() {
             <div className="p-3 bg-white rounded-xl border border-emerald-200">
               <span className="text-slate-500 block">Credential Security Policy:</span>
               <span className="font-semibold text-emerald-900 block">
-                Activation Link Only ({enrollmentResult.accountStatus || 'PendingActivation'})
+                Mode: {enrollmentResult.accountManagementMode || 'Self'} · {enrollmentResult.accountStatus || 'Active'}
               </span>
             </div>
           </div>
+
+          {enrollmentResult.guardianResult && (
+            <div className="p-3 bg-white rounded-xl border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <strong className="text-slate-900">
+                  Linked Guardian ({enrollmentResult.guardianResult.guardian?.fullName}):
+                </strong>{' '}
+                <span className="font-mono">{enrollmentResult.guardianResult.guardian?.username}</span> ·{' '}
+                {enrollmentResult.guardianResult.guardian?.email} (
+                {enrollmentResult.guardianResult.link?.verificationStatus || 'Pending'})
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded font-bold text-[10px] ${
+                  enrollmentResult.guardianResult.emailSent
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-amber-100 text-amber-800'
+                }`}
+              >
+                {enrollmentResult.guardianResult.emailSent
+                  ? 'Guardian Activation Email Sent'
+                  : `Guardian Email: ${enrollmentResult.guardianResult.emailStatus || 'CHECK_SMTP'}`}
+              </span>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-emerald-200 text-xs">
             <span className="text-emerald-900">
@@ -540,19 +609,62 @@ export default function RegistrarConsolePage() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search ID, name, username..."
-                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 w-56"
+                  placeholder="Search ID, name, email..."
+                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 w-48"
                 />
               </div>
               <select
+                value={yearFilter}
+                onChange={(e) => setYearFilter(e.target.value)}
+                className="p-1.5 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="ALL">All Years</option>
+                {years.map((y) => (
+                  <option key={y.id} value={y.id}>{y.name}</option>
+                ))}
+              </select>
+              <select
                 value={gradeFilter}
-                onChange={(e) => setGradeFilter(e.target.value)}
+                onChange={(e) => {
+                  setGradeFilter(e.target.value);
+                  setSectionFilter('ALL');
+                }}
                 className="p-1.5 rounded-lg border border-slate-300 bg-white"
               >
                 <option value="ALL">All Grades</option>
                 {grades.map((g) => (
-                  <option key={g.id} value={g.name}>{g.name}</option>
+                  <option key={g.id} value={g.id}>{g.name}</option>
                 ))}
+              </select>
+              <select
+                value={sectionFilter}
+                onChange={(e) => setSectionFilter(e.target.value)}
+                className="p-1.5 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="ALL">All Sections</option>
+                {sections
+                  .filter((s) => gradeFilter === 'ALL' || s.gradeId === gradeFilter)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+              </select>
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                className="p-1.5 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Withdrawn">Withdrawn</option>
+              </select>
+              <select
+                value={modeFilter}
+                onChange={(e) => setModeFilter(e.target.value)}
+                className="p-1.5 rounded-lg border border-slate-300 bg-white"
+              >
+                <option value="ALL">Self &amp; Guardian</option>
+                <option value="Self">Self Mode</option>
+                <option value="Guardian">Guardian Mode</option>
               </select>
             </div>
           </div>
@@ -621,7 +733,31 @@ export default function RegistrarConsolePage() {
                           </span>
                         </td>
                         <td className="py-3 px-3 text-right">
-                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <div className="flex flex-wrap items-center justify-end gap-1">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setProfileStudent(st)}
+                              className="text-[11px]"
+                            >
+                              <Eye className="w-3 h-3 mr-1" /> Profile
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setEditStudent(st)}
+                              className="text-[11px]"
+                            >
+                              <Edit3 className="w-3 h-3 mr-1" /> Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setAddYearStudent(st)}
+                              className="text-[11px]"
+                            >
+                              <CalendarPlus className="w-3 h-3 mr-1" /> + Year
+                            </Button>
                             <Button
                               size="sm"
                               variant="outline"
@@ -725,6 +861,57 @@ export default function RegistrarConsolePage() {
           grades={grades}
           onClose={() => setRecordsStudentId(null)}
           onSaved={() => loadRegistrarData(true)}
+        />
+      )}
+
+      {profileStudent && (
+        <StudentProfileModal
+          student={profileStudent}
+          onClose={() => setProfileStudent(null)}
+          onOpenEdit={() => {
+            const target = profileStudent;
+            setProfileStudent(null);
+            setEditStudent(target);
+          }}
+          onOpenRecords={() => {
+            const targetId = profileStudent.id;
+            setProfileStudent(null);
+            setRecordsStudentId(targetId);
+          }}
+          onOpenAddYear={() => {
+            const target = profileStudent;
+            setProfileStudent(null);
+            setAddYearStudent(target);
+          }}
+        />
+      )}
+
+      {editStudent && (
+        <EditStudentModal
+          student={editStudent}
+          onClose={() => setEditStudent(null)}
+          onSuccess={(msg) => {
+            setEditStudent(null);
+            setActionNotice(msg);
+            void loadRegistrarData(true);
+          }}
+        />
+      )}
+
+      {addYearStudent && (
+        <AddAcademicYearModal
+          student={addYearStudent}
+          years={years}
+          grades={grades}
+          sections={sections}
+          streams={streams}
+          curricula={curricula}
+          onClose={() => setAddYearStudent(null)}
+          onSuccess={(msg) => {
+            setAddYearStudent(null);
+            setActionNotice(msg);
+            void loadRegistrarData(true);
+          }}
         />
       )}
 

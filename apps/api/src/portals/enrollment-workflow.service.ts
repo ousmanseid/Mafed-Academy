@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
@@ -12,6 +12,10 @@ import { FileValidationService } from '../storage/file-validation.service.js';
 import { ClamavScannerService } from '../storage/clamav-scanner.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { AcademicRecordsService } from './academic-records.service.js';
+import {
+  GuardianManagementService,
+  type GuardianInputDto,
+} from '../parents/guardian-management.service.js';
 import type { SmisSession } from '../auth/session.service.js';
 
 function generateTemporaryPassword(): string {
@@ -35,6 +39,9 @@ export class EnrollmentWorkflowService {
     @Optional() private readonly virusScanner?: ClamavScannerService,
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly academicRecords?: AcademicRecordsService,
+    @Optional()
+    @Inject(forwardRef(() => GuardianManagementService))
+    private readonly guardianMgmt?: GuardianManagementService,
   ) {}
 
   private formatPersonName(
@@ -1811,9 +1818,76 @@ export class EnrollmentWorkflowService {
   /**
    * Lists Registrar queue + live academic years, grades, sections (with occupancy), streams, subjects, curriculum & students
    */
-  async listRegistrarQueue() {
+  private validateGuardianModePayload(
+    modeRaw: string | undefined,
+    guardianPayload: any,
+    studentEmail?: string,
+  ): 'Self' | 'Guardian' {
+    const mode: 'Self' | 'Guardian' =
+      String(modeRaw || 'Self').trim().toLowerCase() === 'guardian' ? 'Guardian' : 'Self';
+    if (mode === 'Guardian') {
+      if (!guardianPayload || !guardianPayload.fullName || !guardianPayload.email || !guardianPayload.phone) {
+        throw Errors.validation(
+          'Guardian full name, email address, phone number, and relationship are required when Guardian mode is selected.',
+        );
+      }
+      const gEmail = String(guardianPayload.email).trim().toLowerCase();
+      if (!gEmail.includes('@')) {
+        throw Errors.validation('Please provide a valid guardian email address.');
+      }
+      if (studentEmail && gEmail === studentEmail.trim().toLowerCase()) {
+        throw Errors.validation(
+          'Guardian email must differ from student email so the guardian receives an independent account.',
+        );
+      }
+    }
+    return mode;
+  }
+
+  private async handleGuardianProvisioning(
+    studentId: string,
+    studentCode: string,
+    mode: 'Self' | 'Guardian',
+    guardianPayload: any,
+    caller: { userId: string; actorCode: string },
+  ) {
+    if (mode !== 'Guardian' || !guardianPayload || !this.guardianMgmt) {
+      return null;
+    }
+    return await this.guardianMgmt.provisionOrLinkGuardianForStudent(
+      {
+        guardianId: guardianPayload.guardianId,
+        studentId,
+        studentCode,
+        fullName: guardianPayload.fullName,
+        email: guardianPayload.email,
+        phone: guardianPayload.phone,
+        relationshipType: guardianPayload.relationshipType || 'LegalGuardian',
+        nationalId: guardianPayload.nationalId,
+        address: guardianPayload.address,
+        occupation: guardianPayload.occupation,
+        preferredChannel: guardianPayload.preferredChannel,
+        legalDocumentFileId: guardianPayload.legalDocumentFileId,
+        isPrimary: guardianPayload.isPrimary ?? true,
+        remarks: guardianPayload.remarks,
+        verifyImmediately: Boolean(guardianPayload.verifyImmediately),
+      },
+      caller,
+    );
+  }
+
+  async listRegistrarQueue(filters?: {
+    q?: string;
+    academicYearId?: string;
+    gradeId?: string;
+    sectionId?: string;
+    semester?: string;
+    registrationStatus?: string;
+    pathway?: string;
+    accountManagementMode?: string;
+  }) {
     const { year } = await this.ensureActiveCampaignAndYear();
-    const [readyApps, enrolledStudents, years, grades, sections, streams, subjects, curricula, sectionCounts] =
+    const [readyApps, enrolledStudents, years, grades, sections, streams, subjects, curricula, sectionCounts, activeCards, recordCounts, courseRegs] =
       await Promise.all([
         this.prisma.application.findMany({
           where: { status: { in: ['PaymentVerified', 'Enrolled'] } },
@@ -1828,7 +1902,7 @@ export class EnrollmentWorkflowService {
         }),
         this.prisma.student.findMany({
           orderBy: { createdAt: 'desc' },
-          take: 250,
+          take: 500,
           include: {
             person: {
               include: {
@@ -1844,8 +1918,15 @@ export class EnrollmentWorkflowService {
                 },
               },
             },
-            enrollments: { orderBy: { enrolledAt: 'desc' }, take: 3 },
+            enrollments: { orderBy: { enrolledAt: 'desc' } },
             registrationAudits: { orderBy: { registeredAt: 'desc' }, take: 3 },
+            parentStudentLinks: {
+              where: { isActive: true },
+              orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+              include: {
+                guardian: { include: { person: { include: { userAccount: { select: { username: true, email: true, status: true } } } } } },
+              },
+            },
           },
         }),
         this.prisma.academicYear.findMany({
@@ -1873,6 +1954,16 @@ export class EnrollmentWorkflowService {
           where: { status: 'Active', sectionId: { not: null } },
           _count: { _all: true },
         }),
+        this.prisma.digitalIdCard.findMany({
+          orderBy: { issuedAt: 'desc' },
+        }),
+        this.prisma.studentAcademicRecord.groupBy({
+          by: ['studentId'],
+          _count: { _all: true },
+        }),
+        this.prisma.studentCourseRegistration.findMany({
+          select: { studentEnrollmentId: true, semester: true },
+        }),
       ]);
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
@@ -1880,6 +1971,165 @@ export class EnrollmentWorkflowService {
     const sectionMap = new Map(sections.map((s) => [s.id, s]));
     const streamMap = new Map(streams.map((st) => [st.id, st]));
     const secCountMap = new Map(sectionCounts.map((c) => [c.sectionId as string, c._count._all]));
+    const recordCountMap = new Map(recordCounts.map((r) => [r.studentId, r._count._all]));
+
+    const cardByEnrollment = new Map<string, any>();
+    for (const c of activeCards) {
+      if (!cardByEnrollment.has(c.studentEnrollmentId) || c.status === 'Active') {
+        if (!cardByEnrollment.get(c.studentEnrollmentId) || cardByEnrollment.get(c.studentEnrollmentId).status !== 'Active') {
+          cardByEnrollment.set(c.studentEnrollmentId, c);
+        }
+      }
+    }
+
+    const semestersByEnrollment = new Map<string, Set<string>>();
+    for (const cr of courseRegs) {
+      const set = semestersByEnrollment.get(cr.studentEnrollmentId) || new Set<string>();
+      set.add(cr.semester);
+      semestersByEnrollment.set(cr.studentEnrollmentId, set);
+    }
+
+    const cleanQ = String(filters?.q || '').trim().toLowerCase();
+    const mappedStudents = enrolledStudents
+      .map((s) => {
+        const latestAudit = s.registrationAudits[0]?.detailsJson as Record<string, any> | null;
+        const latestEnr = s.enrollments[0];
+        const addressStreet = (s.person.addressJson as Record<string, any> | null)?.street || '';
+        const enrIds = s.enrollments.map((e) => e.id);
+        const latestCard = enrIds.map((eid) => cardByEnrollment.get(eid)).find(Boolean) || null;
+        const allSemesters = new Set<string>();
+        for (const eid of enrIds) {
+          const sems = semestersByEnrollment.get(eid);
+          sems?.forEach((sem) => allSemesters.add(sem));
+        }
+
+        return {
+          id: s.id,
+          studentCode: s.studentCode,
+          accountManagementMode: s.accountManagementMode || 'Self',
+          fullName: this.formatPersonName(s.person),
+          firstName: s.person.firstName,
+          middleName: s.person.middleName,
+          lastName: s.person.lastName,
+          email: s.person.userAccount?.email || s.person.primaryEmail || '',
+          phone: s.person.primaryPhone || '',
+          gender: s.person.gender || '',
+          dateOfBirth: s.person.dateOfBirth ? s.person.dateOfBirth.toISOString().slice(0, 10) : '',
+          address: addressStreet,
+          username: s.person.userAccount?.username || '',
+          accountStatus: s.person.userAccount?.status || 'Unknown',
+          mustChangePassword: Boolean(s.person.userAccount?.mustChangePassword),
+          lifecycleStatus: s.currentLifecycleStatus,
+          withdrawalDate: s.withdrawalDate,
+          withdrawalReason: s.withdrawalReason,
+          emailSent: latestAudit?.emailSent ?? null,
+          emailError: latestAudit?.emailError ?? null,
+          academicRecordsCount: recordCountMap.get(s.id) ?? 0,
+          semesters: Array.from(allSemesters),
+          activeIdCard: latestCard
+            ? {
+                id: latestCard.id,
+                cardSerial: latestCard.cardSerial,
+                status: latestCard.status,
+                issuedAt: latestCard.issuedAt,
+              }
+            : null,
+          guardians: s.parentStudentLinks.map((l) => ({
+            linkId: l.id,
+            guardianId: l.guardianId,
+            fullName: this.formatPersonName(l.guardian.person),
+            email: l.guardian.person.userAccount?.email || l.guardian.person.primaryEmail || '',
+            phone: l.guardian.person.primaryPhone || '',
+            relationshipType: l.relationshipType,
+            verificationStatus: l.verificationStatus,
+            isPrimary: l.isPrimary,
+            academicAccess: l.academicAccess,
+            financialAccess: l.financialAccess,
+            notificationAccess: l.notificationAccess,
+          })),
+          enrollments: s.enrollments.map((enr) => ({
+            id: enr.id,
+            academicYearId: enr.academicYearId,
+            academicYear: yearMap.get(enr.academicYearId)?.code || '',
+            academicYearName: yearMap.get(enr.academicYearId)?.name || '',
+            gradeId: enr.gradeId,
+            gradeName: gradeMap.get(enr.gradeId)?.name || '',
+            sectionId: enr.sectionId,
+            sectionName: enr.sectionId ? sectionMap.get(enr.sectionId)?.name || null : null,
+            streamId: enr.streamId,
+            streamName: enr.streamId ? streamMap.get(enr.streamId)?.name || null : null,
+            pathway: enr.pathway,
+            status: enr.status,
+            enrolledAt: enr.enrolledAt,
+          })),
+          latestEnrollment: latestEnr
+            ? {
+                id: latestEnr.id,
+                academicYearId: latestEnr.academicYearId,
+                academicYear: yearMap.get(latestEnr.academicYearId)?.code || '',
+                academicYearName: yearMap.get(latestEnr.academicYearId)?.name || '',
+                gradeId: latestEnr.gradeId,
+                gradeName: gradeMap.get(latestEnr.gradeId)?.name || '',
+                sectionId: latestEnr.sectionId,
+                sectionName: latestEnr.sectionId ? sectionMap.get(latestEnr.sectionId)?.name || null : null,
+                streamId: latestEnr.streamId,
+                streamName: latestEnr.streamId ? streamMap.get(latestEnr.streamId)?.name || null : null,
+                pathway: latestEnr.pathway,
+                status: latestEnr.status,
+              }
+            : null,
+        };
+      })
+      .filter((st) => {
+        if (cleanQ) {
+          const matchesText =
+            st.fullName.toLowerCase().includes(cleanQ) ||
+            st.studentCode.toLowerCase().includes(cleanQ) ||
+            st.email.toLowerCase().includes(cleanQ) ||
+            st.phone.toLowerCase().includes(cleanQ) ||
+            st.username.toLowerCase().includes(cleanQ) ||
+            (st.latestEnrollment?.sectionName || '').toLowerCase().includes(cleanQ);
+          if (!matchesText) return false;
+        }
+        if (filters?.academicYearId && filters.academicYearId !== 'ALL') {
+          if (!st.enrollments.some((e) => e.academicYearId === filters.academicYearId)) return false;
+        }
+        if (filters?.gradeId && filters.gradeId !== 'ALL') {
+          if (!st.enrollments.some((e) => e.gradeId === filters.gradeId)) return false;
+        }
+        if (filters?.sectionId && filters.sectionId !== 'ALL') {
+          if (!st.enrollments.some((e) => e.sectionId === filters.sectionId)) return false;
+        }
+        if (filters?.semester && filters.semester !== 'ALL') {
+          if (!st.semesters.includes(filters.semester)) return false;
+        }
+        if (filters?.registrationStatus && filters.registrationStatus !== 'ALL') {
+          const sMatch =
+            st.lifecycleStatus.toLowerCase() === filters.registrationStatus.toLowerCase() ||
+            st.enrollments.some(
+              (e) => e.status.toLowerCase() === filters.registrationStatus!.toLowerCase(),
+            );
+          if (!sMatch) return false;
+        }
+        if (filters?.pathway && filters.pathway !== 'ALL') {
+          if (
+            !st.enrollments.some(
+              (e) => e.pathway.toLowerCase() === filters.pathway!.toLowerCase(),
+            )
+          ) {
+            return false;
+          }
+        }
+        if (filters?.accountManagementMode && filters.accountManagementMode !== 'ALL') {
+          if (
+            st.accountManagementMode.toLowerCase() !==
+            filters.accountManagementMode.toLowerCase()
+          ) {
+            return false;
+          }
+        }
+        return true;
+      });
 
     return {
       success: true,
@@ -1894,41 +2144,7 @@ export class EnrollmentWorkflowService {
       subjects,
       curricula,
       readyApplications: readyApps.map((a) => this.mapApplicationRow(a)),
-      students: enrolledStudents.map((s) => {
-        const latestAudit = s.registrationAudits[0]?.detailsJson as Record<string, any> | null;
-        const latestEnr = s.enrollments[0];
-        return {
-          id: s.id,
-          studentCode: s.studentCode,
-          fullName: this.formatPersonName(s.person),
-          email: s.person.userAccount?.email || s.person.primaryEmail || '',
-          phone: s.person.primaryPhone || '',
-          gender: s.person.gender || '',
-          username: s.person.userAccount?.username || '',
-          accountStatus: s.person.userAccount?.status || 'Unknown',
-          mustChangePassword: Boolean(s.person.userAccount?.mustChangePassword),
-          lifecycleStatus: s.currentLifecycleStatus,
-          withdrawalDate: s.withdrawalDate,
-          withdrawalReason: s.withdrawalReason,
-          emailSent: latestAudit?.emailSent ?? null,
-          emailError: latestAudit?.emailError ?? null,
-          latestEnrollment: latestEnr
-            ? {
-                id: latestEnr.id,
-                academicYearId: latestEnr.academicYearId,
-                academicYear: yearMap.get(latestEnr.academicYearId)?.code || '',
-                gradeId: latestEnr.gradeId,
-                gradeName: gradeMap.get(latestEnr.gradeId)?.name || '',
-                sectionId: latestEnr.sectionId,
-                sectionName: latestEnr.sectionId ? sectionMap.get(latestEnr.sectionId)?.name || null : null,
-                streamId: latestEnr.streamId,
-                streamName: latestEnr.streamId ? streamMap.get(latestEnr.streamId)?.name || null : null,
-                pathway: latestEnr.pathway,
-                status: latestEnr.status,
-              }
-            : null,
-        };
-      }),
+      students: mappedStudents,
     };
   }
 
@@ -1941,6 +2157,8 @@ export class EnrollmentWorkflowService {
       sectionId?: string;
       streamId?: string;
       subjectIds?: string[];
+      accountManagementMode?: 'Self' | 'Guardian';
+      guardian?: GuardianInputDto;
       historicalRecords?: Array<{
         academicYear: string;
         gradeLevel: string;
@@ -1985,6 +2203,13 @@ export class EnrollmentWorkflowService {
       where: { id: app.applicantPersonId },
     });
 
+    const resolvedEmail = (app.applicantEmail || applicantPerson?.primaryEmail || '').trim().toLowerCase();
+    const accountManagementMode = this.validateGuardianModePayload(
+      body.accountManagementMode,
+      body.guardian,
+      resolvedEmail,
+    );
+
     const { year } = await this.ensureActiveCampaignAndYear(body.academicYearId);
     const grade = body.gradeId
       ? await this.prisma.grade.findUnique({ where: { id: body.gradeId } })
@@ -2010,7 +2235,7 @@ export class EnrollmentWorkflowService {
 
     const studentCode = await this.generateStudentCode();
     const studentName = app.studentName || this.formatPersonName(applicantPerson) || 'Student';
-    const email = (app.applicantEmail || applicantPerson?.primaryEmail || '').trim().toLowerCase();
+    const email = resolvedEmail;
     const username = await this.ensureUniqueUsername(studentName);
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await argon2.hash(temporaryPassword, { type: argon2.argon2id });
@@ -2033,6 +2258,7 @@ export class EnrollmentWorkflowService {
         data: {
           personId: app.applicantPersonId,
           studentCode,
+          accountManagementMode,
           enrolledByUserId: caller.userId,
           currentLifecycleStatus: 'Active',
         },
@@ -2237,6 +2463,14 @@ export class EnrollmentWorkflowService {
         })
       : { sent: false, error: 'Missing student email address.' };
 
+    const guardianResult = await this.handleGuardianProvisioning(
+      created.student.id,
+      studentCode,
+      accountManagementMode,
+      body.guardian,
+      caller,
+    );
+
     await this.prisma.registrationAudit.update({
       where: { id: created.regAuditId },
       data: {
@@ -2244,10 +2478,13 @@ export class EnrollmentWorkflowService {
           applicationNumber: app.applicationNumber,
           studentCode,
           username,
+          accountManagementMode,
           sectionId: body.sectionId || null,
           coursesCount: courseSubjectIds.length,
           emailSent: mailResult.sent,
           emailError: mailResult.error || null,
+          guardianEmailSent: guardianResult?.emailSent ?? null,
+          guardianEmailError: guardianResult?.emailError ?? null,
           dispatchedAt: new Date().toISOString(),
         },
       },
@@ -2262,11 +2499,14 @@ export class EnrollmentWorkflowService {
       success: true,
       studentCode,
       username,
+      accountManagementMode,
       emailSent: mailResult.sent,
       emailError: mailResult.error || null,
+      guardianResult,
       student: {
         id: created.student.id,
         studentCode,
+        accountManagementMode,
         fullName: studentName,
         email,
         username,
@@ -2293,6 +2533,8 @@ export class EnrollmentWorkflowService {
       streamName?: string;
       pathway?: string;
       subjectIds?: string[];
+      accountManagementMode?: 'Self' | 'Guardian';
+      guardian?: GuardianInputDto;
       historicalRecords?: Array<{
         academicYear: string;
         gradeLevel: string;
@@ -2305,142 +2547,24 @@ export class EnrollmentWorkflowService {
     caller: { userId: string; actorCode: string; ipAddress?: string },
   ) {
     if (body.existingStudentId) {
-      const { year } = await this.ensureActiveCampaignAndYear(body.academicYearId);
-      const grade = await this.resolveGradeByLevel(body.gradeLevel || 'Grade 9', body.gradeId);
-      const stream = await this.resolveStreamByName(body.streamName, body.streamId);
-
-      const student = await this.prisma.student.findFirst({
-        where: { OR: [{ id: body.existingStudentId }, { studentCode: body.existingStudentId }] },
-        include: { person: { include: { userAccount: true } } },
-      });
-      if (!student) throw Errors.notFound('Existing student record not found.');
-
-      if (body.sectionId) {
-        const sec = await this.prisma.section.findUnique({ where: { id: body.sectionId } });
-        if (!sec || !sec.isActive) throw Errors.notFound('Section not found or inactive.');
-        const occupied = await this.prisma.studentEnrollment.count({
-          where: { sectionId: sec.id, status: 'Active' },
-        });
-        if (occupied >= sec.capacity) {
-          throw Errors.conflict(`Section ${sec.name} has reached capacity (${sec.capacity}).`);
-        }
-      }
-
-      let courseIds = Array.isArray(body.subjectIds) ? body.subjectIds.filter(Boolean) : [];
-      if (courseIds.length === 0) {
-        const mapped = await this.prisma.curriculum.findMany({
-          where: {
-            academicYearId: year.id,
-            gradeId: grade.id,
-            streamId: grade.requiresStream ? stream?.id ?? null : null,
-          },
-          select: { subjectId: true },
-        });
-        courseIds = Array.from(new Set(mapped.map((m) => m.subjectId)));
-      }
-
-      const enr = await this.prisma.$transaction(async (tx) => {
-        await tx.student.update({
-          where: { id: student.id },
-          data: { currentLifecycleStatus: 'Active' },
-        });
-
-        const enrollment = await tx.studentEnrollment.upsert({
-          where: {
-            ic_02_unique_student_year: {
-              studentId: student.id,
-              academicYearId: year.id,
-            },
-          },
-          update: {
-            gradeId: grade.id,
-            sectionId: body.sectionId || null,
-            streamId: grade.requiresStream ? stream?.id ?? null : null,
-            pathway: 'Returning',
-            status: 'Active',
-          },
-          create: {
-            studentId: student.id,
-            academicYearId: year.id,
-            gradeId: grade.id,
-            sectionId: body.sectionId || null,
-            streamId: grade.requiresStream ? stream?.id ?? null : null,
-            pathway: 'Returning',
-            status: 'Active',
-          },
-        });
-
-        for (const sid of courseIds) {
-          for (const sem of ['Semester 1', 'Semester 2']) {
-            await tx.studentCourseRegistration.upsert({
-              where: {
-                studentEnrollmentId_subjectId_semester: {
-                  studentEnrollmentId: enrollment.id,
-                  subjectId: sid,
-                  semester: sem,
-                },
-              },
-              update: { status: 'Registered' },
-              create: {
-                studentId: student.id,
-                studentEnrollmentId: enrollment.id,
-                academicYearId: year.id,
-                gradeId: grade.id,
-                sectionId: body.sectionId || null,
-                subjectId: sid,
-                semester: sem,
-                status: 'Registered',
-                registeredByUserId: caller.userId,
-              },
-            });
-          }
-        }
-
-        await tx.registrationAudit.create({
-          data: {
-            studentId: student.id,
-            registeredById: caller.userId,
-            method: 'DirectExistingReRegistration',
-            detailsJson: {
-              academicYear: year.code,
-              gradeLevel: grade.name,
-              sectionId: body.sectionId || null,
-            },
-          },
-        });
-
-        return enrollment;
-      });
-
-      if (Array.isArray(body.historicalRecords) && this.academicRecords) {
-        for (const hr of body.historicalRecords) {
-          if (!hr.subjects?.length) continue;
-          await this.academicRecords.saveStudentAcademicRecord(
-            { studentId: student.id, ...hr, sourceType: 'MAFED' },
-            caller,
-          );
-        }
-      }
-
-      this.realtime?.publish({ domain: 'registrar', action: 'EXISTING_STUDENT_REGISTERED', targetStudentId: student.id });
-      this.realtime?.publish({ domain: 'students', action: 'EXISTING_STUDENT_REGISTERED', targetStudentId: student.id });
-
-      return {
-        success: true,
-        studentCode: student.studentCode,
-        username: student.person.userAccount?.username || '',
-        emailSent: false,
-        emailError: null,
-        student: {
-          id: student.id,
-          studentCode: student.studentCode,
-          fullName: this.formatPersonName(student.person),
-          email: student.person.primaryEmail || '',
-          username: student.person.userAccount?.username || '',
-          gradeLevel: grade.name,
-          enrollmentId: enr.id,
+      const enrolled = await this.enrollStudentAdditionalYear(
+        body.existingStudentId,
+        {
+          academicYearId: body.academicYearId,
+          gradeId: body.gradeId,
+          gradeLevel: body.gradeLevel,
+          sectionId: body.sectionId,
+          streamId: body.streamId,
+          streamName: body.streamName,
+          pathway: body.pathway || 'Returning',
+          subjectIds: body.subjectIds,
+          accountManagementMode: body.accountManagementMode,
+          guardian: body.guardian,
+          historicalRecords: body.historicalRecords,
         },
-      };
+        caller,
+      );
+      return enrolled;
     }
 
     const fullName = String(body.fullName || '').trim();
@@ -2449,6 +2573,12 @@ export class EnrollmentWorkflowService {
     if (fullName.length < 3) throw Errors.validation('Student full name is required.');
     if (!email.includes('@')) throw Errors.validation('Valid student email is required.');
     if (!gradeLevel) throw Errors.validation('Target grade is required.');
+
+    const accountManagementMode = this.validateGuardianModePayload(
+      body.accountManagementMode,
+      body.guardian,
+      email,
+    );
 
     const existingPerson = await this.prisma.person.findFirst({
       where: { primaryEmail: { equals: email, mode: 'insensitive' } },
@@ -2516,6 +2646,7 @@ export class EnrollmentWorkflowService {
         data: {
           personId: person.id,
           studentCode,
+          accountManagementMode,
           enrolledByUserId: caller.userId,
           currentLifecycleStatus: 'Active',
         },
@@ -2653,16 +2784,27 @@ export class EnrollmentWorkflowService {
       academicYearName: year.name,
     });
 
+    const guardianResult = await this.handleGuardianProvisioning(
+      created.student.id,
+      studentCode,
+      accountManagementMode,
+      body.guardian,
+      caller,
+    );
+
     await this.prisma.registrationAudit.update({
       where: { id: created.regAuditId },
       data: {
         detailsJson: {
           studentCode,
           username,
+          accountManagementMode,
           gradeLevel: grade.name,
           sectionId: body.sectionId || null,
           emailSent: mailResult.sent,
           emailError: mailResult.error || null,
+          guardianEmailSent: guardianResult?.emailSent ?? null,
+          guardianEmailError: guardianResult?.emailError ?? null,
           dispatchedAt: new Date().toISOString(),
         },
       },
@@ -2676,11 +2818,14 @@ export class EnrollmentWorkflowService {
       success: true,
       studentCode,
       username,
+      accountManagementMode,
       emailSent: mailResult.sent,
       emailError: mailResult.error || null,
+      guardianResult,
       student: {
         id: created.student.id,
         studentCode,
+        accountManagementMode,
         fullName,
         email,
         username,
@@ -2688,6 +2833,339 @@ export class EnrollmentWorkflowService {
         sectionName: secObj?.name || null,
       },
     };
+  }
+
+  async enrollStudentAdditionalYear(
+    studentIdOrCode: string,
+    body: {
+      academicYearId?: string;
+      gradeId?: string;
+      gradeLevel?: string;
+      sectionId?: string;
+      streamId?: string;
+      streamName?: string;
+      pathway?: string;
+      subjectIds?: string[];
+      accountManagementMode?: 'Self' | 'Guardian';
+      guardian?: GuardianInputDto;
+      historicalRecords?: Array<{
+        academicYear: string;
+        gradeLevel: string;
+        schoolName?: string;
+        termName: string;
+        subjects: Array<{ subjectName: string; score: number; maxMarks?: number }>;
+      }>;
+    },
+    caller: { userId: string; actorCode: string; ipAddress?: string },
+  ) {
+    const cleanId = String(studentIdOrCode || '').trim();
+    if (!cleanId) throw Errors.validation('Student ID is required.');
+
+    const student = await this.prisma.student.findFirst({
+      where: {
+        OR: [
+          { studentCode: { equals: cleanId, mode: 'insensitive' } },
+          ...(cleanId.length === 36 ? [{ id: cleanId }] : []),
+        ],
+      },
+      include: { person: { include: { userAccount: true } } },
+    });
+    if (!student) throw Errors.notFound('Existing student record not found.');
+
+    const { year } = await this.ensureActiveCampaignAndYear(body.academicYearId);
+    const grade = await this.resolveGradeByLevel(body.gradeLevel || 'Grade 9', body.gradeId);
+    const stream = await this.resolveStreamByName(body.streamName, body.streamId);
+
+    // Strictly prevent duplicate registration in the same academic year (preserving permanent Student ID)
+    const existingYearEnrollment = await this.prisma.studentEnrollment.findUnique({
+      where: {
+        ic_02_unique_student_year: {
+          studentId: student.id,
+          academicYearId: year.id,
+        },
+      },
+    });
+
+    if (existingYearEnrollment) {
+      throw Errors.conflict(
+        `Student ${student.studentCode} is already registered for academic year ${year.name}. Duplicate registration in the same academic year is not allowed.`,
+        'STUDENT_ALREADY_ENROLLED_IN_YEAR',
+      );
+    }
+
+    if (body.sectionId) {
+      const sec = await this.prisma.section.findUnique({ where: { id: body.sectionId } });
+      if (!sec || !sec.isActive) throw Errors.notFound('Selected section not found or inactive.');
+      if (sec.academicYearId !== year.id || sec.gradeId !== grade.id) {
+        throw Errors.validation('Selected section does not belong to the chosen academic year and grade.');
+      }
+      const occupied = await this.prisma.studentEnrollment.count({
+        where: { sectionId: sec.id, status: 'Active' },
+      });
+      if (occupied >= sec.capacity) {
+        throw Errors.conflict(`Section ${sec.name} has reached capacity (${sec.capacity}).`);
+      }
+    }
+
+    const modeToUse: 'Self' | 'Guardian' =
+      body.accountManagementMode === 'Guardian'
+        ? this.validateGuardianModePayload('Guardian', body.guardian, student.person.primaryEmail || undefined)
+        : (student.accountManagementMode as 'Self' | 'Guardian') || 'Self';
+
+    let courseIds = Array.isArray(body.subjectIds) ? body.subjectIds.filter(Boolean) : [];
+    if (courseIds.length === 0) {
+      const mapped = await this.prisma.curriculum.findMany({
+        where: {
+          academicYearId: year.id,
+          gradeId: grade.id,
+          streamId: grade.requiresStream ? stream?.id ?? null : null,
+        },
+        select: { subjectId: true },
+      });
+      courseIds = Array.from(new Set(mapped.map((m) => m.subjectId)));
+    }
+
+    const enrollment = await this.prisma.$transaction(async (tx) => {
+      await tx.student.update({
+        where: { id: student.id },
+        data: {
+          currentLifecycleStatus: 'Active',
+          ...(body.accountManagementMode ? { accountManagementMode: modeToUse } : {}),
+        },
+      });
+
+      const createdEnr = await tx.studentEnrollment.create({
+        data: {
+          studentId: student.id,
+          academicYearId: year.id,
+          gradeId: grade.id,
+          sectionId: body.sectionId || null,
+          streamId: grade.requiresStream ? stream?.id ?? null : null,
+          pathway: body.pathway || 'Returning',
+          status: 'Active',
+        },
+      });
+
+      for (const sid of courseIds) {
+        for (const sem of ['Semester 1', 'Semester 2']) {
+          await tx.studentCourseRegistration.upsert({
+            where: {
+              studentEnrollmentId_subjectId_semester: {
+                studentEnrollmentId: createdEnr.id,
+                subjectId: sid,
+                semester: sem,
+              },
+            },
+            update: { status: 'Registered' },
+            create: {
+              studentId: student.id,
+              studentEnrollmentId: createdEnr.id,
+              academicYearId: year.id,
+              gradeId: grade.id,
+              sectionId: body.sectionId || null,
+              subjectId: sid,
+              semester: sem,
+              status: 'Registered',
+              registeredByUserId: caller.userId,
+            },
+          });
+        }
+      }
+
+      await tx.registrationAudit.create({
+        data: {
+          studentId: student.id,
+          registeredById: caller.userId,
+          method: 'AdditionalAcademicYear',
+          detailsJson: {
+            studentCode: student.studentCode,
+            academicYear: year.code,
+            gradeLevel: grade.name,
+            sectionId: body.sectionId || null,
+            coursesCount: courseIds.length,
+          },
+        },
+      });
+
+      await this.audit.log(
+        {
+          entityType: 'Student',
+          entityId: student.id,
+          action: 'ENROLL_ADDITIONAL_YEAR',
+          actorUserId: caller.userId,
+          actorCode: caller.actorCode,
+          afterState: {
+            studentCode: student.studentCode,
+            academicYear: year.name,
+            gradeName: grade.name,
+            sectionId: body.sectionId || null,
+          },
+        },
+        tx,
+      );
+
+      return createdEnr;
+    });
+
+    if (Array.isArray(body.historicalRecords) && this.academicRecords) {
+      for (const hr of body.historicalRecords) {
+        if (!hr.subjects?.length) continue;
+        await this.academicRecords.saveStudentAcademicRecord(
+          { studentId: student.id, ...hr, sourceType: 'MAFED' },
+          caller,
+        );
+      }
+    }
+
+    const guardianResult =
+      body.accountManagementMode === 'Guardian' && body.guardian
+        ? await this.handleGuardianProvisioning(
+            student.id,
+            student.studentCode,
+            'Guardian',
+            body.guardian,
+            caller,
+          )
+        : null;
+
+    const secObj = body.sectionId
+      ? await this.prisma.section.findUnique({ where: { id: body.sectionId } })
+      : null;
+
+    this.realtime?.publish({ domain: 'registrar', action: 'ADDITIONAL_YEAR_ENROLLED', targetStudentId: student.id });
+    this.realtime?.publish({ domain: 'students', action: 'ADDITIONAL_YEAR_ENROLLED', targetStudentId: student.id });
+    this.realtime?.publish({ domain: 'director', action: 'ENROLLMENT_UPDATED' });
+
+    return {
+      success: true,
+      studentCode: student.studentCode,
+      username: student.person.userAccount?.username || '',
+      accountManagementMode: modeToUse,
+      emailSent: false,
+      emailError: null,
+      guardianResult,
+      student: {
+        id: student.id,
+        studentCode: student.studentCode,
+        fullName: this.formatPersonName(student.person),
+        email: student.person.primaryEmail || '',
+        username: student.person.userAccount?.username || '',
+        gradeLevel: grade.name,
+        sectionName: secObj?.name || null,
+        academicYear: year.name,
+        enrollmentId: enrollment.id,
+      },
+    };
+  }
+
+  async updateStudentProfile(
+    studentIdOrCode: string,
+    body: {
+      fullName?: string;
+      email?: string;
+      phone?: string;
+      gender?: string;
+      dateOfBirth?: string;
+      address?: string;
+      accountManagementMode?: 'Self' | 'Guardian';
+    },
+    caller: { userId: string; actorCode: string },
+  ) {
+    const cleanId = String(studentIdOrCode || '').trim();
+    const student = await this.prisma.student.findFirst({
+      where: {
+        OR: [
+          { studentCode: { equals: cleanId, mode: 'insensitive' } },
+          ...(cleanId.length === 36 ? [{ id: cleanId }] : []),
+        ],
+      },
+      include: { person: { include: { userAccount: true } } },
+    });
+    if (!student) throw Errors.notFound('Student record not found.');
+
+    const cleanEmail = body.email ? body.email.trim().toLowerCase() : undefined;
+    if (cleanEmail && !cleanEmail.includes('@')) {
+      throw Errors.validation('Please provide a valid student email address.');
+    }
+
+    if (cleanEmail && cleanEmail !== student.person.primaryEmail?.toLowerCase()) {
+      const dup = await this.prisma.person.findFirst({
+        where: {
+          id: { not: student.personId },
+          OR: [
+            { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } },
+            { userAccount: { email: { equals: cleanEmail, mode: 'insensitive' } } },
+          ],
+        },
+      });
+      if (dup) throw Errors.conflict(`Email '${cleanEmail}' is already assigned to another user.`);
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const nameParts = body.fullName
+        ? (() => {
+            const p = body.fullName.trim().split(/\s+/).filter(Boolean);
+            return {
+              firstName: p[0] || student.person.firstName,
+              middleName: p.length >= 3 ? p[1]! : '',
+              lastName: p.length >= 3 ? p.slice(2).join(' ') : p[1] || student.person.lastName,
+            };
+          })()
+        : null;
+
+      await tx.person.update({
+        where: { id: student.personId },
+        data: {
+          ...(nameParts || {}),
+          ...(cleanEmail ? { primaryEmail: cleanEmail } : {}),
+          ...(body.phone !== undefined ? { primaryPhone: body.phone.trim() } : {}),
+          ...(body.gender !== undefined ? { gender: body.gender } : {}),
+          ...(body.dateOfBirth !== undefined
+            ? { dateOfBirth: body.dateOfBirth ? new Date(body.dateOfBirth) : null }
+            : {}),
+          ...(body.address !== undefined
+            ? { addressJson: body.address ? { street: body.address.trim() } : Prisma.JsonNull }
+            : {}),
+        },
+      });
+
+      if (student.person.userAccount && (cleanEmail || body.phone !== undefined)) {
+        await tx.userAccount.update({
+          where: { id: student.person.userAccount.id },
+          data: {
+            ...(cleanEmail ? { email: cleanEmail } : {}),
+            ...(body.phone !== undefined ? { phone: body.phone.trim() || null } : {}),
+          },
+        });
+      }
+
+      if (body.accountManagementMode) {
+        await tx.student.update({
+          where: { id: student.id },
+          data: {
+            accountManagementMode:
+              body.accountManagementMode === 'Guardian' ? 'Guardian' : 'Self',
+          },
+        });
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'Student',
+          entityId: student.id,
+          action: 'UPDATE',
+          actorUserId: caller.userId,
+          actorCode: caller.actorCode,
+          afterState: body as Record<string, any>,
+        },
+        tx,
+      );
+    });
+
+    this.realtime?.publish({ domain: 'registrar', action: 'STUDENT_PROFILE_UPDATED', targetStudentId: student.id });
+    this.realtime?.publish({ domain: 'students', action: 'STUDENT_PROFILE_UPDATED', targetStudentId: student.id });
+
+    return { success: true, studentId: student.id, studentCode: student.studentCode };
   }
 
   async resendStudentActivation(
@@ -2868,6 +3346,7 @@ export class EnrollmentWorkflowService {
       courseRegistrations,
       idCards,
       announcements,
+      guardianLinks,
     ] = await Promise.all([
       this.prisma.academicYear.findMany(),
       this.prisma.grade.findMany(),
@@ -2922,6 +3401,19 @@ export class EnrollmentWorkflowService {
         orderBy: { publishedAt: 'desc' },
         take: 10,
       }),
+      this.prisma.parentStudentLink.findMany({
+        where: { studentId: student.id, isActive: true },
+        orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+        include: {
+          guardian: {
+            include: {
+              person: {
+                include: { userAccount: { select: { status: true } } },
+              },
+            },
+          },
+        },
+      }),
     ]);
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
@@ -2975,9 +3467,32 @@ export class EnrollmentWorkflowService {
     const mappedGrade = activeGrade?.name || 'Registered Student';
     const mappedSection = activeSection?.name || 'Pending Placement';
 
+    const guardiansList = (guardianLinks || []).map((gl: any) => ({
+      linkId: gl.id,
+      guardianId: gl.guardianId,
+      fullName: this.formatPersonName(gl.guardian?.person),
+      email: gl.guardian?.person?.primaryEmail || '',
+      phone: gl.guardian?.person?.primaryPhone || '',
+      relationshipType: gl.relationshipType,
+      isPrimary: Boolean(gl.isPrimary),
+      verificationStatus: gl.verificationStatus,
+      accountStatus: gl.guardian?.person?.userAccount?.status || 'Unknown',
+    }));
+
+    const primaryGuardian =
+      guardiansList.find((g: any) => g.isPrimary && g.verificationStatus === 'Verified') ||
+      guardiansList.find((g: any) => g.verificationStatus === 'Verified') ||
+      guardiansList[0] ||
+      null;
+
+    const activeCard = idCards[0] || null;
+
     const profile = {
       id: student.id,
       studentCode: student.studentCode,
+      studentIdNumber: student.studentCode,
+      cardSerial: activeCard?.cardSerial || '',
+      qrTokenHash: activeCard?.qrTokenHash || '',
       fullName: this.formatPersonName(student.person),
       firstName: student.person.firstName,
       lastName: student.person.lastName,
@@ -2992,7 +3507,14 @@ export class EnrollmentWorkflowService {
       campus: 'MAFED Academy Main Campus',
       addressCity: 'Addis Ababa',
       addressSubcity: addressStreet,
+      enrollmentStatus: student.currentLifecycleStatus,
       lifecycleStatus: student.currentLifecycleStatus,
+      accountManagementMode: student.accountManagementMode || 'Guardian',
+      mustChangePassword: Boolean(student.person.userAccount?.mustChangePassword),
+      guardianName: primaryGuardian?.fullName || '',
+      guardianPhone: primaryGuardian?.phone || '',
+      guardianEmail: primaryGuardian?.email || '',
+      guardianRelation: primaryGuardian?.relationshipType || '',
       withdrawalDate: student.withdrawalDate,
       withdrawalReason: student.withdrawalReason,
     };
@@ -3002,6 +3524,7 @@ export class EnrollmentWorkflowService {
       student: profile,
       data: {
         profile,
+        guardians: guardiansList,
         enrollments: student.enrollments.map((e: any) => ({
           id: e.id,
           academicYearId: e.academicYearId,

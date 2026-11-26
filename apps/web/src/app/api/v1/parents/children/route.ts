@@ -9,5 +9,5 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = searchParams.toString();
-  return proxyApiResponse(`/parents/children${q ? `?${q}` : ''}`);
+  return proxyApiResponse(`/parents/children${q ? `?${q}` : ''}`, {}, request);
 }

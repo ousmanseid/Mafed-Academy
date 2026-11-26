@@ -306,6 +306,7 @@ model Student {
   id                     String    @id @default(uuid()) @db.Uuid
   personId               String    @unique @map("person_id") @db.Uuid
   studentCode            String    @unique @map("student_code") @db.VarChar(40) // IC-01: permanent Student ID, never reused
+  accountManagementMode  String    @default("Self") @map("account_management_mode") @db.VarChar(20) // Self | Guardian
   firstEnrolledAt        DateTime  @default(now()) @map("first_enrolled_at") @db.Timestamptz
   enrolledByUserId       String    @map("enrolled_by_user_id") @db.Uuid
   currentLifecycleStatus String    @default("Active") @map("current_lifecycle_status") @db.VarChar(30)
@@ -476,11 +477,16 @@ model ReturningCase {
 }
 
 model Guardian {
-  id               String   @id @default(uuid()) @db.Uuid
-  personId         String   @unique @map("person_id") @db.Uuid
-  occupation       String?  @db.VarChar(100)
-  preferredChannel String   @default("SMS") @map("preferred_channel") @db.VarChar(20)
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id                  String   @id @default(uuid()) @db.Uuid
+  personId            String   @unique @map("person_id") @db.Uuid
+  occupation          String?  @db.VarChar(100)
+  preferredChannel    String   @default("SMS") @map("preferred_channel") @db.VarChar(20)
+  nationalId          String?  @map("national_id") @db.VarChar(80)
+  address             String?  @db.VarChar(255)
+  defaultRelationship String?  @map("default_relationship") @db.VarChar(40)
+  notes               String?  @db.Text
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   person             Person              @relation(fields: [personId], references: [id], onDelete: Restrict)
   parentStudentLinks ParentStudentLink[]
@@ -489,17 +495,27 @@ model Guardian {
 }
 
 model ParentStudentLink {
-  id                 String    @id @default(uuid()) @db.Uuid
-  guardianId         String    @map("guardian_id") @db.Uuid
-  studentId          String    @map("student_id") @db.Uuid
-  relationshipType   String    @map("relationship_type") @db.VarChar(40) // Father, Mother, LegalGuardian, Sponsor
-  verificationStatus String    @default("Pending") @map("verification_status") @db.VarChar(30) // Pending, Verified, Rejected, Revoked
-  academicAccess     Boolean   @default(false) @map("academic_access") // IC-04 requires Verified
-  financialAccess    Boolean   @default(false) @map("financial_access") // IC-04 requires Verified
-  notificationAccess Boolean   @default(false) @map("notification_access") // IC-04 requires Verified
-  verifiedByUserId   String?   @map("verified_by_user_id") @db.Uuid
-  verifiedAt         DateTime? @map("verified_at") @db.Timestamptz
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                  String    @id @default(uuid()) @db.Uuid
+  guardianId          String    @map("guardian_id") @db.Uuid
+  studentId           String    @map("student_id") @db.Uuid
+  relationshipType    String    @map("relationship_type") @db.VarChar(40) // Father, Mother, LegalGuardian, Other, Sponsor
+  verificationStatus  String    @default("Pending") @map("verification_status") @db.VarChar(40) // Pending, MoreDocumentsRequested, Verified, Rejected, Revoked
+  academicAccess      Boolean   @default(false) @map("academic_access") // IC-04 requires Verified
+  financialAccess     Boolean   @default(false) @map("financial_access") // IC-04 requires Verified
+  notificationAccess  Boolean   @default(false) @map("notification_access") // IC-04 requires Verified
+  isPrimary           Boolean   @default(false) @map("is_primary")
+  isActive            Boolean   @default(true) @map("is_active")
+  effectiveDate       DateTime? @map("effective_date") @db.Date
+  legalDocumentFileId String?   @map("legal_document_file_id") @db.Uuid
+  remarks             String?   @db.Text
+  rejectionReason     String?   @map("rejection_reason") @db.Text
+  verifiedByUserId    String?   @map("verified_by_user_id") @db.Uuid
+  verifiedAt          DateTime? @map("verified_at") @db.Timestamptz
+  deactivatedAt       DateTime? @map("deactivated_at") @db.Timestamptz
+  deactivatedByUserId String?   @map("deactivated_by_user_id") @db.Uuid
+  deactivationReason  String?   @map("deactivation_reason") @db.Text
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   guardian Guardian @relation(fields: [guardianId], references: [id], onDelete: Cascade)
   student  Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -1830,12 +1846,18 @@ model DocumentRequest {
 }
 
 model DigitalIdCard {
-  id                  String   @id @default(uuid()) @db.Uuid
-  studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
-  cardSerial          String   @unique @map("card_serial") @db.VarChar(40)
-  qrTokenHash         String   @map("qr_token_hash") @db.Char(64)
-  status              String   @default("Active") @db.VarChar(30) // Active, Revoked, Expired
-  issuedAt            DateTime @default(now()) @map("issued_at") @db.Timestamptz
+  id                  String    @id @default(uuid()) @db.Uuid
+  studentEnrollmentId String    @map("student_enrollment_id") @db.Uuid
+  cardSerial          String    @unique @map("card_serial") @db.VarChar(40)
+  qrTokenHash         String    @map("qr_token_hash") @db.Char(64)
+  status              String    @default("Active") @db.VarChar(30) // Active, Revoked, Expired
+  issuedAt            DateTime  @default(now()) @map("issued_at") @db.Timestamptz
+  reissuedFromId      String?   @map("reissued_from_id") @db.Uuid
+  issuedByUserId      String?   @map("issued_by_user_id") @db.Uuid
+  revokedAt           DateTime? @map("revoked_at") @db.Timestamptz
+  revokedReason       String?   @map("revoked_reason") @db.Text
+  validUntil          DateTime? @map("valid_until") @db.Date
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("digital_id_card")
 }

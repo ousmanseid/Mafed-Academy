@@ -1,9 +1,10 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { DatabaseModule } from '../database/database.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { IamModule } from '../iam/iam.module.js';
 import { StorageModule } from '../storage/storage.module.js';
+import { ParentsModule } from '../parents/parents.module.js';
 import { EnrollmentWorkflowService } from './enrollment-workflow.service.js';
 import {
   AdmissionsWorkflowController,
@@ -16,7 +17,14 @@ import { OperationsPortalController } from './operations-portal.controller.js';
 import { AcademicRecordsService } from './academic-records.service.js';
 
 @Module({
-  imports: [DatabaseModule, AuditModule, AuthModule, IamModule, StorageModule],
+  imports: [
+    DatabaseModule,
+    AuditModule,
+    AuthModule,
+    IamModule,
+    StorageModule,
+    forwardRef(() => ParentsModule),
+  ],
   controllers: [
     AdmissionsWorkflowController,
     FinanceWorkflowController,

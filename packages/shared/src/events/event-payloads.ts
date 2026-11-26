@@ -42,7 +42,7 @@ export interface ParentLinkStatusChangedPayload extends BaseOutboxPayload {
   guardianId: string;
   studentId: string;
   previousStatus: string;
-  newStatus: 'Pending' | 'Verified' | 'Rejected' | 'Revoked';
+  newStatus: 'Pending' | 'MoreDocumentsRequested' | 'Verified' | 'Rejected' | 'Revoked';
   academicAccess: boolean;
   financialAccess: boolean;
   notificationAccess: boolean;

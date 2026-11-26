@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { Errors } from '@mafed/shared';
 import * as crypto from 'crypto';
 
@@ -47,8 +48,10 @@ export interface IssuedDigitalCardResult {
   cardSerial: string;
   qrTokenHash: string;
   qrPayload: string;
+  verifyUrl: string;
   status: string;
   issuedAt: Date;
+  validUntil?: Date | null;
   student: {
     fullName: string;
     studentCode: string;
@@ -76,6 +79,7 @@ export class DigitalStudentCardService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {
     const configuredSecret = process.env.ID_CARD_SIGNING_SECRET;
     if (!configuredSecret && process.env.NODE_ENV === 'production') {
@@ -154,8 +158,10 @@ export class DigitalStudentCardService {
         cardSerial: existingActiveCard.cardSerial,
         qrTokenHash: existingActiveCard.qrTokenHash,
         qrPayload,
+        verifyUrl: `/verify/id-card/${encodeURIComponent(existingActiveCard.cardSerial)}`,
         status: existingActiveCard.status,
         issuedAt: existingActiveCard.issuedAt,
+        validUntil: existingActiveCard.validUntil ?? null,
         student: {
           fullName,
           studentCode,
@@ -175,6 +181,7 @@ export class DigitalStudentCardService {
       const cardSerial = `${prefix}${String(count + 1).padStart(6, '0')}`;
 
       const now = new Date();
+      const validUntil = new Date(currentYear + 1, 7, 31);
 
       // Compute dynamic cryptographic verification hash (SHA-256)
       const qrTokenHash = crypto
@@ -189,6 +196,8 @@ export class DigitalStudentCardService {
           qrTokenHash,
           status: 'Active',
           issuedAt: now,
+          issuedByUserId: issuerUserId,
+          validUntil,
         },
       });
 
@@ -217,14 +226,19 @@ export class DigitalStudentCardService {
         hash: qrTokenHash.slice(0, 16),
       });
 
+      this.realtime?.publish({ domain: 'registrar', action: 'DIGITAL_ID_ISSUED' });
+      this.realtime?.publish({ domain: 'students', action: 'DIGITAL_ID_ISSUED' });
+
       return {
         id: card.id,
         studentEnrollmentId,
         cardSerial: card.cardSerial,
         qrTokenHash: card.qrTokenHash,
         qrPayload,
+        verifyUrl: `/verify/id-card/${encodeURIComponent(card.cardSerial)}`,
         status: card.status,
         issuedAt: card.issuedAt,
+        validUntil,
         student: {
           fullName,
           studentCode,
@@ -233,6 +247,302 @@ export class DigitalStudentCardService {
         },
       };
     });
+  }
+
+  /**
+   * Reissue an active card: revokes old active card(s) and generates a fresh serial & cryptographic QR token.
+   */
+  async reissueDigitalCard(
+    studentEnrollmentId: string,
+    reason: string | undefined,
+    issuerUserId: string,
+  ): Promise<IssuedDigitalCardResult> {
+    const enrollment = await this.prisma.studentEnrollment.findUnique({
+      where: { id: studentEnrollmentId },
+      include: {
+        student: { include: { person: true } },
+      },
+    });
+
+    if (!enrollment) {
+      throw Errors.notFound(`Student enrollment ${studentEnrollmentId} not found.`);
+    }
+    if (enrollment.status !== 'Active') {
+      throw Errors.illegalState(
+        `Cannot reissue digital ID card for student enrollment in status '${enrollment.status}'. Enrollment must be Active.`,
+        'ENROLLMENT_NOT_ACTIVE',
+      );
+    }
+
+    const legacyEnrollment = enrollment as unknown as LegacyEnrollmentContext;
+    const { grade, section } = await this.resolveEnrollmentContext(legacyEnrollment);
+    const studentPerson = legacyEnrollment.student.person;
+    const fullName = [
+      studentPerson.firstName,
+      studentPerson.fatherName ?? studentPerson.middleName,
+      studentPerson.grandfatherName ?? studentPerson.lastName,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    const studentCode =
+      legacyEnrollment.student.studentCode ??
+      legacyEnrollment.student.studentIdNumber ??
+      'N/A';
+
+    return await this.prisma.$transaction(async (tx) => {
+      const prevCards = await tx.digitalIdCard.findMany({
+        where: { studentEnrollmentId, status: 'Active' },
+        orderBy: { issuedAt: 'desc' },
+      });
+
+      const now = new Date();
+      const revokeNote = reason?.trim() || 'Replaced by Registrar Office reissue';
+      for (const prev of prevCards) {
+        await tx.digitalIdCard.update({
+          where: { id: prev.id },
+          data: {
+            status: 'Revoked',
+            revokedAt: now,
+            revokedReason: revokeNote,
+          },
+        });
+      }
+
+      const currentYear = now.getFullYear();
+      const prefix = `MAFED-ID-${currentYear}-`;
+      let count = await tx.digitalIdCard.count({
+        where: { cardSerial: { startsWith: prefix } },
+      });
+      let cardSerial = `${prefix}${String(count + 1).padStart(6, '0')}`;
+      while (await tx.digitalIdCard.findUnique({ where: { cardSerial } })) {
+        count += 1;
+        cardSerial = `${prefix}${String(count + 1).padStart(6, '0')}`;
+      }
+
+      const validUntil = new Date(currentYear + 1, 7, 31);
+      const qrTokenHash = crypto
+        .createHmac('sha256', this.signingSecret)
+        .update(`${cardSerial}:${enrollment.id}:${studentCode}:${now.toISOString()}:REISSUE`)
+        .digest('hex');
+
+      const card = await tx.digitalIdCard.create({
+        data: {
+          studentEnrollmentId,
+          cardSerial,
+          qrTokenHash,
+          status: 'Active',
+          issuedAt: now,
+          reissuedFromId: prevCards[0]?.id ?? null,
+          issuedByUserId: issuerUserId,
+          validUntil,
+        },
+      });
+
+      await this.audit.log(
+        {
+          actorUserId: issuerUserId,
+          action: 'DIGITAL_ID_CARD_REISSUED',
+          entityType: 'DigitalIdCard',
+          entityId: card.id,
+          details: {
+            cardSerial,
+            previousSerial: prevCards[0]?.cardSerial ?? null,
+            studentEnrollmentId,
+            studentCode,
+            reason: revokeNote,
+          },
+        },
+        tx,
+      );
+
+      const qrPayload = JSON.stringify({
+        inst: 'MAFED Academy',
+        serial: cardSerial,
+        sid: studentCode,
+        name: fullName,
+        hash: qrTokenHash.slice(0, 16),
+      });
+
+      this.realtime?.publish({ domain: 'registrar', action: 'DIGITAL_ID_REISSUED' });
+      this.realtime?.publish({ domain: 'students', action: 'DIGITAL_ID_REISSUED' });
+
+      return {
+        id: card.id,
+        studentEnrollmentId,
+        cardSerial: card.cardSerial,
+        qrTokenHash: card.qrTokenHash,
+        qrPayload,
+        verifyUrl: `/verify/id-card/${encodeURIComponent(card.cardSerial)}`,
+        status: card.status,
+        issuedAt: card.issuedAt,
+        validUntil,
+        student: {
+          fullName,
+          studentCode,
+          grade: grade?.name ?? 'N/A',
+          section: section?.name ?? 'N/A',
+        },
+      };
+    });
+  }
+
+  /**
+   * Registrar Digital ID Card Registry with real student/enrollment search & filtering.
+   */
+  async listCardsForRegistrar(filters?: {
+    q?: string;
+    academicYearId?: string;
+    gradeId?: string;
+    sectionId?: string;
+    registrationStatus?: string;
+    cardStatus?: string;
+  }) {
+    const cleanQ = String(filters?.q || '').trim().toLowerCase();
+
+    const [enrollments, cards, years, grades, sections, streams] = await Promise.all([
+      this.prisma.studentEnrollment.findMany({
+        orderBy: [{ enrolledAt: 'desc' }],
+        take: 400,
+        include: {
+          student: {
+            include: { person: true },
+          },
+        },
+      }),
+      this.prisma.digitalIdCard.findMany({
+        orderBy: [{ issuedAt: 'desc' }],
+      }),
+      this.prisma.academicYear.findMany({ orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }] }),
+      this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
+      this.prisma.section.findMany({
+        where: { isActive: true },
+        orderBy: [{ name: 'asc' }],
+      }),
+      this.prisma.stream.findMany(),
+    ]);
+
+    const yearMap = new Map(years.map((y) => [y.id, y]));
+    const gradeMap = new Map(grades.map((g) => [g.id, g]));
+    const sectionMap = new Map(sections.map((s) => [s.id, s]));
+    const streamMap = new Map(streams.map((st) => [st.id, st]));
+
+    const cardsByEnrollment = new Map<string, any[]>();
+    for (const c of cards) {
+      const list = cardsByEnrollment.get(c.studentEnrollmentId) || [];
+      list.push(c);
+      cardsByEnrollment.set(c.studentEnrollmentId, list);
+    }
+
+    const mapped = enrollments
+      .map((enr) => {
+        const person = enr.student.person;
+        const fullName = [person.firstName, person.middleName, person.lastName]
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+        const ay = yearMap.get(enr.academicYearId);
+        const gradeObj = gradeMap.get(enr.gradeId);
+        const sectionObj = enr.sectionId ? sectionMap.get(enr.sectionId) : null;
+        const streamObj = enr.streamId ? streamMap.get(enr.streamId) : null;
+        const enrCards = cardsByEnrollment.get(enr.id) || [];
+        const activeCard = enrCards.find((c) => c.status === 'Active') || null;
+        const latestCard = activeCard || enrCards[0] || null;
+        const derivedStatus = activeCard
+          ? 'Active'
+          : latestCard
+          ? latestCard.status
+          : 'Unissued';
+
+        return {
+          enrollmentId: enr.id,
+          studentId: enr.studentId,
+          studentCode: enr.student.studentCode,
+          fullName,
+          firstName: person.firstName,
+          lastName: person.lastName,
+          gender: person.gender,
+          lifecycleStatus: enr.student.currentLifecycleStatus,
+          enrollmentStatus: enr.status,
+          pathway: enr.pathway,
+          academicYearId: enr.academicYearId,
+          academicYear: ay?.name || ay?.code || '',
+          gradeId: enr.gradeId,
+          gradeName: gradeObj?.name || 'Enrolled',
+          sectionId: enr.sectionId,
+          sectionName: sectionObj?.name || 'Pending Placement',
+          streamName: streamObj?.name || 'General Curriculum',
+          campus: 'MAFED Academy Main Campus',
+          cardStatus: derivedStatus,
+          card: latestCard
+            ? {
+                id: latestCard.id,
+                cardSerial: latestCard.cardSerial,
+                qrTokenHash: latestCard.qrTokenHash,
+                verifyUrl: `/verify/id-card/${encodeURIComponent(latestCard.cardSerial)}`,
+                status: latestCard.status,
+                issuedAt: latestCard.issuedAt,
+                validUntil: latestCard.validUntil,
+                revokedAt: latestCard.revokedAt,
+                revokedReason: latestCard.revokedReason,
+              }
+            : null,
+          cardHistory: enrCards.map((c) => ({
+            id: c.id,
+            cardSerial: c.cardSerial,
+            status: c.status,
+            issuedAt: c.issuedAt,
+            revokedAt: c.revokedAt,
+            revokedReason: c.revokedReason,
+          })),
+        };
+      })
+      .filter((item) => {
+        if (cleanQ) {
+          const hit =
+            item.fullName.toLowerCase().includes(cleanQ) ||
+            item.studentCode.toLowerCase().includes(cleanQ) ||
+            (item.card?.cardSerial || '').toLowerCase().includes(cleanQ);
+          if (!hit) return false;
+        }
+        if (filters?.academicYearId && filters.academicYearId !== 'ALL') {
+          if (item.academicYearId !== filters.academicYearId) return false;
+        }
+        if (filters?.gradeId && filters.gradeId !== 'ALL') {
+          if (item.gradeId !== filters.gradeId) return false;
+        }
+        if (filters?.sectionId && filters.sectionId !== 'ALL') {
+          if (item.sectionId !== filters.sectionId) return false;
+        }
+        if (filters?.registrationStatus && filters.registrationStatus !== 'ALL') {
+          const target = filters.registrationStatus.toLowerCase();
+          if (
+            item.enrollmentStatus.toLowerCase() !== target &&
+            item.lifecycleStatus.toLowerCase() !== target
+          ) {
+            return false;
+          }
+        }
+        if (filters?.cardStatus && filters.cardStatus !== 'ALL') {
+          if (item.cardStatus.toLowerCase() !== filters.cardStatus.toLowerCase()) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+    return {
+      success: true,
+      stats: {
+        totalEligible: mapped.length,
+        activeCards: mapped.filter((i) => i.cardStatus === 'Active').length,
+        unissuedCards: mapped.filter((i) => i.cardStatus === 'Unissued').length,
+        revokedCards: mapped.filter((i) => i.cardStatus === 'Revoked' || i.cardStatus === 'Expired').length,
+      },
+      academicYears: years,
+      grades,
+      sections,
+      items: mapped,
+    };
   }
 
   /**
@@ -323,7 +633,11 @@ export class DigitalStudentCardService {
     return await this.prisma.$transaction(async (tx) => {
       const updated = await tx.digitalIdCard.update({
         where: { cardSerial },
-        data: { status: 'Revoked' },
+        data: {
+          status: 'Revoked',
+          revokedAt: new Date(),
+          revokedReason: reason?.trim() || 'Revoked by Registrar',
+        },
       });
 
       await this.audit.log(
@@ -338,6 +652,8 @@ export class DigitalStudentCardService {
       );
 
       this.logger.warn(`Revoked digital ID card ${cardSerial}. Reason: ${reason}`);
+      this.realtime?.publish({ domain: 'registrar', action: 'DIGITAL_ID_REVOKED' });
+      this.realtime?.publish({ domain: 'students', action: 'DIGITAL_ID_REVOKED' });
       return updated;
     });
   }

@@ -93,6 +93,8 @@ export function useStudentStore() {
     getStored('prior_academic_transcripts', [])
   );
   const [academicHistory, setAcademicHistory] = useState<any[]>([]);
+  const [enrollments, setEnrollments] = useState<any[]>([]);
+  const [guardians, setGuardians] = useState<any[]>([]);
   const [enrolledSubjects, setEnrolledSubjectsState] = useState<any[]>(() =>
     getStored('enrolled_subjects', [])
   );
@@ -123,6 +125,8 @@ export function useStudentStore() {
               ...prev,
               ...profilePayload,
               studentIdNumber: profilePayload.studentCode || profilePayload.studentIdNumber || prev.studentIdNumber,
+              cardSerial: profilePayload.cardSerial || payload.digitalIdCard?.cardSerial || prev.cardSerial,
+              accountManagementMode: profilePayload.accountManagementMode || prev.accountManagementMode || 'Guardian',
             }));
             setMustChangePassword(Boolean(profilePayload.mustChangePassword));
           }
@@ -134,6 +138,12 @@ export function useStudentStore() {
 
           const subjectsList = json.enrolledSubjects || payload.enrolledSubjects;
           if (Array.isArray(subjectsList)) setEnrolledSubjectsState(subjectsList);
+
+          const enrollmentList = json.enrollments || payload.enrollments;
+          if (Array.isArray(enrollmentList)) setEnrollments(enrollmentList);
+
+          const guardianList = json.guardians || payload.guardians;
+          if (Array.isArray(guardianList)) setGuardians(guardianList);
 
           const historyList = json.academicHistory || payload.academicHistory;
           if (Array.isArray(historyList)) setAcademicHistory(historyList);
@@ -521,7 +531,6 @@ export function useStudentStore() {
             10,
         ) / 10
       : 0);
-  const termGpa = `${Number(overallAveragePct || 0).toFixed(1)}%`;
 
   const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length;
 
@@ -541,6 +550,8 @@ export function useStudentStore() {
     requests,
     priorAcademicTranscripts,
     academicHistory,
+    enrollments,
+    guardians,
     enrolledSubjects,
     digitalIdCard,
     mustChangePassword,
@@ -565,7 +576,6 @@ export function useStudentStore() {
     totalInvoicedEtb,
     latestPublishedResult,
     overallAveragePct,
-    termGpa,
     unreadNotificationsCount,
   };
 }

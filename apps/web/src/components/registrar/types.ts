@@ -75,13 +75,49 @@ export interface CurriculumItemDto {
   stream?: StreamDto | null;
 }
 
-export interface RegistrarStudentRow {
-  id: string;
-  studentCode: string;
+export interface RegistrarStudentGuardianItem {
+  linkId: string;
+  guardianId: string;
   fullName: string;
   email: string;
   phone: string;
+  relationshipType: string;
+  verificationStatus: string;
+  isPrimary: boolean;
+  academicAccess: boolean;
+  financialAccess: boolean;
+  notificationAccess: boolean;
+}
+
+export interface RegistrarStudentEnrollmentItem {
+  id: string;
+  academicYearId: string;
+  academicYear: string;
+  academicYearName?: string;
+  gradeId: string;
+  gradeName: string;
+  sectionId?: string | null;
+  sectionName?: string | null;
+  streamId?: string | null;
+  streamName?: string | null;
+  pathway: string;
+  status: string;
+  enrolledAt?: string;
+}
+
+export interface RegistrarStudentRow {
+  id: string;
+  studentCode: string;
+  accountManagementMode?: string;
+  fullName: string;
+  firstName?: string;
+  middleName?: string;
+  lastName?: string;
+  email: string;
+  phone: string;
   gender: string;
+  dateOfBirth?: string;
+  address?: string;
   username: string;
   accountStatus: string;
   mustChangePassword: boolean;
@@ -90,10 +126,21 @@ export interface RegistrarStudentRow {
   withdrawalReason?: string | null;
   emailSent?: boolean | null;
   emailError?: string | null;
+  academicRecordsCount?: number;
+  semesters?: string[];
+  activeIdCard?: {
+    id: string;
+    cardSerial: string;
+    status: string;
+    issuedAt: string;
+  } | null;
+  guardians?: RegistrarStudentGuardianItem[];
+  enrollments?: RegistrarStudentEnrollmentItem[];
   latestEnrollment?: {
     id: string;
     academicYearId: string;
     academicYear: string;
+    academicYearName?: string;
     gradeId: string;
     gradeName: string;
     sectionId?: string | null;
@@ -103,6 +150,85 @@ export interface RegistrarStudentRow {
     pathway: string;
     status: string;
   } | null;
+}
+
+export interface GuardianDirectoryRow {
+  id: string;
+  personId: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  nationalId?: string | null;
+  address?: string | null;
+  occupation?: string | null;
+  preferredChannel?: string;
+  defaultRelationship?: string | null;
+  notes?: string | null;
+  username: string;
+  accountStatus: string;
+  activatedAt?: string | null;
+  lastLoginAt?: string | null;
+  lastEmailDispatch?: {
+    emailSent?: boolean;
+    emailStatus?: string;
+    emailError?: string | null;
+    toEmail?: string;
+    dispatchedAt?: string;
+  } | null;
+  linkedStudentsCount: number;
+  links: Array<{
+    linkId: string;
+    studentId: string;
+    studentCode: string;
+    studentName: string;
+    grade: string;
+    relationshipType: string;
+    verificationStatus: string;
+    isPrimary: boolean;
+    isActive: boolean;
+  }>;
+}
+
+export interface GuardianLinkRow {
+  id: string;
+  guardianId: string;
+  guardianName: string;
+  guardianEmail: string;
+  guardianPhone: string;
+  guardianNationalId?: string | null;
+  guardianAddress?: string | null;
+  guardianAccountStatus: string;
+  guardianUsername: string;
+  studentId: string;
+  studentCode: string;
+  studentName: string;
+  grade: string;
+  section?: string | null;
+  academicYear?: string;
+  relationshipType: string;
+  verificationStatus: string;
+  isPrimary: boolean;
+  isActive: boolean;
+  academicAccess: boolean;
+  financialAccess: boolean;
+  notificationAccess: boolean;
+  effectiveDate?: string | null;
+  remarks?: string | null;
+  rejectionReason?: string | null;
+  legalDocumentFileId?: string | null;
+  legalDocument?: {
+    id: string;
+    documentFileId: string;
+    fileName: string;
+    mimeType: string;
+    viewUrl: string;
+    downloadUrl: string;
+  } | null;
+  verifiedByName?: string | null;
+  verifiedAt?: string | null;
+  deactivatedAt?: string | null;
+  deactivationReason?: string | null;
+  createdAt: string;
 }
 
 export interface ReadyApplicationRow {

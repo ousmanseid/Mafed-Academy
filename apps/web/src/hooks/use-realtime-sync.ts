@@ -8,6 +8,7 @@ export type RealtimeSyncDomain =
   | 'registrar'
   | 'academics'
   | 'students'
+  | 'parents'
   | 'results'
   | 'director';
 

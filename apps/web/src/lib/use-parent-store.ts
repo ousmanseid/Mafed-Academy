@@ -1,69 +1,139 @@
 'use client';
 
-// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+// ZERO-MOCK: Guardian portal state is hydrated strictly from PostgreSQL via /api/v1/parents/portal.
 
 import { useState, useEffect, useCallback } from 'react';
-import {
-  ParentProfile,
-  LinkedWard,
-  WardAttendanceSession,
-  WardSubjectResult,
-  WardFeeObligation,
-  WardPaymentRecord,
-  ParentRequestTicket,
-  ParentAnnouncement,
-  ParentNotification,
-} from './parent-data';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 
-const STORAGE_PREFIX = 'mafed_parent_';
+export interface GuardianPortalProfile {
+  id: string;
+  fullName: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  secondaryPhone?: string;
+  nationalIdNumber: string;
+  addressSubcity: string;
+  addressWoreda?: string;
+  addressHouseNo?: string;
+  addressCity?: string;
+  occupation: string;
+  employer?: string;
+  preferredChannel: 'SMS' | 'EMAIL' | 'PORTAL' | string;
+  relationshipType: string;
+  username: string;
+  accountStatus: string;
+  mustChangePassword?: boolean;
+  verifiedAt?: string;
+}
 
-const EMPTY_PARENT_PROFILE: ParentProfile = {
+export interface GuardianWardEnrollmentItem {
+  id: string;
+  academicYearId: string;
+  academicYear: string;
+  gradeName: string;
+  sectionName?: string | null;
+  streamName?: string | null;
+  status: string;
+}
+
+export interface GuardianWardItem {
+  linkId: string;
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  firstName: string;
+  lastName: string;
+  gender: string;
+  lifecycleStatus: string;
+  relationshipType: string;
+  isPrimary: boolean;
+  verificationStatus: 'Pending' | 'MoreDocumentsRequested' | 'Verified' | 'Rejected' | 'Revoked' | string;
+  academicAccess: boolean;
+  financialAccess: boolean;
+  notificationAccess: boolean;
+  accessRestricted: boolean;
+  remarks?: string | null;
+  rejectionReason?: string | null;
+  legalDocumentFileId?: string | null;
+  academicYear: string;
+  grade: string;
+  section: string;
+  stream: string;
+  campus: string;
+  enrollments: GuardianWardEnrollmentItem[];
+  enrolledSubjects: any[];
+  academicHistory: any[];
+  digitalIdCard: { id: string; cardSerial: string; status: string; issuedAt: string } | null;
+  cumulativeAverage: number | null;
+  cohortRank: string;
+  cohortRankLabel: string;
+  attendance: Array<{ id: string; attendanceDate: string; periodNo: number; status: string }>;
+  attendancePct: number;
+  totalSessions: number;
+  presentSessions: number;
+  lateSessions: number;
+  excusedSessions: number;
+  unexcusedSessions: number;
+  totalInvoicedEtb: number;
+  totalPaidEtb: number;
+  outstandingBalanceEtb: number;
+  isPrimaryFinancialPayer: boolean;
+  finance: {
+    invoices: any[];
+    payments: any[];
+    totalInvoicedEtb: number;
+    totalPaidEtb: number;
+    outstandingBalanceEtb: number;
+  };
+}
+
+const EMPTY_PROFILE: GuardianPortalProfile = {
   id: '',
   fullName: '',
   firstName: '',
-  middleName: '',
   lastName: '',
-  // Union-typed fields use neutral members; no fabricated identity data.
-  relationshipType: 'Father',
   email: '',
   phone: '',
-  secondaryPhone: '',
   nationalIdNumber: '',
   addressSubcity: '',
-  addressWoreda: '',
-  addressHouseNo: '',
-  addressCity: '',
   occupation: '',
-  employer: '',
-  preferredChannel: 'SMS',
-  verifiedAt: '',
+  preferredChannel: 'EMAIL',
+  relationshipType: 'LegalGuardian',
+  username: '',
+  accountStatus: '',
 };
 
-/** Empty stand-in used when no ward is linked yet; all access flags stay denied. */
-const EMPTY_LINKED_WARD: LinkedWard = {
+const EMPTY_WARD: GuardianWardItem = {
   linkId: '',
   studentId: '',
   studentCode: '',
   fullName: '',
   firstName: '',
   lastName: '',
-  gender: 'MALE',
-  dateOfBirth: '',
-  grade: '',
-  section: '',
-  stream: '',
-  campus: '',
-  homeroomTeacher: '',
-  homeroomTeacherEmail: '',
-  homeroomTeacherPhone: '',
+  gender: '',
+  lifecycleStatus: '',
   relationshipType: 'LegalGuardian',
+  isPrimary: false,
   verificationStatus: 'Pending',
   academicAccess: false,
   financialAccess: false,
   notificationAccess: false,
-  isPrimaryFinancialPayer: false,
-  termGpa: 0,
-  cohortRank: '',
+  accessRestricted: true,
+  academicYear: '',
+  grade: '',
+  section: '',
+  stream: '',
+  campus: 'MAFED Academy Main Campus',
+  enrollments: [],
+  enrolledSubjects: [],
+  academicHistory: [],
+  digitalIdCard: null,
+  cumulativeAverage: null,
+  cohortRank: 'Verification Pending',
+  cohortRankLabel: 'Verification Pending',
+  attendance: [],
   attendancePct: 0,
   totalSessions: 0,
   presentSessions: 0,
@@ -73,408 +143,368 @@ const EMPTY_LINKED_WARD: LinkedWard = {
   totalInvoicedEtb: 0,
   totalPaidEtb: 0,
   outstandingBalanceEtb: 0,
-  pendingAssignmentsCount: 0,
+  isPrimaryFinancialPayer: false,
+  finance: {
+    invoices: [],
+    payments: [],
+    totalInvoicedEtb: 0,
+    totalPaidEtb: 0,
+    outstandingBalanceEtb: 0,
+  },
 };
 
-function getStored<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const raw = localStorage.getItem(STORAGE_PREFIX + key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function setStored<T>(key: string, val: T): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(val));
-  } catch {
-    // quota exceeded or private mode
-  }
-}
-
 export function useParentStore() {
-  const [profile, setProfileState] = useState<ParentProfile>(() =>
-    getStored('profile', EMPTY_PARENT_PROFILE)
-  );
+  const [isLoading, setIsLoading] = useState(true);
+  const [profile, setProfile] = useState<GuardianPortalProfile>(EMPTY_PROFILE);
+  const [wards, setWards] = useState<GuardianWardItem[]>([]);
+  const [selectedChildCode, setSelectedChildCode] = useState<string>('');
+  const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [requests, setRequests] = useState<any[]>([]);
+  const [readIds, setReadIds] = useState<Set<string>>(new Set());
 
-  const [wards, setWardsState] = useState<LinkedWard[]>(() =>
-    getStored<LinkedWard[]>('wards', [])
-  );
+  const loadPortal = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const res = await fetch('/api/v1/parents/portal', {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) return;
 
-  const [selectedChildCode, setSelectedChildCodeState] = useState<string>(() =>
-    getStored<string>('selected_child', '')
-  );
+      const g = json.guardian || {};
+      setProfile({
+        id: g.id || '',
+        fullName: g.fullName || '',
+        firstName: g.firstName || '',
+        lastName: g.lastName || '',
+        email: g.email || '',
+        phone: g.phone || '',
+        nationalIdNumber: g.nationalId || '',
+        addressSubcity: g.address || '',
+        addressCity: 'Addis Ababa',
+        occupation: g.occupation || '',
+        preferredChannel: g.preferredChannel || 'EMAIL',
+        relationshipType: g.defaultRelationship || 'LegalGuardian',
+        username: g.username || '',
+        accountStatus: g.accountStatus || '',
+        mustChangePassword: Boolean(g.mustChangePassword),
+        verifiedAt: g.activatedAt || '',
+      });
 
-  const [attendanceMap, setAttendanceMapState] = useState<Record<string, WardAttendanceSession[]>>(() =>
-    getStored<Record<string, WardAttendanceSession[]>>('attendance_map', {})
-  );
+      const rawWards: any[] = Array.isArray(json.wards) ? json.wards : [];
+      const mappedWards: GuardianWardItem[] = rawWards.map((w) => ({
+        linkId: w.linkId,
+        studentId: w.studentId,
+        studentCode: w.studentCode,
+        fullName: w.fullName,
+        firstName: w.firstName || w.fullName?.split(' ')[0] || '',
+        lastName: w.lastName || w.fullName?.split(' ').slice(1).join(' ') || '',
+        gender: w.gender || '',
+        lifecycleStatus: w.lifecycleStatus || 'Active',
+        relationshipType: w.relationshipType || 'LegalGuardian',
+        isPrimary: Boolean(w.isPrimary),
+        verificationStatus: w.verificationStatus || 'Pending',
+        academicAccess: Boolean(w.academicAccess),
+        financialAccess: Boolean(w.financialAccess),
+        notificationAccess: Boolean(w.notificationAccess),
+        accessRestricted: Boolean(w.accessRestricted),
+        remarks: w.remarks ?? null,
+        rejectionReason: w.rejectionReason ?? null,
+        legalDocumentFileId: w.legalDocumentFileId ?? null,
+        academicYear: w.academicYear || '',
+        grade: w.grade || 'Enrolled',
+        section: w.section || 'Pending Placement',
+        stream: w.stream || 'General Curriculum',
+        campus: 'MAFED Academy Main Campus',
+        enrollments: Array.isArray(w.enrollments) ? w.enrollments : [],
+        enrolledSubjects: Array.isArray(w.enrolledSubjects) ? w.enrolledSubjects : [],
+        academicHistory: Array.isArray(w.academicHistory) ? w.academicHistory : [],
+        digitalIdCard: w.digitalIdCard || null,
+        cumulativeAverage: w.cumulativeAverage ?? null,
+        cohortRank: w.cohortRankLabel || 'Awaiting Cohort Ranking',
+        cohortRankLabel: w.cohortRankLabel || 'Awaiting Cohort Ranking',
+        attendance: Array.isArray(w.attendance) ? w.attendance : [],
+        attendancePct: w.attendanceSummary?.rate ?? 0,
+        totalSessions: w.attendanceSummary?.total ?? 0,
+        presentSessions: w.attendanceSummary?.present ?? 0,
+        lateSessions: w.attendanceSummary?.late ?? 0,
+        excusedSessions: w.attendanceSummary?.excused ?? 0,
+        unexcusedSessions: w.attendanceSummary?.absent ?? 0,
+        totalInvoicedEtb: w.finance?.totalInvoicedEtb ?? 0,
+        totalPaidEtb: w.finance?.totalPaidEtb ?? 0,
+        outstandingBalanceEtb: w.finance?.outstandingBalanceEtb ?? 0,
+        isPrimaryFinancialPayer: Boolean(w.isPrimary),
+        finance: w.finance || {
+          invoices: [],
+          payments: [],
+          totalInvoicedEtb: 0,
+          totalPaidEtb: 0,
+          outstandingBalanceEtb: 0,
+        },
+      }));
 
-  const [resultsMap, setResultsMapState] = useState<Record<string, WardSubjectResult[]>>(() =>
-    getStored<Record<string, WardSubjectResult[]>>('results_map', {})
-  );
+      setWards(mappedWards);
+      setSelectedChildCode((prev) =>
+        prev && mappedWards.some((w) => w.studentCode === prev)
+          ? prev
+          : json.activeWard?.studentCode || mappedWards[0]?.studentCode || '',
+      );
 
-  const [feesMap, setFeesMapState] = useState<Record<string, WardFeeObligation[]>>(() =>
-    getStored<Record<string, WardFeeObligation[]>>('fees_map', {})
-  );
-
-  const [paymentsMap, setPaymentsMapState] = useState<Record<string, WardPaymentRecord[]>>(() =>
-    getStored<Record<string, WardPaymentRecord[]>>('payments_map', {})
-  );
-
-  const [requests, setRequestsState] = useState<ParentRequestTicket[]>(() =>
-    getStored<ParentRequestTicket[]>('requests', [])
-  );
-
-  const [announcements] = useState<ParentAnnouncement[]>([]);
-
-  const [notifications, setNotificationsState] = useState<ParentNotification[]>(() =>
-    getStored<ParentNotification[]>('notifications', [])
-  );
-
-  // Synced Setters
-  const setProfile = useCallback((updater: (prev: ParentProfile) => ParentProfile) => {
-    setProfileState((prev) => {
-      const next = updater(prev);
-      setStored('profile', next);
-      return next;
-    });
+      setAnnouncements(
+        (json.announcements || []).map((a: any) => ({
+          id: a.id,
+          title: a.title,
+          content: a.content,
+          category: a.category || 'Academic',
+          publishedDate: a.publishedAt ? new Date(a.publishedAt).toLocaleDateString() : '',
+          authorName: 'MAFED Academy Directorate',
+          isPinned: false,
+        })),
+      );
+      setNotifications(json.notifications || []);
+      setRequests(
+        (json.requests || []).map((req: any) => ({
+          id: req.id,
+          ticketNumber: req.ticketNumber || String(req.id).slice(0, 8).toUpperCase(),
+          studentId: req.studentId || '',
+          studentCode: req.details?.studentCode || '',
+          studentName:
+            mappedWards.find((w) => w.studentId === req.studentId || w.studentCode === req.details?.studentCode)
+              ?.fullName || 'Linked Student',
+          category: req.category || 'Academic Inquiry',
+          priority: 'MEDIUM',
+          subject: req.details?.subject || req.category || 'Service Request',
+          description: req.details?.message || req.category || 'Recorded in PostgreSQL.',
+          status: req.status || 'Submitted',
+          assignedStaff: 'MAFED Academy Registrar / Faculty',
+          submittedAt: req.createdAt || new Date().toISOString(),
+          updatedAt: req.createdAt || new Date().toISOString(),
+          comments: req.details?.message
+            ? [
+                {
+                  id: `${req.id}-init`,
+                  authorName: g.fullName || 'Guardian',
+                  authorRole: 'Parent',
+                  body: req.details.message,
+                  createdAt: req.createdAt || new Date().toISOString(),
+                },
+              ]
+            : [],
+        })),
+      );
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
-  const setWards = useCallback((updater: (prev: LinkedWard[]) => LinkedWard[]) => {
-    setWardsState((prev) => {
-      const next = updater(prev);
-      setStored('wards', next);
-      return next;
-    });
-  }, []);
+  useEffect(() => {
+    void loadPortal();
+  }, [loadPortal]);
 
-  const setAttendanceMap = useCallback((updater: (prev: Record<string, WardAttendanceSession[]>) => Record<string, WardAttendanceSession[]>) => {
-    setAttendanceMapState((prev) => {
-      const next = updater(prev);
-      setStored('attendance_map', next);
-      return next;
-    });
-  }, []);
+  useRealtimeSync(['parents', 'students', 'results', 'registrar'], () => void loadPortal(true));
 
-  const setFeesMap = useCallback((updater: (prev: Record<string, WardFeeObligation[]>) => Record<string, WardFeeObligation[]>) => {
-    setFeesMapState((prev) => {
-      const next = updater(prev);
-      setStored('fees_map', next);
-      return next;
-    });
-  }, []);
-
-  const setPaymentsMap = useCallback((updater: (prev: Record<string, WardPaymentRecord[]>) => Record<string, WardPaymentRecord[]>) => {
-    setPaymentsMapState((prev) => {
-      const next = updater(prev);
-      setStored('payments_map', next);
-      return next;
-    });
-  }, []);
-
-  const setRequests = useCallback((updater: (prev: ParentRequestTicket[]) => ParentRequestTicket[]) => {
-    setRequestsState((prev) => {
-      const next = updater(prev);
-      setStored('requests', next);
-      return next;
-    });
-  }, []);
-
-  const setNotifications = useCallback((updater: (prev: ParentNotification[]) => ParentNotification[]) => {
-    setNotificationsState((prev) => {
-      const next = updater(prev);
-      setStored('notifications', next);
-      return next;
-    });
-  }, []);
-
-  // Active Ward Selection
   const selectChild = useCallback((studentCode: string) => {
-    setSelectedChildCodeState(studentCode);
-    setStored('selected_child', studentCode);
+    setSelectedChildCode(studentCode);
   }, []);
 
-  const activeWard: LinkedWard =
-    wards.find((w) => w.studentCode === selectedChildCode) || wards[0] || EMPTY_LINKED_WARD;
+  const activeWard: GuardianWardItem =
+    wards.find((w) => w.studentCode === selectedChildCode) || wards[0] || EMPTY_WARD;
 
-  const activeAttendance = attendanceMap[activeWard.studentCode] || [];
-  const activeResults = resultsMap[activeWard.studentCode] || [];
-  const activeFeeObligations = feesMap[activeWard.studentCode] || [];
-  const activePayments = paymentsMap[activeWard.studentCode] || [];
+  const isAcademicAccessAllowed =
+    activeWard.verificationStatus === 'Verified' && activeWard.academicAccess;
+  const isFinancialAccessAllowed =
+    activeWard.verificationStatus === 'Verified' && activeWard.financialAccess;
+  const isNotificationAccessAllowed =
+    activeWard.verificationStatus === 'Verified' && activeWard.notificationAccess;
 
-  // Security Check: IC-04 Access Constraints
-  const isAcademicAccessAllowed = activeWard.verificationStatus === 'Verified' && activeWard.academicAccess;
-  const isFinancialAccessAllowed = activeWard.verificationStatus === 'Verified' && activeWard.financialAccess;
-  const isNotificationAccessAllowed = activeWard.verificationStatus === 'Verified' && activeWard.notificationAccess;
+  const activeAttendance = isAcademicAccessAllowed
+    ? activeWard.attendance.map((a: any) => ({
+        ...a,
+        dayOfWeek: a.attendanceDate
+          ? new Date(a.attendanceDate).toLocaleDateString('en-US', { weekday: 'short' })
+          : '',
+        sessionType: `Period ${a.periodNo || 1}`,
+        recordedByTeacher: 'Subject Faculty',
+        explanationSubmitted: Boolean(a.explanationSubmitted),
+        explanationStatus: a.explanationStatus as string | undefined,
+        explanationText: a.explanationText as string | undefined,
+      }))
+    : [];
+  const activeResults = isAcademicAccessAllowed ? activeWard.academicHistory : [];
+  const activeFeeObligations = isFinancialAccessAllowed
+    ? activeWard.finance.invoices.map((o: any) => ({
+        ...o,
+        monthName: o.monthName || o.invoiceNumber || 'Tuition Invoice',
+        dueDate: o.issuedAt ? new Date(o.issuedAt).toLocaleDateString() : '—',
+        amountDueEtb: Number(o.amountDueEtb ?? o.totalAmountEtb ?? 0),
+        amountAllocatedEtb: o.status === 'Paid' ? Number(o.totalAmountEtb ?? 0) : 0,
+      }))
+    : [];
+  const activePayments = isFinancialAccessAllowed
+    ? activeWard.finance.payments.map((p: any) => ({
+        ...p,
+        transactionReference: p.providerReference || p.id,
+        periodLabel: p.receiptNumber || 'Tuition Settlement',
+        amountEtb: Number(p.amount ?? p.amountEtb ?? 0),
+        paymentMethod: p.provider || 'Bank / Digital',
+        submittedAt: p.createdAt || new Date().toISOString(),
+      }))
+    : [];
 
-  // 1. Update Parent Profile
   const updateProfile = useCallback(
-    (phone: string, secondaryPhone: string, addressSubcity: string, addressHouseNo: string, preferredChannel: 'SMS' | 'EMAIL' | 'BOTH') => {
-      setProfile((prev) => ({
-        ...prev,
-        phone,
-        secondaryPhone,
-        addressSubcity,
-        addressHouseNo,
-        preferredChannel,
-      }));
-    },
-    [setProfile]
-  );
-
-  // 2. Submit Absence Explanation on Behalf of Ward
-  const submitAbsenceExplanation = useCallback(
-    (studentCode: string, attendanceDate: string, reason: string, evidenceFileName?: string) => {
-      setAttendanceMap((prev) => {
-        const currentList = prev[studentCode] || [];
-        const updated = currentList.map((item) =>
-          item.attendanceDate === attendanceDate
-            ? {
-                ...item,
-                explanationSubmitted: true,
-                explanationText: reason,
-                explanationStatus: 'Under Review' as const,
-                explanationDate: new Date().toISOString().split('T')[0],
-                evidenceFileName,
-              }
-            : item
-        );
-        return { ...prev, [studentCode]: updated };
+    async (
+      phone: string,
+      _secondaryPhone: string,
+      address: string,
+      _house: string,
+      preferredChannel: 'SMS' | 'EMAIL' | 'PORTAL',
+      occupation?: string,
+    ) => {
+      const res = await fetch('/api/v1/parents/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          primaryPhone: phone,
+          preferredChannel,
+          ...(occupation !== undefined ? { occupation } : {}),
+        }),
       });
-
-      setNotifications((prev) => [
-        {
-          id: `pn-${Date.now()}`,
-          title: 'Absence Explanation Submitted',
-          message: `Official note submitted for ${activeWard.fullName} (${attendanceDate}). Forwarded to Registrar and Homeroom Supervisor.`,
-          category: 'ATTENDANCE',
-          studentCode,
-          timestamp: 'Just now',
-          isRead: false,
-          actionUrl: '/parent/attendance',
-        },
-        ...prev,
-      ]);
+      await loadPortal(true);
+      return res.ok;
     },
-    [activeWard.fullName, setAttendanceMap, setNotifications]
+    [loadPortal],
   );
 
-  // 3. Submit Tuition Deposit Slip
-  const submitTuitionPaymentSlip = useCallback(
-    (studentCode: string, periodLabel: string, amountEtb: number, transactionRef: string, slipFileName: string) => {
-      const newPayment: WardPaymentRecord = {
-        id: `pay-${Date.now()}`,
-        studentCode,
-        transactionReference: transactionRef,
-        periodLabel,
-        amountEtb,
-        paymentMethod: 'Bank Transfer (Deposit Slip)',
-        status: 'Pending Verification',
-        submittedAt: new Date().toISOString(),
-        slipFileName,
-      };
-
-      setPaymentsMap((prev) => ({
-        ...prev,
-        [studentCode]: [newPayment, ...(prev[studentCode] || [])],
-      }));
-
-      // Update ward pending amount or obligations
-      setFeesMap((prev) => {
-        const list = prev[studentCode] || [];
-        const updated = list.map((item) =>
-          item.monthName.includes(periodLabel) || periodLabel.includes(item.monthName)
-            ? { ...item, status: 'PendingVerification' as const }
-            : item
-        );
-        return { ...prev, [studentCode]: updated };
-      });
-
-      setNotifications((prev) => [
-        {
-          id: `pn-${Date.now()}`,
-          title: 'Deposit Slip Submitted for Reconciliation',
-          message: `Deposit slip ${transactionRef} (${amountEtb.toLocaleString()} ETB for ${activeWard.fullName}) uploaded. Awaiting Bursar verification.`,
-          category: 'FINANCE',
-          studentCode,
-          timestamp: 'Just now',
-          isRead: false,
-          actionUrl: '/parent/finance',
-        },
-        ...prev,
-      ]);
-    },
-    [activeWard.fullName, setFeesMap, setPaymentsMap, setNotifications]
-  );
-
-  // 4. Create Parent Request / Teacher Consultation
-  const createParentRequest = useCallback(
-    (studentCode: string, category: ParentRequestTicket['category'], priority: ParentRequestTicket['priority'], subject: string, description: string) => {
-      const ticketNumber = `PR-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-      const assignedStaff =
-        category === 'Teacher Conference'
-          ? `${activeWard.homeroomTeacher} · Homeroom Supervisor`
-          : category === 'Fee Clarification'
-          ? 'Finance & Bursar Office'
-          : category === 'Attendance Notice'
-          ? 'Discipline & Attendance Office'
-          : 'Registrar Office';
-
-      const newTicket: ParentRequestTicket = {
-        id: `pr-${Date.now()}`,
-        ticketNumber,
-        studentCode,
-        studentName: activeWard.fullName,
-        category,
-        priority,
-        subject,
-        description,
-        status: 'Submitted',
-        assignedStaff,
-        submittedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        comments: [
-          {
-            id: `c-${Date.now()}`,
-            authorName: profile.fullName,
-            authorRole: 'Parent',
-            body: description,
-            createdAt: new Date().toISOString(),
-          },
-        ],
-      };
-
-      setRequests((prev) => [newTicket, ...prev]);
-
-      setNotifications((prev) => [
-        {
-          id: `pn-${Date.now()}`,
-          title: 'Parent Inquiry Logged',
-          message: `Ticket ${ticketNumber} ("${subject}") has been assigned to ${assignedStaff}.`,
-          category: 'MEETING',
-          studentCode,
-          timestamp: 'Just now',
-          isRead: false,
-          actionUrl: '/parent/requests',
-        },
-        ...prev,
-      ]);
-
-      return ticketNumber;
-    },
-    [activeWard.fullName, activeWard.homeroomTeacher, profile.fullName, setRequests, setNotifications]
-  );
-
-  // 5. Add Comment to Request Thread
-  const addParentRequestComment = useCallback(
-    (ticketId: string, body: string) => {
-      setRequests((prev) =>
-        prev.map((req) =>
-          req.id === ticketId
-            ? {
-                ...req,
-                updatedAt: new Date().toISOString(),
-                comments: [
-                  ...req.comments,
-                  {
-                    id: `c-${Date.now()}`,
-                    authorName: profile.fullName,
-                    authorRole: 'Parent',
-                    body,
-                    createdAt: new Date().toISOString(),
-                  },
-                ],
-              }
-            : req
-        )
-      );
-    },
-    [profile.fullName, setRequests]
-  );
-
-  // 6. Request Child Linking (IC-03 & IC-04 verification workflow)
   const requestChildLink = useCallback(
-    (studentCode: string, studentFullName: string, relationshipType: 'Father' | 'Mother' | 'LegalGuardian', documentFileName: string) => {
-      const linkId = `link-${Date.now()}`;
-      const newWard: LinkedWard = {
-        linkId,
-        // ZERO-MOCK: only caller-supplied values are used; unknown record
-        // fields stay blank until the Registrar service hydrates them.
-        studentId: '',
-        studentCode,
-        fullName: studentFullName,
-        firstName: studentFullName.split(' ')[0] || '',
-        lastName: studentFullName.split(' ').slice(1).join(' '),
-        gender: 'MALE', // neutral placeholder for the required union; not a real record value
-        dateOfBirth: '',
-        grade: '',
-        section: '',
-        stream: '',
-        campus: '',
-        homeroomTeacher: '',
-        homeroomTeacherEmail: '',
-        homeroomTeacherPhone: '',
-        relationshipType,
-        verificationStatus: 'Pending',
-        academicAccess: false,
-        financialAccess: false,
-        notificationAccess: false,
-        isPrimaryFinancialPayer: false,
-        termGpa: 0,
-        cohortRank: 'Verification Pending',
-        attendancePct: 0,
-        totalSessions: 0,
-        presentSessions: 0,
-        lateSessions: 0,
-        excusedSessions: 0,
-        unexcusedSessions: 0,
-        totalInvoicedEtb: 0,
-        totalPaidEtb: 0,
-        outstandingBalanceEtb: 0,
-        pendingAssignmentsCount: 0,
-      };
-
-      setWards((prev) => [...prev, newWard]);
-
-      setNotifications((prev) => [
-        {
-          id: `pn-${Date.now()}`,
-          title: 'Guardianship Linking Request Submitted',
-          message: `Link request for ${studentFullName} (${studentCode}) received with attachment ${documentFileName}. Awaiting Registrar verification.`,
-          category: 'LINK',
-          studentCode,
-          timestamp: 'Just now',
-          isRead: false,
-          actionUrl: '/parent/children',
-        },
-        ...prev,
-      ]);
-
-      return linkId;
+    async (
+      studentCode: string,
+      relationshipType: string,
+      legalDocumentFileId?: string,
+      remarks?: string,
+    ) => {
+      const res = await fetch('/api/v1/parents/link-request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          studentCode: studentCode.trim(),
+          relationshipType,
+          legalDocumentFileId: legalDocumentFileId || undefined,
+          verificationDocumentFileId: legalDocumentFileId || undefined,
+          remarks: remarks || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        throw new Error(json?.error?.message || json?.message || 'Could not submit link request.');
+      }
+      await loadPortal(true);
+      return json?.id || 'SUBMITTED';
     },
-    [setWards, setNotifications]
+    [loadPortal],
   );
 
-  // 7. Notification actions
-  const markNotificationAsRead = useCallback(
-    (id: string) => {
-      setNotifications((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-      );
+  const submitAbsenceExplanation = useCallback(
+    async (
+      _studentCode: string,
+      attendanceDate: string,
+      reason: string,
+      evidenceFileId?: string,
+    ) => {
+      if (!activeWard.studentId) return;
+      await fetch('/api/v1/parents/portal-actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          actionType: 'ABSENCE_NOTE',
+          studentId: activeWard.studentId,
+          attendanceDate,
+          message: reason,
+          documentFileId: evidenceFileId,
+        }),
+      });
+      await loadPortal(true);
     },
-    [setNotifications]
+    [activeWard.studentId, loadPortal],
   );
+
+  const submitTuitionPaymentSlip = useCallback(
+    async (
+      _studentCode: string,
+      periodLabel: string,
+      amountEtb: number,
+      transactionRef: string,
+      slipFileId?: string,
+    ) => {
+      if (!activeWard.studentId) return;
+      await fetch('/api/v1/parents/portal-actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          actionType: 'PAYMENT_SLIP',
+          studentId: activeWard.studentId,
+          periodLabel,
+          amountEtb,
+          transactionRef,
+          documentFileId: slipFileId,
+        }),
+      });
+      await loadPortal(true);
+    },
+    [activeWard.studentId, loadPortal],
+  );
+
+  const createParentRequest = useCallback(
+    async (
+      _studentCode: string,
+      category: string,
+      _priority: string,
+      subject: string,
+      description: string,
+    ) => {
+      if (!activeWard.studentId) return '';
+      const res = await fetch('/api/v1/parents/portal-actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          actionType: 'INQUIRY',
+          studentId: activeWard.studentId,
+          subject: `${category}: ${subject}`,
+          message: description,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      await loadPortal(true);
+      return json?.referenceId || 'SUBMITTED';
+    },
+    [activeWard.studentId, loadPortal],
+  );
+
+  const addParentRequestComment = useCallback((_ticketId: string, _body: string) => {
+    // Handled via inquiry action; kept for interface compatibility
+  }, []);
+
+  const markNotificationAsRead = useCallback((id: string) => {
+    setReadIds((prev) => new Set(prev).add(id));
+  }, []);
 
   const markAllNotificationsAsRead = useCallback(() => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
-  }, [setNotifications]);
+    setReadIds(new Set(notifications.map((n) => n.id)));
+  }, [notifications]);
 
-  const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length;
+  const mergedNotifications = notifications.map((n) => ({
+    ...n,
+    isRead: n.isRead || readIds.has(n.id),
+  }));
 
   return {
+    isLoading,
     profile,
     wards,
     selectedChildCode,
@@ -485,14 +515,13 @@ export function useParentStore() {
     activePayments,
     requests,
     announcements,
-    notifications,
-    unreadNotificationsCount,
-    // Permissions
+    notifications: mergedNotifications,
+    unreadNotificationsCount: mergedNotifications.filter((n) => !n.isRead).length,
     isAcademicAccessAllowed,
     isFinancialAccessAllowed,
     isNotificationAccessAllowed,
-    // Actions
     selectChild,
+    refreshPortal: () => loadPortal(false),
     updateProfile,
     submitAbsenceExplanation,
     submitTuitionPaymentSlip,

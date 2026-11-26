@@ -9,6 +9,7 @@ export type RealtimeDomain =
   | 'registrar'
   | 'academics'
   | 'students'
+  | 'parents'
   | 'results'
   | 'director';
 
@@ -29,17 +30,17 @@ export interface SseMessageEvent {
 }
 
 const ROLE_SUBSCRIPTIONS: Record<string, Set<RealtimeDomain>> = {
-  [ActorCode.ACT_01]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director']),
-  [ActorCode.ACT_02]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director']),
-  [ActorCode.ACT_03]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director']),
-  [ActorCode.ACT_04]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director']),
+  [ActorCode.ACT_01]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
+  [ActorCode.ACT_02]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
+  [ActorCode.ACT_03]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
+  [ActorCode.ACT_04]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
   [ActorCode.ACT_05]: new Set(['admissions', 'finance', 'academics']),
   [ActorCode.ACT_07]: new Set(['finance', 'admissions', 'registrar', 'students']),
   [ActorCode.ACT_08]: new Set(['results', 'academics', 'students']),
   [ActorCode.ACT_09]: new Set(['results', 'academics']),
   [ActorCode.ACT_10]: new Set(['results', 'academics', 'students']),
   [ActorCode.ACT_11]: new Set(['students', 'results', 'academics', 'finance']),
-  [ActorCode.ACT_12]: new Set(['students', 'results', 'finance']),
+  [ActorCode.ACT_12]: new Set(['parents', 'students', 'results', 'finance']),
   [ActorCode.ACT_13]: new Set(['admissions', 'finance']),
   [ActorCode.ACT_15]: new Set(['director', 'results', 'students']),
   [ActorCode.ACT_16]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director']),
