@@ -109,7 +109,7 @@ export class LeadershipAppointmentService {
         startDate,
         endDate,
         status: 'Draft',
-        approvedByUserId: actorUserId,
+        approvedByUserId: null,
       },
     });
 
@@ -117,7 +117,7 @@ export class LeadershipAppointmentService {
       entityType: 'Appointment',
       entityId: appointment.id,
       action: 'CREATE',
-      actorCode: ActorCode.ACT_02, // Director
+      actorUserId,
       afterState: {
         employeeId: dto.employeeId,
         appointmentType: dto.appointmentType,
@@ -149,7 +149,7 @@ export class LeadershipAppointmentService {
     return await this.prisma.$transaction(async (tx) => {
       const updated = await tx.appointment.update({
         where: { id: appointmentId },
-        data: { status: 'Active' },
+        data: { status: 'Active', approvedByUserId: actorUserId },
       });
 
       const scopeId = updated.departmentId || updated.gradeId || updated.sectionId || 'INSTITUTION';
@@ -179,7 +179,8 @@ export class LeadershipAppointmentService {
           entityType: 'Appointment',
           entityId: appointmentId,
           action: 'APPROVE',
-          actorCode: ActorCode.ACT_02,
+          actorUserId,
+          actorCode: ActorCode.ACT_03,
           beforeState: { status: appointment.status },
           afterState: { status: 'Active' },
         },
@@ -235,7 +236,8 @@ export class LeadershipAppointmentService {
           entityType: 'Appointment',
           entityId: appointmentId,
           action: 'REVOKE',
-          actorCode: ActorCode.ACT_02,
+          actorUserId,
+          actorCode: ActorCode.ACT_03,
           beforeState: { status: appointment.status },
           afterState: { status: 'Ended', reason },
         },

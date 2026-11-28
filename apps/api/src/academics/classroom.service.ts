@@ -67,7 +67,7 @@ export class ClassroomService {
       entityType: 'Classroom',
       entityId: classroom.id,
       action: 'CREATE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       afterState: {
         roomCode: classroom.roomCode,
         building: classroom.building,
@@ -109,7 +109,7 @@ export class ClassroomService {
       entityType: 'Classroom',
       entityId: classroomId,
       action: 'UPDATE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       beforeState: { capacity: existing.capacity, roomType: existing.roomType },
       afterState: { capacity: updated.capacity, roomType: updated.roomType },
     });

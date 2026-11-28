@@ -61,14 +61,19 @@ export class KnowledgeChunkerService {
       textSegments.push(sanitizedText.trim());
     }
 
-    // 3. Create chunk entities with synthetic embeddings
+    // 3. Clear stale chunks and persist sanitized chunks with deterministic embeddings
     const chunkResults: ChunkResult[] = [];
+    const hasPrismaChunks = Boolean((this.prisma as any)?.knowledgeChunk?.create);
+
+    if (hasPrismaChunks && typeof (this.prisma as any)?.knowledgeChunk?.deleteMany === 'function') {
+      await this.prisma.knowledgeChunk.deleteMany({ where: { documentId } });
+    }
 
     for (let i = 0; i < textSegments.length; i++) {
       const content = textSegments[i]!;
       const embedding = this.generateDeterministicEmbedding(content);
 
-      try {
+      if (hasPrismaChunks) {
         const created = await this.prisma.knowledgeChunk.create({
           data: {
             documentId,
@@ -87,17 +92,16 @@ export class KnowledgeChunkerService {
           audienceScope: created.audienceScope,
           embeddingJson: embedding,
         });
-      } catch {
+      } else {
         const chunkId = `chk-${documentId}-${i}`;
-        const chunk: ChunkResult = {
+        chunkResults.push({
           id: chunkId,
           documentId,
           chunkIndex: i,
           contentText: content,
           audienceScope,
           embeddingJson: embedding,
-        };
-        chunkResults.push(chunk);
+        });
       }
     }
 

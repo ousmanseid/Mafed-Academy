@@ -45,7 +45,9 @@ export class SmisAuthzGuard implements CanActivate {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest<Request & { userSession?: SmisSession }>();
+    const request = context.switchToHttp().getRequest<
+      Request & { userSession?: SmisSession; activeAppointment?: unknown }
+    >();
 
     // =========================================================================
     // LAYER 1: Authentication & Session Verification (SC-04)
@@ -128,7 +130,10 @@ export class SmisAuthzGuard implements CanActivate {
     }
 
     if (requiredActors && requiredActors.length > 0) {
-      if (!requiredActors.includes(session.actorCode)) {
+      const hasMatchingRole =
+        requiredActors.includes(session.actorCode) ||
+        requiredActors.some((actor) => (session.roles ?? []).includes(actor));
+      if (!hasMatchingRole) {
         throw Errors.forbidden(
           `Actor '${session.actorCode}' lacks authorization for this endpoint (SC-06).`,
           'ACTOR_FORBIDDEN',
@@ -174,6 +179,8 @@ export class SmisAuthzGuard implements CanActivate {
           'APPOINTMENT_EXPIRED_OR_INACTIVE',
         );
       }
+
+      request.activeAppointment = activeAppointment;
     }
 
     // =========================================================================

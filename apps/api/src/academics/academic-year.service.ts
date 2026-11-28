@@ -87,7 +87,7 @@ export class AcademicYearService {
           entityType: 'AcademicYear',
           entityId: academicYear.id,
           action: 'CREATE',
-          actorCode: ActorCode.ACT_02, // Director / Academic VP
+          actorUserId,
           afterState: {
             code: dto.code,
             name: dto.name,
@@ -131,7 +131,7 @@ export class AcademicYearService {
           entityType: 'AcademicYear',
           entityId: academicYearId,
           action: 'UPDATE',
-          actorCode: ActorCode.ACT_02,
+          actorUserId,
           afterState: { isCurrent: true, code: year.code },
         },
         tx,
@@ -215,7 +215,7 @@ export class AcademicYearService {
       entityType: 'Term',
       entityId: term.id,
       action: 'CREATE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       afterState: {
         academicYearId: dto.academicYearId,
         name: dto.name,

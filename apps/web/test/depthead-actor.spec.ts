@@ -20,24 +20,22 @@ describe('ACT-09: Department Head Specification & Curricular Moderation Governan
     vi.unstubAllGlobals();
   });
 
-  it('defines the official 10 dedicated Department Head navigation items', () => {
-    expect(DEPT_HEAD_NAV_ITEMS).toHaveLength(10);
+  it('defines the official 8 integrated Department Head navigation items inside Teacher Workspace', () => {
+    expect(DEPT_HEAD_NAV_ITEMS).toHaveLength(8);
 
     const labels = DEPT_HEAD_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Overview Console');
+    expect(labels).toContain('Department Overview');
     expect(labels).toContain('Mark Moderation Docket');
     expect(labels).toContain('Curriculum & Syllabi');
     expect(labels).toContain('Lesson Plan Reviews');
     expect(labels).toContain('Department Faculty');
-    expect(labels).toContain('Teaching Timetables');
+    expect(labels).toContain('Department Timetables');
     expect(labels).toContain('Assessment Analytics');
     expect(labels).toContain('Academic Discrepancies');
-    expect(labels).toContain('Keleme Curriculum Copilot');
-    expect(labels).toContain('Department Head Profile');
 
-    // All routes must point under /department-head
+    // All integrated routes must live under /teacher/department
     DEPT_HEAD_NAV_ITEMS.forEach((item) => {
-      expect(item.href).toMatch(/^\/department-head(\/|$)/);
+      expect(item.href).toMatch(/^\/teacher\/department(\/|$)/);
     });
   });
 

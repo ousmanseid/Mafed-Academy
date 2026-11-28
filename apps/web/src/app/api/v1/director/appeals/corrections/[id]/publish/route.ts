@@ -1,0 +1,14 @@
+import { proxyApiResponse } from '@/lib/server/api-proxy';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(
+  request: Request,
+  { params }: { params: { id: string } },
+) {
+  return proxyApiResponse(
+    `/director/appeals/corrections/${params.id}/publish`,
+    { method: 'POST' },
+    request,
+  );
+}

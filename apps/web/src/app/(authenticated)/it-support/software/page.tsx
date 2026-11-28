@@ -1,129 +1,146 @@
 'use client';
 
-import React from 'react';
-import Link from 'next/link';
-import {
-  HardDrive,
-  ArrowLeft,
-  CheckCircle,
-  AlertTriangle,
-  Layers,
-  ShieldCheck,
-  Calendar,
-  Users,
-} from 'lucide-react';
-import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import React, { useState } from 'react';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
+import { ShieldCheck, Plus, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
-export default function SoftwareLicensesPage() {
-  const { licenses } = useItSupportStore();
+export default function ItSupportSoftwarePage() {
+  const { software, loading, error, registerSoftware } = useItSupportStore();
+  const [isAdding, setIsAdding] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const totalSeats = licenses.reduce((acc, l) => acc + l.totalSeats, 0);
-  const assignedSeats = licenses.reduce((acc, l) => acc + l.assignedSeats, 0);
+  const [productName, setProductName] = useState('');
+  const [vendor, setVendor] = useState('');
+  const [licenseType, setLicenseType] = useState('Seat');
+  const [seatsTotal, setSeatsTotal] = useState(50);
+  const [seatsAssigned, setSeatsAssigned] = useState(0);
+  const [expiresAt, setExpiresAt] = useState('');
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!productName.trim() || !vendor.trim()) return;
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await registerSoftware({
+        productName: productName.trim(),
+        vendor: vendor.trim(),
+        licenseType,
+        seatsTotal: Number(seatsTotal),
+        seatsAssigned: Number(seatsAssigned),
+        expiresAt: expiresAt || undefined,
+      });
+      setFeedback('Software license entitlement saved to PostgreSQL.');
+      setIsAdding(false);
+      setProductName('');
+      setVendor('');
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save software license.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Link href="/it-support" className="hover:underline flex items-center gap-1">
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>IT Support Workspace</span>
-            </Link>
-            <span>/</span>
-            <span>Digital Assets & Compliance</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Software Licenses & Lab Tooling Registry
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            Software Entitlements · software_license
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+            Software Licenses &amp; Seat Compliance
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Institutional operating system subscriptions, antivirus definition status, and specialty student software seats
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Audit campus software seats, renewals, and educational site subscriptions.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
-            <span>100% License Compliance</span>
-          </span>
-        </div>
+        <Button
+          onClick={() => setIsAdding((prev) => !prev)}
+          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer"
+        >
+          <Plus className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+          {isAdding ? 'Cancel' : 'Register License'}
+        </Button>
       </div>
 
-      {/* Summary KPI */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Managed Seats</span>
-          <div className="text-2xl font-black text-slate-900 mt-2">{totalSeats}</div>
-          <p className="text-xs text-slate-500 mt-1">Across lab workstations, faculty kiosks & admin PCs</p>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Assigned Seats</span>
-          <div className="text-2xl font-black text-stitch-primary mt-2">{assignedSeats}</div>
-          <p className="text-xs text-slate-500 mt-1">{totalSeats - assignedSeats} unallocated floating seats remaining</p>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Antivirus Definition Engine</span>
-          <div className="text-2xl font-black text-emerald-600 mt-2">Up to Date</div>
-          <p className="text-xs text-slate-500 mt-1">ClamAV Daily Database Signature #27402 (Active)</p>
-        </Card>
-      </div>
-
-      {/* Licenses Catalog */}
-      <Card className="p-6 bg-white border-stitch-border">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <HardDrive className="w-4 h-4 text-stitch-gold-700" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Institutional Software Licenses & Entitlements
-            </h3>
-          </div>
-          <span className="text-xs text-slate-500">Audited per Academic Quarter</span>
+      {feedback && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback}</span>
         </div>
+      )}
 
-        <div className="mt-4 divide-y divide-slate-100">
-          {licenses.map((l) => (
-            <div key={l.licenseId} className="py-4 space-y-2">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono font-bold text-slate-800 text-xs px-2 py-0.5 rounded bg-slate-100">
-                    {l.licenseId}
-                  </span>
-                  <h4 className="font-bold text-slate-900 text-sm">{l.softwareName}</h4>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
-                    {l.complianceStatus}
-                  </span>
-                </div>
+      {(error || formError) && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{formError || error}</span>
+        </div>
+      )}
 
-                <div className="text-xs font-bold text-slate-700">
-                  {l.assignedSeats} / {l.totalSeats} Seats ({((l.assignedSeats / l.totalSeats) * 100).toFixed(0)}%)
-                </div>
-              </div>
-
-              {/* Progress bar */}
-              <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                <div
-                  className="bg-stitch-primary h-full rounded-full"
-                  style={{ width: `${(l.assignedSeats / l.totalSeats) * 100}%` }}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-slate-500 pt-1">
-                <span>Publisher: <strong className="text-slate-700">{l.publisher}</strong></span>
-                <span>•</span>
-                <span>Version: <strong className="font-mono text-slate-700">{l.version}</strong></span>
-                <span>•</span>
-                <span>Type: <strong className="text-slate-700">{l.licenseType}</strong></span>
-                <span>•</span>
-                <span>Expiry: <strong className="text-slate-700">{l.expiryDate}</strong></span>
-              </div>
+      {isAdding && (
+        <Card className="p-6 bg-white border-emerald-200 shadow-sm">
+          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Input placeholder="Software Product Name" value={productName} onChange={(e) => setProductName(e.target.value)} required />
+            <Input placeholder="Vendor" value={vendor} onChange={(e) => setVendor(e.target.value)} required />
+            <select
+              value={licenseType}
+              onChange={(e) => setLicenseType(e.target.value)}
+              className="h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
+            >
+              <option value="Seat">Seat</option>
+              <option value="Site">Site</option>
+              <option value="Subscription">Subscription</option>
+            </select>
+            <Input type="number" min={1} placeholder="Total Seats" value={seatsTotal} onChange={(e) => setSeatsTotal(Number(e.target.value))} required />
+            <Input type="number" min={0} placeholder="Assigned Seats" value={seatsAssigned} onChange={(e) => setSeatsAssigned(Number(e.target.value))} />
+            <Input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} />
+            <div className="md:col-span-3 flex justify-end">
+              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold px-6 cursor-pointer">
+                {submitting ? 'Saving...' : 'Save License'}
+              </Button>
             </div>
+          </form>
+        </Card>
+      )}
+
+      {loading && software.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <span>Loading software licenses...</span>
+        </Card>
+      ) : software.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
+          No software licenses recorded yet.
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {software.map((sw) => (
+            <Card key={sw.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-2">
+              <div className="flex items-center justify-between">
+                <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                  {sw.status}
+                </span>
+              </div>
+              <h3 className="text-base font-bold text-slate-900">{sw.productName}</h3>
+              <p className="text-xs text-slate-600">
+                {sw.vendor} · {sw.licenseType} License
+              </p>
+              <p className="text-xs font-mono font-bold text-[#0C3B2E]">
+                {sw.seatsAssigned} / {sw.seatsTotal} seats assigned
+              </p>
+            </Card>
           ))}
         </div>
-      </Card>
+      )}
     </div>
   );
 }

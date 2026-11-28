@@ -170,6 +170,48 @@ describe('SmisAuthzGuard 5-Layer Security Engine (SC-04..SC-08, BR-030, IC-04, I
         expect((err as SmisDomainError).subCode).toBe('APPOINTMENT_EXPIRED_OR_INACTIVE');
       }
     });
+
+    it('allows ACT-08 Teacher with active DepartmentHead appointment through @RequireActor(ACT_09) + @RequireAppointment', async () => {
+      vi.spyOn(reflector, 'getAllAndOverride').mockImplementation((key) => {
+        if (key === REQUIRED_ACTORS_KEY) return [ActorCode.ACT_09];
+        if (key === REQUIRE_ACTIVE_APPOINTMENT_KEY) return 'DepartmentHead';
+        return undefined;
+      });
+
+      const ctx = createMockContext({
+        cookies: { [SESSION_COOKIE_NAME]: 'sess_teacher_dh' },
+      });
+
+      vi.spyOn(sessionService, 'getSession').mockResolvedValue({
+        id: 'sess_teacher_dh',
+        userId: 'u_teacher_1',
+        personId: 'p_teacher_1',
+        actorCode: ActorCode.ACT_08,
+        roles: [ActorCode.ACT_08, ActorCode.ACT_09],
+        permissions: ['exams.marks.approve_subject'],
+      } as unknown as SmisSession);
+
+      vi.spyOn(prisma.userAccount, 'findUnique').mockResolvedValue({
+        id: 'u_teacher_1',
+        status: 'Active',
+        mustChangePassword: false,
+      } as never);
+
+      vi.spyOn(prisma.appointment, 'findFirst').mockResolvedValue({
+        id: 'apt_1',
+        employeeId: 'emp_1',
+        appointmentType: 'DepartmentHead',
+        departmentId: 'dept_sci',
+        status: 'Active',
+      } as never);
+
+      const result = await guard.canActivate(ctx);
+      expect(result).toBe(true);
+      expect((ctx.switchToHttp().getRequest() as any).activeAppointment).toMatchObject({
+        id: 'apt_1',
+        departmentId: 'dept_sci',
+      });
+    });
   });
 
   describe('Layer 5: Scoped Entity Ownership & Uniform 404 (SC-08, TC-085)', () => {

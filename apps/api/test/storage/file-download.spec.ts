@@ -96,5 +96,53 @@ describe('FileDownloadService & FileController (SC-24, TC-090)', () => {
       expect(res.send).toHaveBeenCalledWith(expect.any(Buffer));
       expect(mockAudit.log).toHaveBeenCalledTimes(1);
     });
+
+    it('resolves documentFile records and blocks quarantined files before streaming', async () => {
+      const mockStorage = {
+        read: vi.fn().mockResolvedValue(Buffer.from('%PDF-1.4 clean cert')),
+      } as unknown as PrivateStorageAdapter;
+
+      const mockPrisma = {
+        documentFile: {
+          findUnique: vi
+            .fn()
+            .mockResolvedValueOnce({
+              id: 'doc-clean-1',
+              storageKey: 'hr/cert.pdf',
+              originalFilename: 'degree_certificate.pdf',
+              mimeType: 'application/pdf',
+              scanStatus: 'Clean',
+            })
+            .mockResolvedValueOnce({
+              id: 'doc-infected-1',
+              storageKey: 'hr/bad.pdf',
+              originalFilename: 'bad.pdf',
+              mimeType: 'application/pdf',
+              scanStatus: 'Quarantined',
+            }),
+        },
+      } as unknown as PrismaService;
+
+      const mockAudit = { log: vi.fn().mockResolvedValue(undefined) } as unknown as AuditLogService;
+      const controller = new FileController(downloadService, mockStorage, mockPrisma, mockAudit);
+
+      const cleanSig = downloadService.generateSignedToken('doc-clean-1', 15);
+      const headers: Record<string, string> = {};
+      const res = {
+        setHeader: (name: string, val: string) => {
+          headers[name] = val;
+        },
+        status: vi.fn().mockReturnThis(),
+        send: vi.fn(),
+      } as unknown as Response;
+
+      await controller.download('doc-clean-1', cleanSig.token, cleanSig.expiresAt.toString(), res);
+      expect(headers['Content-Disposition']).toContain('degree_certificate.pdf');
+
+      const badSig = downloadService.generateSignedToken('doc-infected-1', 15);
+      await expect(
+        controller.download('doc-infected-1', badSig.token, badSig.expiresAt.toString(), res),
+      ).rejects.toThrow(/quarantined/i);
+    });
   });
 });

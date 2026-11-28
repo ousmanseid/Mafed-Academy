@@ -1,178 +1,130 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useDirectorStore } from '@/lib/use-director-store';
-import {
-  User,
-  ShieldCheck,
-  Building,
-  Mail,
-  Phone,
-  Award,
-  GraduationCap,
-  Calendar,
-  CheckCircle2,
-  FileSignature,
-  Save,
-} from 'lucide-react';
+import { User, Mail, Phone, Building, ShieldCheck, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function DirectorProfilePage() {
-  const { profile, updateProfile } = useDirectorStore();
+  const { profile, loading, error, updateProfileContact } = useDirectorStore();
+  const [phone, setPhone] = useState('');
+  const [officeLocation, setOfficeLocation] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const [phone, setPhone] = useState(profile.phone);
-  const [statement, setStatement] = useState(profile.executiveStatement);
-  const [savedSuccess, setSavedSuccess] = useState(false);
+  useEffect(() => {
+    if (profile) {
+      setPhone(profile.phone || '');
+      setOfficeLocation(profile.officeLocation || '');
+    }
+  }, [profile]);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile(phone, statement);
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 3000);
+    setSaving(true);
+    setFormError(null);
+    try {
+      await updateProfileContact(phone, officeLocation);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 3000);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save executive contact settings.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto pb-12">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-            Executive Credentials · ACT-03
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Director Executive Profile & Authority Notice
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Authoritative leadership credentials, Board of Trustees appointment, and executive jurisdiction.
-          </p>
-        </div>
+    <div className="space-y-8 max-w-4xl mx-auto pb-12">
+      <div className="border-b border-slate-200 pb-5">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          Executive Officer Identity · ACT-03
+        </span>
+        <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+          School Director Profile &amp; Authority
+        </h1>
       </div>
 
-      {savedSuccess && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>This action is not connected to a live service. No live record was updated.</span>
+      {saved && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>Executive contact details updated in PostgreSQL.</span>
         </div>
       )}
 
-      {/* Leadership Profile Card */}
-      <Card className="p-8 bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-6">
-        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 pb-6 border-b border-slate-100">
-          <div className="w-24 h-24 rounded-3xl bg-[#0C3B2E] text-[#D99B26] font-serif font-black text-3xl flex items-center justify-center border-4 border-emerald-50 shadow-md shrink-0">
-            {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'N/A'}
+      {(error || formError) && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{formError || error}</span>
+        </div>
+      )}
+
+      <Card className="p-6 bg-white border-slate-200 shadow-sm">
+        {loading && !profile ? (
+          <div className="flex items-center gap-2 text-xs text-slate-500">
+            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <span>Loading Director profile...</span>
           </div>
-
-          <div className="space-y-2 text-center sm:text-left flex-1">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h2 className="text-2xl font-serif font-black text-slate-900">
-                  {profile.fullName}
-                </h2>
-                <span className="text-xs font-bold text-[#0C3B2E] block mt-0.5">
-                  {profile.title}
-                </span>
-              </div>
-              <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full w-fit mx-auto sm:mx-0">
-                Appointment on file
-              </span>
-            </div>
-
-            <p className="text-xs text-slate-600 flex items-center gap-2 justify-center sm:justify-start">
-              <GraduationCap className="w-4 h-4 text-slate-400 shrink-0" />
-              <span>{profile.highestDegree}</span>
+        ) : (
+          <div className="space-y-1">
+            <h2 className="text-xl font-serif font-black text-slate-900">
+              {profile?.fullName || 'School Director'}
+            </h2>
+            <p className="text-sm text-slate-600">
+              {profile?.roleTitle || 'School Director'} · {profile?.department || 'Directorate'} ({profile?.staffId || 'ACT-03'})
             </p>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1 justify-center sm:justify-start">
-              <span className="flex items-center gap-1.5">
-                <Building className="w-3.5 h-3.5 text-slate-400" />
-                {profile.officeLocation}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                Appointed: July 2018 (8th Academic Year)
-              </span>
-            </div>
+            <p className="text-xs text-slate-500 flex items-center gap-1.5 pt-1">
+              <Building className="w-3.5 h-3.5" /> {profile?.officeLocation || 'Executive Wing'}
+            </p>
           </div>
-        </div>
+        )}
+      </Card>
 
-        {/* Boundary of Authority / Executive Mandate */}
-        <div className="p-5 bg-slate-50 rounded-2xl border border-slate-100 space-y-2 text-xs text-slate-700">
-          <div className="flex items-center gap-2 text-[#0C3B2E] font-bold">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Statutory Executive Jurisdiction (ACT-03)</span>
-          </div>
-          <p className="text-slate-600 leading-relaxed text-[11px]">
-            The School Director exercises chief executive authority over school operations, academic curriculum
-            compliance, leadership appointments (WF-13), appellate disciplinary determinations (WF-14),
-            post-publication mark adjustments (IC-06), and authoritative community circulars (COM-01).
-            Direct day-to-day scholastic record management is delegated to Department Heads (ACT-09) and
-            Registrars (ACT-04).
-          </p>
-        </div>
-
-        {/* Editable Executive Statement & Office Contacts */}
-        <form onSubmit={handleSave} className="space-y-4 pt-2">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Institutional Email Address
-              </label>
-              <Input
-                value={profile.email}
-                disabled
-                className="bg-slate-50 rounded-xl text-xs text-slate-500 cursor-not-allowed"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Executive Office Direct Line
-              </label>
-              <Input
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                required
-                className="bg-white rounded-xl text-xs"
-              />
-            </div>
-          </div>
-
+      <Card className="p-6 bg-white border-slate-200 shadow-sm">
+        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-4">
+          <User className="w-4 h-4 text-[#0C3B2E]" />
+          <span>Executive Office Contact</span>
+        </h3>
+        <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Executive Statement / Annual Institutional Vision
-            </label>
-            <textarea
-              value={statement}
-              onChange={(e) => setStatement(e.target.value)}
-              rows={3}
-              required
-              className="w-full p-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-800 focus:outline-hidden"
-            />
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Official Email</label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input value={profile?.email || ''} disabled className="pl-9 bg-slate-50" />
+            </div>
           </div>
-
-          <div className="flex justify-end pt-2">
-            <Button
-              type="submit"
-              className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-5 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
-            >
-              <Save className="w-3.5 h-3.5 text-[#D99B26]" />
-              <span>Save Profile Updates</span>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Direct Phone</label>
+            <div className="relative">
+              <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Input value={phone} onChange={(e) => setPhone(e.target.value)} className="pl-9" />
+            </div>
+          </div>
+          <div className="md:col-span-2">
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Executive Office Location</label>
+            <Input value={officeLocation} onChange={(e) => setOfficeLocation(e.target.value)} />
+          </div>
+          <div className="md:col-span-2">
+            <Button type="submit" disabled={saving} className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+              {saving ? 'Saving...' : 'Update Executive Profile'}
             </Button>
           </div>
         </form>
+      </Card>
 
-        {/* Digital Signature Specimen */}
-        <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-500">
-          <div className="flex items-center gap-2">
-            <FileSignature className="w-4 h-4 text-emerald-700" />
-            <span>Digital Cryptographic Signature Specimen: <strong>Awaiting assignment</strong></span>
-          </div>
-          <span className="text-[11px] font-mono text-slate-400">
-            Hash: SHA256:7a4f91b...3e09
-          </span>
-        </div>
+      <Card className="p-6 bg-slate-50 border-slate-200">
+        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-2">
+          <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+          <span>Exclusive Statutory Mandate (BR-021, WF-13, WF-16)</span>
+        </h3>
+        <ul className="text-xs text-slate-600 list-disc pl-5 space-y-1">
+          <li>Sole institutional authority to approve or decline HR-recommended hires (BR-021).</li>
+          <li>Sole authority to activate or revoke time-bounded Department Head &amp; Head of Grade appointments (WF-13).</li>
+          <li>Adjudicates account restriction appeals and approves post-publication result corrections.</li>
+        </ul>
       </Card>
     </div>
   );

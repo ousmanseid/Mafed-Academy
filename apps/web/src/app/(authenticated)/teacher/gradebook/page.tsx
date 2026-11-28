@@ -1,238 +1,324 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useTeacherStore, type TeacherGradebookData } from '@/lib/use-teacher-store';
 import {
   Award,
-  Lock,
   Save,
-  CheckCircle,
-  ArrowLeft,
-  Shield,
-  AlertCircle,
-  Clock,
-  Filter,
+  Send,
+  CheckCircle2,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { useTeacherStore } from '@/lib/use-teacher-store';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
-export default function ClassroomGradebookPage() {
-  const { gradebook, updateScore, submitGradebookBatch } = useTeacherStore();
-
-  const [selectedSection, setSelectedSection] = useState('Grade 10-A');
+export default function TeacherGradebookPage() {
+  const { loadGradebook, saveDraftMarks, submitMarks } = useTeacherStore();
+  const [data, setData] = useState<TeacherGradebookData | null>(null);
+  const [selectedSectionKey, setSelectedSectionKey] = useState('');
+  const [selectedExamId, setSelectedExamId] = useState('');
+  const [draftScores, setDraftScores] = useState<Record<string, Record<string, number>>>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const filteredEntries = gradebook.filter(
-    (e) => e.gradeSection === selectedSection
+  const hydrateGradebook = useCallback(
+    async (examinationId?: string, sectionId?: string, subjectId?: string) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await loadGradebook({ examinationId, sectionId, subjectId });
+        setData(res);
+        if (res.activeAssignment) {
+          setSelectedSectionKey(`${res.activeAssignment.sectionId}::${res.activeAssignment.subjectId}`);
+        }
+        if (res.activeExaminationId) {
+          setSelectedExamId(res.activeExaminationId);
+        }
+        const initial: Record<string, Record<string, number>> = {};
+        for (const row of res.roster) {
+          initial[row.studentEnrollmentId] = {};
+          for (const comp of res.components) {
+            initial[row.studentEnrollmentId]![comp.id] = row.scoresByComponent[comp.id]?.rawScore ?? 0;
+          }
+        }
+        setDraftScores(initial);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to load classroom gradebook.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadGradebook],
   );
 
-  const isLocked = filteredEntries.some(
-    (e) => e.moderationStatus !== 'DRAFT'
-  );
+  useEffect(() => {
+    void hydrateGradebook();
+  }, [hydrateGradebook]);
 
-  const handleScoreChange = (
-    id: string,
-    field: 'assignmentScore' | 'midtermScore' | 'finalExamScore',
-    val: number
-  ) => {
-    if (isLocked) return;
-    updateScore(id, field, val);
+  const handleAssignmentChange = (key: string) => {
+    setSelectedSectionKey(key);
+    const [sectionId, subjectId] = key.split('::');
+    void hydrateGradebook(selectedExamId || undefined, sectionId, subjectId);
   };
 
-  const handleSaveDraft = () => {
-    setFeedback('Draft continuous assessment scores recorded locally (not connected to a live service).');
-    setTimeout(() => setFeedback(null), 4000);
+  const handleExamChange = (examId: string) => {
+    setSelectedExamId(examId);
+    const [sectionId, subjectId] = selectedSectionKey.split('::');
+    void hydrateGradebook(examId, sectionId, subjectId);
   };
 
-  const handleSubmitBatch = () => {
-    submitGradebookBatch(selectedSection);
-    setFeedback(
-      `Mark batch for ${selectedSection} submitted to Department Head for moderation under BR-005.`
-    );
-    setTimeout(() => setFeedback(null), 5000);
+  const handleScoreInput = (enrollmentId: string, componentId: string, val: string) => {
+    const parsed = Math.max(0, Number(val || 0));
+    setDraftScores((prev) => ({
+      ...prev,
+      [enrollmentId]: {
+        ...(prev[enrollmentId] || {}),
+        [componentId]: parsed,
+      },
+    }));
   };
+
+  const handleSaveComponent = async (componentId: string) => {
+    if (!data?.activeAssignment || !data.activeExaminationId) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const scores = data.roster.map((row) => ({
+        studentEnrollmentId: row.studentEnrollmentId,
+        rawScore: draftScores[row.studentEnrollmentId]?.[componentId] ?? 0,
+      }));
+      await saveDraftMarks({
+        examinationId: data.activeExaminationId,
+        sectionId: data.activeAssignment.sectionId,
+        subjectId: data.activeAssignment.subjectId,
+        assessmentComponentId: componentId,
+        scores,
+      });
+      setFeedback('Draft assessment scores saved to PostgreSQL.');
+      await hydrateGradebook(
+        data.activeExaminationId,
+        data.activeAssignment.sectionId,
+        data.activeAssignment.subjectId,
+      );
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to save draft scores.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSubmitForModeration = async () => {
+    if (!data?.activeAssignment || !data.activeExaminationId) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await submitMarks({
+        examinationId: data.activeExaminationId,
+        sectionId: data.activeAssignment.sectionId,
+        subjectId: data.activeAssignment.subjectId,
+      });
+      setFeedback('Marks locked and submitted to Department Head for Tier 1 moderation (WF-07).');
+      await hydrateGradebook(
+        data.activeExaminationId,
+        data.activeAssignment.sectionId,
+        data.activeAssignment.subjectId,
+      );
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit marks.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const latestSubmission = data?.submissions[0] || null;
+  const isLocked =
+    latestSubmission &&
+    ['Submitted', 'SubjectApproved', 'GradeApproved', 'Published'].includes(latestSubmission.status);
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
+    <div className="space-y-8 max-w-7xl mx-auto pb-12">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <div className="flex items-center gap-2">
-            <Link href="/teacher" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Continuous Assessment & Marks Gradebook
-            </h1>
-            <Badge variant="neutral" className="bg-purple-50 text-purple-900 border-purple-200 text-xs">
-              MOD-08 / BR-004 / BR-005
-            </Badge>
-          </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Subject raw mark recording, 20/30/50 weighting split, and departmental moderation submission
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            Examinations &amp; Weighted Gradebook · MOD-08 / WF-07
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+            Classroom Gradebook &amp; Mark Entry
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Dynamic weighted assessment entry, validation against component max scores, and Tier 1 Department Head submission.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <select
-            value={selectedSection}
-            onChange={(e) => setSelectedSection(e.target.value)}
-            className="text-xs py-1.5 px-3 bg-slate-50 border border-slate-200 rounded-lg font-semibold"
-          >
-            <option value="Grade 10-A">Grade 10-A (Mathematics)</option>
-            <option value="Grade 10-B">Grade 10-B (Mathematics)</option>
-            <option value="Grade 11-STEM">Grade 11-STEM (Advanced Mathematics)</option>
-          </select>
-
-          <button
-            onClick={handleSaveDraft}
-            disabled={isLocked}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 text-slate-700 rounded-lg text-xs font-semibold hover:bg-slate-200 disabled:opacity-50 transition-colors"
-          >
-            <Save className="w-3.5 h-3.5" />
-            Save Draft
-          </button>
-
-          <button
-            onClick={handleSubmitBatch}
-            disabled={isLocked}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-stitch-primary text-white rounded-lg text-xs font-semibold hover:bg-stitch-primary-700 disabled:opacity-50 transition-colors shadow-sm"
-          >
-            <Lock className="w-3.5 h-3.5" />
-            {isLocked ? 'Submitted to Dept Head' : 'Submit for Moderation'}
-          </button>
-        </div>
+        <Button
+          onClick={handleSubmitForModeration}
+          disabled={submitting || !data?.activeExaminationId || data.components.length === 0 || Boolean(isLocked)}
+          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
+        >
+          <Send className="w-4 h-4 text-[#D99B26]" />
+          <span>{submitting ? 'Submitting...' : isLocked ? `Locked (${latestSubmission?.status})` : 'Submit for Moderation'}</span>
+        </Button>
       </div>
 
-      {/* Moderation Rules Notice */}
-      <div className="p-4 rounded-xl bg-purple-50/80 border border-purple-200 text-purple-900 text-xs flex items-start gap-3">
-        <Shield className="w-5 h-5 text-purple-700 shrink-0 mt-0.5" />
-        <div>
-          <div className="font-bold text-sm text-purple-950">Statutory Mark Moderation Boundary (WF-06, BR-005)</div>
-          <p className="mt-0.5 leading-relaxed text-purple-900">
-            Teachers record raw scores: Continuous Assessment Assignment (20%), Midterm Exam (30%), and Final Examination (50%). 
-            Under rule <strong>BR-005</strong>, submitting a marks batch seals the records and routes them to the Department Head (`ACT-09`) 
-            for statistical anomaly checks and moderation approval before report cards can be generated by the Registrar.
-          </p>
-        </div>
-      </div>
-
-      {/* Feedback Toast */}
       {feedback && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between text-xs text-emerald-900">
-          <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
-            <span>{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold">
-            ×
-          </button>
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback}</span>
         </div>
       )}
 
-      {/* Main Table */}
-      <Card className="p-5 border-slate-200 bg-white">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-600">
-            <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
-              <tr>
-                <th className="py-2.5 px-3">Student ID</th>
-                <th className="py-2.5 px-3">Student Full Name</th>
-                <th className="py-2.5 px-3 text-center">Assignment (/20)</th>
-                <th className="py-2.5 px-3 text-center">Midterm Exam (/30)</th>
-                <th className="py-2.5 px-3 text-center">Final Exam (/50)</th>
-                <th className="py-2.5 px-3 text-center">Total (/100)</th>
-                <th className="py-2.5 px-3 text-center">Letter Grade</th>
-                <th className="py-2.5 px-3 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredEntries.map((row) => (
-                <tr key={row.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="py-3 px-3 font-mono font-bold text-slate-900">
-                    {row.studentCode}
-                  </td>
-                  <td className="py-3 px-3 font-semibold text-slate-800">
-                    {row.studentName}
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <input
-                      type="number"
-                      min={0}
-                      max={20}
-                      value={row.assignmentScore}
-                      disabled={isLocked}
-                      onChange={(e) =>
-                        handleScoreChange(row.id, 'assignmentScore', Number(e.target.value))
-                      }
-                      className="w-16 p-1 text-center font-mono text-xs border border-slate-200 rounded bg-slate-50 disabled:bg-slate-100"
-                    />
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <input
-                      type="number"
-                      min={0}
-                      max={30}
-                      value={row.midtermScore}
-                      disabled={isLocked}
-                      onChange={(e) =>
-                        handleScoreChange(row.id, 'midtermScore', Number(e.target.value))
-                      }
-                      className="w-16 p-1 text-center font-mono text-xs border border-slate-200 rounded bg-slate-50 disabled:bg-slate-100"
-                    />
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <input
-                      type="number"
-                      min={0}
-                      max={50}
-                      value={row.finalExamScore}
-                      disabled={isLocked}
-                      onChange={(e) =>
-                        handleScoreChange(row.id, 'finalExamScore', Number(e.target.value))
-                      }
-                      className="w-16 p-1 text-center font-mono text-xs border border-slate-200 rounded bg-slate-50 disabled:bg-slate-100"
-                    />
-                  </td>
-                  <td className="py-3 px-3 text-center font-mono font-bold text-slate-900 text-sm">
-                    {row.totalScore}
-                  </td>
-                  <td className="py-3 px-3 text-center">
-                    <span
-                      className={`inline-block font-mono font-bold px-2 py-0.5 rounded text-xs ${
-                        row.totalScore >= 85
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : row.totalScore >= 70
-                          ? 'bg-blue-100 text-blue-800'
-                          : 'bg-amber-100 text-amber-800'
-                      }`}
-                    >
-                      {row.letterGrade}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    {row.moderationStatus === 'DRAFT' && (
-                      <Badge variant="neutral" className="bg-amber-50 text-amber-800 border-amber-200 text-[10px]">
-                        Draft
-                      </Badge>
-                    )}
-                    {row.moderationStatus === 'SUBMITTED_TO_DEPT_HEAD' && (
-                      <Badge variant="neutral" className="bg-blue-50 text-blue-800 border-blue-200 text-[10px]">
-                        Submitted
-                      </Badge>
-                    )}
-                    {row.moderationStatus === 'MODERATED' && (
-                      <Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]">
-                        Moderated
-                      </Badge>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
         </div>
+      )}
+
+      {/* Selectors */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <div>
+          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+            Assigned Class &amp; Subject
+          </label>
+          <select
+            value={selectedSectionKey}
+            onChange={(e) => handleAssignmentChange(e.target.value)}
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
+          >
+            {(data?.assignments || []).map((a) => (
+              <option key={a.id} value={`${a.sectionId}::${a.subjectId}`}>
+                {a.subjectName} — {a.sectionName}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+            Examination Window
+          </label>
+          <select
+            value={selectedExamId}
+            onChange={(e) => handleExamChange(e.target.value)}
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
+          >
+            {(data?.examinations || []).map((ex) => (
+              <option key={ex.id} value={ex.id}>
+                {ex.name} ({ex.status})
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Latest Moderation Status Banner */}
+      {latestSubmission && (
+        <Card className="p-4 bg-slate-50 border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div>
+            <span className="font-bold text-slate-800">Submission Status: </span>
+            <span className="font-mono font-bold text-[#0C3B2E]">{latestSubmission.status}</span>
+          </div>
+          {latestSubmission.approvals[0]?.comments && (
+            <span className="text-slate-600">
+              Reviewer Note: <strong>{latestSubmission.approvals[0].comments}</strong>
+            </span>
+          )}
+        </Card>
+      )}
+
+      {/* Gradebook Table */}
+      <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
+        {loading ? (
+          <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <span>Loading assessment components and student scores...</span>
+          </div>
+        ) : !data || data.assignments.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            No active teaching assignments exist for gradebook entry.
+          </div>
+        ) : data.components.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            No assessment components configured for this examination and subject yet. Ask Registrar/Department Head to configure 100% weighted components.
+          </div>
+        ) : data.roster.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            No enrolled students found in the selected section.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <table className="w-full text-left border-collapse min-w-[760px]">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                  <th className="py-3.5 px-5">Student</th>
+                  {data.components.map((comp) => (
+                    <th key={comp.id} className="py-3.5 px-4">
+                      <div>{comp.name}</div>
+                      <div className="text-[10px] text-[#0C3B2E] font-normal">
+                        Max {comp.maxScore} ({comp.weightPercent}%)
+                      </div>
+                      {!isLocked && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={saving}
+                          onClick={() => handleSaveComponent(comp.id)}
+                          className="mt-1.5 h-6 px-2 text-[10px] font-bold cursor-pointer"
+                        >
+                          <Save className="w-3 h-3 mr-1" /> Save Draft
+                        </Button>
+                      )}
+                    </th>
+                  ))}
+                  <th className="py-3.5 px-5 text-right">Weighted Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {data.roster.map((stu) => {
+                  const computedTotal = data.components.reduce((sum, comp) => {
+                    const val = draftScores[stu.studentEnrollmentId]?.[comp.id] ?? 0;
+                    return comp.maxScore > 0 ? sum + (val / comp.maxScore) * comp.weightPercent : sum;
+                  }, 0);
+
+                  return (
+                    <tr key={stu.studentEnrollmentId} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-5">
+                        <p className="font-bold text-slate-900">{stu.studentName}</p>
+                        <p className="text-[11px] font-mono text-slate-500">{stu.studentCode}</p>
+                      </td>
+                      {data.components.map((comp) => (
+                        <td key={comp.id} className="py-3 px-4">
+                          <Input
+                            type="number"
+                            min={0}
+                            max={comp.maxScore}
+                            step="0.5"
+                            disabled={Boolean(isLocked)}
+                            value={draftScores[stu.studentEnrollmentId]?.[comp.id] ?? 0}
+                            onChange={(e) =>
+                              handleScoreInput(stu.studentEnrollmentId, comp.id, e.target.value)
+                            }
+                            className="w-24 h-8 text-xs font-mono"
+                          />
+                        </td>
+                      ))}
+                      <td className="py-3 px-5 text-right font-mono font-bold text-sm text-[#0C3B2E]">
+                        {(Math.round(computedTotal * 10) / 10).toFixed(1)}%
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </div>
   );

@@ -32,6 +32,20 @@ import {
 import { ConsoleHeader } from './console-header';
 import { CommandPalette } from './command-palette';
 
+export interface ActiveAppointmentClient {
+  id: string;
+  employeeId: string;
+  appointmentType: string;
+  departmentId?: string | null;
+  departmentName?: string | null;
+  gradeId?: string | null;
+  gradeName?: string | null;
+  sectionId?: string | null;
+  startDate: string;
+  endDate: string;
+  status: string;
+}
+
 export interface AuthenticatedUser {
   id: string;
   username?: string;
@@ -42,6 +56,8 @@ export interface AuthenticatedUser {
   scope: string;
   avatarInitials?: string;
   dashboardUrl?: string;
+  roles?: string[];
+  appointments?: ActiveAppointmentClient[];
 }
 
 export interface NavItem {
@@ -61,8 +77,8 @@ export const WORKSPACE_HOME_BY_ACTOR: Record<ActorCode, { label: string; href: s
   [ActorCode.ACT_06]: { label: 'HR Personnel', href: '/hr', icon: Briefcase },
   [ActorCode.ACT_07]: { label: 'Finance & Bursar', href: '/finance', icon: Wallet },
   [ActorCode.ACT_08]: { label: 'Teacher Classroom', href: '/teacher', icon: BookOpen },
-  [ActorCode.ACT_09]: { label: 'Department Head', href: '/department-head', icon: Users },
-  [ActorCode.ACT_10]: { label: 'Head of Grade', href: '/grade-head', icon: Shield },
+  [ActorCode.ACT_09]: { label: 'Teacher & Dept Head', href: '/teacher', icon: Users },
+  [ActorCode.ACT_10]: { label: 'Teacher & Head of Grade', href: '/teacher', icon: Shield },
   [ActorCode.ACT_11]: { label: 'Student Portal', href: '/student', icon: GraduationCap },
   [ActorCode.ACT_12]: { label: 'Parent Portal', href: '/parent', icon: HeartHandshake },
   [ActorCode.ACT_13]: { label: 'Applicant Tracker', href: '/applicant', icon: FileSearch },
@@ -85,11 +101,11 @@ export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Recruitment Pipeline', href: '/hr/candidates', icon: Users, allowedActors: [ActorCode.ACT_06, ActorCode.ACT_03] },
   { label: 'Leave Requests', href: '/hr/leaves', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_06, ActorCode.ACT_03] },
   { label: 'Finance & Bursar', href: '/finance', icon: Wallet, allowedActors: [ActorCode.ACT_07] },
-  { label: 'Teacher Classroom', href: '/teacher', icon: BookOpen, allowedActors: [ActorCode.ACT_08] },
-  { label: 'Department Head', href: '/department-head', icon: Users, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Lesson Plan Reviews', href: '/department-head/lesson-reviews', icon: BookOpen, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Head of Grade', href: '/grade-head', icon: Shield, allowedActors: [ActorCode.ACT_10] },
-  { label: 'Sections & Houses', href: '/grade-head/houses', icon: Users, allowedActors: [ActorCode.ACT_10] },
+  { label: 'Teacher Classroom', href: '/teacher', icon: BookOpen, allowedActors: [ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10] },
+  { label: 'Department Head Scope', href: '/teacher/department', icon: Users, allowedActors: [ActorCode.ACT_09] },
+  { label: 'Lesson Plan Reviews', href: '/teacher/department/lesson-reviews', icon: BookOpen, allowedActors: [ActorCode.ACT_09] },
+  { label: 'Head of Grade Scope', href: '/teacher/grade', icon: Shield, allowedActors: [ActorCode.ACT_10] },
+  { label: 'Houses & Prefects', href: '/teacher/grade/houses', icon: Users, allowedActors: [ActorCode.ACT_10] },
   { label: 'Student Portal', href: '/student', icon: GraduationCap, allowedActors: [ActorCode.ACT_11] },
   { label: 'Parent Portal', href: '/parent', icon: HeartHandshake, allowedActors: [ActorCode.ACT_12] },
   { label: 'Applicant Tracker', href: '/applicant', icon: FileSearch, allowedActors: [ActorCode.ACT_13] },
@@ -139,16 +155,14 @@ export const BOARD_NAV_ITEMS: NavItem[] = [
 ];
 
 export const DEPT_HEAD_NAV_ITEMS: NavItem[] = [
-  { label: 'Overview Console', href: '/department-head', icon: Users, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Mark Moderation Docket', href: '/department-head/moderation', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Curriculum & Syllabi', href: '/department-head/curriculum', icon: BookOpen, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Lesson Plan Reviews', href: '/department-head/lesson-reviews', icon: FileSearch, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Department Faculty', href: '/department-head/faculty', icon: UserCheck, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Teaching Timetables', href: '/department-head/timetables', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Assessment Analytics', href: '/department-head/analytics', icon: Activity, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Academic Discrepancies', href: '/department-head/discrepancies', icon: Shield, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Keleme Curriculum Copilot', href: '/department-head/keleme', icon: Command, allowedActors: [ActorCode.ACT_09] },
-  { label: 'Department Head Profile', href: '/department-head/profile', icon: Settings, allowedActors: [ActorCode.ACT_09] },
+  { label: 'Department Overview', href: '/teacher/department', icon: Users, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Mark Moderation Docket', href: '/teacher/department/moderation', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Curriculum & Syllabi', href: '/teacher/department/curriculum', icon: BookOpen, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Lesson Plan Reviews', href: '/teacher/department/lesson-reviews', icon: FileSearch, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Department Faculty', href: '/teacher/department/faculty', icon: UserCheck, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Department Timetables', href: '/teacher/department/timetables', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Assessment Analytics', href: '/teacher/department/analytics', icon: Activity, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Academic Discrepancies', href: '/teacher/department/discrepancies', icon: Shield, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
 ];
 
 export const DIRECTOR_NAV_ITEMS: NavItem[] = [
@@ -178,16 +192,14 @@ export const FINANCE_NAV_ITEMS: NavItem[] = [
 ];
 
 export const GRADE_HEAD_NAV_ITEMS: NavItem[] = [
-  { label: 'Overview Console', href: '/grade-head', icon: Shield, allowedActors: [ActorCode.ACT_10] },
-  { label: 'Disciplinary & Pastoral Cases', href: '/grade-head/cases', icon: ShieldCheck, allowedActors: [ActorCode.ACT_10] },
-  { label: 'Cohort Academic Consensus', href: '/grade-head/academics', icon: GraduationCap, allowedActors: [ActorCode.ACT_10] },
-  { label: 'Academic Probation & At-Risk', href: '/grade-head/probation', icon: Activity, allowedActors: [ActorCode.ACT_10] },
-  { label: 'Cross-Section Attendance', href: '/grade-head/attendance', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_10] },
-  { label: 'Section Balancing Roster', href: '/grade-head/sections', icon: Users, allowedActors: [ActorCode.ACT_10] },
-  { label: 'House Points & Prefects', href: '/grade-head/houses', icon: Award, allowedActors: [ActorCode.ACT_10] },
-  { label: 'Parent Conferences Docket', href: '/grade-head/conferences', icon: HeartHandshake, allowedActors: [ActorCode.ACT_10] },
-  { label: 'Keleme Pastoral Advisor', href: '/grade-head/keleme', icon: Command, allowedActors: [ActorCode.ACT_10] },
-  { label: 'Head of Grade Profile', href: '/grade-head/profile', icon: Settings, allowedActors: [ActorCode.ACT_10] },
+  { label: 'Grade Cohort Overview', href: '/teacher/grade', icon: Shield, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Disciplinary & Pastoral Cases', href: '/teacher/grade/cases', icon: ShieldCheck, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Cohort Academic Consensus', href: '/teacher/grade/academics', icon: GraduationCap, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Academic Probation & At-Risk', href: '/teacher/grade/probation', icon: Activity, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Cross-Section Attendance', href: '/teacher/grade/attendance', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Section Balancing Roster', href: '/teacher/grade/sections', icon: Users, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'House Points & Prefects', href: '/teacher/grade/houses', icon: Award, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Parent Conferences Docket', href: '/teacher/grade/conferences', icon: HeartHandshake, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
 ];
 
 export const HR_NAV_ITEMS: NavItem[] = [
@@ -292,8 +304,8 @@ const DEDICATED_NAV_BY_ACTOR: Partial<Record<ActorCode, NavItem[]>> = {
   [ActorCode.ACT_06]: HR_NAV_ITEMS,
   [ActorCode.ACT_07]: FINANCE_NAV_ITEMS,
   [ActorCode.ACT_08]: TEACHER_NAV_ITEMS,
-  [ActorCode.ACT_09]: DEPT_HEAD_NAV_ITEMS,
-  [ActorCode.ACT_10]: GRADE_HEAD_NAV_ITEMS,
+  [ActorCode.ACT_09]: TEACHER_NAV_ITEMS,
+  [ActorCode.ACT_10]: TEACHER_NAV_ITEMS,
   [ActorCode.ACT_11]: STUDENT_NAV_ITEMS,
   [ActorCode.ACT_12]: PARENT_NAV_ITEMS,
   [ActorCode.ACT_14]: IT_SUPPORT_NAV_ITEMS,
@@ -337,12 +349,41 @@ export function AuthenticatedLayout({
       .catch(() => {});
   }, [pathname]);
 
-  const allowedNavItems = useMemo(
-    () =>
+  const effectiveActors = useMemo(() => {
+    const actors = new Set<ActorCode>([user.actorCode]);
+    for (const r of user.roles ?? []) {
+      actors.add(r as ActorCode);
+    }
+    for (const apt of user.appointments ?? []) {
+      if (apt.status === 'Active') {
+        if (apt.appointmentType === 'DepartmentHead') actors.add(ActorCode.ACT_09);
+        if (apt.appointmentType === 'HeadOfGrade') actors.add(ActorCode.ACT_10);
+      }
+    }
+    return actors;
+  }, [user.actorCode, user.roles, user.appointments]);
+
+  const allowedNavItems = useMemo(() => {
+    if (
+      user.actorCode === ActorCode.ACT_08 ||
+      user.actorCode === ActorCode.ACT_09 ||
+      user.actorCode === ActorCode.ACT_10
+    ) {
+      const items = [...TEACHER_NAV_ITEMS];
+      if (effectiveActors.has(ActorCode.ACT_09)) {
+        items.push(...DEPT_HEAD_NAV_ITEMS);
+      }
+      if (effectiveActors.has(ActorCode.ACT_10)) {
+        items.push(...GRADE_HEAD_NAV_ITEMS);
+      }
+      return items;
+    }
+
+    return (
       DEDICATED_NAV_BY_ACTOR[user.actorCode] ||
-      CONSOLE_NAV_ITEMS.filter((item) => item.allowedActors.includes(user.actorCode)),
-    [user.actorCode],
-  );
+      CONSOLE_NAV_ITEMS.filter((item) => item.allowedActors.includes(user.actorCode))
+    );
+  }, [user.actorCode, effectiveActors]);
 
   const primaryHome = WORKSPACE_HOME_BY_ACTOR[user.actorCode];
 
@@ -419,7 +460,8 @@ export function AuthenticatedLayout({
             </span>
             <nav className="space-y-1">
               {allowedNavItems.map((item) => {
-                const isActive = pathname === item.href || (item.href !== '/admin' && pathname.startsWith(`${item.href}/`));
+                const isOverviewRoot = ['/admin', '/teacher', '/teacher/department', '/teacher/grade'].includes(item.href);
+                const isActive = pathname === item.href || (!isOverviewRoot && pathname.startsWith(`${item.href}/`));
                 const Icon = item.icon;
                 return (
                   <Link
@@ -436,6 +478,11 @@ export function AuthenticatedLayout({
                       <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-stitch-gold-700' : 'text-emerald-300'}`} />
                       <span className="truncate">{item.label}</span>
                     </div>
+                    {item.badge && !isActive && (
+                      <span className="ml-2 shrink-0 text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-emerald-200">
+                        {item.badge}
+                      </span>
+                    )}
                     {isActive && <ChevronRight className="w-3.5 h-3.5 text-stitch-primary" />}
                   </Link>
                 );

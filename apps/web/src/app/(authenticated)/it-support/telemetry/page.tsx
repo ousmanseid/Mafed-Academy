@@ -1,180 +1,102 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
-import {
-  Server,
-  ArrowLeft,
-  CheckCircle,
-  AlertTriangle,
-  Activity,
-  Zap,
-  Thermometer,
-  ShieldCheck,
-  Cpu,
-  Clock,
-  HardDrive,
-} from 'lucide-react';
+import { useItSupportStore } from '@/lib/use-itsupport-store';
+import { Server, Database, Activity, RefreshCw, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 
-export default function InfrastructureTelemetryPage() {
-  const telemetryNodes = [
-    {
-      name: 'Campus Core Gateway Router (Cisco ISR 1100)',
-      ip: '10.0.1.1',
-      role: 'Border Gateway & WAN NAT',
-      uptime: '184 Days, 12 Hours',
-      latencyMs: 0.4,
-      cpuUsagePercent: 14,
-      ramUsagePercent: 32,
-      status: 'HEALTHY',
-    },
-    {
-      name: 'Internal DNS / DHCP Server (Pi-hole HA Pair)',
-      ip: '10.0.1.2 / 10.0.1.3',
-      role: 'Local Domain Resolution & Malware Sinkhole',
-      uptime: '92 Days, 4 Hours',
-      latencyMs: 0.8,
-      cpuUsagePercent: 6,
-      ramUsagePercent: 22,
-      status: 'HEALTHY',
-    },
-    {
-      name: 'Campus Print Spooler & Accounting Service',
-      ip: '10.0.1.8',
-      role: 'CUPS Centralized Print Dispatch',
-      uptime: '45 Days, 18 Hours',
-      latencyMs: 1.2,
-      cpuUsagePercent: 8,
-      ramUsagePercent: 28,
-      status: 'HEALTHY',
-    },
-    {
-      name: 'NOC Surveillance & Environmental Monitor',
-      ip: '10.0.1.9',
-      role: 'Rack Temperature & Door Sensors',
-      uptime: '210 Days, 02 Hours',
-      latencyMs: 1.5,
-      cpuUsagePercent: 4,
-      ramUsagePercent: 18,
-      status: 'HEALTHY',
-    },
-  ];
+export default function ItSupportTelemetryPage() {
+  const { telemetry, loading, error, refresh } = useItSupportStore();
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Link href="/it-support" className="hover:underline flex items-center gap-1">
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>IT Support Workspace</span>
-            </Link>
-            <span>/</span>
-            <span>Hardware Health Monitoring</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Campus Node & Infrastructure Telemetry
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            Live Health Probes · MOD-16 / SC-32
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+            System Telemetry &amp; Readiness Diagnostics
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Real-time power supply telemetry, rack ambient temperature, internal DNS query latencies, and gateway uptime
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Real-time database connectivity, Node.js runtime memory, outbox queue backlog, and SMTP channel configuration.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
-            <Activity className="w-4 h-4 text-emerald-600" />
-            <span>Campus LAN: 99.98% Uptime</span>
-          </span>
-        </div>
+        <Button onClick={() => void refresh()} variant="outline" className="rounded-xl text-xs font-bold cursor-pointer">
+          <RefreshCw className="w-4 h-4 mr-1.5 text-[#0C3B2E]" />
+          Refresh Probes
+        </Button>
       </div>
 
-      {/* Environmental & Power Telemetry */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-5 bg-white border-stitch-border">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Rack Ambient Climate</span>
-            <Thermometer className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">19.4 °C</div>
-          <p className="text-xs text-slate-500 mt-1">NOC Server Room HVAC: Dual Inverter Active</p>
-          <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>Humidity: 48% RH</span>
-            <span className="text-emerald-600 font-bold">Optimal Range</span>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">APC Smart-UPS Battery</span>
-            <Zap className="w-4 h-4 text-stitch-gold-700" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">100% Charge</div>
-          <p className="text-xs text-slate-500 mt-1">Estimated Runtime: 4 Hours 15 Mins</p>
-          <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>Load: 28% (640 Watts)</span>
-            <span className="text-emerald-600 font-bold">Grid Normal</span>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">DNS Query Latency</span>
-            <Clock className="w-4 h-4 text-sky-600" />
-          </div>
-          <div className="text-2xl font-black text-slate-900 mt-2">0.8 ms</div>
-          <p className="text-xs text-slate-500 mt-1">2,840 queries/min cached locally</p>
-          <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>Sinkhole Blocks: 18.4%</span>
-            <span className="text-sky-600 font-bold">Pi-hole Active</span>
-          </div>
-        </Card>
-      </div>
-
-      {/* Nodes Table */}
-      <Card className="p-6 bg-white border-stitch-border">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <Server className="w-4 h-4 text-stitch-gold-700" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Campus Server Nodes & Infrastructure Appliances
-            </h3>
-          </div>
-          <span className="text-xs text-slate-500">Continuous SNMP v3 Polling</span>
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
         </div>
+      )}
 
-        <div className="mt-4 divide-y divide-slate-100">
-          {telemetryNodes.map((n) => (
-            <div key={n.ip} className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h4 className="font-bold text-slate-900 text-sm">{n.name}</h4>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
-                    {n.status}
-                  </span>
-                </div>
+      {loading && !telemetry ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <span>Polling SystemHealthService readiness probes...</span>
+        </Card>
+      ) : telemetry ? (
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <Card className="p-5 bg-white border-slate-200 shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                <Database className="w-3.5 h-3.5 text-[#0C3B2E]" /> Readiness Status
+              </p>
+              <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1 uppercase">
+                {telemetry.readiness?.status || 'UNKNOWN'}
+              </p>
+            </Card>
+            <Card className="p-5 bg-white border-slate-200 shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                <Server className="w-3.5 h-3.5 text-[#0C3B2E]" /> Heap Memory Used
+              </p>
+              <p className="text-2xl font-serif font-black text-slate-900 mt-1">
+                {telemetry.runtime.heapUsedMb} MB
+              </p>
+              <span className="text-[11px] text-slate-500">RSS {telemetry.runtime.rssMb} MB</span>
+            </Card>
+            <Card className="p-5 bg-white border-slate-200 shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-[#D99B26]" /> Outbox Queue
+              </p>
+              <p className="text-2xl font-serif font-black text-slate-900 mt-1">
+                {telemetry.database.outboxPendingCount} Pending
+              </p>
+              <span className="text-[11px] text-slate-500">
+                {telemetry.database.outboxDeadLetterCount} dead-letter event(s)
+              </span>
+            </Card>
+            <Card className="p-5 bg-white border-slate-200 shadow-sm">
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">SMTP Dispatch</p>
+              <p className="text-2xl font-serif font-black text-slate-900 mt-1">
+                {telemetry.database.smtpConfigured ? 'Configured' : 'Unconfigured'}
+              </p>
+              <span className="text-[11px] text-slate-500">
+                {telemetry.database.activeSessionsCount} active session(s)
+              </span>
+            </Card>
+          </div>
 
-                <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-slate-500 pt-1">
-                  <span>Role: <strong className="text-slate-700">{n.role}</strong></span>
-                  <span>•</span>
-                  <span>IP: <strong className="font-mono text-slate-700">{n.ip}</strong></span>
-                  <span>•</span>
-                  <span>Uptime: <strong className="text-slate-700">{n.uptime}</strong></span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-4 text-xs">
-                <div className="text-right">
-                  <div className="font-bold text-slate-700">CPU {n.cpuUsagePercent}% · RAM {n.ramUsagePercent}%</div>
-                  <div className="text-[11px] text-emerald-600 font-mono font-bold">{n.latencyMs} ms ping</div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </Card>
+          <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-2 text-xs">
+            <h2 className="text-base font-bold text-slate-900">Runtime &amp; Audit Ledger Summary</h2>
+            <p className="text-slate-600">
+              Runtime: <strong>{telemetry.runtime.nodeVersion}</strong> · Process Uptime:{' '}
+              <strong>{telemetry.runtime.uptimeSeconds}s</strong>
+            </p>
+            <p className="text-slate-600">
+              Immutable Audit Log Rows: <strong>{telemetry.database.totalAuditLogsCount}</strong> · Last Probe:{' '}
+              {new Date(telemetry.collectedAt).toLocaleString()}
+            </p>
+          </Card>
+        </>
+      ) : null}
     </div>
   );
 }

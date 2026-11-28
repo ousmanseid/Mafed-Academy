@@ -19,8 +19,8 @@ import AdmissionOfficerConsolePage from '../src/app/(authenticated)/admissions/p
 import HrOfficerConsolePage from '../src/app/(authenticated)/hr/page';
 import FinanceOfficerConsolePage from '../src/app/(authenticated)/finance/page';
 import TeacherPortalPage from '../src/app/(authenticated)/teacher/page';
-import DepartmentHeadConsolePage from '../src/app/(authenticated)/department-head/page';
-import HeadOfGradeConsolePage from '../src/app/(authenticated)/grade-head/page';
+import DepartmentHeadConsolePage from '../src/app/(authenticated)/teacher/department/page';
+import HeadOfGradeConsolePage from '../src/app/(authenticated)/teacher/grade/page';
 import StudentPortalPage from '../src/app/(authenticated)/student/page';
 import ParentPortalPage from '../src/app/(authenticated)/parent/page';
 import ItSupportConsolePage from '../src/app/(authenticated)/it-support/page';
@@ -94,25 +94,25 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
   });
 
   describe('Academic & Appointed Role Consoles', () => {
-    it('renders Teacher Classroom Workspace with gradebook table', () => {
+    it('renders Teacher Classroom Workspace with classroom sections & schedule', () => {
       const html = renderToStaticMarkup(React.createElement(TeacherPortalPage));
-      expect(html).toContain('Teacher Classroom Workspace');
-      expect(html).toContain('Faculty Classroom &amp; Marks Entry · ACT-08');
-      expect(html).toContain('Continuous Assessment &amp; Marks Gradebook');
+      expect(html).toContain('Teacher Classroom Workspace · MOD-07 / ACT-08');
+      expect(html).toContain('Classroom Command Overview');
+      expect(html).toContain('Active Class Assignments (BR-017)');
     });
 
-    it('renders Department Head Console with mark batch moderation', () => {
+    it('renders integrated Department Head Workspace with mark batch moderation', () => {
       const html = renderToStaticMarkup(React.createElement(DepartmentHeadConsolePage));
-      expect(html).toContain('Department Head Moderation Console');
-      expect(html).toContain('Appointed Academic Leadership · ACT-09');
-      expect(html).toContain('Department Assessment Moderation Docket');
+      expect(html).toContain('Integrated Department Head · ACT-09 / IC-11');
+      expect(html).toContain('Department Head Oversight');
+      expect(html).toContain('Moderation Docket');
     });
 
-    it('renders Head of Grade Console with pastoral care & disciplinary cases', () => {
+    it('renders integrated Head of Grade Workspace with pastoral care & cohort metrics', () => {
       const html = renderToStaticMarkup(React.createElement(HeadOfGradeConsolePage));
-      expect(html).toContain('Head of Grade 11 Console');
-      expect(html).toContain('Cohort Pastoral Care &amp; Grade Level Oversight · ACT-10');
-      expect(html).toContain('Cohort Disciplinary &amp; Pastoral Interventions');
+      expect(html).toContain('Integrated Head of Grade · ACT-10 / IC-11');
+      expect(html).toContain('Head of Grade Cohort Desk');
+      expect(html).toContain('Tier 2 Mark Approvals');
     });
 
     it('renders Student Learning Portal with report card and ID link', () => {

@@ -39,7 +39,14 @@ export class AttendanceController {
    * Record batch daily homeroom attendance (WF-06, TC-024)
    */
   @Post('daily')
-  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_01)
+  @RequireActor(
+    ActorCode.ACT_08,
+    ActorCode.ACT_09,
+    ActorCode.ACT_10,
+    ActorCode.ACT_04,
+    ActorCode.ACT_03,
+    ActorCode.ACT_01,
+  )
   async recordDailyAttendance(
     @Body() dto: RecordDailyAttendanceDto,
     @CurrentSession() session: SmisSession,
@@ -70,7 +77,13 @@ export class AttendanceController {
    * Record subject period-level attendance (MOD-07, BR-008, BR-017, TC-025)
    */
   @Post('period')
-  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(
+    ActorCode.ACT_08,
+    ActorCode.ACT_09,
+    ActorCode.ACT_10,
+    ActorCode.ACT_04,
+    ActorCode.ACT_03,
+  )
   async recordPeriodAttendance(
     @Body() dto: RecordPeriodAttendanceDto,
     @CurrentSession() session: SmisSession,

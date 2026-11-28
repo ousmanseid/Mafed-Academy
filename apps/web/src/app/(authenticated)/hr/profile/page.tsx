@@ -1,163 +1,171 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useHrStore } from '@/lib/use-hr-store';
 import {
   User,
-  ShieldCheck,
   Building,
-  Mail,
   Phone,
-  Calendar,
+  Mail,
+  ShieldCheck,
+  Award,
   CheckCircle2,
-  Save,
-  Briefcase,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function HrProfilePage() {
-  const { profile, updateProfile } = useHrStore();
+  const { profile, loading, error, updateProfile } = useHrStore();
   const [phone, setPhone] = useState(profile.phone);
   const [officeLocation, setOfficeLocation] = useState(profile.officeLocation);
+  const [saving, setSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const handleSave = (e: React.FormEvent) => {
+  useEffect(() => {
+    setPhone(profile.phone);
+    setOfficeLocation(profile.officeLocation);
+  }, [profile.phone, profile.officeLocation]);
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile(phone, officeLocation);
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 3000);
+    setSaving(true);
+    setFormError(null);
+    try {
+      await updateProfile(phone, officeLocation);
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3000);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save HR contact details.');
+    } finally {
+      setSaving(false);
+    }
   };
 
+  const initials = (profile.fullName || 'HR')
+    .split(' ')
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 3)
+    .toUpperCase();
+
   return (
-    <div className="space-y-8 max-w-5xl mx-auto pb-12">
+    <div className="space-y-8 max-w-4xl mx-auto pb-12">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-            Staff Credentials · ACT-06
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            HR Officer Profile & Authority Notice
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Authoritative personnel officer record, office coordinates, and statutory jurisdiction boundaries.
-          </p>
-        </div>
+      <div className="border-b border-slate-200 pb-5">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          HR Officer Identity · ACT-06
+        </span>
+        <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+          Human Resources Administrator Profile
+        </h1>
+        <p className="text-xs sm:text-sm text-slate-600 mt-1">
+          Personal account identity, campus dispatch information, and role permission matrix.
+        </p>
       </div>
 
       {savedSuccess && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>Profile coordinates successfully updated in staff directory.</span>
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>HR Officer contact settings persisted to PostgreSQL.</span>
         </div>
       )}
 
-      {/* Staff Record Card */}
-      <Card className="p-8 bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-6">
-        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 pb-6 border-b border-slate-100">
-          <div className="w-24 h-24 rounded-3xl bg-[#0C3B2E] text-[#D99B26] font-serif font-black text-3xl flex items-center justify-center border-4 border-emerald-50 shadow-md shrink-0">
-            SDL
-          </div>
-
-          <div className="space-y-2 text-center sm:text-left flex-1">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <h2 className="text-2xl font-serif font-black text-slate-900">
-                  {profile.fullName}
-                </h2>
-                <span className="text-xs font-bold text-[#0C3B2E] block mt-0.5">
-                  {profile.roleTitle}
-                </span>
-              </div>
-              <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full w-fit mx-auto sm:mx-0">
-                Staff ID: {profile.staffId}
-              </span>
-            </div>
-
-            <p className="text-xs text-slate-600 flex items-center gap-2 justify-center sm:justify-start">
-              <Building className="w-4 h-4 text-slate-400 shrink-0" />
-              <span>{profile.department}</span>
-            </p>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1 justify-center sm:justify-start">
-              <span className="flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                Tenure Start: {profile.tenureStartYear} (7th Year of Service)
-              </span>
-              <span className="flex items-center gap-1.5 font-semibold text-slate-700">
-                Bole Campus (HQ)
-              </span>
-            </div>
-          </div>
+      {(error || formError) && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{formError || error}</span>
         </div>
+      )}
 
-        {/* Boundary of Authority / Statutory Mandate */}
-        <div className="p-5 bg-slate-50 rounded-2xl border border-slate-100 space-y-2 text-xs text-slate-700">
-          <div className="flex items-center gap-2 text-[#0C3B2E] font-bold">
-            <ShieldCheck className="w-4 h-4" />
-            <span>Statutory Authority & Functional Boundaries (ACT-06)</span>
+      {/* Identity Overview Card */}
+      <Card className="p-6 bg-white border-slate-200 shadow-sm flex flex-col sm:flex-row items-start sm:items-center gap-6">
+        <div className="w-20 h-20 rounded-2xl bg-[#0C3B2E] text-white flex items-center justify-center font-serif font-black text-2xl shrink-0 shadow-sm">
+          {loading && !profile.fullName ? (
+            <Loader2 className="w-6 h-6 animate-spin" />
+          ) : (
+            initials
+          )}
+        </div>
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-xl font-serif font-black text-slate-900">
+              {profile.fullName || 'Loading profile...'}
+            </h2>
+            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+              {profile.staffId || 'ACT-06'}
+            </span>
           </div>
-          <p className="text-slate-600 leading-relaxed text-[11px]">
-            The HR Officer manages staff onboarding administration, employment contracts, leave request
-            evaluations (UC-39), candidate recruitment pipelines (WF-05), and pedagogical licensing audits (MOD-07).
-            <br />
-            <strong>Strict Boundary:</strong> Final teacher hiring offers and leadership appointments (Department Head,
-            Head of Grade) require formal sign-off by the <strong>School Director (ACT-03)</strong> under BR-021.
-            Student grades, examination clearance, and fee collections remain strictly inaccessible.
+          <p className="text-sm font-medium text-slate-600">
+            {profile.roleTitle} · {profile.department}
           </p>
+          <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-2">
+            <span className="flex items-center gap-1.5">
+              <Award className="w-3.5 h-3.5 text-[#D99B26]" />
+              Tenure Start: {profile.tenureStartYear}
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Building className="w-3.5 h-3.5 text-slate-400" />
+              {profile.officeLocation || 'Unassigned Campus Office'}
+            </span>
+          </div>
         </div>
+      </Card>
 
-        {/* Contact Coordinates Form */}
-        <form onSubmit={handleSave} className="space-y-4 pt-2">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Contact Update Form */}
+      <Card className="p-6 bg-white border-slate-200 shadow-sm">
+        <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 mb-4">
+          <User className="w-4 h-4 text-[#0C3B2E]" />
+          <span>Contact &amp; Dispatch Settings</span>
+        </h3>
+        <form onSubmit={handleSave} className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Institutional Email Address
-              </label>
-              <Input
-                value={profile.email}
-                disabled
-                className="bg-slate-50 rounded-xl text-xs text-slate-500 cursor-not-allowed"
-              />
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Official School Email</label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input value={profile.email} disabled className="pl-9 bg-slate-50 text-slate-500" />
+              </div>
             </div>
-
             <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Office Telephone Direct Line
-              </label>
-              <Input
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                required
-                className="bg-white rounded-xl text-xs"
-              />
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Direct Phone Extension</label>
+              <div className="relative">
+                <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input value={phone} onChange={(e) => setPhone(e.target.value)} className="pl-9" />
+              </div>
             </div>
           </div>
-
           <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Office & Desk Location
-            </label>
-            <Input
-              value={officeLocation}
-              onChange={(e) => setOfficeLocation(e.target.value)}
-              required
-              className="bg-white rounded-xl text-xs"
-            />
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Primary Campus Office Location</label>
+            <Input value={officeLocation} onChange={(e) => setOfficeLocation(e.target.value)} />
           </div>
-
-          <div className="flex justify-end pt-2">
+          <div className="pt-2">
             <Button
               type="submit"
-              className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-5 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+              disabled={saving}
+              className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 font-bold text-xs px-5 cursor-pointer"
             >
-              <Save className="w-3.5 h-3.5 text-[#D99B26]" />
-              <span>Save Contact Updates</span>
+              {saving ? 'Updating...' : 'Update Contact Details'}
             </Button>
           </div>
         </form>
+      </Card>
+
+      {/* Security & RBAC Boundaries */}
+      <Card className="p-6 bg-slate-50 border-slate-200">
+        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+          <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+          <span>Active Authorizations &amp; BR-021 Governance Boundaries</span>
+        </h3>
+        <ul className="space-y-2 text-xs text-slate-600 list-disc pl-5">
+          <li>Authorized to register new academic and non-academic staff profiles in MOD-11.</li>
+          <li>Authorized to publish job vacancies, track candidates, log interviews, and approve/deny faculty leave requests.</li>
+          <li>Restricted under <strong>BR-021</strong>: Final hiring offers and Director-level academic appointments require School Director authorization.</li>
+        </ul>
       </Card>
     </div>
   );

@@ -1,260 +1,267 @@
 'use client';
 
-// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
-
 import { useState, useEffect, useCallback } from 'react';
-import {
-  HelpdeskTicket,
-  CampusWorkstation,
-  NetworkAccessPoint,
-  SupervisedPasswordResetRequest,
-  HardwarePeripheralItem,
-  SoftwareLicenseEntry,
-  WorkstationStatus,
-} from './itsupport-data';
+import { extractApiError } from './api-error';
 
-const STORAGE_KEY = 'mafed_itsupport_store_v1';
+export interface ItSupportOverviewData {
+  metrics: {
+    openTicketsCount: number;
+    escalatedTicketsCount: number;
+    totalTicketsCount: number;
+    onlineWorkstationsCount: number;
+    totalWorkstationsCount: number;
+    operationalApsCount: number;
+    totalApsCount: number;
+    hardwareAssetsCount: number;
+    softwareLicensesCount: number;
+    activeSessionsCount: number;
+    lockedAccountsCount: number;
+    dbStatus: string;
+  };
+  recentTickets: any[];
+  readiness: any;
+}
 
-interface ItSupportStoreState {
-  tickets: HelpdeskTicket[];
-  workstations: CampusWorkstation[];
-  accessPoints: NetworkAccessPoint[];
-  passwordResets: SupervisedPasswordResetRequest[];
-  peripherals: HardwarePeripheralItem[];
-  licenses: SoftwareLicenseEntry[];
+export interface ItTicketItem {
+  id: string;
+  ticketCode: string;
+  category: string;
+  status: string;
+  summary: string;
+  requesterName: string;
+  assigneeName: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ItWorkstationItem {
+  id: string;
+  assetTag: string;
+  hostname: string;
+  labOrLocation: string;
+  osVersion: string;
+  ipAddress?: string | null;
+  status: string;
+  lastSeenAt: string;
+}
+
+export interface ItNetworkApItem {
+  id: string;
+  apCode: string;
+  ssid: string;
+  location: string;
+  vlanTag?: string | null;
+  ipAddress?: string | null;
+  status: string;
+  connectedClientsCount: number;
+  latencyMs?: number | null;
+}
+
+export interface ItHardwareItem {
+  id: string;
+  serialNumber: string;
+  assetType: string;
+  modelName: string;
+  assignedLocationOrUser?: string | null;
+  warrantyUntil?: string | null;
+  status: string;
+}
+
+export interface ItSoftwareLicenseItem {
+  id: string;
+  productName: string;
+  vendor: string;
+  licenseType: string;
+  seatsTotal: number;
+  seatsAssigned: number;
+  expiresAt?: string | null;
+  status: string;
+}
+
+export interface ItRecoverableAccountItem {
+  id: string;
+  username: string;
+  fullName: string;
+  email: string;
+  status: string;
+  roleCodes: string[];
+  roleName: string;
+  failedLoginAttempts: number;
+  mustChangePassword: boolean;
+  isPrivilegedProtected: boolean;
+}
+
+export interface ItTelemetryData {
+  readiness: any;
+  runtime: {
+    nodeVersion: string;
+    uptimeSeconds: number;
+    heapUsedMb: number;
+    rssMb: number;
+  };
+  database: {
+    activeSessionsCount: number;
+    outboxPendingCount: number;
+    outboxDeadLetterCount: number;
+    totalAuditLogsCount: number;
+    smtpConfigured: boolean;
+  };
+  collectedAt: string;
 }
 
 export function useItSupportStore() {
-  const [state, setState] = useState<ItSupportStoreState>({
-    tickets: [],
-    workstations: [],
-    accessPoints: [],
-    passwordResets: [],
-    peripherals: [],
-    licenses: [],
-  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [overview, setOverview] = useState<ItSupportOverviewData | null>(null);
+  const [tickets, setTickets] = useState<ItTicketItem[]>([]);
+  const [workstations, setWorkstations] = useState<ItWorkstationItem[]>([]);
+  const [networkAps, setNetworkAps] = useState<ItNetworkApItem[]>([]);
+  const [hardware, setHardware] = useState<ItHardwareItem[]>([]);
+  const [software, setSoftware] = useState<ItSoftwareLicenseItem[]>([]);
+  const [accounts, setAccounts] = useState<ItRecoverableAccountItem[]>([]);
+  const [telemetry, setTelemetry] = useState<ItTelemetryData | null>(null);
+  const [profile, setProfile] = useState<{
+    fullName: string;
+    email: string;
+    phone: string;
+    staffId: string;
+    roleTitle: string;
+    department: string;
+    officeLocation: string;
+  } | null>(null);
 
-  const [ticketFilter, setTicketFilter] = useState('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
-  const [isLoaded, setIsLoaded] = useState(false);
-
-  // Hydrate from localStorage
-  useEffect(() => {
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setState((prev) => ({
-          ...prev,
-          ...parsed,
-        }));
+      const [ovRes, tktRes, wsRes, netRes, hwRes, swRes, accRes, telRes, profRes] =
+        await Promise.all([
+          fetch('/api/v1/itsupport/overview', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/itsupport/tickets', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/itsupport/workstations', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/itsupport/network', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/itsupport/hardware', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/itsupport/software', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/itsupport/passwords', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/itsupport/telemetry', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/itsupport/profile', { cache: 'no-store', credentials: 'include' }),
+        ]);
+
+      if (!ovRes.ok) {
+        setError(await extractApiError(ovRes, 'Unable to load IT Support operations workspace.'));
+      } else {
+        setOverview(await ovRes.json());
       }
-    } catch {
-      // Keep empty cache state when storage is unavailable
+
+      if (tktRes.ok) {
+        const d = await tktRes.json();
+        if (Array.isArray(d)) setTickets(d);
+      }
+      if (wsRes.ok) {
+        const d = await wsRes.json();
+        if (Array.isArray(d)) setWorkstations(d);
+      }
+      if (netRes.ok) {
+        const d = await netRes.json();
+        if (Array.isArray(d)) setNetworkAps(d);
+      }
+      if (hwRes.ok) {
+        const d = await hwRes.json();
+        if (Array.isArray(d)) setHardware(d);
+      }
+      if (swRes.ok) {
+        const d = await swRes.json();
+        if (Array.isArray(d)) setSoftware(d);
+      }
+      if (accRes.ok) {
+        const d = await accRes.json();
+        if (Array.isArray(d)) setAccounts(d);
+      }
+      if (telRes.ok) setTelemetry(await telRes.json());
+      if (profRes.ok) setProfile(await profRes.json());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to synchronize IT Support workspace.');
     } finally {
-      setIsLoaded(true);
+      setLoading(false);
     }
   }, []);
 
-  // Sync to localStorage
-  const persist = useCallback((updater: (prev: ItSupportStoreState) => ItSupportStoreState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Storage unavailable or disabled
-      }
-      return next;
-    });
-  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
-  const resolveTicket = useCallback(
-    (ticketId: string, notes?: string) => {
-      persist((prev) => ({
-        ...prev,
-        tickets: prev.tickets.map((t) =>
-          t.id === ticketId
-            ? {
-                ...t,
-                status: 'RESOLVED',
-                resolvedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                resolutionNotes: notes || t.resolutionNotes || 'Technician resolved issue on-site.',
-              }
-            : t
-        ),
-      }));
-      setFeedbackMessage(`Ticket ${ticketId} resolved successfully. Closure notice dispatched to requester.`);
-    },
-    [persist]
-  );
-
-  const updateTicketStatus = useCallback(
-    (ticketId: string, status: HelpdeskTicket['status']) => {
-      persist((prev) => ({
-        ...prev,
-        tickets: prev.tickets.map((t) => (t.id === ticketId ? { ...t, status } : t)),
-      }));
-      setFeedbackMessage(`Ticket ${ticketId} status updated to ${status}.`);
-    },
-    [persist]
-  );
-
-  const createTicket = useCallback(
-    (data: Omit<HelpdeskTicket, 'id' | 'createdAt' | 'status'>) => {
-      const newId = `TCK-2026-0${Math.floor(87 + Math.random() * 900)}`;
-      const newTicket: HelpdeskTicket = {
-        ...data,
-        id: newId,
-        status: 'OPEN',
-        createdAt: 'Just now',
-      };
-
-      persist((prev) => ({
-        ...prev,
-        tickets: [newTicket, ...prev.tickets],
-      }));
-      setFeedbackMessage(`New support ticket ${newId} logged and placed in active triage queue.`);
-      return newTicket;
-    },
-    [persist]
-  );
-
-  const verifyInPersonAndDispatchOtp = useCallback(
-    (requestId: string) => {
-      const randomOtp = `MF-${Math.floor(100000 + Math.random() * 900000)}`;
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toLocaleTimeString([], {
-        hour: '2-digit',
-        minute: '2-digit',
+  const sendJson = useCallback(
+    async (url: string, body: unknown, method: 'POST' | 'PATCH' | 'PUT' = 'POST') => {
+      const res = await fetch(url, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
       });
-
-      persist((prev) => ({
-        ...prev,
-        passwordResets: prev.passwordResets.map((r) =>
-          r.requestId === requestId
-            ? {
-                ...r,
-                inPersonVerified: true,
-                status: 'APPROVED_OTP_DISPATCHED',
-                temporaryOtp: randomOtp,
-                otpExpiresAt: expiresAt,
-                completedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              }
-            : r
-        ),
-      }));
-      setFeedbackMessage(`Staff identity verified in person. One-time pass ${randomOtp} generated (valid 15 mins).`);
-      return { otp: randomOtp, expiresAt };
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Request failed.'));
+      }
+      const data = await res.json();
+      await refresh();
+      return data;
     },
-    [persist]
-  );
-
-  const rejectPasswordReset = useCallback(
-    (requestId: string, reason?: string) => {
-      persist((prev) => ({
-        ...prev,
-        passwordResets: prev.passwordResets.map((r) =>
-          r.requestId === requestId
-            ? {
-                ...r,
-                status: 'REJECTED',
-                completedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              }
-            : r
-        ),
-      }));
-      setFeedbackMessage(`Password reset request ${requestId} was rejected: ${reason || 'Physical ID not presented'}.`);
-    },
-    [persist]
-  );
-
-  const pingWorkstation = useCallback(
-    (workstationId: string) => {
-      const latency = Number((Math.random() * 2 + 0.8).toFixed(1));
-      persist((prev) => ({
-        ...prev,
-        workstations: prev.workstations.map((w) =>
-          w.id === workstationId
-            ? {
-                ...w,
-                lastPingMs: latency,
-                lastSeen: 'Just now',
-                status: 'ONLINE',
-              }
-            : w
-        ),
-      }));
-      setFeedbackMessage(`Workstation ${workstationId} pinged: ${latency} ms latency. Link healthy.`);
-    },
-    [persist]
-  );
-
-  const toggleWorkstationStatus = useCallback(
-    (workstationId: string, status: WorkstationStatus) => {
-      persist((prev) => ({
-        ...prev,
-        workstations: prev.workstations.map((w) => (w.id === workstationId ? { ...w, status } : w)),
-      }));
-      setFeedbackMessage(`Workstation ${workstationId} status updated to ${status}.`);
-    },
-    [persist]
-  );
-
-  const updatePeripheralStatus = useCallback(
-    (assetId: string, status: HardwarePeripheralItem['status']) => {
-      persist((prev) => ({
-        ...prev,
-        peripherals: prev.peripherals.map((p) =>
-          p.assetId === assetId
-            ? {
-                ...p,
-                status,
-                lastServicedDate: new Date().toISOString().slice(0, 10),
-              }
-            : p
-        ),
-      }));
-      setFeedbackMessage(`Peripheral ${assetId} maintenance logged: ${status}.`);
-    },
-    [persist]
-  );
-
-  const restartAccessPoint = useCallback(
-    (apId: string) => {
-      persist((prev) => ({
-        ...prev,
-        accessPoints: prev.accessPoints.map((ap) =>
-          ap.apId === apId ? { ...ap, status: 'ONLINE', signalQualityPercent: 100 } : ap
-        ),
-      }));
-      setFeedbackMessage(`Access point ${apId} soft-reboot command transmitted. Radio re-calibrated.`);
-    },
-    [persist]
+    [refresh],
   );
 
   return {
-    tickets: state.tickets,
-    workstations: state.workstations,
-    accessPoints: state.accessPoints,
-    passwordResets: state.passwordResets,
-    peripherals: state.peripherals,
-    licenses: state.licenses,
-    ticketFilter,
-    searchQuery,
-    feedbackMessage,
-    isLoaded,
-    setTicketFilter,
-    setSearchQuery,
-    setFeedbackMessage,
-    resolveTicket,
-    updateTicketStatus,
-    createTicket,
-    verifyInPersonAndDispatchOtp,
-    rejectPasswordReset,
-    pingWorkstation,
-    toggleWorkstationStatus,
-    updatePeripheralStatus,
-    restartAccessPoint,
+    loading,
+    error,
+    refresh,
+    overview,
+    tickets,
+    workstations,
+    networkAps,
+    hardware,
+    software,
+    accounts,
+    telemetry,
+    profile,
+    createTicket: (payload: { category: string; summary: string }) =>
+      sendJson('/api/v1/itsupport/tickets', payload),
+    updateTicketStatus: (id: string, status: string) =>
+      sendJson(`/api/v1/itsupport/tickets/${id}`, { status, assignToSelf: true }, 'PATCH'),
+    registerWorkstation: (payload: {
+      assetTag: string;
+      hostname: string;
+      labOrLocation: string;
+      osVersion: string;
+      ipAddress?: string;
+    }) => sendJson('/api/v1/itsupport/workstations', payload),
+    updateWorkstationStatus: (id: string, status: string) =>
+      sendJson(`/api/v1/itsupport/workstations/${id}/status`, { status }, 'PATCH'),
+    upsertNetworkAp: (payload: {
+      apCode: string;
+      ssid: string;
+      location: string;
+      vlanTag?: string;
+      ipAddress?: string;
+      status?: string;
+      connectedClientsCount?: number;
+      latencyMs?: number;
+    }) => sendJson('/api/v1/itsupport/network', payload),
+    registerHardware: (payload: {
+      serialNumber: string;
+      assetType: string;
+      modelName: string;
+      assignedLocationOrUser?: string;
+      warrantyUntil?: string;
+    }) => sendJson('/api/v1/itsupport/hardware', payload),
+    registerSoftware: (payload: {
+      productName: string;
+      vendor: string;
+      licenseType: string;
+      seatsTotal: number;
+      seatsAssigned?: number;
+      expiresAt?: string;
+    }) => sendJson('/api/v1/itsupport/software', payload),
+    issueRecoveryLink: (userId: string) =>
+      sendJson('/api/v1/itsupport/passwords', { userId }),
+    updateProfileContact: (phone: string, officeLocation: string) =>
+      sendJson('/api/v1/itsupport/profile', { phone, officeLocation }, 'PUT'),
   };
 }

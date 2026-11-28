@@ -1,347 +1,394 @@
 'use client';
 
-// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
-
 import { useState, useEffect, useCallback } from 'react';
-import {
-  TeacherProfile,
-  TimetableSlot,
-  AttendanceRecord,
-  GradebookEntry,
-  TeacherAssignment,
-  StudentSubmission,
-  LessonPlan,
-  TeacherMetrics,
-} from './teacher-data';
+import { extractApiError } from './api-error';
 
-const STORAGE_KEY = 'mafed_teacher_store_v1';
-
-const EMPTY_TEACHER_PROFILE: TeacherProfile = {
-  id: '',
-  fullName: '',
-  staffId: '',
-  roleTitle: '',
-  email: '',
-  phone: '',
-  officeLocation: '',
-  department: '',
-  qualifications: '',
-  assignedClasses: [],
-  academicYear: '',
-  authorityStatement: '',
-};
-
-const EMPTY_TEACHER_METRICS: TeacherMetrics = {
-  totalAssignedStudents: 0,
-  weeklyTeachingHours: 0,
-  activeSectionsCount: 0,
-  pendingAssignmentGrading: 0,
-  attendanceRatePct: 0,
-  gradebookCompletionPct: 0,
-};
-
-interface TeacherStoreState {
-  profile: TeacherProfile;
-  timetable: TimetableSlot[];
-  attendance: AttendanceRecord[];
-  gradebook: GradebookEntry[];
-  assignments: TeacherAssignment[];
-  submissions: StudentSubmission[];
-  lessonPlans: LessonPlan[];
-  metrics: TeacherMetrics;
+export interface TeacherAssignmentSummary {
+  id: string;
+  employeeId: string;
+  academicYearId: string;
+  academicYearName: string;
+  sectionId: string;
+  sectionName: string;
+  gradeId: string | null;
+  gradeName: string | null;
+  subjectId: string;
+  subjectCode: string;
+  subjectName: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  assignmentRole: string;
+  enrolledStudentsCount: number;
 }
 
-function calculateLetterGrade(total: number): string {
-  if (total >= 90) return 'A+';
-  if (total >= 85) return 'A';
-  if (total >= 80) return 'A-';
-  if (total >= 75) return 'B+';
-  if (total >= 70) return 'B';
-  if (total >= 65) return 'C+';
-  if (total >= 60) return 'C';
-  if (total >= 50) return 'D';
-  return 'F';
+export interface TeacherScheduleSlot {
+  id: string;
+  dayOfWeek?: number;
+  periodNo: number;
+  subjectName: string;
+  subjectCode?: string;
+  sectionName: string;
+  roomCode: string;
+  building: string;
+  startTime: string;
+  endTime: string;
+  termName?: string;
+}
+
+export interface TeacherOverviewData {
+  teacher: {
+    employeeId: string;
+    employeeCode: string;
+    fullName: string;
+    email: string;
+    phone: string;
+  };
+  metrics: {
+    assignedSectionsCount: number;
+    assignedSubjectsCount: number;
+    totalStudentsCount: number;
+    pendingGradingCount: number;
+    lessonPlansCount: number;
+    weeklyPeriodsCount: number;
+  };
+  assignments: TeacherAssignmentSummary[];
+  todaysSchedule: TeacherScheduleSlot[];
+  departmentLeadership: {
+    appointmentId: string;
+    departmentId: string;
+    departmentName: string;
+    pendingMarkSubmissions: number;
+    pendingLessonReviews: number;
+  } | null;
+  gradeLeadership: {
+    appointmentId: string;
+    gradeId: string;
+    gradeName: string;
+    openDisciplinaryCases: number;
+    pendingGradeMarkReviews: number;
+    activeProbationCases: number;
+  } | null;
+}
+
+export interface TeacherCourseworkItem {
+  id: string;
+  teacherAssignmentId: string;
+  sectionName: string;
+  subjectName: string;
+  title: string;
+  instructions: string;
+  maxScore: number;
+  dueAt: string;
+  allowLate: boolean;
+  status: string;
+  submissionsCount: number;
+  gradedCount: number;
+  pendingCount: number;
+}
+
+export interface TeacherSubmissionItem {
+  id: string;
+  assignmentId: string;
+  assignmentTitle: string;
+  maxScore: number;
+  sectionName: string;
+  subjectName: string;
+  studentCode: string;
+  studentName: string;
+  versionNo: number;
+  submittedAt: string;
+  isLate: boolean;
+  notes?: string | null;
+  status: 'Pending Review' | 'Graded';
+  score: number | null;
+  comment: string | null;
+}
+
+export interface TeacherLessonPlanItem {
+  id: string;
+  teacherAssignmentId: string;
+  sectionName: string;
+  subjectName: string;
+  weekNumber: number;
+  title: string;
+  objectives: string;
+  materialsSummary: string;
+  status: string;
+  reviewComment?: string | null;
+  reviewedAt?: string | null;
+  updatedAt: string;
+}
+
+export interface TeacherStudentItem {
+  studentEnrollmentId: string;
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  gender: string;
+  sectionId: string | null;
+  sectionName: string;
+  attendanceRate: number;
+  absenceCount: number;
+  pastoralNotes: {
+    id: string;
+    noteType: string;
+    summary: string;
+    isConfidential: boolean;
+    createdAt: string;
+  }[];
+}
+
+export interface TeacherGradebookData {
+  employeeId: string;
+  activeAssignment?: TeacherAssignmentSummary;
+  assignments: TeacherAssignmentSummary[];
+  examinations: { id: string; name: string; status: string; gradeId: string }[];
+  activeExaminationId: string | null;
+  components: { id: string; name: string; maxScore: number; weightPercent: number }[];
+  roster: {
+    studentEnrollmentId: string;
+    studentCode: string;
+    studentName: string;
+    scoresByComponent: Record<string, { rawScore: number; status: string }>;
+    weightedTotal: number;
+  }[];
+  submissions: {
+    id: string;
+    status: string;
+    submittedAt?: string | null;
+    approvals: { decision: string; comments?: string | null; approvalStage: string }[];
+  }[];
 }
 
 export function useTeacherStore() {
-  const [state, setState] = useState<TeacherStoreState>({
-    profile: EMPTY_TEACHER_PROFILE,
-    timetable: [],
-    attendance: [],
-    gradebook: [],
-    assignments: [],
-    submissions: [],
-    lessonPlans: [],
-    metrics: EMPTY_TEACHER_METRICS,
-  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [overview, setOverview] = useState<TeacherOverviewData | null>(null);
+  const [timetable, setTimetable] = useState<TeacherScheduleSlot[]>([]);
+  const [coursework, setCoursework] = useState<TeacherCourseworkItem[]>([]);
+  const [teacherAssignments, setTeacherAssignments] = useState<TeacherAssignmentSummary[]>([]);
+  const [submissions, setSubmissions] = useState<TeacherSubmissionItem[]>([]);
+  const [lessonPlans, setLessonPlans] = useState<TeacherLessonPlanItem[]>([]);
+  const [students, setStudents] = useState<TeacherStudentItem[]>([]);
+  const [profile, setProfile] = useState<{
+    employeeId: string;
+    employeeCode: string;
+    fullName: string;
+    email: string;
+    phone: string;
+    hireDate: string;
+    employmentStatus: string;
+    assignments: TeacherAssignmentSummary[];
+    appointments: { id: string; appointmentType: string; startDate: string; endDate: string; status: string }[];
+  } | null>(null);
 
-  const [isLoaded, setIsLoaded] = useState(false);
-
-  // Hydrate from localStorage on client mount
-  useEffect(() => {
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setState((prev) => ({
-          ...prev,
-          ...parsed,
-        }));
+      const [ovRes, ttRes, asgRes, subRes, lpRes, stuRes, profRes] = await Promise.all([
+        fetch('/api/v1/teacher/overview', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/teacher/timetable', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/teacher/assignments', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/teacher/submissions', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/teacher/lessons', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/teacher/students', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/teacher/profile', { cache: 'no-store', credentials: 'include' }),
+      ]);
+
+      if (!ovRes.ok) {
+        setError(await extractApiError(ovRes, 'Unable to load Teacher workspace data.'));
+      } else {
+        const ovData = await ovRes.json();
+        setOverview(ovData);
+        if (Array.isArray(ovData?.assignments)) {
+          setTeacherAssignments(ovData.assignments);
+        }
       }
-    } catch {
-      // Keep empty cache state when storage is unavailable
+
+      if (ttRes.ok) {
+        const ttData = await ttRes.json();
+        if (Array.isArray(ttData)) setTimetable(ttData);
+      }
+
+      if (asgRes.ok) {
+        const asgData = await asgRes.json();
+        if (Array.isArray(asgData?.coursework)) setCoursework(asgData.coursework);
+        if (Array.isArray(asgData?.teacherAssignments)) {
+          setTeacherAssignments(asgData.teacherAssignments);
+        }
+      }
+
+      if (subRes.ok) {
+        const subData = await subRes.json();
+        if (Array.isArray(subData)) setSubmissions(subData);
+      }
+
+      if (lpRes.ok) {
+        const lpData = await lpRes.json();
+        if (Array.isArray(lpData?.lessonPlans)) setLessonPlans(lpData.lessonPlans);
+      }
+
+      if (stuRes.ok) {
+        const stuData = await stuRes.json();
+        if (Array.isArray(stuData?.students)) setStudents(stuData.students);
+      }
+
+      if (profRes.ok) {
+        setProfile(await profRes.json());
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to synchronize Teacher portal.');
     } finally {
-      setIsLoaded(true);
+      setLoading(false);
     }
   }, []);
 
-  // Persist to localStorage on mutation
-  const persistState = useCallback((updater: (prev: TeacherStoreState) => TeacherStoreState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // SSR or quota exceeded
-      }
-      return next;
-    });
-  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
-  /**
-   * MOD-05 / BR-010: Record period attendance for class section.
-   * Auto-flags parent notification when student is ABSENT.
-   */
-  const recordAttendance = useCallback(
-    (records: Array<{
-      studentCode: string;
-      studentName: string;
-      gradeSection: string;
-      status: AttendanceRecord['status'];
-      remarks?: string;
-    }>) => {
-      const today = new Date().toISOString().split('T')[0] ?? '';
-      const newRecords: AttendanceRecord[] = records.map((r, idx) => ({
-        id: `att-${Date.now()}-${idx}`,
-        date: today,
-        periodNumber: 1,
-        gradeSection: r.gradeSection,
-        studentCode: r.studentCode,
-        studentName: r.studentName,
-        status: r.status,
-        remarks: r.remarks,
-        notifiedParent: r.status === 'ABSENT', // BR-010: absence triggers automated notification to parent portal
-      }));
-
-      persistState((prev) => ({
-        ...prev,
-        attendance: [...newRecords, ...prev.attendance],
-      }));
-
-      return newRecords;
-    },
-    [persistState]
-  );
-
-  /**
-   * MOD-08 / BR-004: Update raw continuous assessment scores (/20, /30, /50).
-   * Automatically recomputes totalScore (/100) and letterGrade.
-   */
-  const updateScore = useCallback(
-    (
-      entryId: string,
-      field: 'assignmentScore' | 'midtermScore' | 'finalExamScore',
-      value: number
-    ) => {
-      persistState((prev) => {
-        const updated = prev.gradebook.map((entry) => {
-          if (entry.id === entryId) {
-            // Cannot edit if already moderated or published
-            if (entry.moderationStatus !== 'DRAFT') {
-              return entry;
-            }
-
-            const updatedFields = {
-              ...entry,
-              [field]: value,
-              lastUpdated: new Date().toISOString().split('T')[0] ?? '',
-            };
-
-            const total =
-              updatedFields.assignmentScore +
-              updatedFields.midtermScore +
-              updatedFields.finalExamScore;
-
-            return {
-              ...updatedFields,
-              totalScore: total,
-              letterGrade: calculateLetterGrade(total),
-            };
-          }
-          return entry;
-        });
-
-        return {
-          ...prev,
-          gradebook: updated,
-        };
+  const postJson = useCallback(
+    async (url: string, body: unknown, method: 'POST' | 'PUT' = 'POST') => {
+      const res = await fetch(url, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
       });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Request failed.'));
+      }
+      const data = await res.json();
+      await refresh();
+      return data;
     },
-    [persistState]
+    [refresh],
   );
 
-  /**
-   * WF-06 / BR-005: Submit gradebook batch to Department Head for moderation review.
-   * Locks the entries from further teacher modification.
-   */
-  const submitGradebookBatch = useCallback(
-    (gradeSection: string) => {
-      persistState((prev) => ({
-        ...prev,
-        gradebook: prev.gradebook.map((entry) =>
-          entry.gradeSection === gradeSection && entry.moderationStatus === 'DRAFT'
-            ? {
-                ...entry,
-                moderationStatus: 'SUBMITTED_TO_DEPT_HEAD' as const,
-                lastUpdated: new Date().toISOString().split('T')[0] ?? '',
-              }
-            : entry
-        ),
-      }));
+  const loadGradebook = useCallback(
+    async (params?: { examinationId?: string; sectionId?: string; subjectId?: string }): Promise<TeacherGradebookData> => {
+      const sp = new URLSearchParams();
+      if (params?.examinationId) sp.set('examinationId', params.examinationId);
+      if (params?.sectionId) sp.set('sectionId', params.sectionId);
+      if (params?.subjectId) sp.set('subjectId', params.subjectId);
+      const q = sp.toString();
+      const res = await fetch(`/api/v1/teacher/marks${q ? `?${q}` : ''}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Unable to load classroom gradebook.'));
+      }
+      return await res.json();
     },
-    [persistState]
+    [],
   );
 
-  /**
-   * MOD-07: Create and publish coursework homework/assignment.
-   */
+  const saveDraftMarks = useCallback(
+    async (payload: {
+      examinationId: string;
+      sectionId: string;
+      subjectId: string;
+      assessmentComponentId: string;
+      scores: { studentEnrollmentId: string; rawScore: number }[];
+    }) => {
+      const res = await fetch('/api/v1/teacher/marks', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Unable to save draft marks.'));
+      }
+      return await res.json();
+    },
+    [],
+  );
+
+  const submitMarks = useCallback(
+    async (payload: { examinationId: string; sectionId: string; subjectId: string }) => {
+      const res = await fetch('/api/v1/teacher/marks/submit', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Unable to submit marks for moderation.'));
+      }
+      return await res.json();
+    },
+    [],
+  );
+
   const createAssignment = useCallback(
-    (data: {
+    (payload: {
+      teacherAssignmentId: string;
       title: string;
-      gradeSection: string;
-      subject: string;
+      instructions: string;
       maxScore: number;
-      dueDate: string;
-      description: string;
-    }) => {
-      const randNum = Math.floor(100 + Math.random() * 900);
-      const newAssignment: TeacherAssignment = {
-        id: `asn-${Date.now()}`,
-        assignmentCode: `ASN-2026-M${randNum}`,
-        title: data.title,
-        gradeSection: data.gradeSection,
-        subject: data.subject,
-        maxScore: data.maxScore,
-        dueDate: data.dueDate,
-        assignedDate: new Date().toISOString().split('T')[0] ?? '',
-        status: 'ACTIVE',
-        submissionCount: 0,
-        totalStudents: 32,
-        description: data.description,
-      };
-
-      persistState((prev) => ({
-        ...prev,
-        assignments: [newAssignment, ...prev.assignments],
-        metrics: {
-          ...prev.metrics,
-          pendingAssignmentGrading: prev.metrics.pendingAssignmentGrading + 1,
-        },
-      }));
-
-      return newAssignment;
-    },
-    [persistState]
+      dueAt: string;
+      allowLate?: boolean;
+    }) => postJson('/api/v1/teacher/assignments', payload),
+    [postJson],
   );
 
-  /**
-   * Grade student coursework submission with numerical score and qualitative feedback
-   */
   const gradeSubmission = useCallback(
-    (submissionId: string, grade: number, feedback: string) => {
-      persistState((prev) => ({
-        ...prev,
-        submissions: prev.submissions.map((sub) =>
-          sub.id === submissionId
-            ? {
-                ...sub,
-                status: 'GRADED' as const,
-                grade,
-                feedback,
-              }
-            : sub
-        ),
-      }));
-    },
-    [persistState]
+    (submissionId: string, payload: { score: number; comment?: string }) =>
+      postJson(`/api/v1/teacher/submissions/${submissionId}/grade`, payload),
+    [postJson],
   );
 
-  /**
-   * MOD-06: Create and submit lesson plan aligned with Ethiopian MOE syllabus.
-   */
   const createLessonPlan = useCallback(
-    (data: {
+    (payload: {
+      teacherAssignmentId: string;
       weekNumber: number;
-      topic: string;
-      gradeSection: string;
-      learningObjectives: string[];
-      moeStandard: string;
-    }) => {
-      const randNum = Math.floor(10 + Math.random() * 90);
-      const newPlan: LessonPlan = {
-        id: `lp-${Date.now()}`,
-        lessonCode: `LP-MATH-${data.gradeSection.replace(/\s+/g, '')}-W${data.weekNumber}-${randNum}`,
-        weekNumber: data.weekNumber,
-        topic: data.topic,
-        gradeSection: data.gradeSection,
-        learningObjectives: data.learningObjectives,
-        moeStandard: data.moeStandard,
-        status: 'In_Progress',
-      };
-
-      persistState((prev) => ({
-        ...prev,
-        lessonPlans: [newPlan, ...prev.lessonPlans],
-      }));
-
-      return newPlan;
-    },
-    [persistState]
+      title: string;
+      objectives: string;
+      materialsSummary?: string;
+      submitNow?: boolean;
+    }) => postJson('/api/v1/teacher/lessons', payload),
+    [postJson],
   );
 
-  /**
-   * Update teacher contact and bio information
-   */
-  const updateProfile = useCallback(
-    (patch: Partial<TeacherProfile>) => {
-      persistState((prev) => ({
-        ...prev,
-        profile: {
-          ...prev.profile,
-          ...patch,
-        },
-      }));
-    },
-    [persistState]
+  const submitLessonPlan = useCallback(
+    (lessonId: string) => postJson(`/api/v1/teacher/lessons/${lessonId}/submit`, {}),
+    [postJson],
+  );
+
+  const addPastoralNote = useCallback(
+    (payload: { studentEnrollmentId: string; noteType: string; summary: string; isConfidential?: boolean }) =>
+      postJson('/api/v1/teacher/students', payload),
+    [postJson],
+  );
+
+  const updateProfileContact = useCallback(
+    (phone: string) => postJson('/api/v1/teacher/profile', { phone }, 'PUT'),
+    [postJson],
   );
 
   return {
-    state,
-    isLoaded,
-    profile: state.profile,
-    timetable: state.timetable,
-    attendance: state.attendance,
-    gradebook: state.gradebook,
-    assignments: state.assignments,
-    submissions: state.submissions,
-    lessonPlans: state.lessonPlans,
-    metrics: state.metrics,
-    recordAttendance,
-    updateScore,
-    submitGradebookBatch,
+    loading,
+    error,
+    refresh,
+    overview,
+    timetable,
+    teacherAssignments,
+    coursework,
+    submissions,
+    lessonPlans,
+    students,
+    profile,
+    loadGradebook,
+    saveDraftMarks,
+    submitMarks,
     createAssignment,
     gradeSubmission,
     createLessonPlan,
-    updateProfile,
+    submitLessonPlan,
+    addPastoralNote,
+    updateProfileContact,
   };
 }

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { CheckCircle, Shield, ArrowLeft, Send, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { extractApiError } from '@/lib/api-error';
 
 type AttendanceStatus = 'Present' | 'Late' | 'AbsentUnexcused' | 'AbsentExcused';
 
@@ -59,8 +60,7 @@ function todayInEthiopia(): string {
 }
 
 async function readApiError(response: Response, fallback: string): Promise<string> {
-  const data = await response.json().catch(() => null);
-  return data?.message || data?.error || fallback;
+  return extractApiError(response, fallback);
 }
 
 export default function PeriodAttendancePage() {

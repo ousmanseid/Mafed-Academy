@@ -22,6 +22,9 @@ import { HealthModule } from './health/health.module.js';
 import { KelemeModule } from './keleme/keleme.module.js';
 import { IamModule } from './iam/iam.module.js';
 import { PortalsModule } from './portals/portals.module.js';
+import { AcademicOperationsModule } from './academic-ops/academic-ops.module.js';
+import { DirectorOpsModule } from './director-ops/director-ops.module.js';
+import { ItSupportModule } from './it-support/it-support.module.js';
 import { SmisExceptionFilter } from './common/filters/smis-exception.filter.js';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
 
@@ -49,6 +52,9 @@ import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
     KelemeModule,
     IamModule,
     PortalsModule,
+    AcademicOperationsModule,
+    DirectorOpsModule,
+    ItSupportModule,
   ],
   providers: [
     {
