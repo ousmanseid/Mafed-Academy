@@ -121,4 +121,91 @@ describe('StaffProfileService (MOD-06, BR-016)', () => {
       }),
     );
   });
+
+  it('registers existing teacher with Draft ACT-09 appointment + policy conflict flag instead of bypassing Director authority', async () => {
+    const mockMailer = {
+      isConfigured: vi.fn().mockReturnValue(false),
+      sendActivationInvite: vi.fn().mockResolvedValue({
+        sent: false,
+        status: 'SMTP_NOT_CONFIGURED',
+        error: 'Missing SMTP config',
+      }),
+    };
+    const mockAcct = {
+      generateSecureToken: vi.fn().mockReturnValue({
+        rawToken: 'raw-existing-tok',
+        tokenHash: 'hash-existing-tok',
+        expiresAt: new Date(Date.now() + 72 * 3600000),
+      }),
+    };
+
+    const regPrisma: any = {
+      department: { findUnique: vi.fn().mockResolvedValue({ id: 'dept-1', name: 'Natural Sciences' }) },
+      role: { findUnique: vi.fn().mockResolvedValue({ id: 'role-t', code: 'ACT-08' }) },
+      userAccount: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 'ua-1', username: 'hanna.tesfaye', status: 'PendingActivation' }),
+      },
+      person: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 'p-existing' }),
+      },
+      employee: {
+        count: vi.fn().mockResolvedValue(12),
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({
+          id: 'emp-existing',
+          employeeCode: 'EMP-2026-0013',
+          teachingMajor: 'Physics',
+          person: { firstName: 'Hanna', lastName: 'Tesfaye' },
+        }),
+      },
+      employmentContract: { create: vi.fn() },
+      employeeCredential: { create: vi.fn() },
+      userRole: {
+        findMany: vi.fn().mockResolvedValue([{ userId: 'dir-1' }]),
+        create: vi.fn(),
+      },
+      activationToken: { create: vi.fn() },
+      appointment: {
+        create: vi.fn().mockResolvedValue({ id: 'appt-draft', appointmentType: 'DepartmentHead', status: 'Draft' }),
+      },
+      notification: { create: vi.fn().mockResolvedValue({ id: 'n-1' }) },
+      notificationDelivery: { create: vi.fn() },
+      $transaction: vi.fn(async (cb: any) => await cb(regPrisma)),
+    };
+
+    const existingTeacherService = new StaffProfileService(
+      regPrisma,
+      mockAudit,
+      mockMailer as any,
+      mockAcct as any,
+    );
+
+    const res = await existingTeacherService.registerExistingTeacher(
+      {
+        firstName: 'Hanna',
+        lastName: 'Tesfaye',
+        email: 'hanna.tesfaye@mafed.edu.et',
+        phone: '+251911223344',
+        departmentId: 'dept-1',
+        hireDate: '2022-09-01',
+        qualificationName: 'M.Sc. Physics',
+        teachingMajor: 'Physics',
+        qualifiedSubjectIds: ['subj-phys'],
+        requestedResponsibilities: ['ACT-08', 'ACT-09'],
+      },
+      'hr-1',
+      'ACT-06',
+    );
+
+    expect(res.accountStatus).toBe('PendingActivation');
+    expect(res.policyConflictFlags).toHaveLength(1);
+    expect(res.policyConflictFlags[0]?.roleCode).toBe('ACT-09');
+    expect(res.draftAppointments[0]?.status).toBe('Draft');
+    expect(regPrisma.userRole.create).toHaveBeenCalledTimes(1); // Only ACT-08 assigned automatically
+    expect(res.emailDelivery.sent).toBe(false);
+    expect(res.emailDelivery.status).toBe('SMTP_NOT_CONFIGURED');
+  });
 });

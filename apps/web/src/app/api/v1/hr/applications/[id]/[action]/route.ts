@@ -4,10 +4,19 @@ import { proxyApiResponse } from '@/lib/server/api-proxy';
 export const dynamic = 'force-dynamic';
 
 const ALLOWED_ACTIONS = new Set([
+  'review',
   'shortlist',
+  'reject',
   'interviews',
+  'recommend',
   'submit-director',
   'director-decision',
+  'issue-offer',
+  'onboard',
+  'close',
+  'status',
+  'communicate',
+  'resend-notification',
 ]);
 
 export async function POST(

@@ -25,7 +25,7 @@ describe('Real PostgreSQL Actor Activation Lifecycle E2E Suite', () => {
       get: (key: string) => (key === 'NODE_ENV' ? 'test' : undefined),
     } as any;
     prisma = new PrismaService(mockConfig);
-    await prisma.$connect();
+    await prisma.withRetry(() => prisma.$connect(), 3);
     accountService = new AccountService();
     passwordService = new PasswordService();
     sessionService = new SessionService(prisma);
@@ -37,7 +37,7 @@ describe('Real PostgreSQL Actor Activation Lifecycle E2E Suite', () => {
       prisma,
       auditService,
     );
-  });
+  }, 30000);
 
   afterAll(async () => {
     for (const userId of createdUserIds) {

@@ -132,7 +132,7 @@ export default function DirectorAppealsPage() {
                     )}
                   </div>
 
-                  {item.status === 'SelectedForDirector' && (
+                  {['SelectedForDirector', 'AwaitingDirectorApproval', 'RecommendedForHiring'].includes(item.status) && (
                     <div className="flex flex-col sm:flex-row gap-2 shrink-0">
                       <Input
                         placeholder="Decision rationale (required to reject)..."
@@ -146,12 +146,12 @@ export default function DirectorAppealsPage() {
                         onClick={() =>
                           void runAction(
                             () => decideHiring(item.id, 'Approved', reasonNote[item.id]),
-                            `Hiring offer approved for ${item.candidateName}. HR notified.`,
+                            `Hiring recommendation approved for ${item.candidateName}. HR may now issue formal employment offer.`,
                           )
                         }
                         className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
                       >
-                        <CheckCircle2 className="w-4 h-4 mr-1" /> Approve Offer
+                        <CheckCircle2 className="w-4 h-4 mr-1" /> Approve Hiring (BR-021)
                       </Button>
                       <Button
                         size="sm"

@@ -260,13 +260,31 @@ export class AnnouncementService {
       }
     }
 
-    return await this.prisma.announcement.findMany({
+    const announcements = await this.prisma.announcement.findMany({
       where: {
         status: 'Published',
         audienceScope: { in: scopes },
       },
       orderBy: { publishedAt: 'desc' },
       take: 50,
+    });
+
+    return announcements.map((item) => {
+      const filter =
+        item.audienceFilterJson && typeof item.audienceFilterJson === 'object'
+          ? (item.audienceFilterJson as Record<string, any>)
+          : {};
+      return {
+        ...item,
+        content: item.bodySanitized,
+        category: typeof filter.category === 'string' ? filter.category : 'General',
+        targetAudience:
+          typeof filter.targetAudience === 'string' ? filter.targetAudience : item.audienceScope,
+        vacancyId: typeof filter.vacancyId === 'string' ? filter.vacancyId : null,
+        applyPath: typeof filter.applyPath === 'string' ? filter.applyPath : null,
+        deadlineDate: typeof filter.deadlineDate === 'string' ? filter.deadlineDate : null,
+        pinned: Boolean(filter.pinned),
+      };
     });
   }
 

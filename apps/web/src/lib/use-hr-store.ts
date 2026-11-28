@@ -20,6 +20,14 @@ export interface DepartmentOption {
   name: string;
 }
 
+export interface SubjectOption {
+  id: string;
+  code: string;
+  name: string;
+  departmentId: string;
+  departmentName: string;
+}
+
 export interface HrContractRecord {
   id: string;
   employeeId: string;
@@ -36,10 +44,85 @@ export interface HrContractRecord {
   hireDate: string;
 }
 
+export interface RecruitmentAttachmentItem {
+  documentFileId: string;
+  label: string;
+  originalFilename: string;
+  mimeType: string;
+  downloadUrl: string;
+}
+
+export interface RecruitmentHistoryItem {
+  id: string;
+  fromStatus?: string | null;
+  toStatus: string;
+  changedByUserId?: string | null;
+  changedByName?: string | null;
+  changedByEmail?: string | null;
+  changedByActorCode?: string | null;
+  comment?: string | null;
+  createdAt: string;
+}
+
+export interface RecruitmentEmailLogItem {
+  id: string;
+  recipientEmail: string;
+  recipientType: 'Applicant' | 'HR' | string;
+  senderEmail?: string | null;
+  replyToEmail?: string | null;
+  subject: string;
+  bodyPreview?: string | null;
+  templateType: string;
+  stageAtDispatch?: string | null;
+  deliveryStatus: string;
+  providerMessageId?: string | null;
+  errorMessage?: string | null;
+  triggeredByName?: string | null;
+  createdAt: string;
+}
+
 export interface HrCandidateRecord extends Omit<CandidateApplication, 'status'> {
   status: CandidateApplication['status'] | 'Offered';
+  rawStatus?: string;
   vacancyId?: string;
+  departmentId?: string;
+  teachingMajor?: string | null;
+  experienceYears?: number;
+  personalSummary?: string | null;
+  qualificationsVerified?: boolean;
+  internalNotes?: string | null;
+  hrContactEmail?: string;
+  submittedAtIso?: string;
+  lastUpdatedAt?: string;
+  attachments?: RecruitmentAttachmentItem[];
+  emailLogs?: RecruitmentEmailLogItem[];
   latestInterviewId?: string | null;
+  latestInterview?: {
+    id: string;
+    scheduledAt: string;
+    locationOrLink?: string | null;
+    interviewNotes?: string | null;
+    outcomeSummary?: string | null;
+    status: string;
+    evaluations?: Array<{
+      id: string;
+      score: number;
+      recommendation: string;
+      notes?: string | null;
+    }>;
+  } | null;
+  offer?: {
+    salaryEtb?: number | null;
+    contractType?: string | null;
+    startDate?: string | null;
+    issuedAt?: string | null;
+    expiresAt?: string | null;
+    respondedAt?: string | null;
+    responseNote?: string | null;
+  } | null;
+  hiredEmployeeId?: string | null;
+  hiredEmployeeCode?: string | null;
+  statusHistory?: RecruitmentHistoryItem[];
   decisionReason?: string | null;
   decidedAt?: string | null;
   department?: string;
@@ -60,6 +143,7 @@ export interface HrCredentialRecord extends CredentialAuditItem {
 export function useHrStore() {
   const [profile, setProfile] = useState<HrOfficerProfile>(INITIAL_HR_OFFICER_PROFILE);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
+  const [subjects, setSubjects] = useState<SubjectOption[]>([]);
   const [employees, setEmployees] = useState<EmployeeRecord[]>([]);
   const [vacancies, setVacancies] = useState<JobVacancyItem[]>([]);
   const [candidates, setCandidates] = useState<HrCandidateRecord[]>([]);
@@ -84,6 +168,7 @@ export function useHrStore() {
       const [
         overviewRes,
         deptsRes,
+        subjRes,
         empRes,
         vacRes,
         candRes,
@@ -95,6 +180,7 @@ export function useHrStore() {
       ] = await Promise.all([
         fetch('/api/v1/hr/overview', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/hr/departments', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/hr/subjects', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/hr/employees', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/hr/vacancies', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/hr/candidates', { cache: 'no-store', credentials: 'include' }),
@@ -115,6 +201,11 @@ export function useHrStore() {
         if (Array.isArray(depts)) setDepartments(depts);
       }
 
+      if (subjRes.ok) {
+        const subjs = await subjRes.json();
+        if (Array.isArray(subjs)) setSubjects(subjs);
+      }
+
       if (empRes.ok) {
         const rawEmps = await empRes.json();
         if (Array.isArray(rawEmps)) {
@@ -122,19 +213,31 @@ export function useHrStore() {
             rawEmps.map((e: any) => ({
               id: e.id,
               employeeCode: e.employeeCode,
-              fullName: e.fullName || `${e.person?.firstName || ''} ${e.person?.lastName || ''}`.trim(),
-              gender: (e.person?.gender?.toUpperCase() === 'FEMALE' ? 'FEMALE' : 'MALE') as 'MALE' | 'FEMALE',
+              fullName:
+                e.fullName || `${e.person?.firstName || ''} ${e.person?.lastName || ''}`.trim(),
+              firstName: e.person?.firstName || '',
+              lastName: e.person?.lastName || '',
+              gender: (e.person?.gender?.toUpperCase() === 'FEMALE' ? 'FEMALE' : 'MALE') as
+                | 'MALE'
+                | 'FEMALE',
               email: e.person?.primaryEmail || '',
               phone: e.person?.primaryPhone || '',
               nationalIdOrKebele: e.nationalIdOrKebele || 'On file',
               department: e.departmentName || 'Unassigned',
+              departmentId: e.departmentId || null,
               roleTitle: e.jobTitle,
+              employmentStatus: e.employmentStatus || 'Active',
               employmentType:
                 e.activeContract?.contractType === 'FixedTerm'
                   ? 'CONTRACT'
                   : e.activeContract?.contractType === 'Probation'
                     ? 'PART_TIME'
                     : 'FULL_TIME',
+              registrationSource: e.registrationSource || 'DirectHR',
+              teachingMajor: e.teachingMajor || null,
+              qualifiedSubjectIds: Array.isArray(e.qualifiedSubjectIds)
+                ? e.qualifiedSubjectIds
+                : [],
               hireDate: e.hireDate ? String(e.hireDate).split('T')[0]! : '',
               tenureYears: e.tenureYears ?? 0,
               salaryMonthlyEtb: Number(e.activeContract?.salaryEtb ?? 0),
@@ -144,8 +247,12 @@ export function useHrStore() {
                   : e.employmentStatus === 'OnLeave'
                     ? 'Under Review'
                     : 'Active',
-              credentialStatus: e.credentialStatus === 'Verified' ? 'Verified' : 'Pending Document',
+              credentialStatus:
+                e.credentialStatus === 'Verified' ? 'Verified' : 'Pending Document',
               campusAllocation: e.campusAllocation || 'MAFED Academy Campus',
+              accountStatus: e.accountStatus || null,
+              username: e.username || null,
+              roles: Array.isArray(e.roles) ? e.roles : [],
             })),
           );
         }
@@ -161,21 +268,9 @@ export function useHrStore() {
         const apps = Array.isArray(cData?.applications) ? cData.applications : [];
         setCandidates(
           apps.map((a: any) => ({
-            id: a.id,
-            applicationCode: a.applicationCode,
-            candidateName: a.candidateName,
-            vacancyId: a.vacancyId,
-            vacancyCode: a.vacancyCode,
-            vacancyTitle: a.vacancyTitle,
-            email: a.email,
-            phone: a.phone,
-            degree: a.degree,
-            yearsExperience: 0,
-            interviewScore: a.interviewScore,
-            latestInterviewId: a.latestInterviewId,
-            status: a.status,
-            directorApprovalStatus: a.directorApprovalStatus,
-            rejectionReason: a.decisionReason || undefined,
+            ...a,
+            yearsExperience: a.experienceYears ?? 0,
+            rejectionReason: a.rejectionReason || a.decisionReason || undefined,
             submittedAt: a.submittedAt ? String(a.submittedAt).split('T')[0]! : '',
           })),
         );
@@ -275,6 +370,14 @@ export function useHrStore() {
     [refresh],
   );
 
+  const getJson = useCallback(async (url: string) => {
+    const res = await fetch(url, { cache: 'no-store', credentials: 'include' });
+    if (!res.ok) {
+      throw new Error(await extractApiError(res, 'Request failed.'));
+    }
+    return await res.json();
+  }, []);
+
   const uploadDocument = useCallback(async (file: File) => {
     const fd = new FormData();
     fd.append('file', file);
@@ -306,6 +409,49 @@ export function useHrStore() {
     [postJson],
   );
 
+  const registerExistingTeacher = useCallback(
+    async (payload: {
+      firstName: string;
+      middleName?: string;
+      lastName: string;
+      gender: 'MALE' | 'FEMALE';
+      email: string;
+      phone: string;
+      nationalIdOrKebele?: string;
+      campusAllocation?: string;
+      departmentId: string;
+      jobTitle?: string;
+      hireDate: string;
+      employmentType: 'Permanent' | 'FixedTerm' | 'Probation';
+      salaryEtb?: number;
+      qualificationName: string;
+      institutionName?: string;
+      graduationYear?: number;
+      moeEquivalenceCertified?: boolean;
+      teachingMajor: string;
+      qualifiedSubjectIds: string[];
+      requestedResponsibilities: Array<'ACT-08' | 'ACT-09' | 'ACT-10'>;
+    }) => postJson('/api/v1/hr/teachers/existing', payload),
+    [postJson],
+  );
+
+  const getEmployeeDossier = useCallback(
+    async (employeeId: string) => getJson(`/api/v1/hr/employees/${employeeId}`),
+    [getJson],
+  );
+
+  const updateEmployeeDossier = useCallback(
+    async (employeeId: string, payload: Record<string, unknown>) =>
+      postJson(`/api/v1/hr/employees/${employeeId}`, payload, 'PUT'),
+    [postJson],
+  );
+
+  const resendEmployeeActivation = useCallback(
+    async (employeeId: string) =>
+      postJson(`/api/v1/hr/employees/${employeeId}/resend-activation`, {}),
+    [postJson],
+  );
+
   const issueContract = useCallback(
     async (payload: {
       employeeId: string;
@@ -321,16 +467,40 @@ export function useHrStore() {
     async (payload: {
       title: string;
       departmentId: string;
+      subjectId?: string;
+      requiredMajor?: string;
       openPositions: number;
       qualificationRequired: string;
+      experienceRequired?: string;
+      requiredDocuments?: string[] | string;
+      eligibilityRequirements?: string;
+      openDate?: string;
       deadlineDate: string;
-    }) => postJson('/api/v1/hr/vacancies', payload),
+      status?: 'Draft' | 'Published';
+      publishNow?: boolean;
+    }) => postJson('/api/v1/hr/vacancies', { ...payload, status: payload.status || 'Published', publishNow: payload.status !== 'Draft' }),
+    [postJson],
+  );
+
+  const updateVacancy = useCallback(
+    async (vacancyId: string, payload: Record<string, unknown>) =>
+      postJson(`/api/v1/hr/vacancies/${vacancyId}`, payload, 'PUT'),
+    [postJson],
+  );
+
+  const publishDraftVacancy = useCallback(
+    async (vacancyId: string) => postJson(`/api/v1/hr/vacancies/${vacancyId}/publish`, {}),
     [postJson],
   );
 
   const closeVacancy = useCallback(
     async (vacancyId: string) => postJson(`/api/v1/hr/vacancies/${vacancyId}/close`, {}),
     [postJson],
+  );
+
+  const getVacancyApplicants = useCallback(
+    async (vacancyId: string) => getJson(`/api/v1/hr/vacancies/${vacancyId}/applicants`),
+    [getJson],
   );
 
   const registerCandidate = useCallback(
@@ -356,29 +526,138 @@ export function useHrStore() {
     [postJson, uploadDocument],
   );
 
+  const reviewApplication = useCallback(
+    async (
+      appId: string,
+      payload: {
+        internalNotes?: string;
+        qualificationsVerified?: boolean;
+        moveToUnderReview?: boolean;
+        comment?: string;
+      },
+    ) => postJson(`/api/v1/hr/applications/${appId}/review`, payload),
+    [postJson],
+  );
+
   const shortlistCandidate = useCallback(
-    async (appId: string) => postJson(`/api/v1/hr/applications/${appId}/shortlist`, {}),
+    async (appId: string, comment?: string) =>
+      postJson(`/api/v1/hr/applications/${appId}/shortlist`, { comment }),
+    [postJson],
+  );
+
+  const rejectCandidate = useCallback(
+    async (appId: string, reason: string, comment?: string) =>
+      postJson(`/api/v1/hr/applications/${appId}/reject`, { reason, comment }),
     [postJson],
   );
 
   const scheduleInterview = useCallback(
-    async (appId: string, scheduledAt: string) =>
-      postJson(`/api/v1/hr/applications/${appId}/interviews`, { scheduledAt }),
-    [postJson],
-  );
-
-  const recordEvaluation = useCallback(
-    async (interviewId: string, score: number, recommendation: string, notes: string) =>
-      postJson(`/api/v1/hr/interviews/${interviewId}/evaluations`, {
-        score,
-        recommendation,
+    async (
+      appId: string,
+      scheduledAt: string,
+      locationOrLink?: string,
+      notes?: string,
+    ) =>
+      postJson(`/api/v1/hr/applications/${appId}/interviews`, {
+        scheduledAt,
+        locationOrLink,
         notes,
       }),
     [postJson],
   );
 
+  const rescheduleInterview = useCallback(
+    async (
+      interviewId: string,
+      scheduledAt: string,
+      locationOrLink?: string,
+      notes?: string,
+    ) =>
+      postJson(`/api/v1/hr/interviews/${interviewId}`, { scheduledAt, locationOrLink, notes }, 'PUT'),
+    [postJson],
+  );
+
+  const recordEvaluation = useCallback(
+    async (
+      interviewId: string,
+      score: number,
+      recommendation: string,
+      notes: string,
+      outcomeSummary?: string,
+    ) =>
+      postJson(`/api/v1/hr/interviews/${interviewId}/evaluations`, {
+        score,
+        recommendation,
+        notes,
+        outcomeSummary,
+      }),
+    [postJson],
+  );
+
+  const recommendForHiring = useCallback(
+    async (appId: string, comment?: string, internalNotes?: string) =>
+      postJson(`/api/v1/hr/applications/${appId}/recommend`, { comment, internalNotes }),
+    [postJson],
+  );
+
   const submitCandidateToDirector = useCallback(
-    async (appId: string) => postJson(`/api/v1/hr/applications/${appId}/submit-director`, {}),
+    async (appId: string, comment?: string) =>
+      postJson(`/api/v1/hr/applications/${appId}/submit-director`, { comment }),
+    [postJson],
+  );
+
+  const issueEmploymentOffer = useCallback(
+    async (
+      appId: string,
+      payload: {
+        salaryEtb: number;
+        contractType: 'Permanent' | 'FixedTerm' | 'Probation';
+        startDate: string;
+        expiresInDays?: number;
+        notes?: string;
+      },
+    ) => postJson(`/api/v1/hr/applications/${appId}/issue-offer`, payload),
+    [postJson],
+  );
+
+  const onboardHiredCandidate = useCallback(
+    async (appId: string, payload?: Record<string, unknown>) =>
+      postJson(`/api/v1/hr/applications/${appId}/onboard`, payload || {}),
+    [postJson],
+  );
+
+  const closeApplication = useCallback(
+    async (appId: string, comment?: string) =>
+      postJson(`/api/v1/hr/applications/${appId}/close`, { comment }),
+    [postJson],
+  );
+
+  const updateApplicationStatus = useCallback(
+    async (
+      appId: string,
+      status: string,
+      comment?: string,
+      reason?: string,
+      internalNotes?: string,
+    ) =>
+      postJson(`/api/v1/hr/applications/${appId}/status`, {
+        status,
+        comment,
+        reason,
+        internalNotes,
+      }),
+    [postJson],
+  );
+
+  const communicateWithApplicant = useCallback(
+    async (appId: string, subject: string, message: string) =>
+      postJson(`/api/v1/hr/applications/${appId}/communicate`, { subject, message }),
+    [postJson],
+  );
+
+  const resendApplicationNotification = useCallback(
+    async (appId: string, templateType?: string) =>
+      postJson(`/api/v1/hr/applications/${appId}/resend-notification`, { templateType }),
     [postJson],
   );
 
@@ -459,6 +738,7 @@ export function useHrStore() {
     refresh,
     profile,
     departments,
+    subjects,
     employees,
     vacancies,
     candidates,
@@ -472,16 +752,33 @@ export function useHrStore() {
     rejectLeaveRequest,
     createLeaveRequest,
     registerCandidate,
+    reviewApplication,
     shortlistCandidate,
+    rejectCandidate,
     scheduleInterview,
+    rescheduleInterview,
     recordEvaluation,
+    recommendForHiring,
     submitCandidateToDirector,
+    issueEmploymentOffer,
+    onboardHiredCandidate,
+    closeApplication,
+    updateApplicationStatus,
+    communicateWithApplicant,
+    resendApplicationNotification,
     createEmployee,
+    registerExistingTeacher,
+    getEmployeeDossier,
+    updateEmployeeDossier,
+    resendEmployeeActivation,
     issueContract,
     createCredential,
     verifyCredential,
     publishVacancy,
+    updateVacancy,
+    publishDraftVacancy,
     closeVacancy,
+    getVacancyApplicants,
     updateProfile,
   };
 }

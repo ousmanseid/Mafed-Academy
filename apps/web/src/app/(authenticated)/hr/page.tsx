@@ -123,8 +123,9 @@ export default function HrOfficerConsolePage() {
             <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.activeVacanciesCount}</span>
             <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">Recruiting</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            WF-05 Pipeline Active
+          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
+            <span>Apps: {metrics.totalApplicationsCount ?? 0}</span>
+            <span>Interviews: {metrics.interviewsScheduledCount ?? 0}</span>
           </div>
         </Card>
 
@@ -134,8 +135,9 @@ export default function HrOfficerConsolePage() {
             <span className="text-2xl font-extrabold text-slate-900 font-heading">{metrics.pendingLeavesCount}</span>
             <span className="text-xs font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded">Action Req</span>
           </div>
-          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            UC-39 Substitute Review
+          <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
+            <span>Hired: {metrics.hiredTeachersCount ?? 0}</span>
+            <span>Existing: {metrics.existingTeachersRegisteredCount ?? 0}</span>
           </div>
         </Card>
 
@@ -150,6 +152,35 @@ export default function HrOfficerConsolePage() {
           </div>
         </Card>
       </div>
+
+      {metrics.applicationsByStage && Object.keys(metrics.applicationsByStage).length > 0 && (
+        <Card className="p-4 bg-white border-stitch-border flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold text-slate-700">Recruitment Pipeline:</span>
+            {Object.entries(metrics.applicationsByStage).map(([stage, count]) => (
+              <span
+                key={stage}
+                className="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold text-[11px]"
+              >
+                {stage}: {count}
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {metrics.smtpConfigured === false && (
+              <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
+                Email delivery pending: configure {(metrics.missingSmtpConfig || []).join(', ')} (HR Inbox: mafedacademysupport@gmail.com)
+              </span>
+            )}
+            <Link
+              href="/hr/candidates"
+              className="px-3 py-1 rounded-lg bg-[#0C3B2E] text-white font-bold text-[11px] hover:bg-[#0C3B2E]/90"
+            >
+              Manage Recruitment &amp; Emails &rarr;
+            </Link>
+          </div>
+        </Card>
+      )}
 
       {actionFeedback && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">

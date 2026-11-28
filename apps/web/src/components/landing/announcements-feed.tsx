@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { Bell, Calendar, Tag, ChevronRight, Check, ArrowRight, ExternalLink } from 'lucide-react';
 import { Heading, Text } from '../ui/typography';
 import { Card } from '../ui/card';
@@ -11,13 +12,16 @@ export interface AnnouncementItem {
   id: string;
   title: string;
   titleAmharic?: string;
-  category: 'Admissions' | 'Academic' | 'Policy' | 'Event' | string;
+  category: 'Admissions' | 'Academic' | 'Policy' | 'Event' | 'Vacancy' | string;
   publishedAt: string;
   excerpt: string;
   excerptAmharic?: string;
   content: string;
   targetAudience: 'PUBLIC' | 'APPLICANTS' | 'PARENTS' | string;
   pinned?: boolean;
+  vacancyId?: string | null;
+  applyPath?: string | null;
+  deadlineDate?: string | null;
 }
 
 export interface AnnouncementsFeedProps {
@@ -44,18 +48,35 @@ export const AnnouncementsFeed: React.FC<AnnouncementsFeedProps> = ({
         if (res.ok) {
           const data = await res.json();
           if (isMounted && Array.isArray(data) && data.length > 0) {
-            const mapped = data.map((a: any) => ({
-              id: a.id,
-              title: a.title,
-              titleAmharic: a.titleAmharic,
-              category: a.category || 'General',
-              publishedAt: (a.publishedAt ? new Date(a.publishedAt).toISOString().split('T')[0] as string : null) || 'Recent',
-              excerpt: a.content ? a.content.substring(0, 140) + '...' : '',
-              excerptAmharic: a.contentAmharic ? a.contentAmharic.substring(0, 140) + '...' : '',
-              content: a.content || '',
-              targetAudience: a.targetAudience || 'PUBLIC',
-              pinned: !!a.pinned,
-            }));
+            const mapped = data.map((a: any) => {
+              const filter =
+                a.audienceFilterJson && typeof a.audienceFilterJson === 'object'
+                  ? a.audienceFilterJson
+                  : {};
+              const rawContent = a.content || a.bodySanitized || '';
+              const vacancyId = a.vacancyId || filter.vacancyId || null;
+              const applyPath =
+                a.applyPath || filter.applyPath || (vacancyId ? `/vacancies/${vacancyId}` : null);
+              return {
+                id: a.id,
+                title: a.title,
+                titleAmharic: a.titleAmharic,
+                category: a.category || filter.category || 'General',
+                publishedAt:
+                  (a.publishedAt ? new Date(a.publishedAt).toISOString().split('T')[0] : null) ||
+                  'Recent',
+                excerpt: rawContent
+                  ? rawContent.slice(0, 140) + (rawContent.length > 140 ? '...' : '')
+                  : '',
+                excerptAmharic: a.contentAmharic ? a.contentAmharic.substring(0, 140) + '...' : '',
+                content: rawContent,
+                targetAudience: a.targetAudience || filter.targetAudience || a.audienceScope || 'PUBLIC',
+                pinned: Boolean(a.pinned || filter.pinned),
+                vacancyId,
+                applyPath,
+                deadlineDate: a.deadlineDate || filter.deadlineDate || null,
+              };
+            });
             setItems(mapped);
           }
         }
@@ -143,18 +164,28 @@ export const AnnouncementsFeed: React.FC<AnnouncementsFeedProps> = ({
                     </p>
                   </div>
 
-                  <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between">
+                  <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-between gap-2">
                     <span className="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider bg-slate-100/80 text-slate-600">
                       {item.targetAudience}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedAnnouncement(item)}
-                      className="inline-flex items-center text-xs font-bold text-[#0B3A2C] group-hover:text-[#D48B38] transition-colors cursor-pointer"
-                    >
-                      <span>{isAmharic ? 'ሙሉውን አንብብ' : 'Read Notice'}</span>
-                      <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
-                    </button>
+                    <div className="flex items-center gap-3">
+                      {item.applyPath && (
+                        <Link
+                          href={item.applyPath}
+                          className="inline-flex items-center text-xs font-bold text-[#D48B38] hover:text-[#0B3A2C] transition-colors"
+                        >
+                          Apply Now
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAnnouncement(item)}
+                        className="inline-flex items-center text-xs font-bold text-[#0B3A2C] group-hover:text-[#D48B38] transition-colors cursor-pointer"
+                      >
+                        <span>{isAmharic ? 'ሙሉውን አንብብ' : 'Read Notice'}</span>
+                        <ChevronRight className="w-3.5 h-3.5 ml-0.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -185,10 +216,36 @@ export const AnnouncementsFeed: React.FC<AnnouncementsFeedProps> = ({
                 ? selectedAnnouncement.titleAmharic
                 : selectedAnnouncement.title}
             </h3>
-            <p className="text-sm text-slate-700 leading-relaxed font-sans">
+            <p className="text-sm text-slate-700 leading-relaxed font-sans whitespace-pre-line">
               {selectedAnnouncement.content}
             </p>
-            <div className="pt-3 border-t border-slate-100 flex justify-end">
+            {selectedAnnouncement.deadlineDate && (
+              <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                Application Deadline: {selectedAnnouncement.deadlineDate}
+              </p>
+            )}
+            <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              {selectedAnnouncement.applyPath ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link
+                    href={selectedAnnouncement.applyPath}
+                    onClick={() => setSelectedAnnouncement(null)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#D99B26] text-white text-xs font-bold hover:bg-[#c2881d] transition-colors"
+                  >
+                    <span>View Vacancy &amp; Apply</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                  <Link
+                    href="/vacancies/track"
+                    onClick={() => setSelectedAnnouncement(null)}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-[#0C3B2E] hover:bg-slate-50 transition-colors"
+                  >
+                    <span>Track Application</span>
+                  </Link>
+                </div>
+              ) : (
+                <span />
+              )}
               <Button
                 variant="primary"
                 size="sm"
