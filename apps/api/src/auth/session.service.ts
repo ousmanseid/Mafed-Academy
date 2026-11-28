@@ -170,20 +170,22 @@ export class SessionService {
     }
 
     const tokenHash = this.hashToken(sessionToken);
-    const record = await this.prisma.session.findUnique({
-      where: { tokenHash },
-      include: {
-        user: {
-          include: {
-            person: true,
-            userRoles: {
-              where: { revokedAt: null },
-              orderBy: { assignedAt: 'asc' },
-              include: {
-                role: {
-                  include: {
-                    rolePermissions: {
-                      include: { permission: true },
+    const lookupSession = () =>
+      this.prisma.session.findUnique({
+        where: { tokenHash },
+        include: {
+          user: {
+            include: {
+              person: true,
+              userRoles: {
+                where: { revokedAt: null },
+                orderBy: { assignedAt: 'asc' },
+                include: {
+                  role: {
+                    include: {
+                      rolePermissions: {
+                        include: { permission: true },
+                      },
                     },
                   },
                 },
@@ -191,8 +193,11 @@ export class SessionService {
             },
           },
         },
-      },
-    });
+      });
+    const record =
+      typeof (this.prisma as any).withRetry === 'function'
+        ? await this.prisma.withRetry(lookupSession)
+        : await lookupSession();
 
     if (!record || record.revokedAt) {
       throw Errors.unauthorized('Invalid or expired session. Please log in.');

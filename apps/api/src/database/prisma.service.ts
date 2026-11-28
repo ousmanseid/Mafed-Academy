@@ -2,10 +2,11 @@ import { Injectable, type OnModuleDestroy, type OnModuleInit, Logger } from '@ne
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 
+const TRANSIENT_PRISMA_CODES = new Set(['P1001', 'P1002', 'P1017', 'P2024']);
+
 /**
  * Enterprise Prisma Service
- * Connects as `smis_app` role by default (Table 5.21, SC-29).
- * Manages connection pooling, lifecycle hooks, and sanitized logging.
+ * Manages connection pooling, Neon cold-wake recovery, lifecycle hooks, and sanitized logging.
  */
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
@@ -21,15 +22,59 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     });
   }
 
+  public isTransientConnectionError(err: unknown): boolean {
+    if (!err || typeof err !== 'object') return false;
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === 'string' && TRANSIENT_PRISMA_CODES.has(code)) {
+      return true;
+    }
+    const msg = String((err as { message?: unknown }).message || '');
+    return (
+      msg.includes("Can't reach database server") ||
+      msg.includes('Server has closed the connection') ||
+      msg.includes('Connection pool timeout') ||
+      msg.includes('ECONNRESET') ||
+      msg.includes('ETIMEDOUT')
+    );
+  }
+
+  async withRetry<T>(operation: () => Promise<T>, maxRetries = 2): Promise<T> {
+    let attempt = 0;
+    while (true) {
+      try {
+        return await operation();
+      } catch (err) {
+        if (attempt >= maxRetries || !this.isTransientConnectionError(err)) {
+          throw err;
+        }
+        attempt++;
+        this.logger.warn(
+          `Transient PostgreSQL error (${(err as Error).message}); reconnecting (attempt ${attempt}/${maxRetries})...`,
+        );
+        await this.$disconnect().catch(() => {});
+        await new Promise((r) => setTimeout(r, 750 * attempt));
+        await this.$connect().catch(() => {});
+      }
+    }
+  }
+
   async onModuleInit(): Promise<void> {
-    try {
-      await this.$connect();
-      this.logger.log('Prisma connected successfully to PostgreSQL as smis_app role.');
-    } catch (error) {
-      this.logger.error('Failed to connect Prisma client to PostgreSQL', (error as Error).message);
-      // In production or test environment, surface error cleanly
-      if (process.env.NODE_ENV === 'production') {
-        throw error;
+    const maxAttempts = 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await this.$connect();
+        this.logger.log('Prisma connected successfully to PostgreSQL.');
+        return;
+      } catch (error) {
+        this.logger.error(
+          `Failed to connect Prisma client to PostgreSQL (attempt ${attempt}/${maxAttempts})`,
+          (error as Error).message,
+        );
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 1500));
+        } else if (process.env.NODE_ENV === 'production') {
+          throw error;
+        }
       }
     }
   }
