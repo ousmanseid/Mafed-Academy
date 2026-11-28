@@ -9,14 +9,24 @@ const nextConfig = {
   transpilePackages: ['@mafed/shared'],
   async rewrites() {
     if (process.env.NEXT_PUBLIC_API_URL) {
-      return [
-        {
-          source: '/api/v1/:path*',
-          destination: `${process.env.NEXT_PUBLIC_API_URL}/api/v1/:path*`,
-        },
-      ];
+      const trimmed = process.env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '');
+      const cleanBase = trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
+      return {
+        beforeFiles: [],
+        afterFiles: [],
+        fallback: [
+          {
+            source: '/api/v1/:path*',
+            destination: `${cleanBase}/:path*`,
+          },
+        ],
+      };
     }
-    return [];
+    return {
+      beforeFiles: [],
+      afterFiles: [],
+      fallback: [],
+    };
   },
   webpack: (config, { dev }) => {
     if (dev) {
