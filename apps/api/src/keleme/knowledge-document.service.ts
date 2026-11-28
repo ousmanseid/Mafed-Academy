@@ -1,12 +1,12 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
-import { SmisError, ErrorCode } from '@mafed/shared';
 
 export interface CreateKnowledgeDocumentDto {
   title: string;
   sourceOffice: 'Registrar' | 'Finance' | 'Academics' | 'Director';
   audienceScope: 'Public' | 'Student' | 'Parent' | 'Staff' | 'All';
-  contentText: string;
+  contentText?: string;
+  rawContent?: string;
   createdByUserId?: string;
 }
 
@@ -26,10 +26,28 @@ export interface KnowledgeDocumentRecord {
 export class KnowledgeDocumentService {
   private readonly logger = new Logger(KnowledgeDocumentService.name);
 
-  // In-memory fallback repository for environments without direct DB connection
+  // Used only in isolated unit tests that construct a minimal mockPrisma without aiKnowledgeDocument
   private readonly documents = new Map<string, KnowledgeDocumentRecord>();
 
   constructor(private readonly prisma: PrismaService) {}
+
+  private hasDbModel(): boolean {
+    return Boolean((this.prisma as any)?.aiKnowledgeDocument?.create);
+  }
+
+  private mapRecord(item: any, fallbackContent?: string): KnowledgeDocumentRecord {
+    return {
+      id: item.id,
+      title: item.title,
+      sourceOffice: item.sourceOffice,
+      audienceScope: item.audienceScope,
+      versionNo: item.versionNo,
+      approvalStatus: item.approvalStatus as 'Draft' | 'Approved' | 'Retired',
+      approvedByUserId: item.approvedByUserId,
+      createdAt: item.createdAt,
+      rawContent: item.rawContent ?? fallbackContent,
+    };
+  }
 
   /**
    * Create a new draft knowledge document (SC-26, INT-12)
@@ -45,50 +63,48 @@ export class KnowledgeDocumentService {
       throw new BadRequestException(`Invalid audience scope: ${dto.audienceScope}`);
     }
 
-    try {
-      const created = await this.prisma.aiKnowledgeDocument.create({
-        data: {
-          title: dto.title,
-          sourceOffice: dto.sourceOffice,
-          audienceScope: dto.audienceScope,
-          versionNo: 1,
-          approvalStatus: 'Draft',
-        },
-      });
+    const title = (dto.title || '').trim();
+    const rawContent = (dto.contentText ?? dto.rawContent ?? '').trim();
+    if (!title) {
+      throw new BadRequestException('Document title is required.');
+    }
+    if (!rawContent) {
+      throw new BadRequestException('Document contentText is required.');
+    }
 
-      const record: KnowledgeDocumentRecord = {
-        id: created.id,
-        title: created.title,
-        sourceOffice: created.sourceOffice,
-        audienceScope: created.audienceScope,
-        versionNo: created.versionNo,
-        approvalStatus: created.approvalStatus as any,
-        approvedByUserId: created.approvedByUserId,
-        createdAt: created.createdAt,
-        rawContent: dto.contentText,
-      };
-
-      this.documents.set(record.id, record);
-      this.logger.log(`Knowledge document draft created: ${record.id} (${record.title})`);
-      return record;
-    } catch (err) {
-      // In-memory fallback
+    if (!this.hasDbModel()) {
       const id = `doc-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       const record: KnowledgeDocumentRecord = {
         id,
-        title: dto.title,
+        title,
         sourceOffice: dto.sourceOffice,
         audienceScope: dto.audienceScope,
         versionNo: 1,
         approvalStatus: 'Draft',
         approvedByUserId: null,
         createdAt: new Date(),
-        rawContent: dto.contentText,
+        rawContent,
       };
       this.documents.set(id, record);
-      this.logger.log(`Knowledge document draft stored in-memory: ${id}`);
+      this.logger.log(`Knowledge document draft stored in test memory: ${id}`);
       return record;
     }
+
+    const created = await this.prisma.aiKnowledgeDocument.create({
+      data: {
+        title,
+        sourceOffice: dto.sourceOffice,
+        audienceScope: dto.audienceScope,
+        rawContent,
+        versionNo: 1,
+        approvalStatus: 'Draft',
+      },
+    });
+
+    const record = this.mapRecord(created, rawContent);
+    this.documents.set(record.id, record);
+    this.logger.log(`Knowledge document draft created: ${record.id} (${record.title})`);
+    return record;
   }
 
   /**
@@ -105,37 +121,26 @@ export class KnowledgeDocumentService {
       return doc;
     }
 
-    try {
-      const updated = await this.prisma.aiKnowledgeDocument.update({
-        where: { id: documentId },
-        data: {
-          approvalStatus: 'Approved',
-          approvedByUserId,
-        },
-      });
-
-      const record: KnowledgeDocumentRecord = {
-        id: updated.id,
-        title: updated.title,
-        sourceOffice: updated.sourceOffice,
-        audienceScope: updated.audienceScope,
-        versionNo: updated.versionNo,
-        approvalStatus: 'Approved',
-        approvedByUserId: updated.approvedByUserId,
-        createdAt: updated.createdAt,
-        rawContent: doc.rawContent,
-      };
-
-      this.documents.set(documentId, record);
-      this.logger.log(`Knowledge document approved: ${documentId} by ${approvedByUserId}`);
-      return record;
-    } catch {
+    if (!this.hasDbModel()) {
       doc.approvalStatus = 'Approved';
       doc.approvedByUserId = approvedByUserId;
       this.documents.set(documentId, doc);
-      this.logger.log(`Knowledge document approved in-memory: ${documentId}`);
+      this.logger.log(`Knowledge document approved in test memory: ${documentId}`);
       return doc;
     }
+
+    const updated = await this.prisma.aiKnowledgeDocument.update({
+      where: { id: documentId },
+      data: {
+        approvalStatus: 'Approved',
+        approvedByUserId,
+      },
+    });
+
+    const record = this.mapRecord(updated, doc.rawContent);
+    this.documents.set(documentId, record);
+    this.logger.log(`Knowledge document approved: ${documentId} by ${approvedByUserId}`);
+    return record;
   }
 
   /**
@@ -147,87 +152,80 @@ export class KnowledgeDocumentService {
       throw new NotFoundException(`Knowledge document not found: ${documentId}`);
     }
 
-    try {
-      const updated = await this.prisma.aiKnowledgeDocument.update({
-        where: { id: documentId },
-        data: { approvalStatus: 'Retired' },
-      });
-
-      const record: KnowledgeDocumentRecord = {
-        ...doc,
-        approvalStatus: 'Retired',
-      };
-      this.documents.set(documentId, record);
-      this.logger.log(`Knowledge document retired: ${documentId}`);
-      return record;
-    } catch {
+    if (!this.hasDbModel()) {
       doc.approvalStatus = 'Retired';
       this.documents.set(documentId, doc);
       return doc;
     }
+
+    const updated = await this.prisma.aiKnowledgeDocument.update({
+      where: { id: documentId },
+      data: { approvalStatus: 'Retired' },
+    });
+
+    const record = this.mapRecord(updated, doc.rawContent);
+    this.documents.set(documentId, record);
+    this.logger.log(`Knowledge document retired: ${documentId}`);
+    return record;
   }
 
   /**
    * Retrieve document by ID
    */
   async getDocumentById(documentId: string): Promise<KnowledgeDocumentRecord | null> {
-    const cached = this.documents.get(documentId);
-    if (cached) return cached;
-
-    try {
-      const found = await this.prisma.aiKnowledgeDocument.findUnique({
-        where: { id: documentId },
-      });
-      if (!found) return null;
-
-      const record: KnowledgeDocumentRecord = {
-        id: found.id,
-        title: found.title,
-        sourceOffice: found.sourceOffice,
-        audienceScope: found.audienceScope,
-        versionNo: found.versionNo,
-        approvalStatus: found.approvalStatus as any,
-        approvedByUserId: found.approvedByUserId,
-        createdAt: found.createdAt,
-      };
-      this.documents.set(record.id, record);
-      return record;
-    } catch {
-      return null;
+    if (!this.hasDbModel()) {
+      return this.documents.get(documentId) ?? null;
     }
+
+    const found = await this.prisma.aiKnowledgeDocument.findUnique({
+      where: { id: documentId },
+    });
+    if (!found) return null;
+
+    const cached = this.documents.get(documentId);
+    const record = this.mapRecord(found, cached?.rawContent);
+    this.documents.set(record.id, record);
+    return record;
   }
 
   /**
-   * List approved documents eligible for RAG retrieval matching audience scope
+   * List approved documents matching authorized audience scopes (SC-25 / SC-26)
    */
-  async listApprovedDocuments(audienceScope?: string): Promise<KnowledgeDocumentRecord[]> {
-    try {
-      const where: any = { approvalStatus: 'Approved' };
-      if (audienceScope && audienceScope !== 'All') {
-        where.audienceScope = { in: [audienceScope, 'All', 'Public'] };
-      }
+  async listApprovedDocuments(allowedScopes?: string[]): Promise<KnowledgeDocumentRecord[]> {
+    const normalizedScopes =
+      allowedScopes && allowedScopes.length > 0
+        ? Array.from(new Set([...allowedScopes, 'Public', 'All']))
+        : ['Public', 'All'];
 
-      const list = await this.prisma.aiKnowledgeDocument.findMany({
-        where,
-        orderBy: { createdAt: 'desc' },
-      });
-
-      return list.map((item) => ({
-        id: item.id,
-        title: item.title,
-        sourceOffice: item.sourceOffice,
-        audienceScope: item.audienceScope,
-        versionNo: item.versionNo,
-        approvalStatus: 'Approved',
-        approvedByUserId: item.approvedByUserId,
-        createdAt: item.createdAt,
-      }));
-    } catch {
-      return Array.from(this.documents.values()).filter((d) => {
-        if (d.approvalStatus !== 'Approved') return false;
-        if (!audienceScope || audienceScope === 'All') return true;
-        return d.audienceScope === audienceScope || d.audienceScope === 'All' || d.audienceScope === 'Public';
-      });
+    if (!this.hasDbModel()) {
+      return Array.from(this.documents.values()).filter(
+        (d) => d.approvalStatus === 'Approved' && normalizedScopes.includes(d.audienceScope),
+      );
     }
+
+    const list = await this.prisma.aiKnowledgeDocument.findMany({
+      where: {
+        approvalStatus: 'Approved',
+        audienceScope: { in: normalizedScopes },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return list.map((item) => this.mapRecord(item));
+  }
+
+  /**
+   * List all documents across Draft, Approved, and Retired for Director / SuperAdmin governance
+   */
+  async listAllDocuments(): Promise<KnowledgeDocumentRecord[]> {
+    if (!this.hasDbModel()) {
+      return Array.from(this.documents.values());
+    }
+
+    const list = await this.prisma.aiKnowledgeDocument.findMany({
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return list.map((item) => this.mapRecord(item));
   }
 }

@@ -41,8 +41,9 @@ export const ACTOR_DASHBOARDS: Record<string, string> = {
   [ActorCode.ACT_06]: '/hr',
   [ActorCode.ACT_07]: '/finance',
   [ActorCode.ACT_08]: '/teacher',
-  [ActorCode.ACT_09]: '/department-head',
-  [ActorCode.ACT_10]: '/grade-head',
+  // P-2 & Master Prompt §1: Dept Head & Head of Grade operate inside the Teacher Dashboard
+  [ActorCode.ACT_09]: '/teacher',
+  [ActorCode.ACT_10]: '/teacher',
   [ActorCode.ACT_11]: '/student',
   [ActorCode.ACT_12]: '/parent',
   [ActorCode.ACT_13]: '/applicant',
@@ -94,6 +95,60 @@ export class AuthController {
         userAgent: params.userAgent ?? null,
       },
     });
+  }
+
+  private async loadActiveAppointments(personId: string) {
+    if (!personId || !this.prisma.appointment?.findMany) {
+      return [];
+    }
+    const now = new Date();
+    const rows = await this.prisma.appointment.findMany({
+      where: {
+        employee: { personId },
+        status: 'Active',
+        startDate: { lte: now },
+        endDate: { gte: now },
+      },
+      select: {
+        id: true,
+        employeeId: true,
+        appointmentType: true,
+        departmentId: true,
+        gradeId: true,
+        sectionId: true,
+        startDate: true,
+        endDate: true,
+        status: true,
+      },
+    });
+    if (rows.length === 0) return [];
+
+    const deptIds = rows.map((r) => r.departmentId).filter((v): v is string => Boolean(v));
+    const gradeIds = rows.map((r) => r.gradeId).filter((v): v is string => Boolean(v));
+
+    const [depts, grades] = await Promise.all([
+      deptIds.length > 0 && this.prisma.department?.findMany
+        ? this.prisma.department.findMany({
+            where: { id: { in: deptIds } },
+            select: { id: true, name: true, code: true },
+          })
+        : Promise.resolve([]),
+      gradeIds.length > 0 && this.prisma.grade?.findMany
+        ? this.prisma.grade.findMany({
+            where: { id: { in: gradeIds } },
+            select: { id: true, name: true, code: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const deptMap = new Map(depts.map((d) => [d.id, d]));
+    const gradeMap = new Map(grades.map((g) => [g.id, g]));
+
+    return rows.map((apt) => ({
+      ...apt,
+      departmentName: apt.departmentId ? deptMap.get(apt.departmentId)?.name ?? null : null,
+      gradeName: apt.gradeId ? gradeMap.get(apt.gradeId)?.name ?? null : null,
+    }));
   }
 
   /**
@@ -318,6 +373,7 @@ export class AuthController {
       roleTitle: string;
       roles: string[];
       permissions: string[];
+      appointments?: unknown[];
       dashboardUrl: string;
       mustChangePassword: boolean;
     };
@@ -488,21 +544,45 @@ export class AuthController {
       );
     }
 
+    const activeAppointments = await this.loadActiveAppointments(user.personId);
+    const appointedRoleCodes = activeAppointments.flatMap((a) =>
+      a.appointmentType === 'DepartmentHead'
+        ? [ActorCode.ACT_09]
+        : a.appointmentType === 'HeadOfGrade'
+          ? [ActorCode.ACT_10]
+          : [],
+    );
+
     const roleTitle = primaryRole?.name || 'Institutional Staff';
-    const roles: string[] =
-      userRoles.length > 0 ? userRoles.map((ur: any) => ur.role.code) : [actorCode.toString()];
-    const permissions: string[] =
+    const roles: string[] = Array.from(
+      new Set([
+        ...(userRoles.length > 0
+          ? userRoles.map((ur: any) => ur.role.code)
+          : [actorCode.toString()]),
+        ...appointedRoleCodes,
+      ]),
+    );
+    const permissionSet = new Set<string>(
       userRoles.length > 0
-        ? Array.from(
-            new Set(
-              userRoles.flatMap((ur: any) =>
-                ur.role?.rolePermissions
-                  ? ur.role.rolePermissions.map((rp: any) => rp.permission.code)
-                  : [],
-              ),
-            ),
+        ? userRoles.flatMap((ur: any) =>
+            ur.role?.rolePermissions
+              ? ur.role.rolePermissions.map((rp: any) => rp.permission.code)
+              : [],
           )
-        : [];
+        : [],
+    );
+    if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
+      const appointedRoles = await this.prisma.role.findMany({
+        where: { code: { in: appointedRoleCodes } },
+        include: { rolePermissions: { include: { permission: true } } },
+      });
+      for (const r of appointedRoles) {
+        for (const rp of r.rolePermissions ?? []) {
+          permissionSet.add(rp.permission.code);
+        }
+      }
+    }
+    const permissions: string[] = Array.from(permissionSet);
     const dashboardUrl = ACTOR_DASHBOARDS[actorCode] || '/dashboard';
     const firstName = user.person?.firstName || '';
     const lastName = user.person?.lastName || '';
@@ -590,6 +670,7 @@ export class AuthController {
         roleTitle,
         roles,
         permissions,
+        appointments: activeAppointments,
         dashboardUrl,
         mustChangePassword,
       },
@@ -737,10 +818,33 @@ export class AuthController {
     const activeRoles = user.userRoles ?? [];
     const actorCode = (activeRoles[0]?.role?.code as ActorCode) || session.actorCode;
     const roleTitle = activeRoles[0]?.role?.name || session.roleTitle || 'Institutional Staff';
-    const permissions = Array.from(
-      new Set(
-        activeRoles.flatMap((ur) => ur.role.rolePermissions.map((rp) => rp.permission.code)),
-      ),
+    const activeAppointments = await this.loadActiveAppointments(user.personId);
+    const appointedRoleCodes = activeAppointments.flatMap((a) =>
+      a.appointmentType === 'DepartmentHead'
+        ? [ActorCode.ACT_09]
+        : a.appointmentType === 'HeadOfGrade'
+          ? [ActorCode.ACT_10]
+          : [],
+    );
+
+    const permissionSet = new Set<string>(
+      activeRoles.flatMap((ur) => ur.role.rolePermissions.map((rp) => rp.permission.code)),
+    );
+    if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
+      const appointedRoles = await this.prisma.role.findMany({
+        where: { code: { in: appointedRoleCodes } },
+        include: { rolePermissions: { include: { permission: true } } },
+      });
+      for (const r of appointedRoles) {
+        for (const rp of r.rolePermissions ?? []) {
+          permissionSet.add(rp.permission.code);
+        }
+      }
+    }
+
+    const permissions = Array.from(permissionSet);
+    const mergedRoles = Array.from(
+      new Set([...activeRoles.map((ur) => ur.role.code), ...appointedRoleCodes]),
     );
     const fullName =
       `${user.person?.firstName ?? ''} ${user.person?.middleName ?? ''} ${user.person?.lastName ?? ''}`
@@ -760,8 +864,9 @@ export class AuthController {
         status: user.status,
         actorCode,
         roleTitle,
-        roles: activeRoles.map((ur) => ur.role.code),
+        roles: mergedRoles,
         permissions,
+        appointments: activeAppointments,
         dashboardUrl: ACTOR_DASHBOARDS[actorCode] || '/dashboard',
         mustChangePassword: user.mustChangePassword,
         mfaEnabled: user.mfaEnabled,

@@ -94,7 +94,7 @@ export class CurriculumService {
       entityType: 'Subject',
       entityId: subject.id,
       action: 'CREATE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       afterState: { code: subject.code, name: subject.name, departmentId: subject.departmentId },
     });
 
@@ -161,7 +161,7 @@ export class CurriculumService {
       entityType: 'Curriculum',
       entityId: mapping.id,
       action: 'CREATE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       afterState: {
         academicYearId: dto.academicYearId,
         gradeId: dto.gradeId,

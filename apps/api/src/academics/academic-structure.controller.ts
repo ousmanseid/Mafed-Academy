@@ -34,7 +34,7 @@ export class AcademicStructureController {
    * Create academic year (MOD-04, BR-015)
    */
   @Post('years')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
   async createYear(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.yearService.createAcademicYear(body, session.userId);
   }
@@ -52,7 +52,7 @@ export class AcademicStructureController {
    * Set academic year as active current year (BR-015, TC-020)
    */
   @Post('years/:id/set-current')
-  @RequireActor(ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
   async setCurrentYear(
     @Param('id') yearId: string,
     @CurrentSession() session: SmisSession,
@@ -64,7 +64,7 @@ export class AcademicStructureController {
    * Create term/semester within academic year
    */
   @Post('terms')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
   async createTerm(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.yearService.createTerm(body, session.userId);
   }
@@ -73,7 +73,7 @@ export class AcademicStructureController {
    * Create department
    */
   @Post('departments')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
   async createDepartment(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.curriculumService.createDepartment(body, session.userId);
   }
@@ -82,7 +82,7 @@ export class AcademicStructureController {
    * Create master subject
    */
   @Post('subjects')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_09)
   async createSubject(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.curriculumService.createSubject(body, session.userId);
   }
@@ -91,7 +91,7 @@ export class AcademicStructureController {
    * Map subject into curriculum (BR-004)
    */
   @Post('curriculum')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_09)
   async mapCurriculum(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.curriculumService.mapCurriculumSubject(body, session.userId);
   }
@@ -129,7 +129,7 @@ export class AcademicStructureController {
    * Create draft timetable version (WF-05)
    */
   @Post('timetables')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
   async createTimetable(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.timetableService.createTimetable(
       body.academicYearId,
@@ -142,7 +142,7 @@ export class AcademicStructureController {
    * Schedule slot with IC-05 conflict detection (UC-20)
    */
   @Post('timetables/slots')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
   async addSlot(@Body() body: any, @CurrentSession() session: SmisSession) {
     return await this.timetableService.addSlot(body, session.userId);
   }
@@ -151,7 +151,7 @@ export class AcademicStructureController {
    * Publish timetable version (WF-05)
    */
   @Post('timetables/:id/publish')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_03)
   async publishTimetable(@Param('id') id: string, @CurrentSession() session: SmisSession) {
     return await this.timetableService.publishTimetable(id, session.userId);
   }

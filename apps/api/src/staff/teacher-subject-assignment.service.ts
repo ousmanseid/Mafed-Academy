@@ -86,7 +86,7 @@ export class TeacherSubjectAssignmentService {
       entityType: 'TeacherAssignment',
       entityId: assignment.id,
       action: 'CREATE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       afterState: {
         academicYearId: dto.academicYearId,
         sectionId: dto.sectionId,
@@ -124,7 +124,7 @@ export class TeacherSubjectAssignmentService {
       entityType: 'TeacherAssignment',
       entityId: assignmentId,
       action: 'REVOKE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       beforeState: { isActive: true },
       afterState: { isActive: false },
     });

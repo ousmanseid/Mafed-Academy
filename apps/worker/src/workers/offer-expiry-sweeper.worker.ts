@@ -5,6 +5,8 @@
  */
 
 import { QueueService, Job } from '../queue/queue.service.js';
+import { OutboxEventType } from '@mafed/shared';
+import type { WorkerDbClient } from '../db/prisma.js';
 
 export interface AdmissionOfferRecord {
   id: string;
@@ -33,16 +35,18 @@ export interface SweeperRunResult {
 
 export class OfferExpirySweeperWorker {
   private readonly queueService: QueueService;
+  private readonly prisma?: WorkerDbClient | null;
   private readonly offers = new Map<string, AdmissionOfferRecord>();
   private readonly capacities = new Map<string, SeatCapacityRecord>();
 
-  constructor(queueService: QueueService) {
+  constructor(queueService: QueueService, prisma?: WorkerDbClient | null) {
     this.queueService = queueService;
+    this.prisma = prisma;
     this.registerWorker();
   }
 
   private registerWorker(): void {
-    this.queueService.registerWorker('offer-expiry-queue', async (job: Job) => {
+    this.queueService.registerWorker('offer-expiry-queue', async (_job: Job) => {
       return this.sweepExpiredOffers();
     });
   }
@@ -64,10 +68,14 @@ export class OfferExpirySweeperWorker {
   }
 
   /**
-   * Main sweep routine: finds all PENDING offers where expiresAt <= now,
-   * updates status to EXPIRED, and releases reserved seats (IC-10).
+   * Main sweep routine: finds pending offers where expiresAt <= asOfDate,
+   * expires them, and releases reserved seats (IC-10).
    */
   public async sweepExpiredOffers(asOfDate: Date = new Date()): Promise<SweeperRunResult> {
+    if (this.prisma) {
+      return this.sweepExpiredOffersDb(asOfDate);
+    }
+
     const result: SweeperRunResult = {
       scannedCount: 0,
       expiredCount: 0,
@@ -75,31 +83,108 @@ export class OfferExpirySweeperWorker {
       expiredOfferIds: [],
     };
 
-    const pendingOffers = Array.from(this.offers.values()).filter(
-      (o) => o.status === 'PENDING'
-    );
-
+    const pendingOffers = Array.from(this.offers.values()).filter((o) => o.status === 'PENDING');
     result.scannedCount = pendingOffers.length;
 
     for (const offer of pendingOffers) {
       if (offer.expiresAt.getTime() <= asOfDate.getTime()) {
-        // Offer is expired!
         offer.status = 'EXPIRED';
         result.expiredCount += 1;
         result.expiredOfferIds.push(offer.id);
 
-        // Enforce IC-10: Release seat reservation
         const capacity = this.capacities.get(offer.gradeId);
         if (capacity && capacity.reservedSeats > 0) {
           capacity.reservedSeats -= 1;
           result.seatsReleased += 1;
         }
 
-        // Notify parent that offer has expired
         await this.queueService.add('notification-queue', 'send-email-sms', {
           type: 'OFFER_EXPIRED',
           recipientPhone: offer.parentPhone,
-          message: `MAFED Academy: The admission offer for ${offer.applicantName} has expired (IC-10). The reserved seat has been released.`,
+          message: `MAFED Academy: The admission offer for ${offer.applicantName} has expired after 7 days. The reserved seat has been released.`,
+        });
+      }
+    }
+
+    return result;
+  }
+
+  private async sweepExpiredOffersDb(asOfDate: Date): Promise<SweeperRunResult> {
+    const prisma = this.prisma!;
+    const result: SweeperRunResult = {
+      scannedCount: 0,
+      expiredCount: 0,
+      seatsReleased: 0,
+      expiredOfferIds: [],
+    };
+
+    const issuedOffers = await prisma.offer.findMany({
+      where: { status: 'OfferIssued' },
+      include: {
+        seatReservation: true,
+        application: true,
+      },
+    });
+
+    result.scannedCount = issuedOffers.length;
+
+    for (const offer of issuedOffers) {
+      if (new Date(offer.expiresAt).getTime() > asOfDate.getTime()) continue;
+
+      let released = false;
+      await prisma.$transaction(async (tx) => {
+        await tx.offer.update({
+          where: { id: offer.id },
+          data: { status: 'OfferExpired' },
+        });
+
+        if (offer.seatReservation && offer.seatReservation.status === 'Active') {
+          await tx.seatReservation.update({
+            where: { id: offer.seatReservation.id },
+            data: { status: 'Expired' },
+          });
+          await tx.seatCapacity.updateMany({
+            where: {
+              id: offer.seatReservation.seatCapacityId,
+              reservedSeats: { gt: 0 },
+            },
+            data: {
+              reservedSeats: { decrement: 1 },
+            },
+          });
+          released = true;
+        }
+
+        await tx.outboxEvent.create({
+          data: {
+            eventType: OutboxEventType.EV_02_ADMISSION_DECISION_OR_OFFER,
+            aggregateType: 'Offer',
+            aggregateId: offer.id,
+            payload: {
+              offerId: offer.id,
+              applicationId: offer.applicationId,
+              status: 'OfferExpired',
+              expiredAt: asOfDate.toISOString(),
+            },
+            status: 'Pending',
+          },
+        });
+      });
+
+      result.expiredCount += 1;
+      if (released) result.seatsReleased += 1;
+      result.expiredOfferIds.push(offer.id);
+
+      const app = offer.application;
+      if (app?.applicantPhone || app?.applicantEmail || app?.submittedByUserId) {
+        await this.queueService.add('notification-queue', 'send-email-sms', {
+          type: 'OFFER_EXPIRED',
+          recipientPhone: app.applicantPhone || undefined,
+          recipientEmail: app.applicantEmail || undefined,
+          recipientUserId: app.submittedByUserId || undefined,
+          category: 'Announcement',
+          title: 'Admission Offer Expired (IC-10)',
+          message: `MAFED Academy: The admission offer for application ${app.applicationNumber || offer.applicationId} has expired after the 7-day validity window.`,
         });
       }
     }

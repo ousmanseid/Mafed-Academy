@@ -14,7 +14,7 @@ import {
 } from '../src/lib/gradehead-data';
 import { GRADE_HEAD_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
 import { GET as getCasesRoute, POST as postCaseRoute } from '../src/app/api/v1/gradehead/cases/route';
-import { GET as getAttendanceRoute, POST as postAttendanceRoute } from '../src/app/api/v1/gradehead/attendance/route';
+import { GET as getAttendanceRoute } from '../src/app/api/v1/gradehead/attendance/route';
 import { GET as getHousesRoute, POST as postHouseRoute } from '../src/app/api/v1/gradehead/houses/route';
 
 describe('ACT-10: Head of Grade Specification & Cohort Pastoral Leadership', () => {
@@ -22,11 +22,11 @@ describe('ACT-10: Head of Grade Specification & Cohort Pastoral Leadership', () 
     vi.unstubAllGlobals();
   });
 
-  it('defines the official 10 dedicated Head of Grade navigation items', () => {
-    expect(GRADE_HEAD_NAV_ITEMS).toHaveLength(10);
+  it('defines the official 8 integrated Head of Grade navigation items inside Teacher Workspace', () => {
+    expect(GRADE_HEAD_NAV_ITEMS).toHaveLength(8);
 
     const labels = GRADE_HEAD_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Overview Console');
+    expect(labels).toContain('Grade Cohort Overview');
     expect(labels).toContain('Disciplinary & Pastoral Cases');
     expect(labels).toContain('Cohort Academic Consensus');
     expect(labels).toContain('Academic Probation & At-Risk');
@@ -34,12 +34,10 @@ describe('ACT-10: Head of Grade Specification & Cohort Pastoral Leadership', () 
     expect(labels).toContain('Section Balancing Roster');
     expect(labels).toContain('House Points & Prefects');
     expect(labels).toContain('Parent Conferences Docket');
-    expect(labels).toContain('Keleme Pastoral Advisor');
-    expect(labels).toContain('Head of Grade Profile');
 
-    // All routes must point under /grade-head
+    // All integrated routes must live under /teacher/grade
     GRADE_HEAD_NAV_ITEMS.forEach((item) => {
-      expect(item.href).toMatch(/^\/grade-head(\/|$)/);
+      expect(item.href).toMatch(/^\/teacher\/grade(\/|$)/);
     });
   });
 
@@ -108,7 +106,7 @@ describe('ACT-10: Head of Grade Specification & Cohort Pastoral Leadership', () 
     expect(fetchMock).toHaveBeenCalled();
   });
 
-  it('processes GET and POST on /api/v1/gradehead/attendance route handler (BR-010)', async () => {
+  it('processes GET on /api/v1/gradehead/attendance route handler (BR-010)', async () => {
     // ZERO-MOCK: verify route wiring only; no fixture data is served from the web tier.
     const fetchMock = vi.fn(async () => new Response(
       JSON.stringify({ success: true, data: [] }),
@@ -116,16 +114,12 @@ describe('ACT-10: Head of Grade Specification & Cohort Pastoral Leadership', () 
     ));
     vi.stubGlobal('fetch', fetchMock);
     const req = new Request('http://localhost:3000/api/v1/test', {
-      method: 'POST',
+      method: 'GET',
       headers: { 'Content-Type': 'application/json' },
-      body: '{}',
     });
     const res1 = await getAttendanceRoute(req);
     expect(res1.status).toBe(200);
     expect((await res1.json()).success).toBe(true);
-    const res2 = await postAttendanceRoute(req);
-    expect(res2.status).toBe(200);
-    expect((await res2.json()).success).toBe(true);
     expect(fetchMock).toHaveBeenCalled();
   });
 

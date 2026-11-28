@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DatabaseModule } from '../database/database.module.js';
+import { AuthModule } from '../auth/auth.module.js';
+import { AuditModule } from '../audit/audit.module.js';
 import { KnowledgeDocumentService } from './knowledge-document.service.js';
 import { KnowledgeChunkerService } from './knowledge-chunker.service.js';
 import { QueryClassifierService } from './query-classifier.service.js';
@@ -10,7 +12,7 @@ import { PiiOutputGuardService } from './pii-output-guard.service.js';
 import { KelemeController } from './keleme.controller.js';
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, AuthModule, AuditModule],
   controllers: [KelemeController],
   providers: [
     KnowledgeDocumentService,

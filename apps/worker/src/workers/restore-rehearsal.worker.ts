@@ -35,9 +35,13 @@ export class RestoreRehearsalWorker {
 
   constructor(queueService: QueueService, encryptionKey?: Buffer) {
     this.queueService = queueService;
-    this.defaultKey = encryptionKey || Buffer.from(
-      (process.env.BACKUP_ENCRYPTION_KEY || 'mafed_academy_master_backup_key_2026_aes256_sec!').padEnd(32, '0').slice(0, 32)
-    );
+    const configuredKey = process.env.BACKUP_ENCRYPTION_KEY;
+    if (!encryptionKey && !configuredKey && process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+      throw new Error('BACKUP_ENCRYPTION_KEY environment variable is required outside test mode (SC-32).');
+    }
+    this.defaultKey =
+      encryptionKey ||
+      Buffer.from((configuredKey || 'test_ephemeral_aes256_backup_key_00').padEnd(32, '0').slice(0, 32));
     this.registerWorker();
   }
 

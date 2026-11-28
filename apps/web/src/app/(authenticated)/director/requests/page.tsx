@@ -1,205 +1,123 @@
 'use client';
 
 import React, { useState } from 'react';
-import {
-  MessageSquare,
-  ShieldAlert,
-  Building,
-  CheckCircle2,
-  Clock,
-  Send,
-  FileCheck,
-  Search,
-  Filter,
-} from 'lucide-react';
+import { useDirectorStore } from '@/lib/use-director-store';
+import { FileSearch, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-interface StrategicInquiry {
-  id: string;
-  refCode: string;
-  source: 'Ministry of Education' | 'Addis Ababa Education Bureau' | 'Parent Teacher Association' | 'Cambridge Assessment';
-  subject: string;
-  dateReceived: string;
-  status: 'Under Review' | 'Cleared & Responded' | 'Action Mandated';
-  summary: string;
-  responseDraft?: string;
-}
-
-// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
-const INITIAL_REQUESTS: StrategicInquiry[] = [];
-
 export default function DirectorRequestsPage() {
-  const [requests, setRequests] = useState<StrategicInquiry[]>(INITIAL_REQUESTS);
-  const [selectedRequest, setSelectedRequest] = useState<StrategicInquiry | null>(null);
-  const [responseText, setResponseText] = useState('');
-  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const { requests, loading, error, handleRequest } = useDirectorStore();
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const handleResolve = (reqId: string) => {
-    if (!responseText.trim()) return;
-
-    setRequests((prev) =>
-      prev.map((r) =>
-        r.id === reqId
-          ? {
-              ...r,
-              status: 'Cleared & Responded',
-              responseDraft: responseText,
-            }
-          : r
-      )
-    );
-
-    setSuccessMsg('Executive response and compliance clearance officially logged.');
-    setSelectedRequest(null);
-    setResponseText('');
-    setTimeout(() => setSuccessMsg(null), 3500);
+  const runAction = async (id: string, action: 'assign' | 'comment' | 'resolve' | 'close') => {
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await handleRequest(id, { action, message: notes[id] });
+      setFeedback(`Request updated (${action}).`);
+      setTimeout(() => setFeedback(null), 3000);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to process inquiry.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-            External Governance & Inquiries · FR-021
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Strategic Inquiries & Regulatory Dockets
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Institutional petitions, Ministry of Education inspections, and stakeholder governance communications.
-          </p>
-        </div>
+      <div className="border-b border-slate-200 pb-5">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          Institutional Inquiries · MOD-13 / UC-36
+        </span>
+        <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+          Strategic Inquiries &amp; Escalated Requests
+        </h1>
+        <p className="text-xs sm:text-sm text-slate-600 mt-1">
+          Review parent, staff, and student institutional complaints and formal escalations.
+        </p>
       </div>
 
-      {successMsg && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{successMsg}</span>
+      {feedback && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback}</span>
         </div>
       )}
 
-      {/* Response Drawer / Modal */}
-      {selectedRequest && (
-        <Card className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-lg space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-            <div>
-              <span className="font-mono text-xs font-bold text-[#0C3B2E]">
-                {selectedRequest.refCode}
-              </span>
-              <h2 className="text-base font-serif font-black text-slate-900 mt-0.5">
-                Executive Response: {selectedRequest.subject}
-              </h2>
-            </div>
-            <button
-              onClick={() => setSelectedRequest(null)}
-              className="text-xs text-slate-400 hover:text-slate-600 cursor-pointer font-bold"
-            >
-              Close
-            </button>
-          </div>
+      {(error || formError) && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{formError || error}</span>
+        </div>
+      )}
 
-          <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
-            <strong>Inquiry Summary:</strong> {selectedRequest.summary}
-          </p>
-
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Official Executive Directives / Formal Response
-            </label>
-            <textarea
-              value={responseText}
-              onChange={(e) => setResponseText(e.target.value)}
-              rows={4}
-              placeholder="Record institutional clearance, delegated instructions, or formal dispatch..."
-              className="w-full p-3 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 focus:outline-hidden"
-            />
-          </div>
-
-          <div className="flex justify-end gap-3 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setSelectedRequest(null)}
-              className="rounded-xl text-xs cursor-pointer"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => handleResolve(selectedRequest.id)}
-              className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
-            >
-              <Send className="w-3.5 h-3.5 text-[#D99B26]" />
-              <span>Record Director Resolution</span>
-            </Button>
-          </div>
+      {loading && requests.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <span>Loading institutional request queue...</span>
         </Card>
-      )}
-
-      {/* Requests List */}
-      <div className="space-y-4">
-        {requests.map((req) => (
-          <Card
-            key={req.id}
-            className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-xs space-y-4"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
-                    {req.refCode}
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      req.status === 'Cleared & Responded'
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : req.status === 'Action Mandated'
-                        ? 'bg-red-50 text-red-800 border border-red-200'
-                        : 'bg-amber-50 text-amber-800 border border-amber-200'
-                    }`}
-                  >
-                    {req.status}
-                  </span>
-                </div>
-                <h3 className="text-base font-serif font-bold text-slate-900 mt-2">
-                  {req.subject}
-                </h3>
-                <span className="text-xs text-slate-500 block">
-                  Origin: <strong>{req.source}</strong> · Received: {req.dateReceived}
-                </span>
-              </div>
-
-              {req.status !== 'Cleared & Responded' && (
-                <Button
-                  onClick={() => {
-                    setSelectedRequest(req);
-                    setResponseText(req.responseDraft || '');
-                  }}
-                  className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-1.5 text-xs font-bold cursor-pointer shrink-0"
-                >
-                  Action & Clear
-                </Button>
-              )}
-            </div>
-
-            <p className="text-xs text-slate-600 bg-slate-50 p-4 rounded-2xl border border-slate-100">
-              {req.summary}
-            </p>
-
-            {req.responseDraft && (
-              <div className="p-3 bg-emerald-50/70 border border-emerald-100 rounded-xl text-xs text-emerald-950 flex items-start gap-2">
-                <FileCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+      ) : requests.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
+          No open institutional inquiries in queue.
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {requests.map((r: any) => (
+            <Card key={r.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <span className="font-bold text-emerald-900 block">Logged Executive Directive:</span>
-                  <p className="mt-0.5">{req.responseDraft}</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <FileSearch className="w-4 h-4 text-[#0C3B2E]" />
+                    <span className="font-mono text-xs font-bold text-[#0C3B2E]">{r.ticketNumber}</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                      {r.priority} · {r.category}
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      {r.status}
+                    </span>
+                  </div>
+                  {r.comments?.[0]?.bodySanitized && (
+                    <p className="text-xs text-slate-700 mt-2">{r.comments[0].bodySanitized}</p>
+                  )}
                 </div>
               </div>
-            )}
-          </Card>
-        ))}
-      </div>
+
+              {!['Resolved', 'Closed', 'Rejected'].includes(r.status) && (
+                <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-slate-100">
+                  <Input
+                    placeholder="Official Director response / resolution summary..."
+                    value={notes[r.id] || ''}
+                    onChange={(e) => setNotes((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                    className="h-9 text-xs flex-1"
+                  />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={submitting}
+                    onClick={() => void runAction(r.id, 'assign')}
+                    className="text-xs font-bold cursor-pointer"
+                  >
+                    Assign to Office
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={submitting}
+                    onClick={() => void runAction(r.id, 'resolve')}
+                    className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer"
+                  >
+                    Resolve
+                  </Button>
+                </div>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

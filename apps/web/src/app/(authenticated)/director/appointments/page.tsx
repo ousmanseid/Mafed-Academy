@@ -1,343 +1,319 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React, { useState, useEffect } from 'react';
+import { useDirectorStore } from '@/lib/use-director-store';
 import {
   UserCheck,
-  CheckCircle,
+  Plus,
+  CheckCircle2,
   XCircle,
-  PlusCircle,
-  Clock,
-  ShieldCheck,
-  AlertTriangle,
   Calendar,
-  Award,
+  AlertTriangle,
+  Loader2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
-import { useDirectorStore } from '@/lib/use-director-store';
-import { LeadershipAppointmentItem } from '@/lib/director-data';
+import { Input } from '@/components/ui/input';
 
 export default function DirectorAppointmentsPage() {
-  const { appointments, activateAppointment, revokeAppointment, createAppointment } = useDirectorStore();
+  const {
+    appointmentsWorkbench,
+    loading,
+    error,
+    createAppointment,
+    activateAppointment,
+    endAppointment,
+  } = useDirectorStore();
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [revokeModalOpen, setRevokeModalOpen] = useState(false);
-  const [selectedAppointmentForRevoke, setSelectedAppointmentForRevoke] = useState<LeadershipAppointmentItem | null>(null);
-  const [revocationReason, setRevocationReason] = useState('');
-  const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  // New appointment form state
-  const [leaderName, setLeaderName] = useState('');
-  const [roleTitle, setRoleTitle] = useState<'Department Head' | 'Head of Grade' | 'Academic Supervisor' | 'Curriculum Coordinator'>('Department Head');
-  const [departmentOrGrade, setDepartmentOrGrade] = useState('');
-  const [startDate, setStartDate] = useState('2026-09-01');
-  const [endDate, setEndDate] = useState('2028-08-31');
+  const [employeeId, setEmployeeId] = useState('');
+  const [appointmentType, setAppointmentType] = useState<'DepartmentHead' | 'HeadOfGrade'>('DepartmentHead');
+  const [departmentId, setDepartmentId] = useState('');
+  const [gradeId, setGradeId] = useState('');
+  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]!);
+  const [endDate, setEndDate] = useState('2027-07-15');
+  const [activateImmediately, setActivateImmediately] = useState(true);
+  const [endingId, setEndingId] = useState<string | null>(null);
+  const [endReason, setEndReason] = useState('');
 
-  const handleActivate = (id: string) => {
-    activateAppointment(id);
-    setFeedbackNotice(`Leadership appointment ${id} officially activated by School Director (WF-13, BR-021).`);
+  useEffect(() => {
+    if (!employeeId && appointmentsWorkbench.employees.length > 0) {
+      setEmployeeId(appointmentsWorkbench.employees[0]!.id);
+    }
+    if (!departmentId && appointmentsWorkbench.departments.length > 0) {
+      setDepartmentId(appointmentsWorkbench.departments[0]!.id);
+    }
+    if (!gradeId && appointmentsWorkbench.grades.length > 0) {
+      setGradeId(appointmentsWorkbench.grades[0]!.id);
+    }
+  }, [appointmentsWorkbench, employeeId, departmentId, gradeId]);
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!employeeId) return;
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await createAppointment({
+        employeeId,
+        appointmentType,
+        ...(appointmentType === 'DepartmentHead' ? { departmentId } : { gradeId }),
+        startDate,
+        endDate,
+        activateImmediately,
+      });
+      setFeedback('Time-bounded leadership appointment recorded (WF-13 / EV-10).');
+      setIsCreating(false);
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save appointment.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleRevokeSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedAppointmentForRevoke || !revocationReason.trim()) return;
-
-    revokeAppointment(selectedAppointmentForRevoke.id, revocationReason.trim());
-    setFeedbackNotice(
-      `Appointment ${selectedAppointmentForRevoke.appointmentRef} revoked with audited justification (WF-13).`
-    );
-    setRevokeModalOpen(false);
-    setSelectedAppointmentForRevoke(null);
-    setRevocationReason('');
+  const handleActivate = async (id: string) => {
+    setFormError(null);
+    try {
+      await activateAppointment(id);
+      setFeedback('Leadership appointment activated under ACT-03 authority.');
+      setTimeout(() => setFeedback(null), 3000);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to activate appointment.');
+    }
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleEndSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!leaderName.trim() || !departmentOrGrade.trim()) return;
-
-    createAppointment(leaderName.trim(), roleTitle, departmentOrGrade.trim(), startDate, endDate);
-    setFeedbackNotice(`New leadership appointment commissioned for ${leaderName} (Draft state).`);
-    setModalOpen(false);
-    setLeaderName('');
-    setDepartmentOrGrade('');
+    if (!endingId || !endReason.trim()) return;
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await endAppointment(endingId, endReason.trim());
+      setFeedback('Appointment ended and access permissions dynamically revoked.');
+      setEndingId(null);
+      setEndReason('');
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to end appointment.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <UserCheck className="w-4 h-4" />
-            <span>Academic Leadership Governance · WF-13, BR-021, BR-022, IC-11</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Academic Leadership Appointments
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            Time-Bounded Leadership Governance · WF-13 / IC-11 / BR-021
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+            Department Head &amp; Head of Grade Appointments
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Sole executive power to commission and revoke Department Heads (ACT-09) and Heads of Grade (ACT-10) with audited term dates
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Confer or revoke time-bounded Department Head (ACT-09) and Head of Grade (ACT-10) roles upon existing Teachers without duplicating identity records.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={() => setModalOpen(true)}
-            className="bg-stitch-primary hover:bg-stitch-primary-800 text-white text-xs font-semibold px-4 py-2 rounded-xl flex items-center gap-1.5 shadow-sm"
-          >
-            <PlusCircle className="w-4 h-4" />
-            <span>Commission Academic Leader</span>
-          </Button>
-        </div>
+        <Button
+          onClick={() => setIsCreating((prev) => !prev)}
+          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer"
+        >
+          <Plus className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+          {isCreating ? 'Cancel' : 'New Appointment'}
+        </Button>
       </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_03}
-        customNotice="Director Authority: Exclusive power to appoint Department Heads and Heads of Grade with mandatory audited term dates (BR-021, IC-11)."
-      />
-
-      {feedbackNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between shadow-xs">
-          <span className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-            {feedbackNotice}
-          </span>
-          <button onClick={() => setFeedbackNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
+      {feedback && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback}</span>
         </div>
       )}
 
-      {/* Appointments Grid */}
-      <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Award className="w-4 h-4 text-stitch-gold-700" />
-              <span>Commissioned Leadership Roster ({appointments.length})</span>
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Active appointments with mandatory start and end dates (IC-11)
-            </p>
-          </div>
+      {(error || formError) && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{formError || error}</span>
         </div>
+      )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                <th className="py-2.5 px-3">Appointment Ref</th>
-                <th className="py-2.5 px-3">Leader Name & Staff ID</th>
-                <th className="py-2.5 px-3">Leadership Role</th>
-                <th className="py-2.5 px-3">Directorate / Cohort</th>
-                <th className="py-2.5 px-3">Term Period (IC-11)</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Executive Action</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {appointments.map((apt) => (
-                <tr key={apt.id} className="hover:bg-slate-50/50 transition-colors">
-                  <td className="py-3 px-3 font-mono font-bold text-stitch-primary">
-                    {apt.appointmentRef}
-                  </td>
-                  <td className="py-3 px-3">
-                    <div className="font-semibold text-slate-900">{apt.leaderName}</div>
-                    <div className="text-[10px] text-slate-400 font-mono">{apt.staffId}</div>
-                  </td>
-                  <td className="py-3 px-3 font-medium text-slate-800">{apt.roleTitle}</td>
-                  <td className="py-3 px-3 text-slate-600">{apt.departmentOrGrade}</td>
-                  <td className="py-3 px-3">
-                    <span className="font-mono text-slate-700 text-[11px] block">
-                      {apt.startDate} → {apt.endDate}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        apt.status === 'Active'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : apt.status === 'Draft'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                          : 'bg-rose-50 text-rose-700 border border-rose-200'
-                      }`}
-                    >
-                      {apt.status}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right space-x-1.5">
-                    {apt.status === 'Draft' && (
-                      <Button
-                        size="sm"
-                        onClick={() => handleActivate(apt.id)}
-                        className="bg-stitch-primary hover:bg-stitch-primary-800 text-white text-[10px] font-bold px-3 py-1 rounded"
-                      >
-                        Activate (BR-021)
-                      </Button>
-                    )}
-                    {apt.status === 'Active' && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setSelectedAppointmentForRevoke(apt);
-                          setRevokeModalOpen(true);
-                        }}
-                        className="border-rose-200 text-rose-700 hover:bg-rose-50 text-[10px] font-bold px-3 py-1 rounded"
-                      >
-                        Revoke (WF-13)
-                      </Button>
-                    )}
-                    {apt.status === 'Revoked' && (
-                      <span className="text-[10px] text-slate-400 italic">Revoked</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      {/* Commission Leader Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
-                <PlusCircle className="w-5 h-5 text-stitch-primary" />
-                <span>Commission Academic Leader (WF-13)</span>
-              </h3>
-              <button
-                onClick={() => setModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
+      {isCreating && (
+        <Card className="p-6 bg-white border-emerald-200 shadow-sm">
+          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Faculty Member</label>
+              <select
+                value={employeeId}
+                onChange={(e) => setEmployeeId(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
               >
-                ✕
-              </button>
+                {appointmentsWorkbench.employees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.fullName} ({emp.employeeCode})
+                  </option>
+                ))}
+              </select>
             </div>
-
-            <form onSubmit={handleCreateSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Faculty Legal Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Aster Desta Mengesha"
-                  value={leaderName}
-                  onChange={(e) => setLeaderName(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Appointed Title</label>
-                  <select
-                    value={roleTitle}
-                    onChange={(e: any) => setRoleTitle(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs bg-white text-slate-800 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
-                  >
-                    <option value="Department Head">Department Head (ACT-09)</option>
-                    <option value="Head of Grade">Head of Grade (ACT-10)</option>
-                    <option value="Academic Supervisor">Academic Supervisor</option>
-                    <option value="Curriculum Coordinator">Curriculum Coordinator</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Department / Cohort</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Languages & Social Sciences"
-                    value={departmentOrGrade}
-                    onChange={(e) => setDepartmentOrGrade(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Term Start Date (IC-11)</label>
-                  <input
-                    type="date"
-                    required
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Term End Date (Mandatory)</label>
-                  <input
-                    type="date"
-                    required
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
-                  />
-                </div>
-              </div>
-
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
-                <strong className="block mb-1 text-slate-800">BR-021 Mandate:</strong>
-                Commissioning adds the leader to the draft registry. Activating the appointment empowers the actor with departmental review authorities in accordance with role matrices.
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
-                <Button variant="outline" type="button" onClick={() => setModalOpen(false)} className="text-xs">
-                  Cancel
-                </Button>
-                <Button type="submit" className="bg-stitch-primary hover:bg-stitch-primary-800 text-white text-xs px-5">
-                  Commission Appointment
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Leadership Role</label>
+              <select
+                value={appointmentType}
+                onChange={(e) => setAppointmentType(e.target.value as 'DepartmentHead' | 'HeadOfGrade')}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
+              >
+                <option value="DepartmentHead">DepartmentHead (ACT-09)</option>
+                <option value="HeadOfGrade">HeadOfGrade (ACT-10)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                {appointmentType === 'DepartmentHead' ? 'Target Department' : 'Target Grade Cohort'}
+              </label>
+              {appointmentType === 'DepartmentHead' ? (
+                <select
+                  value={departmentId}
+                  onChange={(e) => setDepartmentId(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
+                >
+                  {appointmentsWorkbench.departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.code})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <select
+                  value={gradeId}
+                  onChange={(e) => setGradeId(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
+                >
+                  {appointmentsWorkbench.grades.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Start Date</label>
+              <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">End Date (IC-11)</label>
+              <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} required />
+            </div>
+            <div className="flex items-center gap-2 pt-5">
+              <input
+                id="act-now"
+                type="checkbox"
+                checked={activateImmediately}
+                onChange={(e) => setActivateImmediately(e.target.checked)}
+              />
+              <label htmlFor="act-now" className="text-xs font-medium text-slate-700">
+                Activate immediately under ACT-03 sign-off
+              </label>
+            </div>
+            <div className="md:col-span-3 flex justify-end">
+              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold px-6 cursor-pointer">
+                {submitting ? 'Saving...' : 'Issue Leadership Appointment'}
+              </Button>
+            </div>
+          </form>
+        </Card>
       )}
 
-      {/* Revocation Modal */}
-      {revokeModalOpen && selectedAppointmentForRevoke && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
-              <AlertTriangle className="w-5 h-5 text-rose-600" />
-              <span>Revoke Appointment: {selectedAppointmentForRevoke.appointmentRef}</span>
-            </h3>
+      {endingId && (
+        <Card className="p-6 bg-red-50/50 border-red-200 shadow-sm">
+          <form onSubmit={handleEndSubmit} className="space-y-3">
+            <h3 className="text-sm font-bold text-red-900">Document Reason for Ending / Revoking Appointment</h3>
+            <Input
+              value={endReason}
+              onChange={(e) => setEndReason(e.target.value)}
+              placeholder="e.g., End of academic term rotation or reassignment..."
+              className="bg-white border-red-200"
+              required
+            />
+            <div className="flex gap-2">
+              <Button type="submit" disabled={submitting} className="bg-red-700 text-white text-xs font-bold cursor-pointer">
+                Confirm Revocation
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setEndingId(null)} className="text-xs font-bold">
+                Cancel
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
 
-            <form onSubmit={handleRevokeSubmit} className="space-y-4 text-xs">
-              <div className="bg-rose-50 p-3 rounded-xl border border-rose-200 text-rose-900 text-[11px]">
-                You are revoking <strong>{selectedAppointmentForRevoke.leaderName}</strong> as{' '}
-                <strong>{selectedAppointmentForRevoke.roleTitle}</strong>. Under statutory rule WF-13, an audited rationale is mandatory.
-              </div>
-
+      {loading && appointmentsWorkbench.appointments.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <span>Loading institutional leadership appointments...</span>
+        </Card>
+      ) : appointmentsWorkbench.appointments.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
+          No leadership appointments recorded yet.
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {appointmentsWorkbench.appointments.map((apt) => (
+            <Card key={apt.id} className="p-5 bg-white border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  Audited Revocation Rationale (Required)
-                </label>
-                <textarea
-                  rows={3}
-                  required
-                  value={revocationReason}
-                  onChange={(e) => setRevocationReason(e.target.value)}
-                  placeholder="e.g. Sabbatical departure, term completion, or administrative rotation..."
-                  className="w-full p-3 border border-slate-200 rounded-xl text-xs focus:ring-1 focus:ring-rose-500 focus:outline-none"
-                />
+                <div className="flex items-center gap-2 flex-wrap">
+                  <UserCheck className="w-4 h-4 text-[#0C3B2E]" />
+                  <h3 className="text-base font-bold text-slate-900">
+                    {apt.employeeName} ({apt.employeeCode})
+                  </h3>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                    {apt.appointmentType}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                      apt.status === 'Active'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {apt.status}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 mt-1">
+                  Scope: <strong>{apt.departmentName || apt.gradeName || 'Institution'}</strong>
+                </p>
+                <p className="text-[11px] font-mono text-slate-500 mt-1 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5" /> {apt.startDate} → {apt.endDate}
+                </p>
               </div>
 
-              <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
-                <Button variant="outline" type="button" onClick={() => setRevokeModalOpen(false)} className="text-xs">
-                  Cancel
-                </Button>
-                <Button type="submit" className="bg-rose-600 hover:bg-rose-700 text-white text-xs px-5">
-                  Confirm Revocation
-                </Button>
+              <div className="flex gap-2 shrink-0">
+                {apt.status === 'Draft' && (
+                  <Button size="sm" onClick={() => handleActivate(apt.id)} className="bg-emerald-600 text-white text-xs font-bold cursor-pointer">
+                    <CheckCircle2 className="w-4 h-4 mr-1" /> Activate
+                  </Button>
+                )}
+                {apt.status === 'Active' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setEndingId(apt.id);
+                      setEndReason('');
+                    }}
+                    className="text-red-700 border-red-200 hover:bg-red-50 text-xs font-bold cursor-pointer"
+                  >
+                    <XCircle className="w-4 h-4 mr-1" /> End Term
+                  </Button>
+                )}
               </div>
-            </form>
-          </div>
+            </Card>
+          ))}
         </div>
       )}
     </div>

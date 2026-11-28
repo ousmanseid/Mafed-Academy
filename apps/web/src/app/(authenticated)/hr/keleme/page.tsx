@@ -1,38 +1,21 @@
 'use client';
 
 import React, { useState } from 'react';
-import {
-  Sparkles,
-  Send,
-  User,
-  Briefcase,
-  ShieldCheck,
-  Calendar,
-  Building,
-} from 'lucide-react';
+import { Sparkles, Send, User, AlertTriangle, FileCheck } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'keleme';
-  text: string;
-  timestamp: string;
-}
-
-// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
-const INITIAL_MESSAGES: ChatMessage[] = [];
+import { queryKelemeAssistant, type KelemeChatMessage } from '@/lib/keleme-client';
 
 const SUGGESTED_QUERIES = [
   'Verify statutory annual leave entitlements under Labor Proclamation 1156/2019',
   'Review teacher probation period and contract termination guidelines',
-  'Audit current faculty retention rate and headcount distribution (78 staff)',
+  'Audit current faculty retention rate and headcount distribution',
   'Explain rule BR-021 regarding Director hiring sign-off requirements',
 ];
 
 export default function HrKelemePage() {
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
+  const [messages, setMessages] = useState<KelemeChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [isThinking, setIsThinking] = useState(false);
 
@@ -40,7 +23,7 @@ export default function HrKelemePage() {
     const query = queryText || inputText;
     if (!query.trim()) return;
 
-    const userMsg: ChatMessage = {
+    const userMsg: KelemeChatMessage = {
       id: `msg-${Date.now()}`,
       sender: 'user',
       text: query,
@@ -52,29 +35,18 @@ export default function HrKelemePage() {
     setIsThinking(true);
 
     try {
-      const res = await fetch('/api/v1/keleme/query', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: query }),
-      });
-      const data = await res.json();
-
-      const botMsg: ChatMessage = {
-        id: `msg-resp-${Date.now()}`,
-        sender: 'keleme',
-        text: data.answerText || data.answer || 'Assistant unavailable',
-        timestamp: 'Just now',
-      };
-
+      const botMsg = await queryKelemeAssistant(query);
       setMessages((prev) => [...prev, botMsg]);
     } catch {
-      const errorMsg: ChatMessage = {
-        id: `msg-resp-${Date.now()}`,
-        sender: 'keleme',
-        text: 'Assistant unavailable',
-        timestamp: 'Just now',
-      };
-      setMessages((prev) => [...prev, errorMsg]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `msg-resp-${Date.now()}`,
+          sender: 'keleme',
+          text: 'Unable to reach Keleme AI service.',
+          timestamp: 'Just now',
+        },
+      ]);
     } finally {
       setIsThinking(false);
     }
@@ -102,7 +74,8 @@ export default function HrKelemePage() {
         {SUGGESTED_QUERIES.map((promptText, idx) => (
           <button
             key={idx}
-            onClick={() => handleSend(promptText)}
+            type="button"
+            onClick={() => void handleSend(promptText)}
             className="text-left p-3.5 rounded-2xl bg-white border border-slate-200/80 hover:border-[#0C3B2E] text-xs font-semibold text-slate-700 transition-all hover:shadow-xs flex items-center justify-between group cursor-pointer"
           >
             <span>{promptText}</span>
@@ -114,6 +87,12 @@ export default function HrKelemePage() {
       {/* Chat Console */}
       <Card className="bg-white border border-slate-200/80 rounded-3xl shadow-sm flex flex-col h-[520px] overflow-hidden">
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
+          {messages.length === 0 && (
+            <div className="py-16 text-center text-xs text-slate-500">
+              <Sparkles className="w-8 h-8 text-[#D99B26] mx-auto mb-2" />
+              <p className="font-bold text-slate-700">Ask Keleme about approved HR guidelines, contracts, or leave entitlements</p>
+            </div>
+          )}
           {messages.map((m) => (
             <div
               key={m.id}
@@ -128,11 +107,7 @@ export default function HrKelemePage() {
                     : 'bg-[#D99B26] text-slate-900 font-bold'
                 }`}
               >
-                {m.sender === 'user' ? (
-                  <User className="w-4 h-4" />
-                ) : (
-                  <Sparkles className="w-4 h-4" />
-                )}
+                {m.sender === 'user' ? <User className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
               </div>
 
               <div
@@ -143,6 +118,24 @@ export default function HrKelemePage() {
                 }`}
               >
                 {m.text}
+                {m.citedSources && m.citedSources.length > 0 && (
+                  <div className="mt-2 pt-2 border-t border-slate-200/80 flex flex-wrap gap-1.5">
+                    {m.citedSources.map((src) => (
+                      <span
+                        key={`${src.documentId}-${src.chunkIndex ?? 0}`}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-mono"
+                      >
+                        <FileCheck className="w-3 h-3" /> {src.documentTitle} ({src.sourceOffice})
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {m.isEscalated && m.escalationOffice && (
+                  <div className="mt-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>ERR-13 Escalated to: {m.escalationOffice}</span>
+                  </div>
+                )}
                 <span
                   className={`block text-[9px] mt-1.5 ${
                     m.sender === 'user' ? 'text-slate-300' : 'text-slate-400'
@@ -167,12 +160,13 @@ export default function HrKelemePage() {
           <Input
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+            onKeyDown={(e) => e.key === 'Enter' && void handleSend()}
             placeholder="Inquire regarding Labor Proclamation 1156/2019, contract rules, or leave..."
             className="bg-white rounded-xl text-xs"
           />
           <Button
-            onClick={() => handleSend()}
+            onClick={() => void handleSend()}
+            disabled={isThinking || !inputText.trim()}
             className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0"
           >
             <Send className="w-3.5 h-3.5 text-[#D99B26]" />

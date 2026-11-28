@@ -92,18 +92,21 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
         body: JSON.stringify({ prompt: textToSend }),
       });
       const data = await res.json();
+      const errorMessage = Array.isArray(data?.message)
+        ? data.message.join(', ')
+        : data?.message || data?.error?.message || 'The institutional assistant is temporarily unavailable. No simulated answer is provided.';
       const assistantMsg: KelemeMessage = {
         id: `asst-${Date.now()}`,
         sender: 'assistant',
         text: res.ok
           ? data.answerText || data.answer || 'The assistant returned no answer.'
-          : 'The institutional assistant is temporarily unavailable. No simulated answer is provided.',
+          : errorMessage,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        citations: data.citedDocumentIds || [],
-        isEscalated: !!data.isEscalatedToOffice,
+        citations: data.citedDocumentIds || data.citations || [],
+        isEscalated: Boolean(data.isEscalatedToOffice ?? data.isEscalated),
         escalationOffice: data.escalationOffice,
-        confidence: data.confidenceScore,
-        piiRedacted: data.piiDetected,
+        confidence: data.confidenceScore ?? data.confidence,
+        piiRedacted: Boolean(data.piiDetected ?? data.piiRedacted),
       };
       setMessages((prev) => [...prev, assistantMsg]);
     } catch {
@@ -196,7 +199,7 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
                       : 'bg-white text-slate-800 border border-slate-200 rounded-bl-sm'
                   )}
                 >
-                  <p>{msg.text}</p>
+                  <p className="whitespace-pre-wrap">{msg.text}</p>
 
                   {/* Grounded Citation Badges */}
                   {msg.citations && msg.citations.length > 0 && (

@@ -53,11 +53,34 @@ export class FileController {
     const expiresTimestamp = Number(expires);
     this.downloadService.verifyToken(fileId, token, expiresTimestamp);
 
-    // Retrieve file metadata from database
-    const attachmentRepo = this.prisma as unknown as AttachmentRepository;
-    const fileRecord = await attachmentRepo.documentAttachment.findUnique({
-      where: { id: fileId },
-    });
+    // Retrieve file metadata from PostgreSQL document_file (or legacy test mock documentAttachment)
+    let fileRecord: DocumentAttachmentRecord | null = null;
+
+    if (typeof (this.prisma as any)?.documentFile?.findUnique === 'function') {
+      const doc = await this.prisma.documentFile.findUnique({
+        where: { id: fileId },
+      });
+      if (doc) {
+        if (doc.scanStatus !== 'Clean') {
+          throw Errors.forbidden('File is quarantined or failed security screening.', 'FILE_QUARANTINED');
+        }
+        fileRecord = {
+          id: doc.id,
+          storageKey: doc.storageKey,
+          fileName: doc.originalFilename,
+          mimeType: doc.mimeType,
+        };
+      }
+    }
+
+    if (!fileRecord) {
+      const attachmentRepo = this.prisma as unknown as AttachmentRepository;
+      if (typeof attachmentRepo?.documentAttachment?.findUnique === 'function') {
+        fileRecord = await attachmentRepo.documentAttachment.findUnique({
+          where: { id: fileId },
+        });
+      }
+    }
 
     if (!fileRecord) {
       // SC-08: Uniform 404

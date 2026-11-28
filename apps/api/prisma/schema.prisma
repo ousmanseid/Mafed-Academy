@@ -235,6 +235,7 @@ model Employee {
   appointments        Appointment[]
   employmentContracts EmploymentContract[]
   leaveRequests       LeaveRequest[]
+  credentials         EmployeeCredential[]
   teacherAssignments  TeacherAssignment[]
 
   @@map("employee")
@@ -279,21 +280,42 @@ model EmploymentContract {
 }
 
 model LeaveRequest {
-  id               String    @id @default(uuid()) @db.Uuid
-  employeeId       String    @map("employee_id") @db.Uuid
-  leaveType        String    @map("leave_type") @db.VarChar(40) // Annual, Sick, Maternity, Emergency
-  startDate        DateTime  @map("start_date") @db.Date
-  endDate          DateTime  @map("end_date") @db.Date
-  reason           String    @db.Text
-  status           String    @default("Submitted") @db.VarChar(30) // Submitted, Approved, Rejected, Cancelled
-  reviewedByUserId String?   @map("reviewed_by_user_id") @db.Uuid
-  reviewedAt       DateTime? @map("reviewed_at") @db.Timestamptz
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                   String    @id @default(uuid()) @db.Uuid
+  employeeId           String    @map("employee_id") @db.Uuid
+  leaveType            String    @map("leave_type") @db.VarChar(40) // Annual, Sick, Maternity, Emergency, Research
+  startDate            DateTime  @map("start_date") @db.Date
+  endDate              DateTime  @map("end_date") @db.Date
+  reason               String    @db.Text
+  status               String    @default("Submitted") @db.VarChar(30) // Submitted, Approved, Rejected, Cancelled
+  substituteEmployeeId String?   @map("substitute_employee_id") @db.Uuid
+  decisionReason       String?   @map("decision_reason") @db.Text
+  reviewedByUserId     String?   @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt           DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@index([employeeId, status])
   @@map("leave_request")
+}
+
+model EmployeeCredential {
+  id                      String    @id @default(uuid()) @db.Uuid
+  employeeId              String    @map("employee_id") @db.Uuid
+  qualificationName       String    @map("qualification_name") @db.VarChar(180)
+  institutionName         String    @map("institution_name") @db.VarChar(180)
+  graduationYear          Int       @map("graduation_year")
+  moeEquivalenceCertified Boolean   @default(false) @map("moe_equivalence_certified")
+  documentFileId          String?   @map("document_file_id") @db.Uuid
+  status                  String    @default("PendingVerification") @db.VarChar(30) // PendingVerification, Verified, Rejected
+  verifiedByUserId        String?   @map("verified_by_user_id") @db.Uuid
+  verifiedAt              DateTime? @map("verified_at") @db.Timestamptz
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId, status])
+  @@map("employee_credential")
 }
 
 // ==============================================================================
@@ -930,6 +952,7 @@ model TeacherAssignment {
   employee          Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
   teachingMaterials TeachingMaterial[]
   assignments       Assignment[]
+  lessonPlans       LessonPlan[]
 
   @@index([employeeId, isActive])
   @@map("teacher_assignment")
@@ -1652,14 +1675,16 @@ model RestrictionReview {
 // ==============================================================================
 
 model Vacancy {
-  id            String   @id @default(uuid()) @db.Uuid
-  departmentId  String   @map("department_id") @db.Uuid
-  subjectId     String?  @map("subject_id") @db.Uuid
-  title         String   @db.VarChar(160)
-  openingsCount Int      @default(1) @map("openings_count")
-  status        String   @default("Open") @db.VarChar(30) // Open, Reviewing, Closed
-  closesAt      DateTime @map("closes_at") @db.Timestamptz
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id                    String   @id @default(uuid()) @db.Uuid
+  vacancyCode           String?  @unique @map("vacancy_code") @db.VarChar(40)
+  departmentId          String   @map("department_id") @db.Uuid
+  subjectId             String?  @map("subject_id") @db.Uuid
+  title                 String   @db.VarChar(160)
+  qualificationRequired String?  @map("qualification_required") @db.Text
+  openingsCount         Int      @default(1) @map("openings_count")
+  status                String   @default("Open") @db.VarChar(30) // Open, Reviewing, Closed
+  closesAt              DateTime @map("closes_at") @db.Timestamptz
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   recruitmentApplications RecruitmentApplication[]
 
@@ -1669,7 +1694,7 @@ model Vacancy {
 model Candidate {
   id                   String   @id @default(uuid()) @db.Uuid
   personId             String   @unique @map("person_id") @db.Uuid
-  cvFileId             String   @map("cv_file_id") @db.Uuid
+  cvFileId             String?  @map("cv_file_id") @db.Uuid
   qualificationSummary String?  @map("qualification_summary") @db.Text
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
 
@@ -1809,6 +1834,7 @@ model AiKnowledgeDocument {
   title            String   @db.VarChar(200)
   sourceOffice     String   @map("source_office") @db.VarChar(80) // Registrar, Finance, Academics, Director
   audienceScope    String   @map("audience_scope") @db.VarChar(40) // Public, Student, Parent, Staff, All
+  rawContent       String?  @map("raw_content") @db.Text
   versionNo        Int      @default(1) @map("version_no")
   approvalStatus   String   @default("Draft") @map("approval_status") @db.VarChar(30) // Draft, Approved, Retired (SC-26)
   approvedByUserId String?  @map("approved_by_user_id") @db.Uuid
@@ -1911,4 +1937,142 @@ model ReportSnapshot {
 
   @@index([reportCode, generatedAt])
   @@map("report_snapshot")
+}
+
+// ==============================================================================
+// GROUP 13: Teacher Lesson Plans, Pastoral Notes, House Points & Academic Probation
+// Stage 2 Integrated Classroom + Dept Head + Head of Grade Persistence
+// ==============================================================================
+
+model LessonPlan {
+  id                  String    @id @default(uuid()) @db.Uuid
+  teacherAssignmentId String    @map("teacher_assignment_id") @db.Uuid
+  termId              String    @map("term_id") @db.Uuid
+  weekNumber          Int       @map("week_number")
+  title               String    @db.VarChar(200)
+  objectives          String    @db.Text
+  materialsSummary    String?   @map("materials_summary") @db.Text
+  documentFileId      String?   @map("document_file_id") @db.Uuid
+  status              String    @default("Draft") @db.VarChar(30) // Draft, Submitted, Approved, RevisionRequested
+  reviewedByUserId    String?   @map("reviewed_by_user_id") @db.Uuid
+  reviewComment       String?   @map("review_comment") @db.Text
+  reviewedAt          DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  teacherAssignment TeacherAssignment @relation(fields: [teacherAssignmentId], references: [id], onDelete: Cascade)
+
+  @@index([teacherAssignmentId, status])
+  @@map("lesson_plan")
+}
+
+model TeacherPastoralNote {
+  id                  String   @id @default(uuid()) @db.Uuid
+  studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
+  teacherEmployeeId   String   @map("teacher_employee_id") @db.Uuid
+  noteType            String   @default("Pastoral") @map("note_type") @db.VarChar(30)
+  summary             String   @db.Text
+  isConfidential      Boolean  @default(false) @map("is_confidential")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([studentEnrollmentId, createdAt])
+  @@index([teacherEmployeeId, createdAt])
+  @@map("teacher_pastoral_note")
+}
+
+model HouseRecord {
+  id              String   @id @default(uuid()) @db.Uuid
+  gradeId         String   @map("grade_id") @db.Uuid
+  sectionId       String?  @map("section_id") @db.Uuid
+  studentId       String?  @map("student_id") @db.Uuid
+  houseName       String   @map("house_name") @db.VarChar(80)
+  category        String   @default("Conduct") @map("category") @db.VarChar(40)
+  points          Int      @default(0)
+  prefectTitle    String?  @map("prefect_title") @db.VarChar(80)
+  reason          String   @db.Text
+  awardedByUserId String   @map("awarded_by_user_id") @db.Uuid
+  awardedAt       DateTime @default(now()) @map("awarded_at") @db.Timestamptz
+
+  @@index([gradeId, houseName])
+  @@map("house_record")
+}
+
+model AcademicProbationCase {
+  id                  String    @id @default(uuid()) @db.Uuid
+  studentEnrollmentId String    @map("student_enrollment_id") @db.Uuid
+  gradeId             String    @map("grade_id") @db.Uuid
+  academicYearId      String    @map("academic_year_id") @db.Uuid
+  triggerReason       String    @map("trigger_reason") @db.Text
+  averageScore        Decimal?  @map("average_score") @db.Decimal(6, 2)
+  absencePercent      Decimal?  @map("absence_percent") @db.Decimal(5, 2)
+  status              String    @default("Active") @db.VarChar(30)
+  interventionPlan    String    @map("intervention_plan") @db.Text
+  assignedByUserId    String    @map("assigned_by_user_id") @db.Uuid
+  reviewedAt          DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([gradeId, status])
+  @@index([studentEnrollmentId])
+  @@map("academic_probation_case")
+}
+
+// ==============================================================================
+// GROUP 14: IT Support Workstations, Network Infrastructure, Hardware & Licenses
+// ==============================================================================
+
+model ItWorkstation {
+  id            String   @id @default(uuid()) @db.Uuid
+  assetTag      String   @unique @map("asset_tag") @db.VarChar(60)
+  hostname      String   @db.VarChar(100)
+  labOrLocation String   @map("lab_or_location") @db.VarChar(120)
+  osVersion     String   @map("os_version") @db.VarChar(80)
+  ipAddress     String?  @map("ip_address") @db.VarChar(45)
+  status        String   @default("Online") @db.VarChar(30) // Online, Maintenance, Offline, Decommissioned
+  lastSeenAt    DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("it_workstation")
+}
+
+model NetworkAccessPoint {
+  id                    String   @id @default(uuid()) @db.Uuid
+  apCode                String   @unique @map("ap_code") @db.VarChar(50)
+  ssid                  String   @db.VarChar(80)
+  location              String   @db.VarChar(120)
+  vlanTag               String?  @map("vlan_tag") @db.VarChar(30)
+  ipAddress             String?  @map("ip_address") @db.VarChar(45)
+  status                String   @default("Operational") @db.VarChar(30) // Operational, Degraded, Offline
+  connectedClientsCount Int      @default(0) @map("connected_clients_count")
+  latencyMs             Int?     @map("latency_ms")
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("network_access_point")
+}
+
+model HardwareAsset {
+  id                      String    @id @default(uuid()) @db.Uuid
+  serialNumber            String    @unique @map("serial_number") @db.VarChar(80)
+  assetType               String    @map("asset_type") @db.VarChar(40) // Laptop, Desktop, Projector, Printer, Switch, Ups
+  modelName               String    @map("model_name") @db.VarChar(120)
+  assignedLocationOrUser  String?   @map("assigned_location_or_user") @db.VarChar(140)
+  warrantyUntil           DateTime? @map("warranty_until") @db.Date
+  status                  String    @default("Active") @db.VarChar(30) // Active, InRepair, Retired
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("hardware_asset")
+}
+
+model SoftwareLicense {
+  id            String    @id @default(uuid()) @db.Uuid
+  productName   String    @map("product_name") @db.VarChar(140)
+  vendor        String    @db.VarChar(120)
+  licenseType   String    @map("license_type") @db.VarChar(40) // Site, Seat, Subscription
+  seatsTotal    Int       @default(1) @map("seats_total")
+  seatsAssigned Int       @default(0) @map("seats_assigned")
+  expiresAt     DateTime? @map("expires_at") @db.Date
+  status        String    @default("Active") @db.VarChar(30) // Active, ExpiringSoon, Expired
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("software_license")
 }

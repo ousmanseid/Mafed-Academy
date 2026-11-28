@@ -10,7 +10,9 @@ import {
   HttpStatus,
   Logger,
   HttpException,
+  Optional,
 } from '@nestjs/common';
+import { ActorCode } from '@mafed/shared';
 import { KnowledgeDocumentService, type CreateKnowledgeDocumentDto } from './knowledge-document.service.js';
 import { KnowledgeChunkerService } from './knowledge-chunker.service.js';
 import { QueryClassifierService } from './query-classifier.service.js';
@@ -19,10 +21,16 @@ import { RagRetrieverService } from './rag-retriever.service.js';
 import { LlmAdapterService } from './llm-adapter.service.js';
 import { PiiOutputGuardService } from './pii-output-guard.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
+import { RequireActor, CurrentSession } from '../auth/decorators/auth.decorators.js';
+import type { SmisSession } from '../auth/session.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
 
 export interface KelemeQueryDto {
   prompt: string;
 }
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Controller('keleme')
 export class KelemeController {
@@ -40,7 +48,8 @@ export class KelemeController {
     private readonly ragRetriever: RagRetrieverService,
     private readonly llmAdapter: LlmAdapterService,
     private readonly piiGuard: PiiOutputGuardService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    @Optional() private readonly audit?: AuditLogService,
   ) {}
 
   /**
@@ -78,7 +87,7 @@ export class KelemeController {
       : 'Answered';
 
     await this.logInteraction({
-      callerUserId: callerContext.userId,
+      callerUserId: callerContext.userId && UUID_REGEX.test(callerContext.userId) ? callerContext.userId : undefined,
       queryClassification: classification.classification,
       outcome,
       citedDocIds: rawGeneration.citedDocumentIds,
@@ -87,40 +96,153 @@ export class KelemeController {
 
     return {
       answer: piiResult.sanitizedText,
+      answerText: piiResult.sanitizedText,
       classification: classification.classification,
+      actorScope: callerContext.actorCode,
       isEscalated: rawGeneration.isEscalatedToOffice,
+      isEscalatedToOffice: rawGeneration.isEscalatedToOffice,
       escalationOffice: rawGeneration.escalationOffice || null,
       citations: rawGeneration.citedDocumentIds,
+      citedDocumentIds: rawGeneration.citedDocumentIds,
+      citedSources: (ragResult.retrievedChunks ?? []).map((c) => ({
+        documentId: c.documentId,
+        documentTitle: c.documentTitle,
+        sourceOffice: c.sourceOffice,
+        chunkIndex: c.chunkIndex,
+      })),
       confidence: rawGeneration.confidenceScore,
+      confidenceScore: rawGeneration.confidenceScore,
       piiRedacted: piiResult.piiDetected,
+      piiDetected: piiResult.piiDetected,
+      providerMode: rawGeneration.providerMode ?? 'extractive_rag',
     };
   }
 
   /**
-   * List approved knowledge documents
+   * List approved knowledge documents scoped to caller's authorized audience
    */
   @Get('documents')
-  async listDocuments() {
-    return this.docService.listApprovedDocuments();
+  @UseGuards(KelemeRbacGuard)
+  async listDocuments(@Req() req: any) {
+    const callerContext: KelemeCallerContext = req.kelemeContext ?? {
+      actorCode: 'ACT-PUBLIC',
+      allowedScopes: ['Public', 'All'],
+      isAnonymous: true,
+    };
+    return this.docService.listApprovedDocuments(callerContext.allowedScopes);
   }
 
   /**
-   * Create knowledge document draft
+   * List all knowledge documents (Draft, Approved, Retired) for governance management
+   */
+  @Get('documents/manage')
+  @UseGuards(SmisAuthzGuard)
+  @RequireActor(ActorCode.ACT_01, ActorCode.ACT_03)
+  async listAllDocumentsForGovernance() {
+    return this.docService.listAllDocuments();
+  }
+
+  /**
+   * Create knowledge document draft (Director / SuperAdmin governance only)
    */
   @Post('documents')
-  async createDocument(@Body() dto: CreateKnowledgeDocumentDto) {
-    return this.docService.createDocument(dto);
+  @UseGuards(SmisAuthzGuard)
+  @RequireActor(ActorCode.ACT_01, ActorCode.ACT_03)
+  async createDocument(
+    @Body() dto: CreateKnowledgeDocumentDto,
+    @CurrentSession() session?: SmisSession,
+  ) {
+    const created = await this.docService.createDocument({
+      ...dto,
+      createdByUserId: session?.userId,
+    });
+
+    if (this.audit && session) {
+      await this.audit.log({
+        entityType: 'AiKnowledgeDocument',
+        entityId: created.id,
+        eventCategory: 'AI_GOVERNANCE',
+        action: 'KELEME_DOC_CREATED',
+        actorUserId: session.userId,
+        actorCode: session.actorCode,
+        afterState: {
+          title: created.title,
+          sourceOffice: created.sourceOffice,
+          audienceScope: created.audienceScope,
+          approvalStatus: created.approvalStatus,
+        },
+      });
+    }
+
+    return created;
   }
 
   /**
-   * Approve knowledge document and chunk for RAG (SC-26)
+   * Approve knowledge document and chunk for RAG (SC-26, Director / SuperAdmin only)
    */
   @Post('documents/:id/approve')
-  async approveDocument(@Param('id') id: string, @Body() body: { approvedByUserId: string }) {
-    const doc = await this.docService.approveDocument(id, body.approvedByUserId);
+  @UseGuards(SmisAuthzGuard)
+  @RequireActor(ActorCode.ACT_01, ActorCode.ACT_03)
+  async approveDocument(
+    @Param('id') id: string,
+    @Body() body: { approvedByUserId?: string },
+    @CurrentSession() session?: SmisSession,
+  ) {
+    const approverId = session?.userId ?? body?.approvedByUserId ?? 'system';
+    const doc = await this.docService.approveDocument(id, approverId);
     if (doc.rawContent) {
       await this.chunker.chunkDocument(doc.id, doc.rawContent, doc.audienceScope);
     }
+
+    if (this.audit && session) {
+      await this.audit.log({
+        entityType: 'AiKnowledgeDocument',
+        entityId: doc.id,
+        eventCategory: 'AI_GOVERNANCE',
+        action: 'KELEME_DOC_APPROVED',
+        actorUserId: session.userId,
+        actorCode: session.actorCode,
+        afterState: {
+          title: doc.title,
+          audienceScope: doc.audienceScope,
+          approvalStatus: doc.approvalStatus,
+        },
+      });
+    }
+
+    return doc;
+  }
+
+  /**
+   * Retire outdated knowledge document and purge its RAG chunks (SC-26)
+   */
+  @Post('documents/:id/retire')
+  @UseGuards(SmisAuthzGuard)
+  @RequireActor(ActorCode.ACT_01, ActorCode.ACT_03)
+  async retireDocument(
+    @Param('id') id: string,
+    @CurrentSession() session?: SmisSession,
+  ) {
+    const doc = await this.docService.retireDocument(id);
+    if (typeof (this.prisma as any)?.knowledgeChunk?.deleteMany === 'function') {
+      await this.prisma.knowledgeChunk.deleteMany({ where: { documentId: id } });
+    }
+
+    if (this.audit && session) {
+      await this.audit.log({
+        entityType: 'AiKnowledgeDocument',
+        entityId: doc.id,
+        eventCategory: 'AI_GOVERNANCE',
+        action: 'KELEME_DOC_RETIRED',
+        actorUserId: session.userId,
+        actorCode: session.actorCode,
+        afterState: {
+          title: doc.title,
+          approvalStatus: doc.approvalStatus,
+        },
+      });
+    }
+
     return doc;
   }
 

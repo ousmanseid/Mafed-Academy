@@ -1,216 +1,266 @@
 'use client';
 
-// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
-
 import { useState, useEffect, useCallback } from 'react';
-import {
-  DepartmentHeadProfile,
-  MarkBatchModerationItem,
-  CurriculumSyllabusItem,
-  LessonPlanReviewItem,
-  DepartmentFacultyMember,
-  DeptHeadMetrics,
-} from './depthead-data';
+import { extractApiError } from './api-error';
 
-const STORAGE_KEY = 'mafed_depthead_store_v1';
+export interface DeptHeadOverviewData {
+  appointment: {
+    id: string;
+    departmentId: string;
+    departmentName: string;
+    departmentCode: string;
+    startDate: string;
+    endDate: string;
+  };
+  metrics: {
+    facultyCount: number;
+    subjectsCount: number;
+    pendingModerationCount: number;
+    approvedModerationCount: number;
+    pendingLessonReviewsCount: number;
+    totalLessonPlansCount: number;
+    averageScorePercent: number;
+  };
+}
 
-const EMPTY_DEPARTMENT_HEAD_PROFILE: DepartmentHeadProfile = {
-  id: '',
-  fullName: '',
-  staffId: '',
-  roleTitle: '',
-  email: '',
-  phone: '',
-  officeLocation: '',
-  departmentName: '',
-  supervisedSubjects: [],
-  facultyCount: 0,
-  academicYear: '',
-  authorityStatement: '',
-};
+export interface DeptModerationBatch {
+  id: string;
+  examinationId: string;
+  examinationName: string;
+  subjectId: string;
+  subjectName: string;
+  sectionId: string;
+  sectionName: string;
+  submittedByUserId: string;
+  submittedByName: string;
+  isSelfSubmission: boolean;
+  status: string;
+  submittedAt: string;
+  studentCount: number;
+  averageScore: number;
+  approvals: { approvalStage: string; decision: string; comments?: string | null; createdAt: string }[];
+}
 
-const EMPTY_DEPT_HEAD_METRICS: DeptHeadMetrics = {
-  totalDepartmentStudents: 0,
-  pendingModerationBatches: 0,
-  curriculumCoverageAvgPct: 0,
-  activeFacultyMembers: 0,
-  departmentGpa: 0,
-  approvedLessonPlansCount: 0,
-};
+export interface DeptLessonReviewItem {
+  id: string;
+  title: string;
+  weekNumber: number;
+  objectives: string;
+  materialsSummary: string;
+  status: string;
+  teacherName: string;
+  teacherEmployeeCode: string;
+  isSelfPlan: boolean;
+  subjectName: string;
+  sectionName: string;
+  reviewComment?: string | null;
+  reviewedAt?: string | null;
+  updatedAt: string;
+}
 
-interface DeptHeadStoreState {
-  profile: DepartmentHeadProfile;
-  moderationBatches: MarkBatchModerationItem[];
-  syllabi: CurriculumSyllabusItem[];
-  lessonPlanReviews: LessonPlanReviewItem[];
-  faculty: DepartmentFacultyMember[];
-  metrics: DeptHeadMetrics;
+export interface DeptFacultyItem {
+  employeeId: string;
+  employeeCode: string;
+  fullName: string;
+  email: string;
+  subjects: string[];
+  sections: string[];
+}
+
+export interface DeptTimetableSlot {
+  id: string;
+  dayOfWeek: number;
+  periodNo: number;
+  startTime: string;
+  endTime: string;
+  subjectName: string;
+  sectionName: string;
+  teacherName: string;
+  roomCode: string;
+  termName: string;
+}
+
+export interface DeptCurriculumState {
+  subjects: { id: string; code: string; name: string }[];
+  grades: { id: string; gradeNumber: number; name: string }[];
+  academicYears: { id: string; code: string; name: string; isCurrent: boolean }[];
+  curricula: {
+    id: string;
+    academicYearName: string;
+    gradeName: string;
+    streamName: string;
+    subjectCode: string;
+    subjectName: string;
+    weeklyPeriods: number;
+    passingMark: number;
+  }[];
+}
+
+export interface DeptAnalyticsItem {
+  subjectId: string;
+  subjectCode: string;
+  subjectName: string;
+  assessedCount: number;
+  averagePercent: number;
+  passRatePercent: number;
+}
+
+export interface DeptDiscrepanciesData {
+  corrections: {
+    id: string;
+    subjectName: string;
+    studentCode: string;
+    studentName: string;
+    proposedScore: number;
+    reason: string;
+    status: string;
+    createdAt: string;
+  }[];
+  returnedSubmissions: {
+    id: string;
+    examinationName: string;
+    subjectName: string;
+    status: string;
+    latestComment: string | null;
+    submittedAt: string;
+  }[];
 }
 
 export function useDeptHeadStore() {
-  const [state, setState] = useState<DeptHeadStoreState>({
-    profile: EMPTY_DEPARTMENT_HEAD_PROFILE,
-    moderationBatches: [],
-    syllabi: [],
-    lessonPlanReviews: [],
-    faculty: [],
-    metrics: EMPTY_DEPT_HEAD_METRICS,
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [overview, setOverview] = useState<DeptHeadOverviewData | null>(null);
+  const [moderationBatches, setModerationBatches] = useState<DeptModerationBatch[]>([]);
+  const [lessonReviews, setLessonReviews] = useState<DeptLessonReviewItem[]>([]);
+  const [faculty, setFaculty] = useState<DeptFacultyItem[]>([]);
+  const [timetables, setTimetables] = useState<DeptTimetableSlot[]>([]);
+  const [curriculum, setCurriculum] = useState<DeptCurriculumState>({
+    subjects: [],
+    grades: [],
+    academicYears: [],
+    curricula: [],
+  });
+  const [analytics, setAnalytics] = useState<DeptAnalyticsItem[]>([]);
+  const [discrepancies, setDiscrepancies] = useState<DeptDiscrepanciesData>({
+    corrections: [],
+    returnedSubmissions: [],
   });
 
-  const [isLoaded, setIsLoaded] = useState(false);
-
-  // Hydrate from localStorage
-  useEffect(() => {
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setState((prev) => ({
-          ...prev,
-          ...parsed,
-        }));
+      const [ovRes, modRes, lrRes, facRes, ttRes, curRes, anaRes, discRes] = await Promise.all([
+        fetch('/api/v1/depthead/overview', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/depthead/moderation', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/depthead/lesson-reviews', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/depthead/faculty', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/depthead/timetables', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/depthead/curriculum', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/depthead/analytics', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/depthead/discrepancies', { cache: 'no-store', credentials: 'include' }),
+      ]);
+
+      if (!ovRes.ok) {
+        setError(await extractApiError(ovRes, 'Department Head appointment required.'));
+      } else {
+        setOverview(await ovRes.json());
       }
-    } catch {
-      // Keep empty cache state when storage is unavailable
+
+      if (modRes.ok) {
+        const d = await modRes.json();
+        if (Array.isArray(d)) setModerationBatches(d);
+      }
+      if (lrRes.ok) {
+        const d = await lrRes.json();
+        if (Array.isArray(d)) setLessonReviews(d);
+      }
+      if (facRes.ok) {
+        const d = await facRes.json();
+        if (Array.isArray(d)) setFaculty(d);
+      }
+      if (ttRes.ok) {
+        const d = await ttRes.json();
+        if (Array.isArray(d)) setTimetables(d);
+      }
+      if (curRes.ok) {
+        setCurriculum(await curRes.json());
+      }
+      if (anaRes.ok) {
+        const d = await anaRes.json();
+        if (Array.isArray(d)) setAnalytics(d);
+      }
+      if (discRes.ok) {
+        setDiscrepancies(await discRes.json());
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to synchronize Department Head desk.');
     } finally {
-      setIsLoaded(true);
+      setLoading(false);
     }
   }, []);
 
-  const persistState = useCallback((updater: (prev: DeptHeadStoreState) => DeptHeadStoreState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // SSR
-      }
-      return next;
-    });
-  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
-  /**
-   * WF-06 / BR-005 / IC-05: Moderate mark batch.
-   * Approves (VERIFIED) or returns for revision (RETURNED_FOR_REVISION).
-   */
-  const moderateBatch = useCallback(
-    (
-      batchId: string,
-      decision: 'VERIFIED' | 'RETURNED_FOR_REVISION',
-      notes?: string
-    ) => {
-      persistState((prev) => {
-        const updatedBatches = prev.moderationBatches.map((batch) => {
-          if (batch.id === batchId) {
-            return {
-              ...batch,
-              status: decision,
-              moderatedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              moderatorNotes: notes || (decision === 'VERIFIED' ? 'Mark distribution verified under BR-005.' : 'Revision required on assessment weighting.'),
-            };
-          }
-          return batch;
-        });
-
-        const pending = updatedBatches.filter((b) => b.status === 'PENDING_MODERATION').length;
-
-        return {
-          ...prev,
-          moderationBatches: updatedBatches,
-          metrics: {
-            ...prev.metrics,
-            pendingModerationBatches: pending,
-          },
-        };
+  const postJson = useCallback(
+    async (url: string, body: unknown) => {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
       });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Request failed.'));
+      }
+      const data = await res.json();
+      await refresh();
+      return data;
     },
-    [persistState]
+    [refresh],
   );
 
-  /**
-   * MOD-06: Review and approve/return weekly lesson plans.
-   */
+  const reviewModerationBatch = useCallback(
+    (markSubmissionId: string, decision: 'Approved' | 'Returned', comments?: string) =>
+      postJson('/api/v1/depthead/moderation', { markSubmissionId, decision, comments }),
+    [postJson],
+  );
+
   const reviewLessonPlan = useCallback(
-    (
-      planId: string,
-      decision: 'APPROVED' | 'NEEDS_REVISION',
-      feedback?: string
-    ) => {
-      persistState((prev) => ({
-        ...prev,
-        lessonPlanReviews: prev.lessonPlanReviews.map((p) =>
-          p.id === planId
-            ? {
-                ...p,
-                status: decision,
-                feedbackNotes: feedback || 'Complies with Ethiopian MOE syllabus standards.',
-              }
-            : p
-        ),
-        metrics: {
-          ...prev.metrics,
-          approvedLessonPlansCount:
-            decision === 'APPROVED'
-              ? prev.metrics.approvedLessonPlansCount + 1
-              : prev.metrics.approvedLessonPlansCount,
-        },
-      }));
-    },
-    [persistState]
+    (lessonPlanId: string, decision: 'Approved' | 'RevisionRequested', reviewComment?: string) =>
+      postJson('/api/v1/depthead/lesson-reviews', { lessonPlanId, decision, reviewComment }),
+    [postJson],
   );
 
-  /**
-   * MOD-06: Update syllabus completion progress.
-   */
-  const updateSyllabusCoverage = useCallback(
-    (syllabusId: string, completedUnits: number) => {
-      persistState((prev) => ({
-        ...prev,
-        syllabi: prev.syllabi.map((s) => {
-          if (s.id === syllabusId) {
-            const coverage = Math.round((completedUnits / s.totalUnits) * 100);
-            return {
-              ...s,
-              completedUnits,
-              coveragePct: coverage,
-              status: coverage >= 50 ? ('ON_TRACK' as const) : ('BEHIND_SCHEDULE' as const),
-            };
-          }
-          return s;
-        }),
-      }));
-    },
-    [persistState]
-  );
-
-  /**
-   * Update department head profile
-   */
-  const updateProfile = useCallback(
-    (patch: Partial<DepartmentHeadProfile>) => {
-      persistState((prev) => ({
-        ...prev,
-        profile: {
-          ...prev.profile,
-          ...patch,
-        },
-      }));
-    },
-    [persistState]
+  const addCurriculumMapping = useCallback(
+    (payload: {
+      academicYearId?: string;
+      gradeId: string;
+      subjectId?: string;
+      subjectCode?: string;
+      subjectName?: string;
+      weeklyPeriods: number;
+      passingMark?: number;
+    }) => postJson('/api/v1/depthead/curriculum', payload),
+    [postJson],
   );
 
   return {
-    state,
-    isLoaded,
-    profile: state.profile,
-    moderationBatches: state.moderationBatches,
-    syllabi: state.syllabi,
-    lessonPlanReviews: state.lessonPlanReviews,
-    faculty: state.faculty,
-    metrics: state.metrics,
-    moderateBatch,
+    loading,
+    error,
+    refresh,
+    overview,
+    moderationBatches,
+    lessonReviews,
+    faculty,
+    timetables,
+    curriculum,
+    analytics,
+    discrepancies,
+    reviewModerationBatch,
     reviewLessonPlan,
-    updateSyllabusCoverage,
-    updateProfile,
+    addCurriculumMapping,
   };
 }

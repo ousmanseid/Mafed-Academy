@@ -1,7 +1,3 @@
-/**
- * ZERO-MOCK: gradebook marks are proxied from the authoritative NestJS
- * examinations service. No fixture data is served from this route.
- */
 import { proxyApiResponse } from '@/lib/server/api-proxy';
 
 export const dynamic = 'force-dynamic';
@@ -9,15 +5,17 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = searchParams.toString();
-  return proxyApiResponse(`/examinations/marks${q ? `?${q}` : ''}`);
+  return proxyApiResponse(`/teacher/gradebook${q ? `?${q}` : ''}`, {}, request);
 }
 
 export async function POST(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const q = searchParams.toString();
-  return proxyApiResponse(`/examinations/marks/draft${q ? `?${q}` : ''}`, {
-    method: 'POST',
-    headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
-    body: await request.text(),
-  });
+  return proxyApiResponse(
+    '/teacher/gradebook/draft',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: await request.text(),
+    },
+    request,
+  );
 }

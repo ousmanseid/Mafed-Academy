@@ -1,104 +1,81 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
-import {
-  Calendar,
-  Clock,
-  ArrowLeft,
-  BookOpen,
-  MapPin,
-  Users,
-} from 'lucide-react';
-import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { useTeacherStore } from '@/lib/use-teacher-store';
+import { Calendar, Clock, MapPin, AlertTriangle, Loader2 } from 'lucide-react';
+import { Card } from '@/components/ui/card';
 
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
-const PERIODS = [1, 2, 3, 4, 5, 6, 7];
+const DAY_NAMES: Record<number, string> = {
+  1: 'Monday',
+  2: 'Tuesday',
+  3: 'Wednesday',
+  4: 'Thursday',
+  5: 'Friday',
+  6: 'Saturday',
+  7: 'Sunday',
+};
 
-export default function TeachingTimetablePage() {
-  const { timetable, profile } = useTeacherStore();
+export default function TeacherTimetablePage() {
+  const { timetable, loading, error } = useTeacherStore();
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
-        <div>
-          <div className="flex items-center gap-2">
-            <Link href="/teacher" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Faculty Teaching Timetable
-            </h1>
-            <Badge variant="neutral" className="bg-blue-50 text-blue-900 border-blue-200 text-xs">
-              MOD-04 Scheduling
-            </Badge>
-          </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Weekly classroom instructional schedule, period slots, and physical campus room assignments
-          </p>
-        </div>
-
-        <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 px-3 py-2 rounded-lg font-mono">
-          Total Load: 18 Teaching Periods / Week
-        </div>
+    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+      <div className="border-b border-slate-200 pb-5">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          Academic Master Schedule · MOD-06
+        </span>
+        <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+          Weekly Teaching Timetable
+        </h1>
+        <p className="text-xs sm:text-sm text-slate-600 mt-1">
+          Published period-by-period classroom allocations synchronized from the institutional master timetable.
+        </p>
       </div>
 
-      {/* Timetable Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-        {DAYS.map((day) => {
-          const daySlots = timetable.filter((s) => s.dayOfWeek === day);
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
 
-          return (
-            <Card key={day} className="p-4 border-slate-200 bg-white space-y-3">
-              <div className="pb-2 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="font-bold text-slate-900 text-sm font-serif">{day}</h3>
-                <span className="text-[10px] font-mono text-slate-400 font-semibold">
-                  {daySlots.length} Periods
+      {loading && timetable.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <span>Loading weekly timetable slots from PostgreSQL...</span>
+        </Card>
+      ) : timetable.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
+          No published timetable slots are currently assigned to your faculty record.
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {timetable.map((slot) => (
+            <Card key={slot.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                  {DAY_NAMES[slot.dayOfWeek || 1] || `Day ${slot.dayOfWeek}`} · Period {slot.periodNo}
+                </span>
+                <span className="font-mono text-xs font-bold text-slate-600 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-[#D99B26]" />
+                  {slot.startTime}–{slot.endTime}
                 </span>
               </div>
-
-              <div className="space-y-2">
-                {daySlots.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-slate-400 italic bg-slate-50/50 rounded-lg">
-                    Preparation & Office Hours
-                  </div>
-                ) : (
-                  daySlots.map((slot) => (
-                    <div
-                      key={slot.id}
-                      className="p-3 rounded-lg border border-slate-200 bg-slate-50/60 space-y-1.5 hover:border-stitch-gold transition-colors"
-                    >
-                      <div className="flex items-center justify-between text-[10px] text-slate-500 font-semibold">
-                        <span className="flex items-center gap-1 font-mono">
-                          <Clock className="w-3 h-3 text-stitch-gold" />
-                          Period {slot.periodNumber}
-                        </span>
-                        <span>{slot.startTime}</span>
-                      </div>
-
-                      <div className="font-bold text-xs text-slate-900">{slot.subject}</div>
-
-                      <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-200/60 text-slate-600">
-                        <span className="flex items-center gap-1 font-medium">
-                          <Users className="w-3 h-3 text-slate-400" />
-                          {slot.gradeSection}
-                        </span>
-                        <span className="flex items-center gap-1 text-[10px] font-mono text-slate-500">
-                          <MapPin className="w-3 h-3 text-slate-400" />
-                          {slot.room}
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
+              <h3 className="text-base font-bold text-slate-900 pt-1">
+                {slot.subjectName}
+              </h3>
+              <p className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                {slot.sectionName}
+              </p>
+              <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                Room {slot.roomCode} ({slot.building})
+              </p>
             </Card>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
