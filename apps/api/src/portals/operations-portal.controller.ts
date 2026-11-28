@@ -23,18 +23,6 @@ export class OperationsPortalController {
     return this.ops.createFacility(body, { userId: session.userId, actorCode: session.actorCode });
   }
 
-  @Get('hr/candidates')
-  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
-  getHrCandidates() {
-    return this.ops.listHrCandidates();
-  }
-
-  @Post('hr/candidates')
-  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
-  postHrCandidate(@Body() body: any, @CurrentSession() session: SmisSession) {
-    return this.ops.createVacancyOrCandidate(body, { userId: session.userId, actorCode: session.actorCode });
-  }
-
   @Get('hr/leaves')
   @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
   getHrLeaves() {

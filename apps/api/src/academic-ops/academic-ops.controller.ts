@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -203,6 +204,42 @@ export class AcademicOperationsController {
   @RequireAppointment('DepartmentHead')
   getDeptFaculty(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
     return this.leadershipOps.listDeptFaculty(session, req.activeAppointment);
+  }
+
+  @Get('depthead/assignment-options')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptAssignmentOptions(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getDeptAssignmentOptions(session, req.activeAppointment);
+  }
+
+  @Post('depthead/assignments')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  assignDeptTeacher(
+    @Body()
+    body: {
+      academicYearId?: string;
+      sectionId: string;
+      subjectId: string;
+      employeeId: string;
+      assignmentRole?: 'Primary' | 'CoTeacher';
+    },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.assignDeptTeacher(body, session, req.activeAppointment);
+  }
+
+  @Post('depthead/assignments/:id/deactivate')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  deactivateDeptAssignment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.deactivateDeptAssignment(id, session, req.activeAppointment);
   }
 
   @Get('depthead/timetables')

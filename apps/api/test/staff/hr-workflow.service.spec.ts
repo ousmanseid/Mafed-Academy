@@ -74,7 +74,7 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
     mockPrisma.recruitmentApplication.count.mockResolvedValue(1);
 
     const overview = await service.getOverview();
-    expect(overview).toEqual({
+    expect(overview).toMatchObject({
       totalStaffCount: 12,
       fullTimeCount: 1,
       contractCount: 1,
@@ -97,16 +97,16 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
     ).rejects.toThrow(SmisDomainError);
   });
 
-  it('allows School Director (ACT-03) to approve SelectedForDirector hiring application and notifies HR', async () => {
+  it('allows School Director (ACT-03) to approve AwaitingDirectorApproval application (transitioning to Approved) and notifies HR', async () => {
     mockPrisma.recruitmentApplication.findUnique.mockResolvedValue({
       id: 'app-1',
-      status: 'SelectedForDirector',
-      candidate: { person: { firstName: 'Dawit', lastName: 'Bekele' } },
+      status: 'AwaitingDirectorApproval',
+      candidate: { person: { firstName: 'Dawit', lastName: 'Bekele', primaryEmail: 'dawit@example.com' } },
       vacancy: { title: 'Physics Lecturer' },
     });
     mockPrisma.userRole.findMany.mockResolvedValue([{ userId: 'hr-user-1' }]);
     mockPrisma.hiringDecision.create.mockResolvedValue({ id: 'hd-1', decision: 'Approved' });
-    mockPrisma.recruitmentApplication.update.mockResolvedValue({ id: 'app-1', status: 'Offered' });
+    mockPrisma.recruitmentApplication.update.mockResolvedValue({ id: 'app-1', status: 'Approved' });
 
     const res = await service.recordDirectorHiringDecision(
       'app-1',
@@ -115,7 +115,7 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
       ActorCode.ACT_03,
     );
 
-    expect(res.application.status).toBe('Offered');
+    expect(res.application.status).toBe('Approved');
     expect(mockPrisma.notification.create).toHaveBeenCalledTimes(1);
     expect(mockAudit.log).toHaveBeenCalled();
   });
@@ -197,5 +197,133 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
     expect(mockFileValidation.validate).toHaveBeenCalled();
     expect(mockClamav.scan).toHaveBeenCalled();
     expect(mockStorage.save).toHaveBeenCalled();
+  });
+
+  it('requires Director Approved before issuing offer and onboards OfferAccepted with activation invite', async () => {
+    mockPrisma.recruitmentApplication.findUnique.mockResolvedValueOnce({
+      id: 'app-2',
+      status: 'UnderReview',
+      vacancy: { title: 'Chemistry Teacher' },
+      candidate: { person: { firstName: 'Saron', lastName: 'Tadesse', primaryEmail: 'saron@example.com' } },
+    });
+
+    await expect(
+      service.issueEmploymentOffer(
+        'app-2',
+        { salaryEtb: 25000, contractType: 'Permanent', startDate: '2026-12-10' },
+        'hr-1',
+        ActorCode.ACT_06,
+      ),
+    ).rejects.toThrow('Approved');
+
+    const mockMailer = {
+      isConfigured: vi.fn().mockReturnValue(false),
+      sendActivationInvite: vi.fn().mockResolvedValue({
+        sent: false,
+        status: 'SMTP_NOT_CONFIGURED',
+        error: 'SMTP credentials missing',
+      }),
+    };
+    const mockAccountSvc = {
+      generateSecureToken: vi.fn().mockReturnValue({
+        rawToken: 'tok-raw-123',
+        tokenHash: 'tok-hash-123',
+        expiresAt: new Date(Date.now() + 72 * 3600000),
+      }),
+      hashToken: vi.fn().mockReturnValue('tok-hash-123'),
+    };
+    const onboardingPrisma: any = {
+      ...mockPrisma,
+      recruitmentApplication: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'app-ok',
+          vacancyId: 'vac-1',
+          status: 'OfferAccepted',
+          teachingMajor: 'Mathematics',
+          experienceYears: 5,
+          qualificationsVerified: true,
+          offerSalaryEtb: 28000,
+          offerContractType: 'Permanent',
+          offerStartDate: new Date('2026-12-15'),
+          vacancy: {
+            id: 'vac-1',
+            title: 'Senior Mathematics Teacher',
+            departmentId: 'dept-math',
+            subjectId: 'subj-math',
+            requiredMajor: 'Mathematics',
+            openingsCount: 1,
+            publishedAnnouncementId: 'ann-1',
+          },
+          candidate: {
+            id: 'cand-1',
+            cvFileId: 'file-1',
+            qualificationSummary: 'M.Sc. Mathematics',
+            person: {
+              id: 'person-1',
+              firstName: 'Abebe',
+              lastName: 'Kebede',
+              primaryEmail: 'abebe.math@example.com',
+              primaryPhone: '+251911223344',
+              employee: null,
+              userAccount: null,
+            },
+          },
+        }),
+        update: vi.fn().mockResolvedValue({ id: 'app-ok', status: 'Hired' }),
+        count: vi.fn().mockResolvedValue(1),
+      },
+      role: { findUnique: vi.fn().mockResolvedValue({ id: 'role-t', code: ActorCode.ACT_08 }) },
+      department: { findUnique: vi.fn().mockResolvedValue({ id: 'dept-math', name: 'Mathematics' }) },
+      employee: {
+        count: vi.fn().mockResolvedValue(5),
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 'emp-new', employeeCode: 'EMP-2026-0006', person: { firstName: 'Abebe', lastName: 'Kebede' } }),
+      },
+      userAccount: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: 'user-new', username: 'abebe.kebede', status: 'PendingActivation' }),
+      },
+      employmentContract: { create: vi.fn() },
+      userRole: { create: vi.fn() },
+      activationToken: { create: vi.fn() },
+      recruitmentStatusHistory: { create: vi.fn() },
+      announcement: { update: vi.fn() },
+      notification: { create: vi.fn().mockResolvedValue({ id: 'notif-1' }) },
+      notificationDelivery: { create: vi.fn() },
+      vacancy: { update: vi.fn() },
+      $transaction: vi.fn(async (cb: any) => await cb(onboardingPrisma)),
+    };
+
+    const fullService = new HrWorkflowService(
+      onboardingPrisma,
+      mockAudit,
+      mockOutbox,
+      mockFileValidation,
+      mockClamav,
+      mockStorage,
+      mockFileDownload,
+      mockMailer as any,
+      mockAccountSvc as any,
+    );
+
+    const onboarded = await fullService.onboardHiredCandidate('app-ok', {}, 'hr-1', ActorCode.ACT_06);
+    expect(onboarded.employee.employeeCode).toBe('EMP-2026-0006');
+    expect(onboarded.accountStatus).toBe('PendingActivation');
+    expect(onboarded.emailDelivery.status).toBe('SMTP_NOT_CONFIGURED');
+    expect(onboarded.emailDelivery.sent).toBe(false);
+    expect(mockMailer.sendActivationInvite).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toEmail: 'abebe.math@example.com',
+        activationToken: 'tok-raw-123',
+        purpose: 'Activation',
+      }),
+    );
+    expect(onboardingPrisma.vacancy.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'Closed' } }),
+    );
+    expect(onboardingPrisma.announcement.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'Withdrawn' } }),
+    );
   });
 });

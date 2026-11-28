@@ -1,12 +1,6 @@
 /**
- * MAFED School Management System — Human Resources Domain Engine & Authoritative Data Store
+ * MAFED School Management System — Human Resources Domain Engine & Authoritative Types
  * Actor: ACT-06 (Human Resources Officer / Faculty Lifecycle Lead)
- * Primary Documentation References:
- * - MOD-07 (Teacher Recruitment, Assignment & Leadership Appointments: Sec 7.1–7.3, 9.4, 16.2)
- * - MOD-11 (Human Resources & Employee Management: Ch 9, FR-019)
- * - WF-05 (Recruitment to Teaching Assignment: UC-17, UC-40, BR-021)
- * - WF-07 & UC-39 (Employee Record & Leave Administration: TC-055, TC-056)
- * - Boundary of Authority: HR administration scope. Final teacher hiring and leadership appointments require School Director approval (BR-021, TC-025). Cannot grant privileged system roles or edit academic marks.
  */
 
 export interface HrOfficerProfile {
@@ -26,37 +20,57 @@ export interface EmployeeRecord {
   id: string;
   employeeCode: string; // e.g. EMP-2026-0012
   fullName: string;
+  firstName?: string;
+  lastName?: string;
   gender: 'MALE' | 'FEMALE';
   email: string;
   phone: string; // Ethiopian format: +251 9...
-  nationalIdOrKebele: string; // Mandatory National ID / Kebele
+  nationalIdOrKebele: string;
   department: string;
+  departmentId?: string | null;
   roleTitle: string;
+  employmentStatus?: string;
   employmentType: 'FULL_TIME' | 'CONTRACT' | 'PART_TIME';
+  registrationSource?: string;
+  teachingMajor?: string | null;
+  qualifiedSubjectIds?: string[];
   hireDate: string;
   tenureYears: number;
   salaryMonthlyEtb: number;
   contractStatus: 'Active' | 'Under Review' | 'Terminated';
   credentialStatus: 'Verified' | 'Pending Document';
-  campusAllocation: 'Bole Campus (HQ)' | 'Saris Campus' | 'Consolidated';
+  campusAllocation: string;
+  accountStatus?: string | null;
+  username?: string | null;
+  roles?: Array<{ code: string; name: string }>;
 }
 
 export interface JobVacancyItem {
   id: string;
-  vacancyCode: string; // e.g. VAC-2026-001
+  vacancyCode: string;
   title: string;
+  departmentId?: string;
   department: string;
+  subjectId?: string | null;
+  subjectName?: string | null;
+  requiredMajor?: string | null;
   openPositions: number;
   qualificationRequired: string;
+  experienceRequired?: string | null;
+  requiredDocuments?: string[];
+  eligibilityRequirements?: string | null;
+  openDate?: string;
   deadlineDate: string;
-  status: 'Open' | 'Shortlisting' | 'Closed';
+  status: 'Draft' | 'Published' | 'Open' | 'Shortlisting' | 'Closed' | string;
+  publishedAnnouncementId?: string | null;
+  publishedAt?: string | null;
   applicantsCount: number;
   postedDate: string;
 }
 
 export interface CandidateApplication {
   id: string;
-  applicationCode: string; // e.g. CAN-2026-0042
+  applicationCode: string;
   candidateName: string;
   vacancyCode: string;
   vacancyTitle: string;
@@ -64,8 +78,24 @@ export interface CandidateApplication {
   phone: string;
   degree: string;
   yearsExperience: number;
-  interviewScore?: number; // 0 - 100
-  status: 'Submitted' | 'Shortlisted' | 'Interviewed' | 'SelectedForDirector' | 'Hired' | 'Rejected';
+  interviewScore?: number;
+  status:
+    | 'Submitted'
+    | 'UnderReview'
+    | 'Shortlisted'
+    | 'InterviewScheduled'
+    | 'InterviewCompleted'
+    | 'RecommendedForHiring'
+    | 'AwaitingDirectorApproval'
+    | 'Approved'
+    | 'OfferIssued'
+    | 'OfferAccepted'
+    | 'OfferDeclined'
+    | 'Hired'
+    | 'Rejected'
+    | 'Closed'
+    | 'Interviewed'
+    | 'SelectedForDirector';
   directorApprovalStatus: 'PENDING' | 'APPROVED' | 'REJECTED';
   rejectionReason?: string;
   submittedAt: string;
@@ -73,7 +103,7 @@ export interface CandidateApplication {
 
 export interface LeaveRequestItem {
   id: string;
-  leaveRef: string; // e.g. LV-2026-001
+  leaveRef: string;
   employeeName: string;
   employeeCode: string;
   department: string;
@@ -105,10 +135,20 @@ export interface HrMetrics {
   fullTimeCount: number;
   contractCount: number;
   activeVacanciesCount: number;
+  openVacanciesCount?: number;
+  draftVacanciesCount?: number;
+  closedVacanciesCount?: number;
+  totalApplicationsCount?: number;
+  applicationsByStage?: Record<string, number>;
+  interviewsScheduledCount?: number;
+  hiredTeachersCount?: number;
+  existingTeachersRegisteredCount?: number;
   pendingLeavesCount: number;
   pendingDirectorHiringCount: number;
   facultyRetentionPct: number;
   monthlyPayrollEtb: number;
+  smtpConfigured?: boolean;
+  missingSmtpConfig?: string[];
 }
 
 export const INITIAL_HR_OFFICER_PROFILE: HrOfficerProfile = {
@@ -122,17 +162,13 @@ export const INITIAL_HR_OFFICER_PROFILE: HrOfficerProfile = {
   tenureStartYear: '',
   department: '',
   authorityStatement: '',
-}; // ZERO-MOCK: fabricated records removed
+}; // ZERO-MOCK
 
-export const INITIAL_EMPLOYEES: EmployeeRecord[] = []; // ZERO-MOCK: fabricated records removed
-
-export const INITIAL_VACANCIES: JobVacancyItem[] = []; // ZERO-MOCK: fabricated records removed
-
-export const INITIAL_CANDIDATES: CandidateApplication[] = []; // ZERO-MOCK: fabricated records removed
-
-export const INITIAL_LEAVE_REQUESTS: LeaveRequestItem[] = []; // ZERO-MOCK: fabricated records removed
-
-export const INITIAL_CREDENTIAL_AUDITS: CredentialAuditItem[] = []; // ZERO-MOCK: fabricated records removed
+export const INITIAL_EMPLOYEES: EmployeeRecord[] = [];
+export const INITIAL_VACANCIES: JobVacancyItem[] = [];
+export const INITIAL_CANDIDATES: CandidateApplication[] = [];
+export const INITIAL_LEAVE_REQUESTS: LeaveRequestItem[] = [];
+export const INITIAL_CREDENTIAL_AUDITS: CredentialAuditItem[] = [];
 
 export const INITIAL_HR_METRICS: HrMetrics = {
   totalStaffCount: 0,
@@ -143,4 +179,4 @@ export const INITIAL_HR_METRICS: HrMetrics = {
   pendingDirectorHiringCount: 0,
   facultyRetentionPct: 0,
   monthlyPayrollEtb: 0,
-}; // ZERO-MOCK: fabricated records removed
+};

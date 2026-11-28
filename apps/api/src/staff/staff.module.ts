@@ -10,16 +10,19 @@ import { TeacherSubjectAssignmentService } from './teacher-subject-assignment.se
 import { StaffManagementController } from './staff-management.controller.js';
 import { HrWorkflowService } from './hr-workflow.service.js';
 import { HrController } from './hr.controller.js';
+import { PublicRecruitmentService } from './public-recruitment.service.js';
+import { PublicVacancyController } from './public-vacancy.controller.js';
 
 @Module({
   imports: [DatabaseModule, AuditModule, EventsModule, StorageModule],
-  controllers: [StaffManagementController, HrController],
+  controllers: [StaffManagementController, HrController, PublicVacancyController],
   providers: [
     StaffProfileService,
     EmploymentContractService,
     LeadershipAppointmentService,
     TeacherSubjectAssignmentService,
     HrWorkflowService,
+    PublicRecruitmentService,
   ],
   exports: [
     StaffProfileService,
@@ -27,6 +30,7 @@ import { HrController } from './hr.controller.js';
     LeadershipAppointmentService,
     TeacherSubjectAssignmentService,
     HrWorkflowService,
+    PublicRecruitmentService,
   ],
 })
 export class StaffModule {}

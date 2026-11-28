@@ -221,15 +221,18 @@ model SystemConfig {
 // ==============================================================================
 
 model Employee {
-  id               String   @id @default(uuid()) @db.Uuid
-  personId         String   @unique @map("person_id") @db.Uuid
-  employeeCode     String   @unique @map("employee_code") @db.VarChar(40)
-  departmentId     String?  @map("department_id") @db.Uuid
-  jobTitle         String   @map("job_title") @db.VarChar(100)
-  employmentStatus String   @default("Active") @map("employment_status") @db.VarChar(30) // Active, OnLeave, Suspended, Exited
-  hireDate         DateTime @map("hire_date") @db.Date
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  id                      String   @id @default(uuid()) @db.Uuid
+  personId                String   @unique @map("person_id") @db.Uuid
+  employeeCode            String   @unique @map("employee_code") @db.VarChar(40)
+  departmentId            String?  @map("department_id") @db.Uuid
+  jobTitle                String   @map("job_title") @db.VarChar(100)
+  employmentStatus        String   @default("Active") @map("employment_status") @db.VarChar(30) // Active, OnLeave, Suspended, Exited
+  registrationSource      String   @default("DirectHR") @map("registration_source") @db.VarChar(30) // Recruitment, ExistingTeacher, DirectHR
+  teachingMajor           String?  @map("teaching_major") @db.VarChar(160)
+  qualifiedSubjectIdsJson Json?    @map("qualified_subject_ids_json")
+  hireDate                DateTime @map("hire_date") @db.Date
+  createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   person              Person               @relation(fields: [personId], references: [id], onDelete: Restrict)
   appointments        Appointment[]
@@ -1675,16 +1678,23 @@ model RestrictionReview {
 // ==============================================================================
 
 model Vacancy {
-  id                    String   @id @default(uuid()) @db.Uuid
-  vacancyCode           String?  @unique @map("vacancy_code") @db.VarChar(40)
-  departmentId          String   @map("department_id") @db.Uuid
-  subjectId             String?  @map("subject_id") @db.Uuid
-  title                 String   @db.VarChar(160)
-  qualificationRequired String?  @map("qualification_required") @db.Text
-  openingsCount         Int      @default(1) @map("openings_count")
-  status                String   @default("Open") @db.VarChar(30) // Open, Reviewing, Closed
-  closesAt              DateTime @map("closes_at") @db.Timestamptz
-  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id                      String    @id @default(uuid()) @db.Uuid
+  vacancyCode             String?   @unique @map("vacancy_code") @db.VarChar(40)
+  departmentId            String    @map("department_id") @db.Uuid
+  subjectId               String?   @map("subject_id") @db.Uuid
+  title                   String    @db.VarChar(160)
+  requiredMajor           String?   @map("required_major") @db.VarChar(160)
+  qualificationRequired   String?   @map("qualification_required") @db.Text
+  experienceRequired      String?   @map("experience_required") @db.VarChar(200)
+  requiredDocumentsJson   Json?     @map("required_documents_json")
+  eligibilityRequirements String?   @map("eligibility_requirements") @db.Text
+  openingsCount           Int       @default(1) @map("openings_count")
+  status                  String    @default("Draft") @db.VarChar(30) // Draft, Published, Open, Reviewing, Closed
+  opensAt                 DateTime? @map("opens_at") @db.Timestamptz
+  closesAt                DateTime  @map("closes_at") @db.Timestamptz
+  publishedAnnouncementId String?   @map("published_announcement_id") @db.Uuid
+  publishedAt             DateTime? @map("published_at") @db.Timestamptz
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   recruitmentApplications RecruitmentApplication[]
 
@@ -1705,26 +1715,63 @@ model Candidate {
 }
 
 model RecruitmentApplication {
-  id          String   @id @default(uuid()) @db.Uuid
-  vacancyId   String   @map("vacancy_id") @db.Uuid
-  candidateId String   @map("candidate_id") @db.Uuid
-  status      String   @default("Submitted") @db.VarChar(30) // Submitted, Shortlisted, Interviewed, Offered, Rejected
-  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz
+  id                     String    @id @default(uuid()) @db.Uuid
+  applicationCode        String?   @unique @map("application_code") @db.VarChar(40)
+  vacancyId              String    @map("vacancy_id") @db.Uuid
+  candidateId            String    @map("candidate_id") @db.Uuid
+  status                 String    @default("Submitted") @db.VarChar(40) // Submitted, UnderReview, Shortlisted, Rejected, InterviewScheduled, InterviewCompleted, RecommendedForHiring, AwaitingDirectorApproval, Approved, OfferIssued, OfferAccepted, OfferDeclined, Hired, Closed
+  experienceYears        Int       @default(0) @map("experience_years")
+  teachingMajor          String?   @map("teaching_major") @db.VarChar(160)
+  personalSummary        String?   @map("personal_summary") @db.Text
+  attachmentsJson        Json?     @map("attachments_json")
+  qualificationsVerified Boolean   @default(false) @map("qualifications_verified")
+  internalNotes          String?   @map("internal_notes") @db.Text
+  rejectionReason        String?   @map("rejection_reason") @db.Text
+  trackingTokenHash      String?   @unique @map("tracking_token_hash") @db.Char(64)
+  offerSalaryEtb         Decimal?  @map("offer_salary_etb") @db.Decimal(12, 2)
+  offerContractType      String?   @map("offer_contract_type") @db.VarChar(30)
+  offerStartDate         DateTime? @map("offer_start_date") @db.Date
+  offerIssuedAt          DateTime? @map("offer_issued_at") @db.Timestamptz
+  offerExpiresAt         DateTime? @map("offer_expires_at") @db.Timestamptz
+  offerRespondedAt       DateTime? @map("offer_responded_at") @db.Timestamptz
+  offerResponseNote      String?   @map("offer_response_note") @db.Text
+  hiredEmployeeId        String?   @map("hired_employee_id") @db.Uuid
+  submittedAt            DateTime  @default(now()) @map("submitted_at") @db.Timestamptz
 
-  vacancy         Vacancy          @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
-  candidate       Candidate        @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  vacancy         Vacancy                    @relation(fields: [vacancyId], references: [id], onDelete: Cascade)
+  candidate       Candidate                  @relation(fields: [candidateId], references: [id], onDelete: Cascade)
   interviews      Interview[]
   hiringDecisions HiringDecision[]
+  statusHistory   RecruitmentStatusHistory[]
 
   @@unique([vacancyId, candidateId])
   @@map("recruitment_application")
+}
+
+model RecruitmentStatusHistory {
+  id                       String   @id @default(uuid()) @db.Uuid
+  recruitmentApplicationId String   @map("recruitment_application_id") @db.Uuid
+  fromStatus               String?  @map("from_status") @db.VarChar(40)
+  toStatus                 String   @map("to_status") @db.VarChar(40)
+  changedByUserId          String?  @map("changed_by_user_id") @db.Uuid
+  changedByActorCode       String?  @map("changed_by_actor_code") @db.VarChar(30)
+  comment                  String?  @db.Text
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  recruitmentApplication RecruitmentApplication @relation(fields: [recruitmentApplicationId], references: [id], onDelete: Cascade)
+
+  @@index([recruitmentApplicationId, createdAt])
+  @@map("recruitment_status_history")
 }
 
 model Interview {
   id                       String   @id @default(uuid()) @db.Uuid
   recruitmentApplicationId String   @map("recruitment_application_id") @db.Uuid
   scheduledAt              DateTime @map("scheduled_at") @db.Timestamptz
+  locationOrLink           String?  @map("location_or_link") @db.VarChar(255)
   panelUserIdsJson         Json     @map("panel_user_ids_json")
+  interviewNotes           String?  @map("interview_notes") @db.Text
+  outcomeSummary           String?  @map("outcome_summary") @db.Text
   status                   String   @default("Scheduled") @db.VarChar(30) // Scheduled, Completed, Cancelled
   createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz
 

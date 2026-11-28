@@ -125,4 +125,92 @@ describe('TeacherSubjectAssignmentService (MOD-06, BR-004, BR-017)', () => {
     const notAssigned = await service.isTeacherAssigned('emp_unassigned', 'sec_1', 'sub_math', 'ay_1');
     expect(notAssigned).toBe(false);
   });
+
+  it('rejects assigning a teacher to a subject outside their teaching major or qualified subjects', async () => {
+    (mockPrisma as any).subject = {
+      findUnique: vi.fn().mockResolvedValue({
+        id: 'sub_bio',
+        code: 'BIO-10',
+        name: 'Biology',
+        departmentId: 'dept_sci',
+        isActive: true,
+      }),
+    };
+    vi.spyOn(mockPrisma.employee, 'findUnique').mockResolvedValue({
+      id: 'emp_math',
+      employeeCode: 'EMP-2026-0009',
+      departmentId: 'dept_sci',
+      employmentStatus: 'Active',
+      teachingMajor: 'Mathematics',
+      qualifiedSubjectIdsJson: ['sub_math'],
+      person: { firstName: 'Dawit', lastName: 'Kassa' },
+    } as never);
+
+    await expect(
+      service.assignTeacher(
+        {
+          academicYearId: 'ay_1',
+          sectionId: 'sec_1',
+          subjectId: 'sub_bio',
+          employeeId: 'emp_math',
+        },
+        'depthead_1',
+      ),
+    ).rejects.toThrow('not qualified');
+  });
+
+  it('rejects duplicate assignments and workload overload cleanly', async () => {
+    (mockPrisma as any).subject = {
+      findUnique: vi.fn().mockResolvedValue({
+        id: 'sub_math',
+        code: 'MATH-10',
+        name: 'Mathematics',
+        departmentId: 'dept_math',
+        isActive: true,
+      }),
+    };
+    vi.spyOn(mockPrisma.employee, 'findUnique').mockResolvedValue({
+      id: 'emp_math',
+      employeeCode: 'EMP-2026-0009',
+      departmentId: 'dept_math',
+      employmentStatus: 'Active',
+      teachingMajor: 'Mathematics',
+      qualifiedSubjectIdsJson: ['sub_math'],
+      person: { firstName: 'Dawit', lastName: 'Kassa' },
+    } as never);
+    vi.spyOn(mockPrisma.teacherAssignment, 'findFirst').mockResolvedValue({
+      id: 'asgn_dup',
+      employeeId: 'emp_math',
+    } as never);
+
+    await expect(
+      service.assignTeacher(
+        {
+          academicYearId: 'ay_1',
+          sectionId: 'sec_1',
+          subjectId: 'sub_math',
+          employeeId: 'emp_math',
+        },
+        'depthead_1',
+      ),
+    ).rejects.toThrow('already actively assigned');
+
+    vi.spyOn(mockPrisma.teacherAssignment, 'findFirst').mockResolvedValue(null);
+    (mockPrisma.teacherAssignment as any).count = vi.fn().mockResolvedValue(8);
+    (mockPrisma as any).systemConfig = {
+      findUnique: vi.fn().mockResolvedValue({ valueJson: { max: 8 } }),
+    };
+
+    await expect(
+      service.assignTeacher(
+        {
+          academicYearId: 'ay_1',
+          sectionId: 'sec_2',
+          subjectId: 'sub_math',
+          employeeId: 'emp_math',
+        },
+        'depthead_1',
+      ),
+    ).rejects.toThrow('maximum configured workload');
+  });
 });

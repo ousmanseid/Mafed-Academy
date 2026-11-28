@@ -264,4 +264,208 @@ export class IamMailerService {
 
     return this.sendMail({ to: params.toEmail, subject, text, html });
   }
+
+  async sendRecruitmentApplicationConfirmation(params: {
+    toEmail: string;
+    applicantName: string;
+    applicationCode: string;
+    vacancyTitle: string;
+    trackingUrl: string;
+  }): Promise<EmailDispatchResult> {
+    const subject = `MAFED Academy — Teaching Application Received (${params.applicationCode})`;
+    const text = [
+      `Dear ${params.applicantName},`,
+      '',
+      `Thank you for applying for the position: ${params.vacancyTitle}.`,
+      `Your Application Reference: ${params.applicationCode}`,
+      '',
+      `Track your application privately using your secure personal access link:`,
+      params.trackingUrl,
+    ].join('\n');
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
+        <h2>Application Confirmed: ${params.applicationCode}</h2>
+        <p>Dear <strong>${params.applicantName}</strong>,</p>
+        <p>Your application for <strong>${params.vacancyTitle}</strong> has been received by Human Resources.</p>
+        <p><a href="${params.trackingUrl}" style="background:#0C3B2E;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold;">Track Your Application</a></p>
+      </div>
+    `;
+
+    return this.sendMail({ to: params.toEmail, subject, text, html });
+  }
+
+  async sendRecruitmentStageUpdate(params: {
+    toEmail: string;
+    applicantName: string;
+    applicationCode: string;
+    vacancyTitle: string;
+    statusLabel: string;
+    comment?: string;
+    trackingUrl: string;
+  }): Promise<EmailDispatchResult> {
+    const subject = `MAFED Academy — Application ${params.applicationCode} Update: ${params.statusLabel}`;
+    const text = [
+      `Hello ${params.applicantName},`,
+      '',
+      `Your application (${params.applicationCode}) for "${params.vacancyTitle}" is now: ${params.statusLabel}.`,
+      params.comment ? `HR Note: ${params.comment}` : '',
+      `Track status: ${params.trackingUrl}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
+        <h3>Recruitment Application Update</h3>
+        <p>Hello <strong>${params.applicantName}</strong>,</p>
+        <p>Application <strong>${params.applicationCode}</strong> (${params.vacancyTitle}) progressed to <strong>${params.statusLabel}</strong>.</p>
+        ${params.comment ? `<p><strong>Notes:</strong> ${params.comment}</p>` : ''}
+        <p><a href="${params.trackingUrl}">View Application Tracker</a></p>
+      </div>
+    `;
+
+    return this.sendMail({ to: params.toEmail, subject, text, html });
+  }
+
+  async sendInterviewNotification(params: {
+    toEmail: string;
+    applicantName: string;
+    applicationCode: string;
+    vacancyTitle: string;
+    scheduledAt: Date;
+    locationOrLink?: string;
+    notes?: string;
+    isReschedule?: boolean;
+    trackingUrl: string;
+  }): Promise<EmailDispatchResult> {
+    const action = params.isReschedule ? 'Interview Schedule Updated' : 'Interview Invitation';
+    const subject = `MAFED Academy — ${action} (${params.applicationCode})`;
+    const text = [
+      `Dear ${params.applicantName},`,
+      '',
+      `${action} for "${params.vacancyTitle}" (${params.applicationCode}).`,
+      `Scheduled Time: ${params.scheduledAt.toUTCString()}`,
+      params.locationOrLink ? `Location / Meeting Link: ${params.locationOrLink}` : '',
+      params.notes ? `Instructions: ${params.notes}` : '',
+      `Application Tracker: ${params.trackingUrl}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
+        <h3>${action}</h3>
+        <p>Dear <strong>${params.applicantName}</strong>,</p>
+        <p>Position: <strong>${params.vacancyTitle}</strong> (${params.applicationCode})</p>
+        <ul>
+          <li><strong>Date &amp; Time:</strong> ${params.scheduledAt.toUTCString()}</li>
+          ${params.locationOrLink ? `<li><strong>Location / Link:</strong> ${params.locationOrLink}</li>` : ''}
+        </ul>
+        ${params.notes ? `<p><strong>Instructions:</strong> ${params.notes}</p>` : ''}
+        <p><a href="${params.trackingUrl}">Open Application Tracker</a></p>
+      </div>
+    `;
+
+    return this.sendMail({ to: params.toEmail, subject, text, html });
+  }
+
+  async sendRecruitmentRejection(params: {
+    toEmail: string;
+    applicantName: string;
+    applicationCode: string;
+    vacancyTitle: string;
+    reason?: string;
+  }): Promise<EmailDispatchResult> {
+    const subject = `MAFED Academy — Application Outcome (${params.applicationCode})`;
+    const text = [
+      `Dear ${params.applicantName},`,
+      '',
+      `Thank you for applying for "${params.vacancyTitle}" (${params.applicationCode}).`,
+      `After careful evaluation, we are unable to move forward with your application at this time.`,
+      params.reason ? `Reason: ${params.reason}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
+        <h3>Application Outcome (${params.applicationCode})</h3>
+        <p>Dear <strong>${params.applicantName}</strong>,</p>
+        <p>Thank you for your interest in <strong>${params.vacancyTitle}</strong>. Your application was not selected to proceed further.</p>
+        ${params.reason ? `<p><strong>Remarks:</strong> ${params.reason}</p>` : ''}
+      </div>
+    `;
+
+    return this.sendMail({ to: params.toEmail, subject, text, html });
+  }
+
+  async sendEmploymentOfferEmail(params: {
+    toEmail: string;
+    applicantName: string;
+    applicationCode: string;
+    vacancyTitle: string;
+    salaryEtb: number;
+    contractType: string;
+    startDate: string;
+    expiresAt: Date;
+    trackingUrl: string;
+  }): Promise<EmailDispatchResult> {
+    const subject = `MAFED Academy — Formal Employment Offer (${params.applicationCode})`;
+    const text = [
+      `Congratulations ${params.applicantName}!`,
+      '',
+      `Following Director approval, HR has issued a formal employment offer for "${params.vacancyTitle}" (${params.applicationCode}).`,
+      `Contract Type: ${params.contractType}`,
+      `Monthly Salary: ${params.salaryEtb} ETB`,
+      `Proposed Start Date: ${params.startDate}`,
+      `Respond (Accept or Decline) before ${params.expiresAt.toUTCString()}:`,
+      params.trackingUrl,
+    ].join('\n');
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
+        <h2>Official Employment Offer</h2>
+        <p>Congratulations <strong>${params.applicantName}</strong>!</p>
+        <p>Position: <strong>${params.vacancyTitle}</strong> (${params.applicationCode})</p>
+        <ul>
+          <li><strong>Contract Type:</strong> ${params.contractType}</li>
+          <li><strong>Monthly Salary:</strong> ${params.salaryEtb.toLocaleString()} ETB</li>
+          <li><strong>Start Date:</strong> ${params.startDate}</li>
+          <li><strong>Offer Valid Until:</strong> ${params.expiresAt.toUTCString()}</li>
+        </ul>
+        <p><a href="${params.trackingUrl}" style="background:#0C3B2E;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;">Review &amp; Respond to Offer</a></p>
+      </div>
+    `;
+
+    return this.sendMail({ to: params.toEmail, subject, text, html });
+  }
+
+  async sendOfferDecisionNotificationToHr(params: {
+    toEmail: string;
+    applicantName: string;
+    applicationCode: string;
+    vacancyTitle: string;
+    decision: 'OfferAccepted' | 'OfferDeclined';
+    note?: string;
+  }): Promise<EmailDispatchResult> {
+    const label = params.decision === 'OfferAccepted' ? 'Accepted' : 'Declined';
+    const subject = `MAFED HR Alert — Candidate Offer ${label} (${params.applicationCode})`;
+    const text = [
+      `Candidate ${params.applicantName} has ${label.toLowerCase()} the offer for "${params.vacancyTitle}" (${params.applicationCode}).`,
+      params.note ? `Candidate Note: ${params.note}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
+        <h3>Offer ${label}: ${params.applicationCode}</h3>
+        <p><strong>${params.applicantName}</strong> has <strong>${label.toLowerCase()}</strong> the offer for <strong>${params.vacancyTitle}</strong>.</p>
+        ${params.note ? `<p><strong>Candidate Note:</strong> ${params.note}</p>` : ''}
+      </div>
+    `;
+
+    return this.sendMail({ to: params.toEmail, subject, text, html });
+  }
 }

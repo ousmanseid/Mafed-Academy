@@ -51,7 +51,9 @@ export class DirectorOpsService {
     ] = await Promise.all([
       this.metrics.getExecutiveOverview(academicYearId),
       this.staffProfile.getMyProfile(session.userId, session.personId).catch(() => null),
-      this.prisma.recruitmentApplication.count({ where: { status: 'SelectedForDirector' } }),
+      this.prisma.recruitmentApplication.count({
+        where: { status: { in: ['SelectedForDirector', 'AwaitingDirectorApproval', 'RecommendedForHiring'] } },
+      }),
       this.prisma.correctionRequest.count({ where: { status: 'CorrectionRequested' } }),
       this.prisma.restrictionReview.count({ where: { outcome: 'Pending' } }),
       this.prisma.disciplinaryCase.count({
@@ -84,7 +86,7 @@ export class DirectorOpsService {
           pendingHiringCount + pendingCorrectionsCount + pendingAppealsCount,
       },
       pendingHiringPreview: recentHiring
-        .filter((h) => h.status === 'SelectedForDirector')
+        .filter((h) => ['SelectedForDirector', 'AwaitingDirectorApproval', 'RecommendedForHiring'].includes(h.status))
         .slice(0, 5),
       pendingCorrectionsPreview: recentCorrections.map((c) => ({
         id: c.id,

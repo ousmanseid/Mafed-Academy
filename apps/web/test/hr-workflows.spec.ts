@@ -8,6 +8,10 @@ import { GET as getCredentials, POST as postCredential } from '../src/app/api/v1
 import { POST as postApplicationAction } from '../src/app/api/v1/hr/applications/[id]/[action]/route';
 import { POST as postLeaveDecision } from '../src/app/api/v1/hr/leaves/[id]/decision/route';
 import { GET as getProfile, PUT as putProfile } from '../src/app/api/v1/hr/profile/route';
+import { POST as postExistingTeacher } from '../src/app/api/v1/hr/teachers/existing/route';
+import { GET as getPublicVacancies } from '../src/app/api/v1/public/vacancies/route';
+import { GET as getPublicTracker } from '../src/app/api/v1/public/vacancies/track/route';
+import { POST as assignDeptTeacher } from '../src/app/api/v1/depthead/assignments/route';
 import { GET as downloadSignedFile } from '../src/app/api/v1/files/[id]/download/route';
 
 import HrDashboardPage from '../src/app/(authenticated)/hr/page';
@@ -20,8 +24,14 @@ import HrLeavesPage from '../src/app/(authenticated)/hr/leaves/page';
 import HrCredentialsPage from '../src/app/(authenticated)/hr/credentials/page';
 import HrProfilePage from '../src/app/(authenticated)/hr/profile/page';
 import HrKelemePage from '../src/app/(authenticated)/hr/keleme/page';
+import PublicVacancyApplicationPage from '../src/app/(public)/vacancies/[id]/page';
+import PublicVacancyTrackPage from '../src/app/(public)/vacancies/track/page';
 
 vi.mock('next/headers', () => ({ headers: () => ({ get: () => null }) }));
+vi.mock('next/navigation', () => ({
+  useParams: () => ({ id: 'vac-1' }),
+  useSearchParams: () => new URLSearchParams(''),
+}));
 
 describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
   afterEach(() => {
@@ -76,6 +86,14 @@ describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
     await putProfile(
       makeReq('http://localhost:3000/api/v1/hr/profile', 'PUT', JSON.stringify({ phone: '+251911000000' })),
     );
+    await postExistingTeacher(
+      makeReq('http://localhost:3000/api/v1/hr/teachers/existing', 'POST', JSON.stringify({ firstName: 'Hanna' })),
+    );
+    await assignDeptTeacher(
+      makeReq('http://localhost:3000/api/v1/depthead/assignments', 'POST', JSON.stringify({ subjectId: 'sub_1' })),
+    );
+    await getPublicVacancies(makeReq('http://localhost:3000/api/v1/public/vacancies'));
+    await getPublicTracker(makeReq('http://localhost:3000/api/v1/public/vacancies/track?token=abc'));
 
     const invalidActionRes = await postApplicationAction(
       makeReq('http://localhost:3000/api/v1/hr/applications/app_1/delete', 'POST', '{}'),
@@ -83,7 +101,7 @@ describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
     );
     expect(invalidActionRes.status).toBe(400);
 
-    expect(fetchMock).toHaveBeenCalledTimes(11);
+    expect(fetchMock).toHaveBeenCalledTimes(15);
     for (const call of fetchMock.mock.calls as any[][]) {
       const headers: Headers = call[1].headers;
       expect(headers.get('cookie')).toBe('mafed_session=hr_token_1');
@@ -126,6 +144,8 @@ describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
       HrCredentialsPage,
       HrProfilePage,
       HrKelemePage,
+      PublicVacancyApplicationPage,
+      PublicVacancyTrackPage,
     ];
 
     for (const Page of pages) {

@@ -63,8 +63,31 @@ export interface DeptFacultyItem {
   employeeCode: string;
   fullName: string;
   email: string;
+  teachingMajor?: string | null;
+  qualifiedSubjectIds?: string[];
+  qualifiedSubjectNames?: string[];
   subjects: string[];
   sections: string[];
+  assignments?: Array<{
+    id: string;
+    academicYearId: string;
+    sectionId: string;
+    sectionLabel: string;
+    subjectId: string;
+    subjectName: string;
+    assignmentRole: string;
+  }>;
+  activeAssignmentCount?: number;
+  maxWorkload?: number;
+}
+
+export interface DeptAssignmentOptionsData {
+  departmentId: string;
+  departmentName: string;
+  subjects: Array<{ id: string; code: string; name: string }>;
+  sections: Array<{ id: string; name: string; gradeName: string; label: string }>;
+  academicYears: Array<{ id: string; name: string; isActive: boolean }>;
+  faculty: DeptFacultyItem[];
 }
 
 export interface DeptTimetableSlot {
@@ -141,6 +164,7 @@ export function useDeptHeadStore() {
     curricula: [],
   });
   const [analytics, setAnalytics] = useState<DeptAnalyticsItem[]>([]);
+  const [assignmentOptions, setAssignmentOptions] = useState<DeptAssignmentOptionsData | null>(null);
   const [discrepancies, setDiscrepancies] = useState<DeptDiscrepanciesData>({
     corrections: [],
     returnedSubmissions: [],
@@ -150,11 +174,12 @@ export function useDeptHeadStore() {
     setLoading(true);
     setError(null);
     try {
-      const [ovRes, modRes, lrRes, facRes, ttRes, curRes, anaRes, discRes] = await Promise.all([
+      const [ovRes, modRes, lrRes, facRes, optRes, ttRes, curRes, anaRes, discRes] = await Promise.all([
         fetch('/api/v1/depthead/overview', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/depthead/moderation', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/depthead/lesson-reviews', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/depthead/faculty', { cache: 'no-store', credentials: 'include' }),
+        fetch('/api/v1/depthead/assignment-options', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/depthead/timetables', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/depthead/curriculum', { cache: 'no-store', credentials: 'include' }),
         fetch('/api/v1/depthead/analytics', { cache: 'no-store', credentials: 'include' }),
@@ -178,6 +203,9 @@ export function useDeptHeadStore() {
       if (facRes.ok) {
         const d = await facRes.json();
         if (Array.isArray(d)) setFaculty(d);
+      }
+      if (optRes.ok) {
+        setAssignmentOptions(await optRes.json());
       }
       if (ttRes.ok) {
         const d = await ttRes.json();
@@ -247,6 +275,23 @@ export function useDeptHeadStore() {
     [postJson],
   );
 
+  const assignTeacher = useCallback(
+    (payload: {
+      academicYearId?: string;
+      sectionId: string;
+      subjectId: string;
+      employeeId: string;
+      assignmentRole?: 'Primary' | 'CoTeacher';
+    }) => postJson('/api/v1/depthead/assignments', payload),
+    [postJson],
+  );
+
+  const deactivateAssignment = useCallback(
+    (assignmentId: string) =>
+      postJson(`/api/v1/depthead/assignments/${assignmentId}/deactivate`, {}),
+    [postJson],
+  );
+
   return {
     loading,
     error,
@@ -255,6 +300,7 @@ export function useDeptHeadStore() {
     moderationBatches,
     lessonReviews,
     faculty,
+    assignmentOptions,
     timetables,
     curriculum,
     analytics,
@@ -262,5 +308,7 @@ export function useDeptHeadStore() {
     reviewModerationBatch,
     reviewLessonPlan,
     addCurriculumMapping,
+    assignTeacher,
+    deactivateAssignment,
   };
 }
