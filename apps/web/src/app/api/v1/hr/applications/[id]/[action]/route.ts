@@ -14,6 +14,9 @@ const ALLOWED_ACTIONS = new Set([
   'issue-offer',
   'onboard',
   'close',
+  'status',
+  'communicate',
+  'resend-notification',
 ]);
 
 export async function POST(

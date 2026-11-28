@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, useState, useEffect } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useHrStore, HrCandidateRecord } from '@/lib/use-hr-store';
 import {
   Search,
@@ -17,6 +18,8 @@ import {
   XCircle,
   UserCheck,
   Clock,
+  Mail,
+  RefreshCw,
   X,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -30,6 +33,8 @@ const LIFECYCLE_STATUSES = [
   'Shortlisted',
   'InterviewScheduled',
   'InterviewCompleted',
+  'Selected',
+  'OnHold',
   'RecommendedForHiring',
   'AwaitingDirectorApproval',
   'Approved',
@@ -41,7 +46,34 @@ const LIFECYCLE_STATUSES = [
   'Closed',
 ];
 
+const HR_DIRECT_STATUS_OPTIONS = [
+  'Submitted',
+  'UnderReview',
+  'Shortlisted',
+  'InterviewCompleted',
+  'Selected',
+  'OnHold',
+  'RecommendedForHiring',
+];
+
 export default function HrCandidatesPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="py-12 flex justify-center text-slate-400">
+          <Loader2 className="w-6 h-6 animate-spin" />
+        </div>
+      }
+    >
+      <HrCandidatesContent />
+    </Suspense>
+  );
+}
+
+function HrCandidatesContent() {
+  const searchParams = useSearchParams();
+  const initialApplicationId = searchParams.get('applicationId');
+
   const {
     candidates,
     vacancies,
@@ -59,11 +91,16 @@ export default function HrCandidatesPage() {
     issueEmploymentOffer,
     onboardHiredCandidate,
     closeApplication,
+    updateApplicationStatus,
+    communicateWithApplicant,
+    resendApplicationNotification,
   } = useHrStore();
 
   const [search, setSearch] = useState('');
   const [vacancyFilter, setVacancyFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [submittedFrom, setSubmittedFrom] = useState('');
+  const [submittedTo, setSubmittedTo] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [showRegister, setShowRegister] = useState(false);
@@ -78,9 +115,15 @@ export default function HrCandidatesPage() {
   const [cvFile, setCvFile] = useState<File | null>(null);
 
   // Active review modal/panel
-  const [activeAppId, setActiveAppId] = useState<string | null>(null);
+  const [activeAppId, setActiveAppId] = useState<string | null>(initialApplicationId);
   const [notesInput, setNotesInput] = useState('');
   const [qualVerifiedInput, setQualVerifiedInput] = useState(false);
+
+  // Direct Status update & Direct Email composer state
+  const [targetStatus, setTargetStatus] = useState('UnderReview');
+  const [statusComment, setStatusComment] = useState('');
+  const [emailSubject, setEmailSubject] = useState('');
+  const [emailMessage, setEmailMessage] = useState('');
 
   // Schedule / reschedule interview form
   const [interviewDate, setInterviewDate] = useState(
@@ -116,6 +159,10 @@ export default function HrCandidatesPage() {
     setActiveAppId(app.id);
     setNotesInput(app.internalNotes || '');
     setQualVerifiedInput(Boolean(app.qualificationsVerified));
+    setTargetStatus(app.status || 'UnderReview');
+    setStatusComment('');
+    setEmailSubject(`Update regarding ${app.applicationCode} — ${app.vacancyTitle}`);
+    setEmailMessage('');
     if (app.latestInterview) {
       setInterviewDate(new Date(app.latestInterview.scheduledAt).toISOString().slice(0, 16));
       setInterviewLocation(app.latestInterview.locationOrLink || 'MAFED Academy Campus');
@@ -123,14 +170,28 @@ export default function HrCandidatesPage() {
     }
   };
 
+  useEffect(() => {
+    if (initialApplicationId && candidates.length > 0 && !emailSubject) {
+      const target = candidates.find((c) => c.id === initialApplicationId);
+      if (target) {
+        setNotesInput(target.internalNotes || '');
+        setQualVerifiedInput(Boolean(target.qualificationsVerified));
+        setTargetStatus(target.status || 'UnderReview');
+        setEmailSubject(`Update regarding ${target.applicationCode} — ${target.vacancyTitle}`);
+      }
+    }
+  }, [initialApplicationId, candidates, emailSubject]);
+
   const notifyResult = (msg: string, emailDelivery?: any) => {
     let suffix = '';
     if (emailDelivery && !emailDelivery.sent) {
       const missing = emailDelivery.missingConfig?.join(', ');
       suffix = ` (Email status: ${emailDelivery.status}${missing ? ` — configure ${missing}` : ''})`;
+    } else if (emailDelivery?.sent) {
+      suffix = ' (Email notification dispatched to applicant.)';
     }
     setFeedback(`${msg}${suffix}`);
-    setTimeout(() => setFeedback(null), 5500);
+    setTimeout(() => setFeedback(null), 6500);
   };
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -174,11 +235,15 @@ export default function HrCandidatesPage() {
     const matchesSearch =
       c.candidateName.toLowerCase().includes(search.toLowerCase()) ||
       c.applicationCode.toLowerCase().includes(search.toLowerCase()) ||
+      c.email.toLowerCase().includes(search.toLowerCase()) ||
       c.vacancyTitle.toLowerCase().includes(search.toLowerCase()) ||
       (c.teachingMajor || '').toLowerCase().includes(search.toLowerCase());
     const matchesVacancy = vacancyFilter === 'ALL' || c.vacancyId === vacancyFilter;
     const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter;
-    return matchesSearch && matchesVacancy && matchesStatus;
+    const submittedDay = (c.submittedAt || '').slice(0, 10);
+    const matchesFrom = !submittedFrom || (submittedDay && submittedDay >= submittedFrom);
+    const matchesTo = !submittedTo || (submittedDay && submittedDay <= submittedTo);
+    return matchesSearch && matchesVacancy && matchesStatus && matchesFrom && matchesTo;
   });
 
   return (
@@ -302,6 +367,11 @@ export default function HrCandidatesPage() {
               <p className="text-xs text-slate-500">
                 {activeApp.email} · {activeApp.phone} · Major: {activeApp.teachingMajor || 'Unspecified'} · Experience: {activeApp.yearsExperience} yrs
               </p>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                Submitted: {activeApp.submittedAtIso ? new Date(activeApp.submittedAtIso).toLocaleString() : activeApp.submittedAt}
+                {activeApp.lastUpdatedAt ? ` · Last Updated: ${new Date(activeApp.lastUpdatedAt).toLocaleString()}` : ''}
+                {` · HR Contact: ${activeApp.hrContactEmail || 'mafedacademysupport@gmail.com'}`}
+              </p>
             </div>
             <button type="button" onClick={() => setActiveAppId(null)} className="p-1 text-slate-400 hover:text-slate-700">
               <X className="w-5 h-5" />
@@ -309,94 +379,202 @@ export default function HrCandidatesPage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
-            {/* Documents & Qualification Verification */}
-            <div className="space-y-3 bg-slate-50 rounded-2xl p-4 border border-slate-100">
-              <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                <FileText className="w-4 h-4 text-[#0C3B2E]" />
-                <span>Submitted Documents &amp; Evaluation Notes</span>
-              </h3>
-              <p className="text-slate-700"><strong>Qualification Summary:</strong> {activeApp.degree}</p>
-              {activeApp.personalSummary && (
-                <p className="text-slate-600"><strong>Personal Statement:</strong> {activeApp.personalSummary}</p>
-              )}
-              <div className="space-y-1.5">
-                <strong className="block text-[11px] uppercase text-slate-500">Uploaded Documents</strong>
-                {!activeApp.attachments || activeApp.attachments.length === 0 ? (
-                  <p className="text-slate-400">No attachments found.</p>
-                ) : (
-                  activeApp.attachments.map((att) => (
-                    <a
-                      key={att.documentFileId}
-                      href={att.downloadUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200 hover:border-[#0C3B2E] text-xs font-semibold text-[#0C3B2E]"
-                    >
-                      <span>{att.label} ({att.originalFilename})</span>
-                      <Download className="w-3.5 h-3.5" />
-                    </a>
-                  ))
+            {/* Documents, Qualification Verification & Direct HR Email */}
+            <div className="space-y-4">
+              <div className="space-y-3 bg-slate-50 rounded-2xl p-4 border border-slate-100">
+                <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <FileText className="w-4 h-4 text-[#0C3B2E]" />
+                  <span>Submitted Documents &amp; Internal HR Notes</span>
+                </h3>
+                <p className="text-slate-700"><strong>Qualification Summary:</strong> {activeApp.degree}</p>
+                {activeApp.personalSummary && (
+                  <p className="text-slate-600"><strong>Personal Statement:</strong> {activeApp.personalSummary}</p>
                 )}
+                <div className="space-y-1.5">
+                  <strong className="block text-[11px] uppercase text-slate-500">Uploaded Documents</strong>
+                  {!activeApp.attachments || activeApp.attachments.length === 0 ? (
+                    <p className="text-slate-400">No attachments found.</p>
+                  ) : (
+                    activeApp.attachments.map((att) => (
+                      <a
+                        key={att.documentFileId}
+                        href={att.downloadUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200 hover:border-[#0C3B2E] text-xs font-semibold text-[#0C3B2E]"
+                      >
+                        <span>{att.label} ({att.originalFilename})</span>
+                        <Download className="w-3.5 h-3.5" />
+                      </a>
+                    ))
+                  )}
+                </div>
+
+                <div className="pt-2 space-y-2 border-t border-slate-200">
+                  <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={qualVerifiedInput}
+                      onChange={(e) => setQualVerifiedInput(e.target.checked)}
+                    />
+                    <span>Academic qualifications &amp; teaching credentials verified</span>
+                  </label>
+                  <textarea
+                    value={notesInput}
+                    onChange={(e) => setNotesInput(e.target.value)}
+                    rows={2}
+                    placeholder="Internal HR notes (strictly confidential, never exposed to applicants)..."
+                    className="w-full p-2.5 rounded-xl border border-slate-200 bg-white text-xs"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() =>
+                        void runAction(
+                          () =>
+                            reviewApplication(activeApp.id, {
+                              internalNotes: notesInput,
+                              qualificationsVerified: qualVerifiedInput,
+                              moveToUnderReview: true,
+                            }),
+                          'Internal notes and verification status saved.',
+                        )
+                      }
+                      className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl"
+                    >
+                      Save Internal Notes &amp; Verify
+                    </Button>
+                    {['Submitted', 'UnderReview', 'OnHold'].includes(activeApp.status) && (
+                      <Button
+                        type="button"
+                        disabled={submitting}
+                        variant="outline"
+                        onClick={() =>
+                          void runAction(
+                            () => shortlistCandidate(activeApp.id, notesInput || undefined),
+                            'Candidate shortlisted.',
+                          )
+                        }
+                        className="text-xs font-bold rounded-xl"
+                      >
+                        Shortlist Candidate
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              <div className="pt-2 space-y-2 border-t border-slate-200">
-                <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={qualVerifiedInput}
-                    onChange={(e) => setQualVerifiedInput(e.target.checked)}
-                  />
-                  <span>Academic qualifications &amp; teaching credentials verified</span>
-                </label>
+              {/* HR Email Communication & Resend Notification */}
+              <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <Mail className="w-4 h-4 text-[#0C3B2E]" />
+                    <span>Applicant Email Communication</span>
+                  </h4>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={submitting}
+                    onClick={() =>
+                      void runAction(
+                        () => resendApplicationNotification(activeApp.id),
+                        `Triggered latest (${activeApp.status}) email notification.`,
+                      )
+                    }
+                    className="text-[11px] font-bold rounded-lg h-7 px-2.5 gap-1"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Resend Current Notification</span>
+                  </Button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || 'mafedacademysupport@gmail.com'}</strong>.
+                </p>
+                <Input
+                  value={emailSubject}
+                  onChange={(e) => setEmailSubject(e.target.value)}
+                  placeholder="Email subject..."
+                  className="text-xs rounded-xl"
+                />
                 <textarea
-                  value={notesInput}
-                  onChange={(e) => setNotesInput(e.target.value)}
-                  rows={2}
-                  placeholder="Internal HR evaluation notes..."
+                  value={emailMessage}
+                  onChange={(e) => setEmailMessage(e.target.value)}
+                  rows={3}
+                  placeholder="Write message to send directly to the applicant's email..."
                   className="w-full p-2.5 rounded-xl border border-slate-200 bg-white text-xs"
                 />
-                <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  disabled={submitting || !emailSubject.trim() || emailMessage.trim().length < 5}
+                  onClick={() =>
+                    void runAction(async () => {
+                      const res = await communicateWithApplicant(
+                        activeApp.id,
+                        emailSubject,
+                        emailMessage,
+                      );
+                      setEmailMessage('');
+                      return res;
+                    }, `Direct email logged for ${activeApp.email}.`)
+                  }
+                  className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl gap-1.5"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>Send Email to Applicant</span>
+                </Button>
+              </div>
+            </div>
+
+            {/* Stage Actions: Direct Status / Interview / Score / Director / Offer / Onboard / Reject */}
+            <div className="space-y-4">
+              {!['Hired', 'Closed', 'Rejected', 'AwaitingDirectorApproval'].includes(activeApp.status) && (
+                <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 space-y-2.5">
+                  <h4 className="font-bold text-slate-900">Update Application Status &amp; Notify Applicant</h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      value={targetStatus}
+                      onChange={(e) => setTargetStatus(e.target.value)}
+                      className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800"
+                    >
+                      {HR_DIRECT_STATUS_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </select>
+                    <Input
+                      value={statusComment}
+                      onChange={(e) => setStatusComment(e.target.value)}
+                      placeholder="Applicant-visible status note / next steps..."
+                      className="text-xs rounded-xl bg-white"
+                    />
+                  </div>
                   <Button
                     type="button"
                     disabled={submitting}
                     onClick={() =>
                       void runAction(
                         () =>
-                          reviewApplication(activeApp.id, {
-                            internalNotes: notesInput,
-                            qualificationsVerified: qualVerifiedInput,
-                            moveToUnderReview: true,
-                          }),
-                        'Evaluation notes and verification status saved.',
+                          updateApplicationStatus(
+                            activeApp.id,
+                            targetStatus,
+                            statusComment || undefined,
+                            undefined,
+                            notesInput || undefined,
+                          ),
+                        `Application status updated to ${targetStatus}.`,
                       )
                     }
                     className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl"
                   >
-                    Save Review &amp; Notes
+                    Apply Status Update &amp; Send Email
                   </Button>
-                  {['Submitted', 'UnderReview'].includes(activeApp.status) && (
-                    <Button
-                      type="button"
-                      disabled={submitting}
-                      variant="outline"
-                      onClick={() =>
-                        void runAction(
-                          () => shortlistCandidate(activeApp.id, notesInput || undefined),
-                          'Candidate shortlisted.',
-                        )
-                      }
-                      className="text-xs font-bold rounded-xl"
-                    >
-                      Shortlist Candidate
-                    </Button>
-                  )}
                 </div>
-              </div>
-            </div>
+              )}
 
-            {/* Stage Actions: Interview / Score / Director / Offer / Onboard / Reject */}
-            <div className="space-y-4">
-              {['Submitted', 'UnderReview', 'Shortlisted', 'InterviewScheduled', 'InterviewCompleted'].includes(activeApp.status) && (
+              {['Submitted', 'UnderReview', 'Shortlisted', 'OnHold', 'InterviewScheduled', 'InterviewCompleted'].includes(activeApp.status) && (
                 <div className="p-4 rounded-2xl border border-slate-200 space-y-2">
                   <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
                     <Calendar className="w-4 h-4 text-[#0C3B2E]" />
@@ -486,7 +664,7 @@ export default function HrCandidatesPage() {
                 </div>
               )}
 
-              {['Shortlisted', 'InterviewCompleted'].includes(activeApp.status) && (
+              {['Shortlisted', 'InterviewCompleted', 'Selected', 'OnHold'].includes(activeApp.status) && (
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
@@ -502,20 +680,22 @@ export default function HrCandidatesPage() {
                   >
                     Prepare Hiring Recommendation
                   </Button>
-                  <Button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() =>
-                      void runAction(
-                        () => submitCandidateToDirector(activeApp.id, notesInput || undefined),
-                        'Submitted to School Director (ACT-03) for hiring approval.',
-                      )
-                    }
-                    className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
-                  >
-                    <Send className="w-3.5 h-3.5 text-[#D99B26]" />
-                    <span>Submit for Director Approval (BR-021)</span>
-                  </Button>
+                  {activeApp.status !== 'OnHold' && (
+                    <Button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() =>
+                        void runAction(
+                          () => submitCandidateToDirector(activeApp.id, notesInput || undefined),
+                          'Submitted to School Director (ACT-03) for hiring approval.',
+                        )
+                      }
+                      className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+                    >
+                      <Send className="w-3.5 h-3.5 text-[#D99B26]" />
+                      <span>Submit for Director Approval (BR-021)</span>
+                    </Button>
+                  )}
                 </div>
               )}
 
@@ -644,13 +824,14 @@ export default function HrCandidatesPage() {
             <div className="pt-3 border-t border-slate-100 space-y-2">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5" />
-                <span>Immutable Transition Audit History</span>
+                <span>Immutable Status Transition &amp; HR Attribution History</span>
               </h4>
-              <div className="max-h-40 overflow-y-auto divide-y divide-slate-100 bg-slate-50 rounded-xl px-3 border border-slate-100 text-[11px]">
+              <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 bg-slate-50 rounded-xl px-3 border border-slate-100 text-[11px]">
                 {activeApp.statusHistory.map((h) => (
                   <div key={h.id} className="py-2 flex items-center justify-between gap-2">
                     <span>
-                      <strong>{h.toStatus}</strong> ({h.changedByActorCode || 'SYSTEM'})
+                      <strong>{h.fromStatus ? `${h.fromStatus} → ${h.toStatus}` : h.toStatus}</strong>{' '}
+                      by <span className="font-semibold text-slate-800">{h.changedByName || h.changedByActorCode || 'SYSTEM'}</span>
                       {h.comment ? ` — ${h.comment}` : ''}
                     </span>
                     <span className="text-slate-400 shrink-0">
@@ -661,17 +842,64 @@ export default function HrCandidatesPage() {
               </div>
             </div>
           )}
+
+          {/* Persistent Email Notification Logs */}
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5" />
+              <span>Email Notification Delivery Log ({activeApp.emailLogs?.length || 0})</span>
+            </h4>
+            {!activeApp.emailLogs || activeApp.emailLogs.length === 0 ? (
+              <p className="text-[11px] text-slate-400 bg-slate-50 rounded-xl p-3 border border-slate-100">
+                No email notification events logged yet for this application.
+              </p>
+            ) : (
+              <div className="max-h-48 overflow-y-auto divide-y divide-slate-100 bg-slate-50 rounded-xl px-3 border border-slate-100 text-[11px]">
+                {activeApp.emailLogs.map((log) => (
+                  <div key={log.id} className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span
+                          className={`px-1.5 py-0.5 rounded font-bold text-[10px] ${
+                            log.deliveryStatus === 'SENT'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : log.deliveryStatus === 'SMTP_NOT_CONFIGURED'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-red-100 text-red-800'
+                          }`}
+                        >
+                          {log.deliveryStatus}
+                        </span>
+                        <span className="font-bold text-slate-800">{log.subject}</span>
+                        <span className="text-slate-500">
+                          → {log.recipientType}: {log.recipientEmail}
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-500">
+                        Template: {log.templateType} · Triggered by: {log.triggeredByName || 'System'}
+                        {log.replyToEmail ? ` · Reply-To: ${log.replyToEmail}` : ''}
+                        {log.errorMessage ? ` · Notice: ${log.errorMessage}` : ''}
+                      </p>
+                    </div>
+                    <span className="text-slate-400 shrink-0 text-[10px]">
+                      {new Date(log.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </Card>
       )}
 
-      {/* Search & Filters */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      {/* Search & Filters (Position, Submission Date Range, Status) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search candidate, ref code, major..."
+            placeholder="Search candidate, ref code, email..."
             className="pl-10 rounded-xl bg-white border-slate-200 text-xs"
           />
         </div>
@@ -680,7 +908,7 @@ export default function HrCandidatesPage() {
           onChange={(e) => setVacancyFilter(e.target.value)}
           className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700"
         >
-          <option value="ALL">All Vacancies</option>
+          <option value="ALL">All Positions / Vacancies</option>
           {vacancies.map((v) => (
             <option key={v.id} value={v.id}>
               {v.vacancyCode} · {v.title}
@@ -694,10 +922,30 @@ export default function HrCandidatesPage() {
         >
           {LIFECYCLE_STATUSES.map((st) => (
             <option key={st} value={st}>
-              {st === 'ALL' ? 'All Lifecycle Stages' : st}
+              {st === 'ALL' ? 'All Statuses' : st}
             </option>
           ))}
         </select>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] font-bold text-slate-500 uppercase shrink-0">From</span>
+          <Input
+            type="date"
+            value={submittedFrom}
+            onChange={(e) => setSubmittedFrom(e.target.value)}
+            className="rounded-xl bg-white border-slate-200 text-xs"
+            aria-label="Submitted from date"
+          />
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] font-bold text-slate-500 uppercase shrink-0">To</span>
+          <Input
+            type="date"
+            value={submittedTo}
+            onChange={(e) => setSubmittedTo(e.target.value)}
+            className="rounded-xl bg-white border-slate-200 text-xs"
+            aria-label="Submitted to date"
+          />
+        </div>
       </div>
 
       {/* Statutory Hiring Boundary Banner (BR-021) */}

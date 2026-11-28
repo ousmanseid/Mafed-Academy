@@ -326,4 +326,119 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
       expect.objectContaining({ data: { status: 'Withdrawn' } }),
     );
   });
+
+  it('supports OnHold & Selected status updates, direct HR-to-applicant emails, resend, and logs to recruitmentEmailLog', async () => {
+    const emailLogCreate = vi.fn().mockResolvedValue({ id: 'log-1' });
+    const mockMailer = {
+      isConfigured: vi.fn().mockReturnValue(true),
+      getHrRecruitmentEmail: vi.fn().mockReturnValue('mafedacademysupport@gmail.com'),
+      sendRecruitmentStageUpdate: vi.fn().mockResolvedValue({
+        sent: true,
+        status: 'SENT',
+        messageId: 'msg-stage-1',
+        senderEmail: 'mafedacademysupport@gmail.com',
+        replyToEmail: 'mafedacademysupport@gmail.com',
+        subject: 'MAFED Academy — Application REC-2026-0099 Update: OnHold',
+        bodyPreview: 'Application placed on hold',
+      }),
+      sendHrDirectApplicantEmail: vi.fn().mockResolvedValue({
+        sent: true,
+        status: 'SENT',
+        messageId: 'msg-direct-1',
+        senderEmail: 'mafedacademysupport@gmail.com',
+        replyToEmail: 'mafedacademysupport@gmail.com',
+        subject: 'MAFED Academy HR (REC-2026-0099) — Document Clarification',
+        bodyPreview: 'Please bring your original degree transcript.',
+      }),
+    };
+
+    const statusPrisma: any = {
+      ...mockPrisma,
+      recruitmentApplication: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'app-99',
+          applicationCode: 'REC-2026-0099',
+          status: 'UnderReview',
+          internalNotes: 'Pending transcript',
+          vacancy: { title: 'Physics Teacher' },
+          candidate: {
+            person: {
+              firstName: 'Hanna',
+              lastName: 'Tesfaye',
+              primaryEmail: 'hanna@example.com',
+            },
+          },
+          interviews: [],
+        }),
+        update: vi.fn().mockImplementation(async ({ data }: any) => ({
+          id: 'app-99',
+          status: data.status,
+        })),
+      },
+      recruitmentStatusHistory: { create: vi.fn() },
+      recruitmentEmailLog: { create: emailLogCreate },
+      userAccount: {
+        findUnique: vi.fn().mockResolvedValue({
+          email: 'hr@mafed.edu.et',
+          username: 'hr_admin',
+          person: { firstName: 'Helen', lastName: 'HR' },
+        }),
+      },
+      $transaction: vi.fn(async (cb: any) => await cb(statusPrisma)),
+    };
+
+    const statusService = new HrWorkflowService(
+      statusPrisma,
+      mockAudit,
+      mockOutbox,
+      mockFileValidation,
+      mockClamav,
+      mockStorage,
+      mockFileDownload,
+      mockMailer as any,
+    );
+
+    const holdRes = await statusService.updateApplicationStatus(
+      'app-99',
+      { status: 'OnHold', comment: 'Awaiting semester schedule finalization.' },
+      'hr-1',
+      ActorCode.ACT_06,
+    );
+    expect(holdRes.application.status).toBe('OnHold');
+    expect(holdRes.emailDelivery?.sent).toBe(true);
+    expect(emailLogCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          recipientEmail: 'hanna@example.com',
+          replyToEmail: 'mafedacademysupport@gmail.com',
+          stageAtDispatch: 'OnHold',
+          deliveryStatus: 'SENT',
+        }),
+      }),
+    );
+
+    await expect(
+      statusService.updateApplicationStatus('app-99', { status: 'Approved' }, 'hr-1', ActorCode.ACT_06),
+    ).rejects.toThrow(SmisDomainError);
+
+    const directRes = await statusService.communicateWithApplicant(
+      'app-99',
+      { subject: 'Document Clarification', message: 'Please bring your original degree transcript.' },
+      'hr-1',
+      ActorCode.ACT_06,
+    );
+    expect(directRes.emailDelivery.sent).toBe(true);
+    expect(mockMailer.sendHrDirectApplicantEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ toEmail: 'hanna@example.com', senderName: 'Helen HR' }),
+    );
+
+    const resendRes = await statusService.resendApplicantNotification(
+      'app-99',
+      {},
+      'hr-1',
+      ActorCode.ACT_06,
+    );
+    expect(resendRes.emailDelivery.sent).toBe(true);
+    expect(emailLogCreate).toHaveBeenCalledTimes(3);
+  });
 });

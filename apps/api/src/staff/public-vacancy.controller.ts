@@ -17,6 +17,11 @@ export class PublicVacancyController {
     return await this.recruitment.trackPublicApplication(token || '');
   }
 
+  @Post('track/lookup')
+  async lookupApplication(@Body() body: { email: string; applicationCode: string }) {
+    return await this.recruitment.lookupPublicApplication(body);
+  }
+
   @Post('track/request-link')
   async requestTrackingLink(@Body() body: { email: string; applicationCode: string }) {
     return await this.recruitment.requestPublicTrackingLink(body);
@@ -24,7 +29,14 @@ export class PublicVacancyController {
 
   @Post('track/offer-response')
   async respondToOffer(
-    @Body() body: { token: string; decision: 'Accept' | 'Decline'; note?: string },
+    @Body()
+    body: {
+      token?: string;
+      email?: string;
+      applicationCode?: string;
+      decision: 'Accept' | 'Decline';
+      note?: string;
+    },
   ) {
     return await this.recruitment.respondToPublicOffer(body);
   }

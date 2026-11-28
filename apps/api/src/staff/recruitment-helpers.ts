@@ -7,6 +7,8 @@ export const RECRUITMENT_STAGES = [
   'Rejected',
   'InterviewScheduled',
   'InterviewCompleted',
+  'Selected',
+  'OnHold',
   'RecommendedForHiring',
   'AwaitingDirectorApproval',
   'Approved',
@@ -25,6 +27,12 @@ export interface EmailDeliverySummary {
   messageId?: string;
   error?: string;
   missingConfig?: string[];
+  recipientEmail?: string;
+  replyToEmail?: string;
+}
+
+export function getHrRecruitmentEmail(): string {
+  return process.env.HR_RECRUITMENT_EMAIL?.trim() || 'mafedacademysupport@gmail.com';
 }
 
 export function getMissingSmtpConfigKeys(): string[] {
@@ -57,6 +65,7 @@ export function buildEmailDeliverySummary(
     status: result.status,
     ...(result.messageId ? { messageId: result.messageId } : {}),
     ...(result.error ? { error: result.error } : {}),
+    ...(result.replyToEmail ? { replyToEmail: result.replyToEmail } : {}),
     ...(result.status === 'SMTP_NOT_CONFIGURED' && missingConfig.length > 0
       ? { missingConfig }
       : {}),

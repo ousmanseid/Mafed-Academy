@@ -85,6 +85,8 @@ export interface CandidateApplication {
     | 'Shortlisted'
     | 'InterviewScheduled'
     | 'InterviewCompleted'
+    | 'Selected'
+    | 'OnHold'
     | 'RecommendedForHiring'
     | 'AwaitingDirectorApproval'
     | 'Approved'

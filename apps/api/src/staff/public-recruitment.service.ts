@@ -9,9 +9,11 @@ import { PrivateStorageAdapter } from '../storage/private-storage.adapter.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import {
   buildEmailDeliverySummary,
+  getHrRecruitmentEmail,
   normalizeStage,
   parseStringList,
 } from './recruitment-helpers.js';
+import type { EmailDispatchResult } from '../iam/iam-mailer.service.js';
 
 export interface PublicDocumentUploadDto {
   documentLabel?: string;
@@ -394,6 +396,44 @@ export class PublicRecruitmentService {
       rawEmailResult,
       this.mailer?.isConfigured() ?? false,
     );
+    await this.recordRecruitmentEmailLog({
+      recruitmentApplicationId: created.application.id,
+      recipientEmail: email,
+      recipientType: 'Applicant',
+      templateType: 'ApplicationConfirmation',
+      stageAtDispatch: 'Submitted',
+      fallbackSubject: `MAFED Academy — Teaching Application Received (${applicationCode})`,
+      result: rawEmailResult,
+    });
+
+    const hrRecipientEmail = this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail();
+    const hrReviewUrl = `${this.getWebBaseUrl()}/hr/candidates?applicationId=${encodeURIComponent(created.application.id)}`;
+    const rawHrAlertResult = this.mailer
+      ? await this.mailer.sendNewApplicationAlertToHr({
+          toEmail: hrRecipientEmail,
+          applicantName,
+          applicantEmail: email,
+          applicantPhone: phone,
+          applicationCode,
+          vacancyTitle: vacancy.title,
+          teachingMajor,
+          experienceYears,
+          reviewUrl: hrReviewUrl,
+        })
+      : undefined;
+    const hrAlertDelivery = buildEmailDeliverySummary(
+      rawHrAlertResult,
+      this.mailer?.isConfigured() ?? false,
+    );
+    await this.recordRecruitmentEmailLog({
+      recruitmentApplicationId: created.application.id,
+      recipientEmail: hrRecipientEmail,
+      recipientType: 'HR',
+      templateType: 'HrNewApplicationAlert',
+      stageAtDispatch: 'Submitted',
+      fallbackSubject: `MAFED HR Alert — New Application ${applicationCode}: ${vacancy.title}`,
+      result: rawHrAlertResult,
+    });
 
     return {
       applicationId: created.application.id,
@@ -404,37 +444,69 @@ export class PublicRecruitmentService {
       trackingToken: rawToken,
       trackingPath: `/vacancies/track?token=${encodeURIComponent(rawToken)}`,
       submittedAt: created.application.submittedAt.toISOString(),
+      lastUpdatedAt:
+        created.application.updatedAt?.toISOString() ||
+        created.application.submittedAt.toISOString(),
+      hrContactEmail: hrRecipientEmail,
       emailDelivery,
+      hrAlertDelivery,
     };
   }
 
-  async trackPublicApplication(rawToken: string) {
-    if (!rawToken || rawToken.trim().length < 24) {
-      throw Errors.validation('A valid tracking token is required.');
+  private async recordRecruitmentEmailLog(params: {
+    recruitmentApplicationId: string;
+    recipientEmail: string;
+    recipientType: 'Applicant' | 'HR';
+    templateType: string;
+    stageAtDispatch: string;
+    fallbackSubject: string;
+    result?: EmailDispatchResult | null;
+    triggeredByUserId?: string;
+  }): Promise<void> {
+    const repo = (this.prisma as any).recruitmentEmailLog;
+    if (!repo || typeof repo.create !== 'function') return;
+    try {
+      const hrEmail = this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail();
+      await repo.create({
+        data: {
+          recruitmentApplicationId: params.recruitmentApplicationId,
+          recipientEmail: params.recipientEmail,
+          recipientType: params.recipientType,
+          senderEmail: params.result?.senderEmail || hrEmail,
+          replyToEmail: params.result?.replyToEmail || hrEmail,
+          subject: params.result?.subject || params.fallbackSubject,
+          bodyPreview: params.result?.bodyPreview || null,
+          templateType: params.templateType,
+          stageAtDispatch: params.stageAtDispatch,
+          deliveryStatus: params.result?.status || 'SMTP_NOT_CONFIGURED',
+          providerMessageId: params.result?.messageId || null,
+          errorMessage: params.result?.error || null,
+          triggeredByUserId: params.triggeredByUserId || null,
+        },
+      });
+    } catch (err: any) {
+      this.logger.warn(`Failed to write recruitment_email_log row: ${err?.message || err}`);
     }
+  }
 
-    const tokenHash = this.hashToken(rawToken.trim());
-    const app = await this.prisma.recruitmentApplication.findUnique({
-      where: { trackingTokenHash: tokenHash },
-      include: {
-        vacancy: true,
-        candidate: { include: { person: true } },
-        interviews: { orderBy: { scheduledAt: 'desc' } },
-        statusHistory: { orderBy: { createdAt: 'asc' } },
-      },
-    });
-
-    if (!app) {
-      throw Errors.notFound('No recruitment application matched the provided tracking link.');
-    }
-
+  private async formatTrackedApplication(app: any) {
     const dept = await this.prisma.department.findUnique({
       where: { id: app.vacancy.departmentId },
       select: { name: true },
     });
 
-    const latestInterview = app.interviews[0] || null;
+    const latestInterview = app.interviews?.[0] || null;
     const canonicalStatus = normalizeStage(app.status);
+    const historyRows = Array.isArray(app.statusHistory) ? app.statusHistory : [];
+    const latestHistoryAt =
+      historyRows.length > 0 ? historyRows[historyRows.length - 1].createdAt : null;
+    const timestamps = [app.updatedAt, latestHistoryAt, app.submittedAt].filter(
+      (d): d is Date => d instanceof Date,
+    );
+    const lastUpdatedDate =
+      timestamps.length > 0
+        ? new Date(Math.max(...timestamps.map((d) => d.getTime())))
+        : new Date();
 
     return {
       applicationId: app.id,
@@ -445,9 +517,11 @@ export class PublicRecruitmentService {
       vacancyCode: app.vacancy.vacancyCode || `VAC-${app.vacancy.id.slice(0, 8).toUpperCase()}`,
       vacancyTitle: app.vacancy.title,
       departmentName: dept?.name || 'Academic Department',
+      hrContactEmail: this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail(),
       status: canonicalStatus,
       rawStatus: app.status,
       submittedAt: app.submittedAt.toISOString(),
+      lastUpdatedAt: lastUpdatedDate.toISOString(),
       rejectionReason: canonicalStatus === 'Rejected' ? app.rejectionReason : null,
       interview: latestInterview
         ? {
@@ -470,13 +544,71 @@ export class PublicRecruitmentService {
               responseNote: app.offerResponseNote,
             }
           : null,
-      timeline: app.statusHistory.map((h) => ({
+      timeline: historyRows.map((h: any) => ({
         fromStatus: h.fromStatus ? normalizeStage(h.fromStatus) : null,
         toStatus: normalizeStage(h.toStatus),
         comment: h.comment,
         at: h.createdAt.toISOString(),
       })),
     };
+  }
+
+  async lookupPublicApplication(dto: { email: string; applicationCode: string }) {
+    const email = dto.email?.trim().toLowerCase() || '';
+    const applicationCode = dto.applicationCode?.trim().toUpperCase() || '';
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw Errors.validation('A valid applicant email address is required.');
+    }
+    if (!applicationCode || applicationCode.length < 4) {
+      throw Errors.validation('A valid Application Reference ID is required.');
+    }
+
+    const app = await this.prisma.recruitmentApplication.findFirst({
+      where: {
+        applicationCode,
+        candidate: {
+          person: { primaryEmail: email },
+        },
+      },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+        interviews: { orderBy: { scheduledAt: 'desc' } },
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+
+    if (!app) {
+      throw Errors.notFound(
+        'No application matched that email address and application reference ID.',
+      );
+    }
+
+    return this.formatTrackedApplication(app);
+  }
+
+  async trackPublicApplication(rawToken: string) {
+    if (!rawToken || rawToken.trim().length < 24) {
+      throw Errors.validation('A valid tracking token is required.');
+    }
+
+    const tokenHash = this.hashToken(rawToken.trim());
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { trackingTokenHash: tokenHash },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+        interviews: { orderBy: { scheduledAt: 'desc' } },
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+
+    if (!app) {
+      throw Errors.notFound('No recruitment application matched the provided tracking link.');
+    }
+
+    return this.formatTrackedApplication(app);
   }
 
   async requestPublicTrackingLink(dto: { email: string; applicationCode: string }) {
@@ -539,6 +671,16 @@ export class PublicRecruitmentService {
       this.mailer?.isConfigured() ?? false,
     );
 
+    await this.recordRecruitmentEmailLog({
+      recruitmentApplicationId: app.id,
+      recipientEmail: email,
+      recipientType: 'Applicant',
+      templateType: 'TrackingLinkRequest',
+      stageAtDispatch: normalizeStage(app.status),
+      fallbackSubject: `MAFED Academy — Application ${app.applicationCode || applicationCode} Tracking Link`,
+      result: rawResult,
+    });
+
     return {
       requested: true,
       dispatched: emailDelivery.sent,
@@ -550,25 +692,46 @@ export class PublicRecruitmentService {
   }
 
   async respondToPublicOffer(dto: {
-    token: string;
+    token?: string;
+    email?: string;
+    applicationCode?: string;
     decision: 'Accept' | 'Decline';
     note?: string;
   }) {
-    if (!dto.token || dto.token.trim().length < 24) {
-      throw Errors.validation('Valid application tracking token is required.');
+    const rawToken = dto.token?.trim() || '';
+    const email = dto.email?.trim().toLowerCase() || '';
+    const applicationCode = dto.applicationCode?.trim().toUpperCase() || '';
+
+    if (rawToken.length < 24 && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !applicationCode)) {
+      throw Errors.validation(
+        'Valid application tracking token or registered email with reference ID is required.',
+      );
     }
     if (!['Accept', 'Decline'].includes(dto.decision)) {
       throw Errors.validation("Offer response must be 'Accept' or 'Decline'.");
     }
 
-    const tokenHash = this.hashToken(dto.token.trim());
-    const app = await this.prisma.recruitmentApplication.findUnique({
-      where: { trackingTokenHash: tokenHash },
-      include: {
-        vacancy: true,
-        candidate: { include: { person: true } },
-      },
-    });
+    const app =
+      rawToken.length >= 24
+        ? await this.prisma.recruitmentApplication.findUnique({
+            where: { trackingTokenHash: this.hashToken(rawToken) },
+            include: {
+              vacancy: true,
+              candidate: { include: { person: true } },
+            },
+          })
+        : await this.prisma.recruitmentApplication.findFirst({
+            where: {
+              applicationCode,
+              candidate: {
+                person: { primaryEmail: email },
+              },
+            },
+            include: {
+              vacancy: true,
+              candidate: { include: { person: true } },
+            },
+          });
 
     if (!app) {
       throw Errors.notFound('Invalid application offer link.');
@@ -651,7 +814,8 @@ export class PublicRecruitmentService {
 
     const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
     const hrEmails = hrUsers.map((h) => h.user?.email).filter((e): e is string => Boolean(e));
-    const primaryHrEmail = hrEmails[0];
+    const configuredHrEmail = this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail();
+    const primaryHrEmail = configuredHrEmail || hrEmails[0];
     let rawResult;
     if (this.mailer && primaryHrEmail) {
       rawResult = await this.mailer.sendOfferDecisionNotificationToHr({
@@ -662,6 +826,15 @@ export class PublicRecruitmentService {
         decision: dto.decision === 'Accept' ? 'OfferAccepted' : 'OfferDeclined',
         note: note || undefined,
       });
+      await this.recordRecruitmentEmailLog({
+        recruitmentApplicationId: app.id,
+        recipientEmail: primaryHrEmail,
+        recipientType: 'HR',
+        templateType: 'OfferDecisionHrAlert',
+        stageAtDispatch: nextStatus,
+        fallbackSubject: `MAFED HR Alert — Candidate Offer ${dto.decision === 'Accept' ? 'Accepted' : 'Declined'} (${app.applicationCode || app.id})`,
+        result: rawResult,
+      });
     }
 
     return {
@@ -669,6 +842,7 @@ export class PublicRecruitmentService {
       applicationCode: updated.applicationCode,
       status: updated.status,
       respondedAt: updated.offerRespondedAt?.toISOString(),
+      lastUpdatedAt: updated.updatedAt?.toISOString() || new Date().toISOString(),
       emailDelivery: buildEmailDeliverySummary(
         rawResult,
         this.mailer?.isConfigured() ?? false,

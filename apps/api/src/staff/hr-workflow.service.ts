@@ -12,11 +12,13 @@ import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { AccountService } from '../auth/account.service.js';
 import {
   buildEmailDeliverySummary,
+  getHrRecruitmentEmail,
   getMissingSmtpConfigKeys,
   normalizeStage,
   parseStringList,
   renderVacancyAnnouncementBody,
 } from './recruitment-helpers.js';
+import type { EmailDispatchResult } from '../iam/iam-mailer.service.js';
 
 @Injectable()
 export class HrWorkflowService {
@@ -76,6 +78,46 @@ export class HrWorkflowService {
         },
       });
     }
+  }
+
+  private async recordEmailLog(params: {
+    recruitmentApplicationId: string;
+    recipientEmail: string;
+    recipientType?: 'Applicant' | 'HR';
+    templateType: string;
+    stageAtDispatch: string;
+    fallbackSubject: string;
+    result?: EmailDispatchResult | null;
+    triggeredByUserId?: string;
+  }) {
+    const repo = (this.prisma as any).recruitmentEmailLog;
+    if (!repo || typeof repo.create !== 'function') return;
+    try {
+      const hrEmail = this.mailer?.getHrRecruitmentEmail?.() || getHrRecruitmentEmail();
+      await repo.create({
+        data: {
+          recruitmentApplicationId: params.recruitmentApplicationId,
+          recipientEmail: params.recipientEmail,
+          recipientType: params.recipientType || 'Applicant',
+          senderEmail: params.result?.senderEmail || hrEmail,
+          replyToEmail: params.result?.replyToEmail || hrEmail,
+          subject: params.result?.subject || params.fallbackSubject,
+          bodyPreview: params.result?.bodyPreview || null,
+          templateType: params.templateType,
+          stageAtDispatch: params.stageAtDispatch,
+          deliveryStatus: params.result?.status || 'SMTP_NOT_CONFIGURED',
+          providerMessageId: params.result?.messageId || null,
+          errorMessage: params.result?.error || null,
+          triggeredByUserId: params.triggeredByUserId || null,
+        },
+      });
+    } catch (err: any) {
+      this.logger.warn(`Failed to write recruitment_email_log row: ${err?.message || err}`);
+    }
+  }
+
+  private buildTrackerRefUrl(applicationCodeOrId: string): string {
+    return `${this.getWebBaseUrl()}/vacancies/track?ref=${encodeURIComponent(applicationCodeOrId)}`;
   }
 
   private buildSignedAttachmentUrls(attachmentsJson: unknown, fallbackCvFileId?: string | null) {
@@ -765,9 +807,17 @@ export class HrWorkflowService {
     vacancyId?: string;
     status?: string;
     search?: string;
+    submittedFrom?: string;
+    submittedTo?: string;
   }) {
     const normalizedFilterStatus = filter?.status?.trim();
     const search = filter?.search?.trim().toLowerCase();
+    const submittedFromDate = filter?.submittedFrom?.trim()
+      ? new Date(`${filter.submittedFrom.trim()}T00:00:00.000Z`)
+      : null;
+    const submittedToDate = filter?.submittedTo?.trim()
+      ? new Date(`${filter.submittedTo.trim()}T23:59:59.999Z`)
+      : null;
 
     const [applications, departments, employees] = await Promise.all([
       this.prisma.recruitmentApplication.findMany({
@@ -790,29 +840,73 @@ export class HrWorkflowService {
           statusHistory: {
             orderBy: { createdAt: 'desc' },
           },
-        },
+          emailLogs: {
+            orderBy: { createdAt: 'desc' },
+          },
+        } as any,
       }),
       this.prisma.department.findMany({ select: { id: true, name: true } }),
       this.prisma.employee.findMany({ select: { id: true, employeeCode: true } }),
     ]);
 
+    const userIds = new Set<string>();
+    for (const app of applications as any[]) {
+      for (const h of app.statusHistory || []) {
+        if (h.changedByUserId) userIds.add(h.changedByUserId);
+      }
+      for (const e of app.emailLogs || []) {
+        if (e.triggeredByUserId) userIds.add(e.triggeredByUserId);
+      }
+    }
+
+    const userMap = new Map<string, { fullName: string; email: string }>();
+    const userRepo = (this.prisma as any).userAccount;
+    if (userIds.size > 0 && userRepo && typeof userRepo.findMany === 'function') {
+      const users = await userRepo.findMany({
+        where: { id: { in: Array.from(userIds) } },
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          person: { select: { firstName: true, lastName: true } },
+        },
+      });
+      for (const u of users || []) {
+        const fullName = u.person
+          ? `${u.person.firstName} ${u.person.lastName}`.trim()
+          : u.username || u.email || 'HR Officer';
+        userMap.set(u.id, { fullName, email: u.email || '' });
+      }
+    }
+
     const deptMap = new Map(departments.map((d) => [d.id, d.name]));
     const empCodeMap = new Map(employees.map((e) => [e.id, e.employeeCode]));
+    const hrContactEmail = this.mailer?.getHrRecruitmentEmail?.() || getHrRecruitmentEmail();
 
-    return applications
+    return (applications as any[])
       .map((app) => {
         const canonicalStatus = normalizeStage(app.status);
-        const evals = app.interviews.flatMap((i) => i.evaluations);
+        const evals = (app.interviews || []).flatMap((i: any) => i.evaluations || []);
         const interviewScore =
           evals.length > 0
-            ? Math.round(evals.reduce((s, e) => s + Number(e.score), 0) / evals.length)
+            ? Math.round(evals.reduce((s: number, e: any) => s + Number(e.score), 0) / evals.length)
             : undefined;
-        const latestDecision = app.hiringDecisions[0];
-        const latestInterview = app.interviews[0] || null;
+        const latestDecision = app.hiringDecisions?.[0];
+        const latestInterview = app.interviews?.[0] || null;
         const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
         const email = app.candidate.person.primaryEmail || '';
         const phone = app.candidate.person.primaryPhone || '';
         const code = app.applicationCode || `APP-${app.id.slice(0, 8).toUpperCase()}`;
+
+        const historyList = Array.isArray(app.statusHistory) ? app.statusHistory : [];
+        const latestHistoryAt = historyList[0]?.createdAt;
+        const candidateDates = [app.updatedAt, latestHistoryAt, app.submittedAt].filter(
+          (d): d is Date => d instanceof Date,
+        );
+        const lastUpdatedDate =
+          candidateDates.length > 0
+            ? new Date(Math.max(...candidateDates.map((d) => d.getTime())))
+            : app.submittedAt;
 
         return {
           id: app.id,
@@ -828,6 +922,7 @@ export class HrWorkflowService {
           qualificationsVerified: app.qualificationsVerified,
           internalNotes: app.internalNotes,
           rejectionReason: app.rejectionReason,
+          hrContactEmail,
           attachments: this.buildSignedAttachmentUrls(app.attachmentsJson, app.candidate.cvFileId),
           vacancyId: app.vacancyId,
           vacancyCode: app.vacancy.vacancyCode || `VAC-${app.vacancy.id.slice(0, 8).toUpperCase()}`,
@@ -846,7 +941,7 @@ export class HrWorkflowService {
                 interviewNotes: latestInterview.interviewNotes,
                 outcomeSummary: latestInterview.outcomeSummary,
                 status: latestInterview.status,
-                evaluations: latestInterview.evaluations.map((e) => ({
+                evaluations: (latestInterview.evaluations || []).map((e: any) => ({
                   id: e.id,
                   score: Number(e.score),
                   recommendation: e.recommendation,
@@ -874,15 +969,48 @@ export class HrWorkflowService {
               : null,
           hiredEmployeeId: app.hiredEmployeeId,
           hiredEmployeeCode: app.hiredEmployeeId ? empCodeMap.get(app.hiredEmployeeId) || null : null,
-          statusHistory: app.statusHistory.map((h) => ({
-            id: h.id,
-            fromStatus: h.fromStatus ? normalizeStage(h.fromStatus) : null,
-            toStatus: normalizeStage(h.toStatus),
-            changedByActorCode: h.changedByActorCode,
-            comment: h.comment,
-            createdAt: h.createdAt.toISOString(),
-          })),
+          statusHistory: historyList.map((h: any) => {
+            const actorUser = h.changedByUserId ? userMap.get(h.changedByUserId) : undefined;
+            return {
+              id: h.id,
+              fromStatus: h.fromStatus ? normalizeStage(h.fromStatus) : null,
+              toStatus: normalizeStage(h.toStatus),
+              changedByUserId: h.changedByUserId || null,
+              changedByName:
+                actorUser?.fullName ||
+                (h.changedByActorCode === 'PUBLIC_APPLICANT'
+                  ? candidateName
+                  : h.changedByActorCode || 'System'),
+              changedByEmail: actorUser?.email || null,
+              changedByActorCode: h.changedByActorCode,
+              comment: h.comment,
+              createdAt: h.createdAt.toISOString(),
+            };
+          }),
+          emailLogs: (Array.isArray(app.emailLogs) ? app.emailLogs : []).map((log: any) => {
+            const actorUser = log.triggeredByUserId ? userMap.get(log.triggeredByUserId) : undefined;
+            return {
+              id: log.id,
+              recipientEmail: log.recipientEmail,
+              recipientType: log.recipientType,
+              senderEmail: log.senderEmail,
+              replyToEmail: log.replyToEmail,
+              subject: log.subject,
+              bodyPreview: log.bodyPreview,
+              templateType: log.templateType,
+              stageAtDispatch: log.stageAtDispatch,
+              deliveryStatus: log.deliveryStatus,
+              providerMessageId: log.providerMessageId,
+              errorMessage: log.errorMessage,
+              triggeredByName:
+                actorUser?.fullName || (log.triggeredByUserId ? 'HR Admin' : 'Automated System'),
+              createdAt:
+                log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt),
+            };
+          }),
           submittedAt: app.submittedAt.toISOString().split('T')[0],
+          submittedAtIso: app.submittedAt.toISOString(),
+          lastUpdatedAt: lastUpdatedDate.toISOString(),
         };
       })
       .filter((item) => {
@@ -892,6 +1020,12 @@ export class HrWorkflowService {
           item.status !== normalizeStage(normalizedFilterStatus)
         ) {
           return false;
+        }
+        if (submittedFromDate && !isNaN(submittedFromDate.getTime())) {
+          if (new Date(item.submittedAtIso) < submittedFromDate) return false;
+        }
+        if (submittedToDate && !isNaN(submittedToDate.getTime())) {
+          if (new Date(item.submittedAtIso) > submittedToDate) return false;
         }
         if (search) {
           const hay = `${item.applicationCode} ${item.candidateName} ${item.email} ${item.degree} ${item.teachingMajor || ''} ${item.vacancyTitle}`.toLowerCase();
@@ -1136,16 +1270,26 @@ export class HrWorkflowService {
     let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
     const email = app.candidate?.person?.primaryEmail;
     if (shouldTransition && this.mailer && email) {
+      const code = app.applicationCode || applicationId;
       const raw = await this.mailer.sendRecruitmentStageUpdate({
         toEmail: email,
         applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
-        applicationCode: app.applicationCode || applicationId,
+        applicationCode: code,
         vacancyTitle: app.vacancy.title,
         statusLabel: 'UnderReview',
         comment: 'HR has begun reviewing your qualifications and application dossier.',
-        trackingUrl: `${this.getWebBaseUrl()}/vacancies/track`,
+        trackingUrl: this.buildTrackerRefUrl(code),
       });
       emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:UnderReview',
+        stageAtDispatch: 'UnderReview',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: UnderReview`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
     }
 
     return { application: updated, emailDelivery };
@@ -1166,9 +1310,9 @@ export class HrWorkflowService {
     });
     if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
     const current = normalizeStage(app.status);
-    if (!['Submitted', 'UnderReview'].includes(current)) {
+    if (!['Submitted', 'UnderReview', 'OnHold'].includes(current)) {
       throw Errors.conflict(
-        `Only Submitted or Under Review applications can be shortlisted (current: ${current}).`,
+        `Only Submitted, Under Review, or On Hold applications can be shortlisted (current: ${current}).`,
       );
     }
 
@@ -1208,16 +1352,26 @@ export class HrWorkflowService {
     let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
     const email = app.candidate?.person?.primaryEmail;
     if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
       const raw = await this.mailer.sendRecruitmentStageUpdate({
         toEmail: email,
         applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
-        applicationCode: app.applicationCode || applicationId,
+        applicationCode: code,
         vacancyTitle: app.vacancy.title,
         statusLabel: 'Shortlisted',
         comment: comment?.trim() || 'Congratulations! Your application has been shortlisted.',
-        trackingUrl: `${this.getWebBaseUrl()}/vacancies/track`,
+        trackingUrl: this.buildTrackerRefUrl(code),
       });
       emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:Shortlisted',
+        stageAtDispatch: 'Shortlisted',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: Shortlisted`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
     }
 
     return { ...updated, emailDelivery };
@@ -1293,14 +1447,25 @@ export class HrWorkflowService {
     let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
     const email = app.candidate?.person?.primaryEmail;
     if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
       const raw = await this.mailer.sendRecruitmentRejection({
         toEmail: email,
         applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
-        applicationCode: app.applicationCode || applicationId,
+        applicationCode: code,
         vacancyTitle: app.vacancy.title,
         reason,
+        trackingUrl: this.buildTrackerRefUrl(code),
       });
       emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:Rejected',
+        stageAtDispatch: 'Rejected',
+        fallbackSubject: `MAFED Academy — Application Outcome (${code})`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
     }
 
     return { application: updated, emailDelivery };
@@ -1326,7 +1491,16 @@ export class HrWorkflowService {
     });
     if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
     const current = normalizeStage(app.status);
-    if (!['Submitted', 'UnderReview', 'Shortlisted', 'InterviewScheduled', 'InterviewCompleted'].includes(current)) {
+    if (
+      ![
+        'Submitted',
+        'UnderReview',
+        'Shortlisted',
+        'OnHold',
+        'InterviewScheduled',
+        'InterviewCompleted',
+      ].includes(current)
+    ) {
       throw Errors.conflict(`Cannot schedule interview in status '${current}'.`);
     }
 
@@ -1385,18 +1559,28 @@ export class HrWorkflowService {
     let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
     const email = app.candidate?.person?.primaryEmail;
     if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
       const raw = await this.mailer.sendInterviewNotification({
         toEmail: email,
         applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
-        applicationCode: app.applicationCode || applicationId,
+        applicationCode: code,
         vacancyTitle: app.vacancy.title,
         scheduledAt,
         locationOrLink: result.interview.locationOrLink || undefined,
         notes: result.interview.interviewNotes || undefined,
         isReschedule: false,
-        trackingUrl: `${this.getWebBaseUrl()}/vacancies/track`,
+        trackingUrl: this.buildTrackerRefUrl(code),
       });
       emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'InterviewInvite',
+        stageAtDispatch: 'InterviewScheduled',
+        fallbackSubject: `MAFED Academy — Interview Invitation (${code})`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
     }
 
     return { ...result, emailDelivery };
@@ -1474,18 +1658,28 @@ export class HrWorkflowService {
     let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
     const email = app.candidate?.person?.primaryEmail;
     if (this.mailer && email) {
+      const code = app.applicationCode || app.id;
       const raw = await this.mailer.sendInterviewNotification({
         toEmail: email,
         applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
-        applicationCode: app.applicationCode || app.id,
+        applicationCode: code,
         vacancyTitle: app.vacancy.title,
         scheduledAt,
         locationOrLink: result.interview.locationOrLink || undefined,
         notes: result.interview.interviewNotes || undefined,
         isReschedule: true,
-        trackingUrl: `${this.getWebBaseUrl()}/vacancies/track`,
+        trackingUrl: this.buildTrackerRefUrl(code),
       });
       emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: app.id,
+        recipientEmail: email,
+        templateType: 'InterviewRescheduled',
+        stageAtDispatch: 'InterviewScheduled',
+        fallbackSubject: `MAFED Academy — Interview Schedule Updated (${code})`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
     }
 
     return { ...result, emailDelivery };
@@ -1509,9 +1703,22 @@ export class HrWorkflowService {
 
     const interview = await this.prisma.interview.findUnique({
       where: { id: interviewId },
-      include: { recruitmentApplication: true },
+      include: {
+        recruitmentApplication: {
+          include: {
+            vacancy: true,
+            candidate: { include: { person: true } },
+          },
+        },
+      },
     });
     if (!interview) throw Errors.notFound(`Interview ${interviewId} not found.`);
+
+    const transitionedToCompleted =
+      interview.recruitmentApplication &&
+      ['InterviewScheduled', 'Interviewed', 'Shortlisted'].includes(
+        normalizeStage(interview.recruitmentApplication.status),
+      );
 
     const result = await this.prisma.$transaction(async (tx) => {
       const evaluation = await tx.evaluation.upsert({
@@ -1545,12 +1752,7 @@ export class HrWorkflowService {
         },
       });
 
-      if (
-        interview.recruitmentApplication &&
-        ['InterviewScheduled', 'Interviewed', 'Shortlisted'].includes(
-          normalizeStage(interview.recruitmentApplication.status),
-        )
-      ) {
+      if (transitionedToCompleted && interview.recruitmentApplication) {
         await tx.recruitmentApplication.update({
           where: { id: interview.recruitmentApplicationId },
           data: { status: 'InterviewCompleted' },
@@ -1582,6 +1784,30 @@ export class HrWorkflowService {
       return evaluation;
     });
 
+    const app = interview.recruitmentApplication as any;
+    const email = app?.candidate?.person?.primaryEmail;
+    if (transitionedToCompleted && this.mailer && email && app?.vacancy) {
+      const code = app.applicationCode || app.id;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        statusLabel: 'InterviewCompleted',
+        comment: 'Your interview has been marked as completed. HR is finalizing review.',
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      await this.recordEmailLog({
+        recruitmentApplicationId: app.id,
+        recipientEmail: email,
+        templateType: 'StageUpdate:InterviewCompleted',
+        stageAtDispatch: 'InterviewCompleted',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: InterviewCompleted`,
+        result: raw,
+        triggeredByUserId: evaluatorUserId,
+      });
+    }
+
     return result;
   }
 
@@ -1593,16 +1819,20 @@ export class HrWorkflowService {
   ) {
     const app = await this.prisma.recruitmentApplication.findUnique({
       where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
     });
     if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
     const current = normalizeStage(app.status);
-    if (!['Shortlisted', 'InterviewCompleted'].includes(current)) {
+    if (!['Shortlisted', 'InterviewCompleted', 'Selected', 'OnHold'].includes(current)) {
       throw Errors.conflict(
-        `Candidate must be Shortlisted or InterviewCompleted before recommending for hiring (current: ${current}).`,
+        `Candidate must be Shortlisted, InterviewCompleted, Selected, or OnHold before recommending for hiring (current: ${current}).`,
       );
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const updated = await this.prisma.$transaction(async (tx) => {
       const next = await tx.recruitmentApplication.update({
         where: { id: applicationId },
         data: {
@@ -1639,6 +1869,33 @@ export class HrWorkflowService {
 
       return next;
     });
+
+    const email = (app as any).candidate?.person?.primaryEmail;
+    if (this.mailer && email && (app as any).vacancy) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${(app as any).candidate.person.firstName} ${(app as any).candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: (app as any).vacancy.title,
+        statusLabel: 'RecommendedForHiring',
+        comment:
+          dto.comment?.trim() ||
+          'HR has recommended your application for final School Director review.',
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:RecommendedForHiring',
+        stageAtDispatch: 'RecommendedForHiring',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: RecommendedForHiring`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return updated;
   }
 
   async submitToDirector(
@@ -1656,9 +1913,11 @@ export class HrWorkflowService {
     });
     if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
     const current = normalizeStage(app.status);
-    if (!['Shortlisted', 'InterviewCompleted', 'RecommendedForHiring'].includes(current)) {
+    if (
+      !['Shortlisted', 'InterviewCompleted', 'Selected', 'RecommendedForHiring'].includes(current)
+    ) {
       throw Errors.conflict(
-        `Candidate must be Shortlisted, InterviewCompleted, or RecommendedForHiring before Director submission (current: ${current}).`,
+        `Candidate must be Shortlisted, InterviewCompleted, Selected, or RecommendedForHiring before Director submission (current: ${current}).`,
       );
     }
 
@@ -1712,6 +1971,31 @@ export class HrWorkflowService {
       return nextApp;
     });
 
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        statusLabel: 'AwaitingDirectorApproval',
+        comment:
+          comment?.trim() ||
+          'Your file has been forwarded to the School Director for final hiring approval.',
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:AwaitingDirectorApproval',
+        stageAtDispatch: 'AwaitingDirectorApproval',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: AwaitingDirectorApproval`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
     return updated;
   }
 
@@ -1745,7 +2029,7 @@ export class HrWorkflowService {
     });
     if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
     const current = normalizeStage(app.status);
-    if (!['AwaitingDirectorApproval', 'RecommendedForHiring'].includes(current)) {
+    if (!['AwaitingDirectorApproval', 'RecommendedForHiring', 'Selected'].includes(current)) {
       throw Errors.conflict(
         `Application must be in 'AwaitingDirectorApproval' state before Director decision (current: ${current}).`,
       );
@@ -1823,27 +2107,38 @@ export class HrWorkflowService {
     let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
     const email = app.candidate?.person?.primaryEmail;
     if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
       const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
       const raw =
         dto.decision === 'Approved'
           ? await this.mailer.sendRecruitmentStageUpdate({
               toEmail: email,
               applicantName: candidateName,
-              applicationCode: app.applicationCode || applicationId,
+              applicationCode: code,
               vacancyTitle: app.vacancy.title,
               statusLabel: 'Approved',
               comment:
                 'Your candidacy received School Director approval. HR will issue your formal employment offer shortly.',
-              trackingUrl: `${this.getWebBaseUrl()}/vacancies/track`,
+              trackingUrl: this.buildTrackerRefUrl(code),
             })
           : await this.mailer.sendRecruitmentRejection({
               toEmail: email,
               applicantName: candidateName,
-              applicationCode: app.applicationCode || applicationId,
+              applicationCode: code,
               vacancyTitle: app.vacancy.title,
               reason: dto.reason?.trim() || 'Application not approved for hire.',
+              trackingUrl: this.buildTrackerRefUrl(code),
             });
       emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: `DirectorDecision:${nextStatus}`,
+        stageAtDispatch: nextStatus,
+        fallbackSubject: `MAFED Academy — Application ${code} Decision: ${nextStatus}`,
+        result: raw,
+        triggeredByUserId: directorUserId,
+      });
     }
 
     return { ...result, emailDelivery };
@@ -1938,18 +2233,28 @@ export class HrWorkflowService {
     let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
     const email = app.candidate?.person?.primaryEmail;
     if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
       const raw = await this.mailer.sendEmploymentOfferEmail({
         toEmail: email,
         applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
-        applicationCode: app.applicationCode || applicationId,
+        applicationCode: code,
         vacancyTitle: app.vacancy.title,
         contractType,
         salaryEtb,
         startDate: startDate.toISOString().split('T')[0] || '',
         expiresAt: offerExpiresAt,
-        trackingUrl: `${this.getWebBaseUrl()}/vacancies/track`,
+        trackingUrl: this.buildTrackerRefUrl(code),
       });
       emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'EmploymentOffer',
+        stageAtDispatch: 'OfferIssued',
+        fallbackSubject: `MAFED Academy — Formal Employment Offer (${code})`,
+        result: raw,
+        triggeredByUserId: hrUserId,
+      });
     }
 
     return { application: updated, emailDelivery };
@@ -2298,6 +2603,369 @@ export class HrWorkflowService {
       );
       return updated;
     });
+  }
+
+  async updateApplicationStatus(
+    applicationId: string,
+    dto: {
+      status: string;
+      reason?: string;
+      comment?: string;
+      internalNotes?: string;
+    },
+    userId: string,
+    actorCode: string,
+  ) {
+    const requestedStatus = normalizeStage(String(dto.status || '').trim());
+    if (!requestedStatus) {
+      throw Errors.validation('Target application status is required.');
+    }
+
+    if (requestedStatus === 'Rejected') {
+      return await this.rejectApplication(
+        applicationId,
+        {
+          reason: dto.reason?.trim() || dto.comment?.trim() || '',
+          comment: dto.comment,
+        },
+        userId,
+        actorCode,
+      );
+    }
+
+    if (requestedStatus === 'AwaitingDirectorApproval') {
+      const updated = await this.submitToDirector(applicationId, userId, actorCode, dto.comment);
+      return { application: updated };
+    }
+
+    if (requestedStatus === 'Closed') {
+      const updated = await this.closeApplication(applicationId, dto.comment, userId, actorCode);
+      return { application: updated };
+    }
+
+    if (requestedStatus === 'InterviewScheduled') {
+      throw Errors.validation(
+        'Use Schedule Interview to assign interview date, time, and meeting details.',
+      );
+    }
+
+    if (
+      ['Approved', 'OfferIssued', 'OfferAccepted', 'OfferDeclined', 'Hired'].includes(
+        requestedStatus,
+      )
+    ) {
+      throw Errors.forbidden(
+        `Status '${requestedStatus}' requires the designated Director approval, candidate offer response, or teacher onboarding gate.`,
+        'STAGE_GATE_REQUIRED',
+      );
+    }
+
+    const allowedHrDirectStatuses = new Set([
+      'Submitted',
+      'UnderReview',
+      'Shortlisted',
+      'InterviewCompleted',
+      'Selected',
+      'OnHold',
+      'RecommendedForHiring',
+    ]);
+    if (!allowedHrDirectStatuses.has(requestedStatus)) {
+      throw Errors.validation(`Unsupported HR status transition target '${requestedStatus}'.`);
+    }
+
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+
+    const current = normalizeStage(app.status);
+    if (['Hired', 'Closed', 'Rejected'].includes(current)) {
+      throw Errors.conflict(`Cannot update status from terminal state '${current}'.`);
+    }
+    if (current === 'AwaitingDirectorApproval' && actorCode !== ActorCode.ACT_03) {
+      throw Errors.forbidden(
+        'Statutory rule BR-021: Applications awaiting Director approval cannot be modified by HR until Director decision.',
+        'DIRECTOR_HIRING_AUTHORITY_REQUIRED',
+      );
+    }
+
+    const commentText =
+      dto.comment?.trim() ||
+      (requestedStatus === 'OnHold'
+        ? 'Application placed on hold pending staffing review.'
+        : requestedStatus === 'Selected'
+          ? 'Applicant selected by HR as a finalist.'
+          : `Application status updated to ${requestedStatus} by HR.`);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const next = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: {
+          status: requestedStatus,
+          ...(dto.internalNotes !== undefined
+            ? { internalNotes: dto.internalNotes.trim() || null }
+            : {}),
+        },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        requestedStatus,
+        userId,
+        actorCode,
+        commentText,
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'APPLICATION_STATUS_UPDATED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { status: app.status },
+          afterState: { status: requestedStatus, comment: commentText },
+        },
+        tx,
+      );
+
+      return next;
+    });
+
+    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        statusLabel: requestedStatus,
+        comment: commentText,
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: `StageUpdate:${requestedStatus}`,
+        stageAtDispatch: requestedStatus,
+        fallbackSubject: `MAFED Academy — Application ${code} Update: ${requestedStatus}`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return { application: updated, emailDelivery };
+  }
+
+  async communicateWithApplicant(
+    applicationId: string,
+    dto: { subject: string; message: string },
+    hrUserId: string,
+    actorCode: string,
+  ) {
+    const subjectLine = dto.subject?.trim() || '';
+    const messageBody = dto.message?.trim() || '';
+    if (subjectLine.length < 3 || messageBody.length < 5) {
+      throw Errors.validation(
+        'Email subject (min 3 characters) and message body (min 5 characters) are required.',
+      );
+    }
+
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+
+    const email = app.candidate?.person?.primaryEmail;
+    if (!email) {
+      throw Errors.conflict('Applicant email address is not on file.');
+    }
+
+    let senderName = 'MAFED Academy Human Resources';
+    const userRepo = (this.prisma as any).userAccount;
+    if (userRepo && typeof userRepo.findUnique === 'function') {
+      const sender = await userRepo.findUnique({
+        where: { id: hrUserId },
+        select: {
+          email: true,
+          username: true,
+          person: { select: { firstName: true, lastName: true } },
+        },
+      });
+      if (sender?.person) {
+        senderName = `${sender.person.firstName} ${sender.person.lastName}`.trim();
+      } else if (sender?.username) {
+        senderName = sender.username;
+      }
+    }
+
+    const code = app.applicationCode || applicationId;
+    const raw = this.mailer
+      ? await this.mailer.sendHrDirectApplicantEmail({
+          toEmail: email,
+          applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          subjectLine,
+          messageBody,
+          senderName,
+          trackingUrl: this.buildTrackerRefUrl(code),
+        })
+      : undefined;
+
+    const emailDelivery = buildEmailDeliverySummary(raw, this.mailer?.isConfigured() ?? false);
+    await this.recordEmailLog({
+      recruitmentApplicationId: applicationId,
+      recipientEmail: email,
+      templateType: 'HrDirectCommunication',
+      stageAtDispatch: normalizeStage(app.status),
+      fallbackSubject: `MAFED Academy HR (${code}) — ${subjectLine}`,
+      result: raw,
+      triggeredByUserId: hrUserId,
+    });
+
+    await this.audit.log({
+      entityType: 'RecruitmentApplication',
+      entityId: applicationId,
+      eventCategory: 'HR',
+      action: 'HR_DIRECT_COMMUNICATION_SENT',
+      actorUserId: hrUserId,
+      actorCode,
+      afterState: {
+        recipientEmail: email,
+        subject: subjectLine,
+        deliveryStatus: emailDelivery.status,
+      },
+    });
+
+    return { applicationId, emailDelivery };
+  }
+
+  async resendApplicantNotification(
+    applicationId: string,
+    dto: { templateType?: string },
+    hrUserId: string,
+    actorCode: string,
+  ) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+        interviews: { orderBy: { scheduledAt: 'desc' } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+
+    const email = app.candidate?.person?.primaryEmail;
+    if (!email) {
+      throw Errors.conflict('Applicant email address is not on file.');
+    }
+
+    const code = app.applicationCode || applicationId;
+    const canonicalStatus = normalizeStage(app.status);
+    const applicantName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+    const trackingUrl = this.buildTrackerRefUrl(code);
+    const latestInterview = app.interviews?.[0];
+
+    let raw: EmailDispatchResult | undefined;
+    if (this.mailer) {
+      if (canonicalStatus === 'Submitted') {
+        raw = await this.mailer.sendRecruitmentApplicationConfirmation({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          trackingUrl,
+        });
+      } else if (canonicalStatus === 'InterviewScheduled' && latestInterview) {
+        raw = await this.mailer.sendInterviewNotification({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          scheduledAt: latestInterview.scheduledAt,
+          locationOrLink: latestInterview.locationOrLink || undefined,
+          notes: latestInterview.interviewNotes || undefined,
+          isReschedule: false,
+          trackingUrl,
+        });
+      } else if (canonicalStatus === 'Rejected') {
+        raw = await this.mailer.sendRecruitmentRejection({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          reason: app.rejectionReason || undefined,
+          trackingUrl,
+        });
+      } else if (canonicalStatus === 'OfferIssued' && app.offerSalaryEtb && app.offerStartDate) {
+        raw = await this.mailer.sendEmploymentOfferEmail({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          salaryEtb: Number(app.offerSalaryEtb),
+          contractType: app.offerContractType || 'Permanent',
+          startDate: app.offerStartDate.toISOString().split('T')[0] || '',
+          expiresAt: app.offerExpiresAt || new Date(Date.now() + 7 * 86400000),
+          trackingUrl,
+        });
+      } else {
+        raw = await this.mailer.sendRecruitmentStageUpdate({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          statusLabel: canonicalStatus,
+          comment:
+            dto.templateType?.trim() ||
+            `Current status update for application ${code}: ${canonicalStatus}.`,
+          trackingUrl,
+        });
+      }
+    }
+
+    const emailDelivery = buildEmailDeliverySummary(raw, this.mailer?.isConfigured() ?? false);
+    await this.recordEmailLog({
+      recruitmentApplicationId: applicationId,
+      recipientEmail: email,
+      templateType: `ManualResend:${canonicalStatus}`,
+      stageAtDispatch: canonicalStatus,
+      fallbackSubject: `MAFED Academy — Application ${code} Status: ${canonicalStatus}`,
+      result: raw,
+      triggeredByUserId: hrUserId,
+    });
+
+    await this.audit.log({
+      entityType: 'RecruitmentApplication',
+      entityId: applicationId,
+      eventCategory: 'HR',
+      action: 'RECRUITMENT_NOTIFICATION_RESENT',
+      actorUserId: hrUserId,
+      actorCode,
+      afterState: {
+        status: canonicalStatus,
+        recipientEmail: email,
+        deliveryStatus: emailDelivery.status,
+      },
+    });
+
+    return { applicationId, status: canonicalStatus, emailDelivery };
   }
 
   async listHiringDocket() {

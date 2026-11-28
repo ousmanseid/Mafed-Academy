@@ -11,6 +11,7 @@ import { GET as getProfile, PUT as putProfile } from '../src/app/api/v1/hr/profi
 import { POST as postExistingTeacher } from '../src/app/api/v1/hr/teachers/existing/route';
 import { GET as getPublicVacancies } from '../src/app/api/v1/public/vacancies/route';
 import { GET as getPublicTracker } from '../src/app/api/v1/public/vacancies/track/route';
+import { POST as postPublicLookup } from '../src/app/api/v1/public/vacancies/track/lookup/route';
 import { POST as assignDeptTeacher } from '../src/app/api/v1/depthead/assignments/route';
 import { GET as downloadSignedFile } from '../src/app/api/v1/files/[id]/download/route';
 
@@ -50,6 +51,7 @@ describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
         },
       },
       text: async () => body ?? '',
+      json: async () => (body ? JSON.parse(body) : {}),
     }) as unknown as Request;
 
   it('forwards cookies across HR BFF routes and validates application actions', async () => {
@@ -78,6 +80,26 @@ describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
       makeReq('http://localhost:3000/api/v1/hr/applications/app_1/shortlist', 'POST', '{}'),
       { params: { id: 'app_1', action: 'shortlist' } },
     );
+    await postApplicationAction(
+      makeReq(
+        'http://localhost:3000/api/v1/hr/applications/app_1/status',
+        'POST',
+        JSON.stringify({ status: 'OnHold' }),
+      ),
+      { params: { id: 'app_1', action: 'status' } },
+    );
+    await postApplicationAction(
+      makeReq(
+        'http://localhost:3000/api/v1/hr/applications/app_1/communicate',
+        'POST',
+        JSON.stringify({ subject: 'Interview Note', message: 'Please confirm timing.' }),
+      ),
+      { params: { id: 'app_1', action: 'communicate' } },
+    );
+    await postApplicationAction(
+      makeReq('http://localhost:3000/api/v1/hr/applications/app_1/resend-notification', 'POST', '{}'),
+      { params: { id: 'app_1', action: 'resend-notification' } },
+    );
     await postLeaveDecision(
       makeReq('http://localhost:3000/api/v1/hr/leaves/lv_1/decision', 'POST', JSON.stringify({ decision: 'Approved' })),
       { params: { id: 'lv_1' } },
@@ -94,6 +116,13 @@ describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
     );
     await getPublicVacancies(makeReq('http://localhost:3000/api/v1/public/vacancies'));
     await getPublicTracker(makeReq('http://localhost:3000/api/v1/public/vacancies/track?token=abc'));
+    await postPublicLookup(
+      makeReq(
+        'http://localhost:3000/api/v1/public/vacancies/track/lookup',
+        'POST',
+        JSON.stringify({ email: 'dawit@example.com', applicationCode: 'REC-2026-0001' }),
+      ),
+    );
 
     const invalidActionRes = await postApplicationAction(
       makeReq('http://localhost:3000/api/v1/hr/applications/app_1/delete', 'POST', '{}'),
@@ -101,7 +130,7 @@ describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
     );
     expect(invalidActionRes.status).toBe(400);
 
-    expect(fetchMock).toHaveBeenCalledTimes(15);
+    expect(fetchMock).toHaveBeenCalledTimes(19);
     for (const call of fetchMock.mock.calls as any[][]) {
       const headers: Headers = call[1].headers;
       expect(headers.get('cookie')).toBe('mafed_session=hr_token_1');

@@ -56,8 +56,28 @@ export interface RecruitmentHistoryItem {
   id: string;
   fromStatus?: string | null;
   toStatus: string;
+  changedByUserId?: string | null;
+  changedByName?: string | null;
+  changedByEmail?: string | null;
   changedByActorCode?: string | null;
   comment?: string | null;
+  createdAt: string;
+}
+
+export interface RecruitmentEmailLogItem {
+  id: string;
+  recipientEmail: string;
+  recipientType: 'Applicant' | 'HR' | string;
+  senderEmail?: string | null;
+  replyToEmail?: string | null;
+  subject: string;
+  bodyPreview?: string | null;
+  templateType: string;
+  stageAtDispatch?: string | null;
+  deliveryStatus: string;
+  providerMessageId?: string | null;
+  errorMessage?: string | null;
+  triggeredByName?: string | null;
   createdAt: string;
 }
 
@@ -71,7 +91,11 @@ export interface HrCandidateRecord extends Omit<CandidateApplication, 'status'> 
   personalSummary?: string | null;
   qualificationsVerified?: boolean;
   internalNotes?: string | null;
+  hrContactEmail?: string;
+  submittedAtIso?: string;
+  lastUpdatedAt?: string;
   attachments?: RecruitmentAttachmentItem[];
+  emailLogs?: RecruitmentEmailLogItem[];
   latestInterviewId?: string | null;
   latestInterview?: {
     id: string;
@@ -608,6 +632,35 @@ export function useHrStore() {
     [postJson],
   );
 
+  const updateApplicationStatus = useCallback(
+    async (
+      appId: string,
+      status: string,
+      comment?: string,
+      reason?: string,
+      internalNotes?: string,
+    ) =>
+      postJson(`/api/v1/hr/applications/${appId}/status`, {
+        status,
+        comment,
+        reason,
+        internalNotes,
+      }),
+    [postJson],
+  );
+
+  const communicateWithApplicant = useCallback(
+    async (appId: string, subject: string, message: string) =>
+      postJson(`/api/v1/hr/applications/${appId}/communicate`, { subject, message }),
+    [postJson],
+  );
+
+  const resendApplicationNotification = useCallback(
+    async (appId: string, templateType?: string) =>
+      postJson(`/api/v1/hr/applications/${appId}/resend-notification`, { templateType }),
+    [postJson],
+  );
+
   const approveLeaveRequest = useCallback(
     async (leaveId: string, substituteEmployeeId?: string) =>
       postJson(`/api/v1/hr/leaves/${leaveId}/decision`, {
@@ -710,6 +763,9 @@ export function useHrStore() {
     issueEmploymentOffer,
     onboardHiredCandidate,
     closeApplication,
+    updateApplicationStatus,
+    communicateWithApplicant,
+    resendApplicationNotification,
     createEmployee,
     registerExistingTeacher,
     getEmployeeDossier,

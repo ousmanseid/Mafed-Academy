@@ -113,14 +113,62 @@ export class HrController {
     @Query('vacancyId') vacancyId?: string,
     @Query('status') status?: string,
     @Query('search') search?: string,
+    @Query('submittedFrom') submittedFrom?: string,
+    @Query('submittedTo') submittedTo?: string,
   ) {
-    return await this.hr.listApplications({ vacancyId, status, search });
+    return await this.hr.listApplications({
+      vacancyId,
+      status,
+      search,
+      submittedFrom,
+      submittedTo,
+    });
   }
 
   @Get('applications/:id')
   @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03)
   async getApplicationDetail(@Param('id', ParseUUIDPipe) id: string) {
     return await this.hr.getApplicationDetail(id);
+  }
+
+  @Post('applications/:id/status')
+  @RequireActor(ActorCode.ACT_06)
+  async updateApplicationStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.hr.updateApplicationStatus(id, body ?? {}, session.userId, session.actorCode);
+  }
+
+  @Post('applications/:id/communicate')
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03)
+  async communicateWithApplicant(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.hr.communicateWithApplicant(
+      id,
+      body ?? {},
+      session.userId,
+      session.actorCode,
+    );
+  }
+
+  @Post('applications/:id/resend-notification')
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03)
+  async resendNotification(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.hr.resendApplicantNotification(
+      id,
+      body ?? {},
+      session.userId,
+      session.actorCode,
+    );
   }
 
   @Post('applications/:id/review')

@@ -60,7 +60,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     } as any;
 
     prisma = new PrismaService(mockConfig);
-    await prisma.$connect();
+    await prisma.withRetry(() => prisma.$connect(), 3);
 
     const audit = new AuditLogService(prisma);
     const outbox = new OutboxService(prisma);
@@ -224,7 +224,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
         { userId: dirAcct.id, roleId: dirRole!.id },
       ],
     });
-  });
+  }, 60000);
 
   afterAll(async () => {
     for (const empId of createdEmployeeIds) {
@@ -353,10 +353,27 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
       if (sa.candidate.cvFileId) createdDocFileIds.push(sa.candidate.cvFileId);
     }
 
-    // Tracker isolates single applicant ONLY
+    // Tracker isolates single applicant ONLY (by token AND by email + reference code)
     const trackedA = await publicService.trackPublicApplication(appAReceipt.trackingToken);
     expect(trackedA.applicationCode).toBe(appAReceipt.applicationCode);
     expect(trackedA.applicantName).toContain('Dawit');
+    expect(trackedA.lastUpdatedAt).toBeTruthy();
+    expect(trackedA.hrContactEmail).toBe('mafedacademysupport@gmail.com');
+    expect((trackedA as any).internalNotes).toBeUndefined();
+
+    const lookupA = await publicService.lookupPublicApplication({
+      email: `dawit.${tag}@example.com`,
+      applicationCode: appAReceipt.applicationCode,
+    });
+    expect(lookupA.applicationId).toBe(appAReceipt.applicationId);
+    expect(lookupA.applicationCode).toBe(appAReceipt.applicationCode);
+
+    await expect(
+      publicService.lookupPublicApplication({
+        email: `abel.${tag}@example.com`,
+        applicationCode: appAReceipt.applicationCode,
+      }),
+    ).rejects.toThrow(SmisDomainError);
 
     // 3. HR reviews and rejects Applicant B with documented reason
     await hrService.reviewApplication(
@@ -373,13 +390,20 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     );
     expect(rejectedB.application.status).toBe('Rejected');
 
-    // 4. Applicant A progresses cleanly: UnderReview -> Shortlisted -> InterviewScheduled -> InterviewCompleted -> RecommendedForHiring -> AwaitingDirectorApproval
+    // 4. Applicant A progresses cleanly: UnderReview -> OnHold -> Shortlisted -> InterviewScheduled -> InterviewCompleted -> Selected -> RecommendedForHiring -> AwaitingDirectorApproval
     await hrService.reviewApplication(
       appAReceipt.applicationId,
       { internalNotes: 'Strong M.Sc. Math transcript.', qualificationsVerified: true },
       hrUserId,
       ActorCode.ACT_06,
     );
+    const onHoldA = await hrService.updateApplicationStatus(
+      appAReceipt.applicationId,
+      { status: 'OnHold', comment: 'Pending department timetable slot confirmation.' },
+      hrUserId,
+      ActorCode.ACT_06,
+    );
+    expect(onHoldA.application.status).toBe('OnHold');
     await hrService.shortlistApplication(appAReceipt.applicationId, hrUserId, ActorCode.ACT_06);
     const sched = await hrService.scheduleInterview(
       appAReceipt.applicationId,
@@ -403,6 +427,37 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
       hrUserId,
       ActorCode.ACT_06,
     );
+    const selectedA = await hrService.updateApplicationStatus(
+      appAReceipt.applicationId,
+      { status: 'Selected', comment: 'Selected as top Mathematics finalist.' },
+      hrUserId,
+      ActorCode.ACT_06,
+    );
+    expect(selectedA.application.status).toBe('Selected');
+
+    await hrService.communicateWithApplicant(
+      appAReceipt.applicationId,
+      {
+        subject: 'Transcript Check',
+        message: 'Please bring your original degree transcript to Human Resources.',
+      },
+      hrUserId,
+      ActorCode.ACT_06,
+    );
+    await hrService.resendApplicantNotification(appAReceipt.applicationId, {}, hrUserId, ActorCode.ACT_06);
+
+    const todayStr = new Date().toISOString().split('T')[0]!;
+    const filteredApps = await hrService.listApplications({
+      vacancyId: draftVac.id,
+      submittedFrom: todayStr,
+      submittedTo: todayStr,
+    });
+    const appADetail = filteredApps.find((a) => a.id === appAReceipt.applicationId);
+    expect(appADetail).toBeTruthy();
+    expect(appADetail!.statusHistory.some((h: any) => h.changedByName === 'E2E HrActor')).toBe(true);
+    expect(appADetail!.emailLogs.some((l: any) => l.recipientEmail === 'mafedacademysupport@gmail.com')).toBe(true);
+    expect(appADetail!.emailLogs.some((l: any) => l.templateType === 'HrDirectCommunication')).toBe(true);
+
     await hrService.recommendForHiring(
       appAReceipt.applicationId,
       { comment: 'Recommended as Primary Grade 10 Math teacher.' },
