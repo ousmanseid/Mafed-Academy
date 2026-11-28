@@ -273,12 +273,19 @@ export default function PublicVacancyApplicationPage() {
                   </span>
                 </div>
                 <Link
-                  href={receipt.trackingPath}
+                  href={receipt.trackingPath || `/vacancies/track?ref=${encodeURIComponent(receipt.applicationCode)}`}
                   className="px-4 py-2 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold hover:bg-[#0C3B2E]/90"
                 >
                   Open Personal Application Tracker
                 </Link>
               </div>
+              <p className="text-[11px] text-slate-600">
+                Save your reference code <strong>{receipt.applicationCode}</strong> — you can track your application anytime at{' '}
+                <Link href="/vacancies/track" className="font-bold text-[#0C3B2E] hover:underline">
+                  /vacancies/track
+                </Link>{' '}
+                using your registered email and reference code.
+              </p>
 
               {receipt.emailDelivery && (
                 <div
@@ -292,12 +299,12 @@ export default function PublicVacancyApplicationPage() {
                     <span>Confirmation email dispatched to your submitted email address.</span>
                   ) : (
                     <div>
-                      <strong>Email Delivery Not Sent ({receipt.emailDelivery.status}):</strong>{' '}
+                      <strong>Your application is saved; confirmation email was not sent ({receipt.emailDelivery.status}):</strong>{' '}
                       {receipt.emailDelivery.error || 'Configured SMTP server unavailable.'}
                       {receipt.emailDelivery.missingConfig && receipt.emailDelivery.missingConfig.length > 0 && (
                         <span>
                           {' '}
-                          Required configuration: <code>{receipt.emailDelivery.missingConfig.join(', ')}</code>.
+                          Configure <code>{receipt.emailDelivery.missingConfig.join(', ')}</code> in server environment to enable automated email delivery. You can still track your application above right now.
                         </span>
                       )}
                     </div>
