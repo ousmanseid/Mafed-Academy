@@ -4,7 +4,7 @@ import * as argon2 from 'argon2';
 import ExcelJS from 'exceljs';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
-import { PrismaService } from '../database/prisma.service.js';
+import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
@@ -443,16 +443,16 @@ export class AcademicRecordsService {
       }
     }
 
-    const [rawRecords, years, grades, sections, streams] = await Promise.all([
-      this.prisma.studentAcademicRecord.findMany({
+    const [rawRecords, years, grades, sections, streams] = await runWithConcurrency([
+      () => this.prisma.studentAcademicRecord.findMany({
         where: { studentId: student.id },
         orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
       }),
-      this.prisma.academicYear.findMany(),
-      this.prisma.grade.findMany(),
-      this.prisma.section.findMany(),
-      this.prisma.stream.findMany(),
-    ]);
+      () => this.prisma.academicYear.findMany(),
+      () => this.prisma.grade.findMany(),
+      () => this.prisma.section.findMany(),
+      () => this.prisma.stream.findMany(),
+    ], 3);
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
     const gradeMap = new Map(grades.map((g) => [g.id, g]));

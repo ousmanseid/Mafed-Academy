@@ -3,7 +3,7 @@ import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
-import { PrismaService } from '../database/prisma.service.js';
+import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { AccountService } from '../auth/account.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
@@ -1888,8 +1888,8 @@ export class EnrollmentWorkflowService {
   }) {
     const { year } = await this.ensureActiveCampaignAndYear();
     const [readyApps, enrolledStudents, years, grades, sections, streams, subjects, curricula, sectionCounts, activeCards, recordCounts, courseRegs] =
-      await Promise.all([
-        this.prisma.application.findMany({
+      await runWithConcurrency([
+        () => this.prisma.application.findMany({
           where: { status: { in: ['PaymentVerified', 'Enrolled'] } },
           orderBy: { updatedAt: 'desc' },
           include: {
@@ -1900,7 +1900,7 @@ export class EnrollmentWorkflowService {
             statusHistory: { orderBy: { createdAt: 'asc' } },
           },
         }),
-        this.prisma.student.findMany({
+        () => this.prisma.student.findMany({
           orderBy: { createdAt: 'desc' },
           take: 500,
           include: {
@@ -1929,12 +1929,12 @@ export class EnrollmentWorkflowService {
             },
           },
         }),
-        this.prisma.academicYear.findMany({
+        () => this.prisma.academicYear.findMany({
           include: { terms: { orderBy: { sequenceNo: 'asc' } } },
           orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
         }),
-        this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
-        this.prisma.section.findMany({
+        () => this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
+        () => this.prisma.section.findMany({
           where: { isActive: true },
           include: {
             academicYear: { select: { id: true, code: true, name: true } },
@@ -1943,28 +1943,28 @@ export class EnrollmentWorkflowService {
           },
           orderBy: [{ grade: { gradeNumber: 'asc' } }, { name: 'asc' }],
         }),
-        this.prisma.stream.findMany({ orderBy: { name: 'asc' } }),
-        this.prisma.subject.findMany({ where: { isActive: true }, include: { department: true }, orderBy: { name: 'asc' } }),
-        this.prisma.curriculum.findMany({
+        () => this.prisma.stream.findMany({ orderBy: { name: 'asc' } }),
+        () => this.prisma.subject.findMany({ where: { isActive: true }, include: { department: true }, orderBy: { name: 'asc' } }),
+        () => this.prisma.curriculum.findMany({
           where: { academicYearId: year.id },
           include: { subject: { include: { department: true } }, grade: true, stream: true },
         }),
-        this.prisma.studentEnrollment.groupBy({
+        () => this.prisma.studentEnrollment.groupBy({
           by: ['sectionId'],
           where: { status: 'Active', sectionId: { not: null } },
           _count: { _all: true },
         }),
-        this.prisma.digitalIdCard.findMany({
+        () => this.prisma.digitalIdCard.findMany({
           orderBy: { issuedAt: 'desc' },
         }),
-        this.prisma.studentAcademicRecord.groupBy({
+        () => this.prisma.studentAcademicRecord.groupBy({
           by: ['studentId'],
           _count: { _all: true },
         }),
-        this.prisma.studentCourseRegistration.findMany({
+        () => this.prisma.studentCourseRegistration.findMany({
           select: { studentEnrollmentId: true, semester: true },
         }),
-      ]);
+      ], 3);
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
     const gradeMap = new Map(grades.map((g) => [g.id, g]));
@@ -3347,13 +3347,13 @@ export class EnrollmentWorkflowService {
       idCards,
       announcements,
       guardianLinks,
-    ] = await Promise.all([
-      this.prisma.academicYear.findMany(),
-      this.prisma.grade.findMany(),
-      this.prisma.section.findMany(),
-      this.prisma.stream.findMany(),
-      this.prisma.subject.findMany(),
-      enrollmentIds.length
+    ] = await runWithConcurrency([
+      () => this.prisma.academicYear.findMany(),
+      () => this.prisma.grade.findMany(),
+      () => this.prisma.section.findMany(),
+      () => this.prisma.stream.findMany(),
+      () => this.prisma.subject.findMany(),
+      () => enrollmentIds.length
         ? this.prisma.publishedResult.findMany({
             where: { studentEnrollmentId: { in: enrollmentIds } },
             include: {
@@ -3362,46 +3362,46 @@ export class EnrollmentWorkflowService {
             orderBy: { publishedAt: 'desc' },
           })
         : Promise.resolve([]),
-      enrollmentIds.length
+      () => enrollmentIds.length
         ? this.prisma.attendanceRecord.findMany({
             where: { studentEnrollmentId: { in: enrollmentIds } },
             orderBy: { attendanceDate: 'desc' },
             take: 60,
           })
         : Promise.resolve([]),
-      enrollmentIds.length
+      () => enrollmentIds.length
         ? this.prisma.invoice.findMany({
             where: { studentEnrollmentId: { in: enrollmentIds } },
             orderBy: { issuedAt: 'desc' },
             take: 25,
           })
         : Promise.resolve([]),
-      this.prisma.payment.findMany({
+      () => this.prisma.payment.findMany({
         where: { studentId: student.id },
         include: { receipt: true },
         orderBy: { createdAt: 'desc' },
         take: 25,
       }),
-      enrollmentIds.length
+      () => enrollmentIds.length
         ? this.prisma.studentCourseRegistration.findMany({
             where: { studentEnrollmentId: { in: enrollmentIds } },
             include: { subject: { include: { department: true } } },
             orderBy: [{ semester: 'asc' }, { subject: { name: 'asc' } }],
           })
         : Promise.resolve([]),
-      enrollmentIds.length
+      () => enrollmentIds.length
         ? this.prisma.digitalIdCard.findMany({
             where: { studentEnrollmentId: { in: enrollmentIds }, status: 'Active' },
             orderBy: { issuedAt: 'desc' },
             take: 1,
           })
         : Promise.resolve([]),
-      this.prisma.announcement.findMany({
+      () => this.prisma.announcement.findMany({
         where: { status: 'Published' },
         orderBy: { publishedAt: 'desc' },
         take: 10,
       }),
-      this.prisma.parentStudentLink.findMany({
+      () => this.prisma.parentStudentLink.findMany({
         where: { studentId: student.id, isActive: true },
         orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
         include: {
@@ -3414,7 +3414,7 @@ export class EnrollmentWorkflowService {
           },
         },
       }),
-    ]);
+    ], 3);
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
     const gradeMap = new Map(grades.map((g) => [g.id, g]));

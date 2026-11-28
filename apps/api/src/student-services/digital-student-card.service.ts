@@ -1,5 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
-import { PrismaService } from '../database/prisma.service.js';
+import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { Errors } from '@mafed/shared';
@@ -399,8 +399,8 @@ export class DigitalStudentCardService {
   }) {
     const cleanQ = String(filters?.q || '').trim().toLowerCase();
 
-    const [enrollments, cards, years, grades, sections, streams] = await Promise.all([
-      this.prisma.studentEnrollment.findMany({
+    const [enrollments, cards, years, grades, sections, streams] = await runWithConcurrency([
+      () => this.prisma.studentEnrollment.findMany({
         orderBy: [{ enrolledAt: 'desc' }],
         take: 400,
         include: {
@@ -409,17 +409,17 @@ export class DigitalStudentCardService {
           },
         },
       }),
-      this.prisma.digitalIdCard.findMany({
+      () => this.prisma.digitalIdCard.findMany({
         orderBy: [{ issuedAt: 'desc' }],
       }),
-      this.prisma.academicYear.findMany({ orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }] }),
-      this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
-      this.prisma.section.findMany({
+      () => this.prisma.academicYear.findMany({ orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }] }),
+      () => this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
+      () => this.prisma.section.findMany({
         where: { isActive: true },
         orderBy: [{ name: 'asc' }],
       }),
-      this.prisma.stream.findMany(),
-    ]);
+      () => this.prisma.stream.findMany(),
+    ], 3);
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
     const gradeMap = new Map(grades.map((g) => [g.id, g]));

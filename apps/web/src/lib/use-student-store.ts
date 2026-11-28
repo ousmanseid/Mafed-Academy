@@ -167,7 +167,11 @@ export function useStudentStore() {
       if (active) setIsLoading(false);
     });
 
-    const syncInterval = window.setInterval(fetchMyStudentProfile, 15000);
+    const syncInterval = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void fetchMyStudentProfile();
+      }
+    }, 60000);
     return () => {
       active = false;
       window.clearInterval(syncInterval);

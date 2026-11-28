@@ -8,7 +8,7 @@ import {
   OutboxEventType,
   type ParentLinkStatusChangedPayload,
 } from '@mafed/shared';
-import { PrismaService } from '../database/prisma.service.js';
+import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { AccountService } from '../auth/account.service.js';
 import { IamMailerService, type EmailDispatchResult } from '../iam/iam-mailer.service.js';
@@ -1265,8 +1265,8 @@ export class GuardianManagementService {
   async listRegistrarGuardiansAndLinks(query?: { q?: string; status?: string }) {
     const q = String(query?.q || '').trim().toLowerCase();
 
-    const [guardians, links, grades, sections, years, users, emailAudits] = await Promise.all([
-      this.prisma.guardian.findMany({
+    const [guardians, links, grades, sections, years, users, emailAudits] = await runWithConcurrency([
+      () => this.prisma.guardian.findMany({
         orderBy: { createdAt: 'desc' },
         include: {
           person: {
@@ -1296,7 +1296,7 @@ export class GuardianManagementService {
           },
         },
       }),
-      this.prisma.parentStudentLink.findMany({
+      () => this.prisma.parentStudentLink.findMany({
         orderBy: [{ createdAt: 'desc' }],
         include: {
           guardian: {
@@ -1316,19 +1316,19 @@ export class GuardianManagementService {
           },
         },
       }),
-      this.prisma.grade.findMany(),
-      this.prisma.section.findMany(),
-      this.prisma.academicYear.findMany(),
-      this.prisma.userAccount.findMany({
+      () => this.prisma.grade.findMany(),
+      () => this.prisma.section.findMany(),
+      () => this.prisma.academicYear.findMany(),
+      () => this.prisma.userAccount.findMany({
         where: { userRoles: { some: { role: { code: { in: ['ACT-01', 'ACT-02', 'ACT-03', 'ACT-04'] } } } } },
         include: { person: true },
       }),
-      this.prisma.auditLog.findMany({
+      () => this.prisma.auditLog.findMany({
         where: { action: 'GUARDIAN_ACTIVATION_EMAIL' },
         orderBy: { createdAt: 'desc' },
         take: 250,
       }),
-    ]);
+    ], 3);
 
     const fileIds = Array.from(
       new Set(links.map((l) => l.legalDocumentFileId).filter((v): v is string => Boolean(v))),
@@ -1576,17 +1576,17 @@ export class GuardianManagementService {
       });
     }
 
-    const [years, grades, sections, streams, announcements] = await Promise.all([
-      this.prisma.academicYear.findMany(),
-      this.prisma.grade.findMany(),
-      this.prisma.section.findMany(),
-      this.prisma.stream.findMany(),
-      this.prisma.announcement.findMany({
+    const [years, grades, sections, streams, announcements] = await runWithConcurrency([
+      () => this.prisma.academicYear.findMany(),
+      () => this.prisma.grade.findMany(),
+      () => this.prisma.section.findMany(),
+      () => this.prisma.stream.findMany(),
+      () => this.prisma.announcement.findMany({
         where: { status: 'Published' },
         orderBy: { publishedAt: 'desc' },
         take: 15,
       }),
-    ]);
+    ], 3);
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
     const gradeMap = new Map(grades.map((g) => [g.id, g]));
@@ -1615,192 +1615,191 @@ export class GuardianManagementService {
       }),
     ]);
 
-    const wards = await Promise.all(
-      guardian.parentStudentLinks.map(async (link) => {
-        const st = link.student;
-        const activeEnr =
-          st.enrollments.find((e) => e.status === 'Active') || st.enrollments[0] || null;
-        const ay = activeEnr ? yearMap.get(activeEnr.academicYearId) : null;
-        const gradeObj = activeEnr ? gradeMap.get(activeEnr.gradeId) : null;
-        const sectionObj = activeEnr?.sectionId ? sectionMap.get(activeEnr.sectionId) : null;
-        const streamObj = activeEnr?.streamId ? streamMap.get(activeEnr.streamId) : null;
+    const wards: any[] = [];
+    for (const link of guardian.parentStudentLinks) {
+      const st = link.student;
+      const activeEnr =
+        st.enrollments.find((e) => e.status === 'Active') || st.enrollments[0] || null;
+      const ay = activeEnr ? yearMap.get(activeEnr.academicYearId) : null;
+      const gradeObj = activeEnr ? gradeMap.get(activeEnr.gradeId) : null;
+      const sectionObj = activeEnr?.sectionId ? sectionMap.get(activeEnr.sectionId) : null;
+      const streamObj = activeEnr?.streamId ? streamMap.get(activeEnr.streamId) : null;
 
-        const isVerified = link.verificationStatus === 'Verified' && link.isActive;
-        const canViewAcademic = isVerified && link.academicAccess;
-        const canViewFinance = isVerified && link.financialAccess;
-        const canViewNotifications = isVerified && link.notificationAccess;
+      const isVerified = link.verificationStatus === 'Verified' && link.isActive;
+      const canViewAcademic = isVerified && link.academicAccess;
+      const canViewFinance = isVerified && link.financialAccess;
+      const canViewNotifications = isVerified && link.notificationAccess;
 
-        // Strictly withhold confidential academic & financial records if unverified (IC-04)
-        let academicHistory: any[] = [];
-        let enrolledSubjects: any[] = [];
-        let attendance: any[] = [];
-        let digitalIdCard: any = null;
-        let invoices: any[] = [];
-        let payments: any[] = [];
-        let enrollmentsList: any[] = [];
+      // Strictly withhold confidential academic & financial records if unverified (IC-04)
+      let academicHistory: any[] = [];
+      let enrolledSubjects: any[] = [];
+      let attendance: any[] = [];
+      let digitalIdCard: any = null;
+      let invoices: any[] = [];
+      let payments: any[] = [];
+      let enrollmentsList: any[] = [];
 
-        if (canViewAcademic) {
-          const enrIds = st.enrollments.map((e) => e.id);
-          const [historyRes, courseRegs, attRows, idCards] = await Promise.all([
-            this.academicRecords
-              ? this.academicRecords.getStudentAcademicHistory(st.id, session).catch(() => null)
-              : Promise.resolve(null),
-            enrIds.length
-              ? this.prisma.studentCourseRegistration.findMany({
-                  where: { studentEnrollmentId: { in: enrIds } },
-                  include: { subject: { include: { department: true } } },
-                  orderBy: [{ semester: 'asc' }, { subject: { name: 'asc' } }],
-                })
-              : Promise.resolve([]),
-            enrIds.length
-              ? this.prisma.attendanceRecord.findMany({
-                  where: { studentEnrollmentId: { in: enrIds } },
-                  orderBy: { attendanceDate: 'desc' },
-                  take: 60,
-                })
-              : Promise.resolve([]),
-            enrIds.length
-              ? this.prisma.digitalIdCard.findMany({
-                  where: { studentEnrollmentId: { in: enrIds }, status: 'Active' },
-                  orderBy: { issuedAt: 'desc' },
-                  take: 1,
-                })
-              : Promise.resolve([]),
-          ]);
+      if (canViewAcademic) {
+        const enrIds = st.enrollments.map((e) => e.id);
+        const [historyRes, courseRegs, attRows, idCards] = await runWithConcurrency([
+          () => this.academicRecords
+            ? this.academicRecords.getStudentAcademicHistory(st.id, session).catch(() => null)
+            : Promise.resolve(null),
+          () => enrIds.length
+            ? this.prisma.studentCourseRegistration.findMany({
+                where: { studentEnrollmentId: { in: enrIds } },
+                include: { subject: { include: { department: true } } },
+                orderBy: [{ semester: 'asc' }, { subject: { name: 'asc' } }],
+              })
+            : Promise.resolve([]),
+          () => enrIds.length
+            ? this.prisma.attendanceRecord.findMany({
+                where: { studentEnrollmentId: { in: enrIds } },
+                orderBy: { attendanceDate: 'desc' },
+                take: 60,
+              })
+            : Promise.resolve([]),
+          () => enrIds.length
+            ? this.prisma.digitalIdCard.findMany({
+                where: { studentEnrollmentId: { in: enrIds }, status: 'Active' },
+                orderBy: { issuedAt: 'desc' },
+                take: 1,
+              })
+            : Promise.resolve([]),
+        ], 2);
 
-          academicHistory = historyRes?.groupedYears || [];
-          enrolledSubjects = courseRegs.map((cr) => ({
-            id: cr.id,
-            subjectId: cr.subjectId,
-            code: cr.subject.code,
-            name: cr.subject.name,
-            departmentName: cr.subject.department?.name || 'General',
-            semester: cr.semester,
-            maxMarks: Number(cr.maxMarks || 100),
-            status: cr.status,
-          }));
-          attendance = attRows.map((a) => ({
-            id: a.id,
-            attendanceDate: a.attendanceDate.toISOString().slice(0, 10),
-            periodNo: a.periodNo ?? 1,
-            status: a.status,
-          }));
-          digitalIdCard = idCards[0] || null;
-          enrollmentsList = st.enrollments.map((e) => ({
-            id: e.id,
-            academicYearId: e.academicYearId,
-            academicYear: yearMap.get(e.academicYearId)?.name || '',
-            gradeName: gradeMap.get(e.gradeId)?.name || '',
-            sectionName: e.sectionId ? sectionMap.get(e.sectionId)?.name || null : null,
-            streamName: e.streamId ? streamMap.get(e.streamId)?.name || null : null,
-            status: e.status,
-          }));
-        }
+        academicHistory = historyRes?.groupedYears || [];
+        enrolledSubjects = courseRegs.map((cr) => ({
+          id: cr.id,
+          subjectId: cr.subjectId,
+          code: cr.subject.code,
+          name: cr.subject.name,
+          departmentName: cr.subject.department?.name || 'General',
+          semester: cr.semester,
+          maxMarks: Number(cr.maxMarks || 100),
+          status: cr.status,
+        }));
+        attendance = attRows.map((a) => ({
+          id: a.id,
+          attendanceDate: a.attendanceDate.toISOString().slice(0, 10),
+          periodNo: a.periodNo ?? 1,
+          status: a.status,
+        }));
+        digitalIdCard = idCards[0] || null;
+        enrollmentsList = st.enrollments.map((e) => ({
+          id: e.id,
+          academicYearId: e.academicYearId,
+          academicYear: yearMap.get(e.academicYearId)?.name || '',
+          gradeName: gradeMap.get(e.gradeId)?.name || '',
+          sectionName: e.sectionId ? sectionMap.get(e.sectionId)?.name || null : null,
+          streamName: e.streamId ? streamMap.get(e.streamId)?.name || null : null,
+          status: e.status,
+        }));
+      }
 
-        if (canViewFinance) {
-          const enrIds = st.enrollments.map((e) => e.id);
-          const [invRows, payRows] = await Promise.all([
-            enrIds.length
-              ? this.prisma.invoice.findMany({
-                  where: { studentEnrollmentId: { in: enrIds } },
-                  orderBy: { issuedAt: 'desc' },
-                })
-              : Promise.resolve([]),
-            this.prisma.payment.findMany({
-              where: { studentId: st.id },
-              include: { receipt: true },
-              orderBy: { createdAt: 'desc' },
-            }),
-          ]);
-          invoices = invRows.map((inv) => ({
-            id: inv.id,
-            invoiceNumber: inv.invoiceNumber,
-            totalAmountEtb: Number(inv.totalAmountEtb),
-            status: inv.status,
-            issuedAt: inv.issuedAt,
-          }));
-          payments = payRows.map((p) => ({
-            id: p.id,
-            amount: Number(p.amount),
-            provider: p.provider,
-            providerReference: p.providerReference,
-            status: p.status,
-            receiptNumber: p.receipt?.receiptNumber || null,
-            createdAt: p.createdAt,
-          }));
-        }
+      if (canViewFinance) {
+        const enrIds = st.enrollments.map((e) => e.id);
+        const [invRows, payRows] = await Promise.all([
+          enrIds.length
+            ? this.prisma.invoice.findMany({
+                where: { studentEnrollmentId: { in: enrIds } },
+                orderBy: { issuedAt: 'desc' },
+              })
+            : Promise.resolve([]),
+          this.prisma.payment.findMany({
+            where: { studentId: st.id },
+            include: { receipt: true },
+            orderBy: { createdAt: 'desc' },
+          }),
+        ]);
+        invoices = invRows.map((inv) => ({
+          id: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          totalAmountEtb: Number(inv.totalAmountEtb),
+          status: inv.status,
+          issuedAt: inv.issuedAt,
+        }));
+        payments = payRows.map((p) => ({
+          id: p.id,
+          amount: Number(p.amount),
+          provider: p.provider,
+          providerReference: p.providerReference,
+          status: p.status,
+          receiptNumber: p.receipt?.receiptNumber || null,
+          createdAt: p.createdAt,
+        }));
+      }
 
-        const totalInvoicedEtb = invoices.reduce((sum, i) => sum + Number(i.totalAmountEtb || 0), 0);
-        const totalPaidEtb = payments
-          .filter((p) => ['Verified', 'Completed', 'Settled', 'Paid'].includes(p.status))
-          .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+      const totalInvoicedEtb = invoices.reduce((sum, i) => sum + Number(i.totalAmountEtb || 0), 0);
+      const totalPaidEtb = payments
+        .filter((p) => ['Verified', 'Completed', 'Settled', 'Paid'].includes(p.status))
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
-        const latestYear = academicHistory[0] || null;
-        const cumulativeAverage =
-          latestYear?.annual?.average ??
-          latestYear?.semester2?.average ??
-          latestYear?.semester1?.average ??
-          null;
-        const cohortRankLabel = latestYear?.annual?.annualRank
-          ? `Annual Rank #${latestYear.annual.annualRank} / ${latestYear.annual.cohortSize}`
-          : latestYear?.semester2?.rank
-          ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
-          : latestYear?.semester1?.rank
-          ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
-          : 'Awaiting Cohort Ranking';
+      const latestYear = academicHistory[0] || null;
+      const cumulativeAverage =
+        latestYear?.annual?.average ??
+        latestYear?.semester2?.average ??
+        latestYear?.semester1?.average ??
+        null;
+      const cohortRankLabel = latestYear?.annual?.annualRank
+        ? `Annual Rank #${latestYear.annual.annualRank} / ${latestYear.annual.cohortSize}`
+        : latestYear?.semester2?.rank
+        ? `Sem 2 Rank #${latestYear.semester2.rank} / ${latestYear.semester2.cohortSize}`
+        : latestYear?.semester1?.rank
+        ? `Sem 1 Rank #${latestYear.semester1.rank} / ${latestYear.semester1.cohortSize}`
+        : 'Awaiting Cohort Ranking';
 
-        const presentCount = attendance.filter((a) => a.status === 'Present').length;
-        const attendancePct =
-          attendance.length > 0 ? Math.round((presentCount / attendance.length) * 1000) / 10 : 0;
+      const presentCount = attendance.filter((a) => a.status === 'Present').length;
+      const attendancePct =
+        attendance.length > 0 ? Math.round((presentCount / attendance.length) * 1000) / 10 : 0;
 
-        return {
-          linkId: link.id,
-          studentId: st.id,
-          studentCode: st.studentCode,
-          fullName: this.formatPersonName(st.person),
-          firstName: st.person.firstName,
-          lastName: st.person.lastName,
-          gender: st.person.gender,
-          lifecycleStatus: st.currentLifecycleStatus,
-          relationshipType: link.relationshipType,
-          isPrimary: link.isPrimary,
-          verificationStatus: link.verificationStatus,
-          academicAccess: canViewAcademic,
-          financialAccess: canViewFinance,
-          notificationAccess: canViewNotifications,
-          accessRestricted: !isVerified,
-          remarks: link.remarks,
-          rejectionReason: link.rejectionReason,
-          legalDocumentFileId: link.legalDocumentFileId,
-          academicYear: ay?.name || ay?.code || '',
-          grade: gradeObj?.name || 'Enrolled',
-          section: sectionObj?.name || 'Pending Placement',
-          stream: streamObj?.name || 'General Curriculum',
-          enrollments: enrollmentsList,
-          enrolledSubjects,
-          academicHistory,
-          digitalIdCard,
-          cumulativeAverage,
-          cohortRankLabel,
-          attendance,
-          attendanceSummary: {
-            total: attendance.length,
-            present: presentCount,
-            late: attendance.filter((a) => a.status === 'Late').length,
-            absent: attendance.filter((a) => a.status === 'Absent').length,
-            excused: attendance.filter((a) => a.status === 'Excused').length,
-            rate: attendancePct,
-          },
-          finance: {
-            invoices,
-            payments,
-            totalInvoicedEtb,
-            totalPaidEtb,
-            outstandingBalanceEtb: Math.max(0, totalInvoicedEtb - totalPaidEtb),
-          },
-        };
-      }),
-    );
+      wards.push({
+        linkId: link.id,
+        studentId: st.id,
+        studentCode: st.studentCode,
+        fullName: this.formatPersonName(st.person),
+        firstName: st.person.firstName,
+        lastName: st.person.lastName,
+        gender: st.person.gender,
+        lifecycleStatus: st.currentLifecycleStatus,
+        relationshipType: link.relationshipType,
+        isPrimary: link.isPrimary,
+        verificationStatus: link.verificationStatus,
+        academicAccess: canViewAcademic,
+        financialAccess: canViewFinance,
+        notificationAccess: canViewNotifications,
+        accessRestricted: !isVerified,
+        remarks: link.remarks,
+        rejectionReason: link.rejectionReason,
+        legalDocumentFileId: link.legalDocumentFileId,
+        academicYear: ay?.name || ay?.code || '',
+        grade: gradeObj?.name || 'Enrolled',
+        section: sectionObj?.name || 'Pending Placement',
+        stream: streamObj?.name || 'General Curriculum',
+        enrollments: enrollmentsList,
+        enrolledSubjects,
+        academicHistory,
+        digitalIdCard,
+        cumulativeAverage,
+        cohortRankLabel,
+        attendance,
+        attendanceSummary: {
+          total: attendance.length,
+          present: presentCount,
+          late: attendance.filter((a) => a.status === 'Late').length,
+          absent: attendance.filter((a) => a.status === 'Absent').length,
+          excused: attendance.filter((a) => a.status === 'Excused').length,
+          rate: attendancePct,
+        },
+        finance: {
+          invoices,
+          payments,
+          totalInvoicedEtb,
+          totalPaidEtb,
+          outstandingBalanceEtb: Math.max(0, totalInvoicedEtb - totalPaidEtb),
+        },
+      });
+    }
 
     const activeWard =
       (requestedStudentId
