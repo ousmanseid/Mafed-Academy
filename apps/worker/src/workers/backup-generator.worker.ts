@@ -92,7 +92,8 @@ export class BackupGeneratorWorker {
     // Enqueue audit notification for Super Admin (SC-32)
     await this.queueService.add('notification-queue', 'send-backup-audit', {
       type: 'BACKUP_CREATED',
-      recipientEmail: 'superadmin@mafed.edu.et',
+      recipientEmail:
+        process.env.SUPER_ADMIN_ALERT_EMAIL?.trim() || 'mafedacademysupport@gmail.com',
       message: `SC-32 Encrypted Backup Generated: ${filename} (${record.byteSize} bytes, SHA-256: ${record.encryptedSha256})`,
     });
 

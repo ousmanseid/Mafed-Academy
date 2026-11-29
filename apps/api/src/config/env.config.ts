@@ -72,7 +72,7 @@ export const envSchema = z.object({
   RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(5),
   RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-  SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('superadmin@mafed.edu.et'),
+  SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
 
   // Backup (SC-32)
   BACKUP_ENCRYPTION_KEY: z.string().min(16).default('backup_encryption_key_dev_32_chars!'),
