@@ -9,6 +9,8 @@ import { KelemeRbacGuard } from './keleme-rbac.guard.js';
 import { RagRetrieverService } from './rag-retriever.service.js';
 import { LlmAdapterService } from './llm-adapter.service.js';
 import { PiiOutputGuardService } from './pii-output-guard.service.js';
+import { KelemeContextResolverService } from './keleme-context-resolver.service.js';
+import { KelemeConversationService } from './keleme-conversation.service.js';
 import { KelemeController } from './keleme.controller.js';
 
 @Module({
@@ -22,6 +24,8 @@ import { KelemeController } from './keleme.controller.js';
     RagRetrieverService,
     LlmAdapterService,
     PiiOutputGuardService,
+    KelemeContextResolverService,
+    KelemeConversationService,
   ],
   exports: [
     KnowledgeDocumentService,
@@ -30,6 +34,8 @@ import { KelemeController } from './keleme.controller.js';
     RagRetrieverService,
     LlmAdapterService,
     PiiOutputGuardService,
+    KelemeContextResolverService,
+    KelemeConversationService,
   ],
 })
 export class KelemeModule {}

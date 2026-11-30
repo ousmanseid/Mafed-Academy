@@ -1,47 +1,35 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Sparkles, Send, ShieldCheck, AlertTriangle, FileCheck } from 'lucide-react';
+import React from 'react';
+import { Sparkles, Send, ShieldCheck } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { queryKelemeAssistant, type KelemeChatMessage } from '@/lib/keleme-client';
+import { useKelemeChat } from '@/lib/use-keleme-chat';
+import { KelemeConversationToolbar, KelemeMessageExtras } from '@/components/keleme/keleme-chat-controls';
 
 const SUGGESTED_QUERIES = [
+  'Show my IT Support overview of open tickets and monitored workstations',
   'Explain SC-05 password reset boundaries between IT Support and Super Admin',
   'Summarize SMIS database readiness and disaster recovery compliance rules under SC-32',
   'What steps should IT Support follow before escalating a security incident ticket?',
-  'Outline workstation imaging and endpoint access policy for campus ICT labs',
 ];
 
 export default function ItSupportKelemePage() {
-  const [messages, setMessages] = useState<KelemeChatMessage[]>([]);
-  const [inputText, setInputText] = useState('');
-  const [isThinking, setIsThinking] = useState(false);
-
-  const handleSend = async (queryText?: string) => {
-    const query = queryText || inputText;
-    if (!query.trim()) return;
-
-    setMessages((prev) => [
-      ...prev,
-      { id: `u-${Date.now()}`, sender: 'user', text: query, timestamp: 'Just now' },
-    ]);
-    if (!queryText) setInputText('');
-    setIsThinking(true);
-
-    try {
-      const resp = await queryKelemeAssistant(query);
-      setMessages((prev) => [...prev, resp]);
-    } catch {
-      setMessages((prev) => [
-        ...prev,
-        { id: `e-${Date.now()}`, sender: 'keleme', text: 'Unable to reach Keleme AI service.', timestamp: 'Just now' },
-      ]);
-    } finally {
-      setIsThinking(false);
-    }
-  };
+  const {
+    messages,
+    conversations,
+    activeConversationId,
+    inputText,
+    setInputText,
+    isLoading,
+    historyLoading,
+    sendMessage,
+    selectConversation,
+    startNewConversation,
+    removeConversation,
+    rateMessage,
+  } = useKelemeChat({ persistentConversations: true });
 
   return (
     <div className="space-y-8 max-w-6xl mx-auto pb-12">
@@ -58,62 +46,60 @@ export default function ItSupportKelemePage() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="lg:col-span-2 p-5 bg-white border-slate-200 shadow-sm min-h-[380px] flex flex-col justify-between">
-          <div className="space-y-3 overflow-y-auto max-h-[420px]">
+        <Card className="lg:col-span-2 p-5 bg-white border-slate-200 shadow-sm min-h-[420px] flex flex-col justify-between">
+          <KelemeConversationToolbar
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            historyLoading={historyLoading}
+            onSelectConversation={(id) => void selectConversation(id)}
+            onNewConversation={startNewConversation}
+            onDeleteConversation={(id) => void removeConversation(id)}
+          />
+
+          <div className="flex-1 space-y-3 overflow-y-auto max-h-[420px]">
             {messages.length === 0 ? (
               <div className="py-12 text-center text-xs text-slate-500">
                 <Sparkles className="w-8 h-8 text-[#D99B26] mx-auto mb-2" />
-                <p className="font-bold text-slate-700">Ask Keleme about IT runbooks, SC-05 controls, or campus hardware policy</p>
+                <p className="font-bold text-slate-700">Ask Keleme about IT runbooks, support tickets, SC-05 controls, or hardware policy</p>
               </div>
             ) : (
               messages.map((m) => (
                 <div
                   key={m.id}
-                  className={`p-3.5 rounded-2xl text-xs max-w-[85%] ${
+                  className={`p-3.5 rounded-2xl text-xs max-w-[88%] ${
                     m.sender === 'user'
                       ? 'ml-auto bg-[#0C3B2E] text-white'
                       : 'bg-slate-100 text-slate-800 border border-slate-200'
                   }`}
                 >
                   <p className="whitespace-pre-wrap">{m.text}</p>
-                  {m.citedSources && m.citedSources.length > 0 && (
-                    <div className="mt-2 pt-2 border-t border-slate-200 flex flex-wrap gap-1.5">
-                      {m.citedSources.map((src) => (
-                        <span
-                          key={`${src.documentId}-${src.chunkIndex ?? 0}`}
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-mono"
-                        >
-                          <FileCheck className="w-3 h-3" /> {src.documentTitle}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  {m.isEscalated && m.escalationOffice && (
-                    <div className="mt-2 p-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] flex items-center gap-1.5">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                      <span>ERR-13 Escalated to: {m.escalationOffice}</span>
-                    </div>
+                  {m.sender === 'keleme' && (
+                    <KelemeMessageExtras
+                      message={m}
+                      onRetry={(prompt) => void sendMessage(prompt)}
+                      onRate={rateMessage}
+                    />
                   )}
                 </div>
               ))
             )}
-            {isThinking && <p className="text-xs text-slate-500 italic">Analyzing technical knowledge base...</p>}
+            {isLoading && <p className="text-xs text-slate-500 italic">Analyzing technical knowledge base &amp; support queue...</p>}
           </div>
 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void handleSend();
+              void sendMessage();
             }}
             className="flex gap-2 pt-4 border-t border-slate-100 mt-4"
           >
             <Input
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="Ask IT operations or troubleshooting question..."
+              placeholder="Ask IT operations, ticket queue, or troubleshooting question..."
               className="text-xs"
             />
-            <Button type="submit" disabled={isThinking || !inputText.trim()} className="bg-[#0C3B2E] text-white text-xs font-bold px-4 cursor-pointer">
+            <Button type="submit" disabled={isLoading || !inputText.trim()} className="bg-[#0C3B2E] text-white text-xs font-bold px-4 cursor-pointer">
               <Send className="w-4 h-4" />
             </Button>
           </form>
@@ -129,7 +115,7 @@ export default function ItSupportKelemePage() {
               <button
                 key={q}
                 type="button"
-                onClick={() => void handleSend(q)}
+                onClick={() => void sendMessage(q)}
                 className="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-[#0C3B2E] hover:bg-emerald-50/40 text-xs text-slate-700 transition-colors cursor-pointer"
               >
                 {q}

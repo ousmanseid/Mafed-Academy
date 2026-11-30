@@ -8,6 +8,14 @@ export interface TelemetryData {
   mailerConfigured: boolean;
   smsConfigured: boolean;
   kelemeAiConfigured: boolean;
+  kelemeStatus?: {
+    status: string;
+    provider: string;
+    model: string;
+    detail: string;
+    latencyMs: number;
+    missingEnvVars: string[];
+  } | null;
   counts: {
     users: number;
     activeSessions: number;

@@ -59,7 +59,11 @@ export default function SystemTelemetryPage() {
       tier: 'AI COPILOT',
       serviceName: 'Keleme AI Inference Endpoint',
       healthy: Boolean(telemetry?.kelemeAiConfigured),
-      detail: telemetry?.kelemeAiConfigured ? 'Provider endpoint configured' : 'Awaiting Keleme endpoint/key',
+      detail: telemetry?.kelemeStatus?.detail
+        ? telemetry.kelemeStatus.detail
+        : telemetry?.kelemeAiConfigured
+          ? 'Provider endpoint connected'
+          : 'Awaiting Keleme provider endpoint/API key',
     },
   ];
 
