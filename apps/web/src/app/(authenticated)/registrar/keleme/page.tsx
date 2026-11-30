@@ -1,29 +1,20 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import {
   Sparkles,
   Send,
-  BookOpen,
   ShieldCheck,
-  UserCheck,
   Bot,
   User,
   Lightbulb,
-  FileText,
-  GraduationCap,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'keleme';
-  text: string;
-  timestamp: string;
-}
+import { useKelemeChat } from '@/lib/use-keleme-chat';
+import { KelemeConversationToolbar, KelemeMessageExtras } from '@/components/keleme/keleme-chat-controls';
 
 const REGISTRAR_QUICK_TOPICS = [
   'What is the MoE 85% attendance rule for semester final exam clearance?',
@@ -33,63 +24,33 @@ const REGISTRAR_QUICK_TOPICS = [
   'What criteria must be verified before approving guardian-student links (IC-03, IC-04)?',
 ];
 
-// ZERO-MOCK: fabricated policy text and canned answers removed; Keleme is served by the live API.
+const INITIAL_MESSAGES = [
+  {
+    id: 'm1',
+    sender: 'keleme' as const,
+    text: `Selam! I am Keleme, your Regulatory Compliance & Academic Records Companion. I can assist you with Ethiopian Ministry of Education (MoE) directives, curriculum standards, enrollment lifecycle state machines (UC-13, WF-18), and graduation audits. How can I assist your docket today?`,
+    timestamp: 'Just now',
+  },
+];
 
 export default function RegistrarKelemePage() {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'm1',
-      sender: 'keleme',
-      text: `Selam! I am Keleme, your Regulatory Compliance & Academic Records Companion. I can assist you with Ethiopian Ministry of Education (MoE) directives, curriculum standards, enrollment lifecycle state machines (UC-13, WF-18), and graduation audits. How can I assist your docket today?`,
-      timestamp: 'Just now',
-    },
-  ]);
-
-  const [inputQuery, setInputQuery] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
-
-  const handleSend = async (text: string) => {
-    if (!text.trim()) return;
-
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      sender: 'user',
-      text: text.trim(),
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInputQuery('');
-    setIsTyping(true);
-
-    try {
-      const response = await fetch('/api/v1/keleme/query', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: text.trim() }),
-      });
-      const data = await response.json();
-
-      const kelemeMsg: ChatMessage = {
-        id: `k-${Date.now()}`,
-        sender: 'keleme',
-        text: data.answer || data.answerText || 'Assistant unavailable',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-
-      setMessages((prev) => [...prev, kelemeMsg]);
-    } catch {
-      const kelemeMsg: ChatMessage = {
-        id: `k-${Date.now()}`,
-        sender: 'keleme',
-        text: 'Assistant unavailable',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-      setMessages((prev) => [...prev, kelemeMsg]);
-    } finally {
-      setIsTyping(false);
-    }
-  };
+  const {
+    messages,
+    conversations,
+    activeConversationId,
+    inputText,
+    setInputText,
+    isLoading,
+    historyLoading,
+    sendMessage,
+    selectConversation,
+    startNewConversation,
+    removeConversation,
+    rateMessage,
+  } = useKelemeChat({
+    persistentConversations: true,
+    initialMessages: INITIAL_MESSAGES,
+  });
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -98,7 +59,7 @@ export default function RegistrarKelemePage() {
         <div>
           <div className="flex items-center gap-2 text-stitch-gold text-xs font-bold uppercase tracking-wider mb-1">
             <Sparkles className="w-4 h-4" />
-            <span>AI Regulatory & Academic Compliance Advisor</span>
+            <span>AI Regulatory &amp; Academic Compliance Advisor</span>
           </div>
           <h1 className="text-2xl font-bold font-heading text-white">Keleme Regulatory Companion</h1>
           <p className="text-stitch-primary-200 text-xs mt-1">
@@ -116,6 +77,15 @@ export default function RegistrarKelemePage() {
         {/* Chat Stream (2 Cols) */}
         <div className="lg:col-span-2 space-y-4">
           <Card className="p-5 bg-white border-stitch-border shadow-xs flex flex-col h-[580px]">
+            <KelemeConversationToolbar
+              conversations={conversations}
+              activeConversationId={activeConversationId}
+              historyLoading={historyLoading}
+              onSelectConversation={(id) => void selectConversation(id)}
+              onNewConversation={startNewConversation}
+              onDeleteConversation={(id) => void removeConversation(id)}
+            />
+
             <div className="flex-1 overflow-y-auto space-y-4 pr-2">
               {messages.map((msg) => (
                 <div
@@ -142,6 +112,13 @@ export default function RegistrarKelemePage() {
                     }`}
                   >
                     <div className="whitespace-pre-wrap">{msg.text}</div>
+                    {msg.sender === 'keleme' && (
+                      <KelemeMessageExtras
+                        message={msg}
+                        onRetry={(prompt) => void sendMessage(prompt)}
+                        onRate={rateMessage}
+                      />
+                    )}
                     <div
                       className={`text-[10px] mt-2 font-mono ${
                         msg.sender === 'user' ? 'text-stitch-primary-200' : 'text-slate-400'
@@ -153,7 +130,7 @@ export default function RegistrarKelemePage() {
                 </div>
               ))}
 
-              {isTyping && (
+              {isLoading && (
                 <div className="flex items-center gap-2 text-stitch-primary text-xs italic">
                   <Bot className="w-4 h-4 animate-pulse" />
                   <span>Keleme is referencing MoE and institutional statutes...</span>
@@ -165,21 +142,21 @@ export default function RegistrarKelemePage() {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  handleSend(inputQuery);
+                  void sendMessage();
                 }}
                 className="flex items-center gap-2"
               >
                 <input
                   type="text"
-                  value={inputQuery}
-                  onChange={(e) => setInputQuery(e.target.value)}
+                  value={inputText}
+                  onChange={(e) => setInputText(e.target.value)}
                   placeholder="Ask Keleme about MoE compliance, exam thresholds, or transfer rules..."
                   className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
                 />
                 <Button
                   type="submit"
-                  disabled={!inputQuery.trim() || isTyping}
-                  className="bg-stitch-primary hover:bg-stitch-primary-800 text-white px-4 py-2.5 rounded-xl text-xs font-bold"
+                  disabled={!inputText.trim() || isLoading}
+                  className="bg-stitch-primary hover:bg-stitch-primary-800 text-white px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5 mr-1" />
                   Ask
@@ -201,8 +178,9 @@ export default function RegistrarKelemePage() {
               {REGISTRAR_QUICK_TOPICS.map((topic, i) => (
                 <button
                   key={i}
-                  onClick={() => handleSend(topic)}
-                  className="w-full text-left p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs text-slate-700 transition-all leading-snug"
+                  type="button"
+                  onClick={() => void sendMessage(topic)}
+                  className="w-full text-left p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs text-slate-700 transition-all leading-snug cursor-pointer"
                 >
                   {topic}
                 </button>
@@ -216,7 +194,7 @@ export default function RegistrarKelemePage() {
               <span>Statutory References</span>
             </h3>
             <p className="text-[11px] leading-relaxed">
-              Keleme references the authoritative Ethiopian Education & Training Policy (EETP), Addis Ababa Education Bureau circulars, and MAFED SMIS specifications.
+              Keleme references the authoritative Ethiopian Education &amp; Training Policy (EETP), Addis Ababa Education Bureau circulars, and MAFED SMIS specifications.
             </p>
           </Card>
         </div>

@@ -61,11 +61,12 @@ model UserAccount {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  person           Person            @relation(fields: [personId], references: [id], onDelete: Restrict)
-  userRoles        UserRole[]
-  sessions         Session[]
-  loginHistories   LoginHistory[]
-  activationTokens ActivationToken[]
+  person              Person               @relation(fields: [personId], references: [id], onDelete: Restrict)
+  userRoles           UserRole[]
+  sessions            Session[]
+  loginHistories      LoginHistory[]
+  activationTokens    ActivationToken[]
+  kelemeConversations KelemeConversation[]
 
   @@map("user_account")
 }
@@ -1934,14 +1935,66 @@ model KnowledgeChunk {
 model AiInteractionLog {
   id                  String   @id @default(uuid()) @db.Uuid
   callerUserId        String?  @map("caller_user_id") @db.Uuid
+  actorCode           String?  @map("actor_code") @db.VarChar(30)
+  conversationId      String?  @map("conversation_id") @db.Uuid
   queryClassification String   @map("query_classification") @db.VarChar(40) // Public, RoleSpecific, Personal
-  outcome             String   @db.VarChar(40) // Answered, RefusedUnauthorised, EscalatedUnconfirmed, OutputBlocked
+  outcome             String   @db.VarChar(40) // Answered, RefusedUnauthorised, EscalatedUnconfirmed, OutputBlocked, ProviderUnavailable
+  providerName        String?  @map("provider_name") @db.VarChar(40)
+  modelName           String?  @map("model_name") @db.VarChar(80)
+  latencyMs           Int?     @map("latency_ms")
+  errorCode           String?  @map("error_code") @db.VarChar(60)
+  errorDetail         String?  @map("error_detail") @db.Text
   citedDocIdsJson     Json?    @map("cited_doc_ids_json")
   redactedSummary     String?  @map("redacted_summary") @db.Text // SC-28: PII minimised
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([callerUserId, createdAt])
+  @@index([outcome, createdAt])
   @@map("ai_interaction_log")
+}
+
+model KelemeConversation {
+  id            String   @id @default(uuid()) @db.Uuid
+  ownerUserId   String   @map("owner_user_id") @db.Uuid
+  actorCode     String   @map("actor_code") @db.VarChar(30)
+  title         String   @db.VarChar(200)
+  status        String   @default("Active") @db.VarChar(30) // Active, Deleted
+  retentionDays Int      @default(90) @map("retention_days")
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz
+  lastMessageAt DateTime @default(now()) @map("last_message_at") @db.Timestamptz
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  owner    UserAccount     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  messages KelemeMessage[]
+
+  @@index([ownerUserId, lastMessageAt])
+  @@index([expiresAt])
+  @@map("keleme_conversation")
+}
+
+model KelemeMessage {
+  id                       String    @id @default(uuid()) @db.Uuid
+  conversationId           String    @map("conversation_id") @db.Uuid
+  sender                   String    @db.VarChar(20) // user, keleme
+  contentSanitized         String    @map("content_sanitized") @db.Text // SC-28 PII masked
+  citedSourcesJson         Json?     @map("cited_sources_json")
+  isEscalated              Boolean   @default(false) @map("is_escalated")
+  escalationOffice         String?   @map("escalation_office") @db.VarChar(120)
+  providerMode             String?   @map("provider_mode") @db.VarChar(40)
+  confidenceScore          Decimal?  @map("confidence_score") @db.Decimal(5, 4)
+  classification           String?   @db.VarChar(40)
+  piiRedacted              Boolean   @default(false) @map("pii_redacted")
+  feedbackRating           String?   @map("feedback_rating") @db.VarChar(20) // helpful, not_helpful
+  feedbackCommentSanitized String?   @map("feedback_comment_sanitized") @db.Text
+  feedbackSubmittedAt      DateTime? @map("feedback_submitted_at") @db.Timestamptz
+  createdAt                DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  conversation KelemeConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([feedbackRating])
+  @@map("keleme_message")
 }
 
 // ==============================================================================

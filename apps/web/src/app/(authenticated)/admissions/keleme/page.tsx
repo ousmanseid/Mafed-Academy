@@ -1,84 +1,35 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Sparkles,
-  Send,
-  User,
-  ShieldCheck,
-  Building,
-  GraduationCap,
-  Award,
-} from 'lucide-react';
+import React from 'react';
+import { Sparkles, Send, User } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'keleme';
-  text: string;
-  timestamp: string;
-}
-
-// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
-const INITIAL_MESSAGES: ChatMessage[] = [];
+import { useKelemeChat } from '@/lib/use-keleme-chat';
+import { KelemeConversationToolbar, KelemeMessageExtras } from '@/components/keleme/keleme-chat-controls';
 
 const SUGGESTED_QUERIES = [
   'Verify Grade 9 age eligibility cutoff under MoE directives',
   'Review required documents for Grade 11 STEM transfer applicants',
-  'Audit current campaign seat capacity utilization (250 seats)',
+  'Where do I review active admission campaigns and screening queues?',
   'Explain rule BR-031 regarding advisory OCR document verification',
 ];
 
 export default function AdmissionsKelemePage() {
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
-  const [inputText, setInputText] = useState('');
-  const [isThinking, setIsThinking] = useState(false);
-
-  const handleSend = async (queryText?: string) => {
-    const query = queryText || inputText;
-    if (!query.trim()) return;
-
-    const userMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
-      sender: 'user',
-      text: query,
-      timestamp: 'Just now',
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    if (!queryText) setInputText('');
-    setIsThinking(true);
-
-    try {
-      const res = await fetch('/api/v1/keleme/query', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: query }),
-      });
-      const data = await res.json();
-
-      const botMsg: ChatMessage = {
-        id: `msg-resp-${Date.now()}`,
-        sender: 'keleme',
-        text: data.answerText || data.answer || 'Assistant unavailable',
-        timestamp: 'Just now',
-      };
-
-      setMessages((prev) => [...prev, botMsg]);
-    } catch {
-      const errorMsg: ChatMessage = {
-        id: `msg-resp-${Date.now()}`,
-        sender: 'keleme',
-        text: 'Assistant unavailable',
-        timestamp: 'Just now',
-      };
-      setMessages((prev) => [...prev, errorMsg]);
-    } finally {
-      setIsThinking(false);
-    }
-  };
+  const {
+    messages,
+    conversations,
+    activeConversationId,
+    inputText,
+    setInputText,
+    isLoading,
+    historyLoading,
+    sendMessage,
+    selectConversation,
+    startNewConversation,
+    removeConversation,
+    rateMessage,
+  } = useKelemeChat({ persistentConversations: true });
 
   return (
     <div className="space-y-8 max-w-6xl mx-auto pb-12">
@@ -92,7 +43,7 @@ export default function AdmissionsKelemePage() {
             Keleme Admissions Policy Advisor
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Grounded intelligence on MoE matriculation rules, transfer clearance prerequisites, and campaign seat auditing.
+            Grounded intelligence on MoE matriculation rules, transfer clearance prerequisites, and campaign seat policies.
           </p>
         </div>
       </div>
@@ -102,7 +53,8 @@ export default function AdmissionsKelemePage() {
         {SUGGESTED_QUERIES.map((promptText, idx) => (
           <button
             key={idx}
-            onClick={() => handleSend(promptText)}
+            type="button"
+            onClick={() => void sendMessage(promptText)}
             className="text-left p-3.5 rounded-2xl bg-white border border-slate-200/80 hover:border-[#0C3B2E] text-xs font-semibold text-slate-700 transition-all hover:shadow-xs flex items-center justify-between group cursor-pointer"
           >
             <span>{promptText}</span>
@@ -112,8 +64,19 @@ export default function AdmissionsKelemePage() {
       </div>
 
       {/* Chat Console */}
-      <Card className="bg-white border border-slate-200/80 rounded-3xl shadow-sm flex flex-col h-[520px] overflow-hidden">
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
+      <Card className="bg-white border border-slate-200/80 rounded-3xl shadow-sm flex flex-col h-[560px] overflow-hidden">
+        <div className="px-5 pt-4">
+          <KelemeConversationToolbar
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            historyLoading={historyLoading}
+            onSelectConversation={(id) => void selectConversation(id)}
+            onNewConversation={startNewConversation}
+            onDeleteConversation={(id) => void removeConversation(id)}
+          />
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-2 space-y-4">
           {messages.map((m) => (
             <div
               key={m.id}
@@ -128,11 +91,7 @@ export default function AdmissionsKelemePage() {
                     : 'bg-[#D99B26] text-slate-900 font-bold'
                 }`}
               >
-                {m.sender === 'user' ? (
-                  <User className="w-4 h-4" />
-                ) : (
-                  <Sparkles className="w-4 h-4" />
-                )}
+                {m.sender === 'user' ? <User className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
               </div>
 
               <div
@@ -143,6 +102,13 @@ export default function AdmissionsKelemePage() {
                 }`}
               >
                 {m.text}
+                {m.sender === 'keleme' && (
+                  <KelemeMessageExtras
+                    message={m}
+                    onRetry={(prompt) => void sendMessage(prompt)}
+                    onRate={rateMessage}
+                  />
+                )}
                 <span
                   className={`block text-[9px] mt-1.5 ${
                     m.sender === 'user' ? 'text-slate-300' : 'text-slate-400'
@@ -154,10 +120,10 @@ export default function AdmissionsKelemePage() {
             </div>
           ))}
 
-          {isThinking && (
+          {isLoading && (
             <div className="flex items-center gap-2 text-xs text-slate-400 italic pl-11">
               <Sparkles className="w-3.5 h-3.5 animate-spin text-[#D99B26]" />
-              Keleme is referencing MoE matriculation directives and admissions registers...
+              Keleme is referencing MoE matriculation directives and approved admissions policies...
             </div>
           )}
         </div>
@@ -167,12 +133,13 @@ export default function AdmissionsKelemePage() {
           <Input
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
+            onKeyDown={(e) => e.key === 'Enter' && void sendMessage()}
             placeholder="Inquire regarding MoE eligibility, transfer guidelines, or campaign capacity..."
             className="bg-white rounded-xl text-xs"
           />
           <Button
-            onClick={() => handleSend()}
+            onClick={() => void sendMessage()}
+            disabled={isLoading || !inputText.trim()}
             className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0"
           >
             <Send className="w-3.5 h-3.5 text-[#D99B26]" />

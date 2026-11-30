@@ -1,95 +1,55 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Sparkles,
-  Send,
-  ShieldAlert,
-  Lock,
-  Database,
-  Activity,
-  User,
-} from 'lucide-react';
+import React from 'react';
+import { Sparkles, Send, User } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'keleme';
-  text: string;
-  timestamp: string;
-  suggestions?: string[];
-}
-
-// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
-const INITIAL_MESSAGES: ChatMessage[] = [];
+import { useKelemeChat } from '@/lib/use-keleme-chat';
+import { KelemeConversationToolbar, KelemeMessageExtras } from '@/components/keleme/keleme-chat-controls';
+import { KelemeGovernanceConsole } from '@/components/keleme/keleme-governance-console';
 
 export default function KelemeSecurityCopilotPage() {
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
-  const [input, setInput] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
-
-  const handleSendMessage = async (textToSend?: string) => {
-    const text = textToSend || input;
-    if (!text.trim()) return;
-
-    const userMsg: ChatMessage = {
-      id: `usr-${Date.now()}`,
-      sender: 'user',
-      text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
-    setIsTyping(true);
-
-    try {
-      const res = await fetch('/api/v1/keleme/query', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: text }),
-      });
-      const data = await res.json();
-
-      const kelemeMsg: ChatMessage = {
-        id: `kel-${Date.now()}`,
-        sender: 'keleme',
-        text: data.answerText || data.answer || 'Assistant unavailable',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-
-      setMessages((prev) => [...prev, kelemeMsg]);
-    } catch {
-      const errorMsg: ChatMessage = {
-        id: `kel-${Date.now()}`,
-        sender: 'keleme',
-        text: 'Assistant unavailable',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-      setMessages((prev) => [...prev, errorMsg]);
-    } finally {
-      setIsTyping(false);
-    }
-  };
+  const {
+    messages,
+    conversations,
+    activeConversationId,
+    inputText,
+    setInputText,
+    isLoading,
+    historyLoading,
+    sendMessage,
+    selectConversation,
+    startNewConversation,
+    removeConversation,
+    rateMessage,
+  } = useKelemeChat({ persistentConversations: true });
 
   return (
-    <div className="space-y-6 max-w-5xl mx-auto pb-12">
+    <div className="space-y-6 max-w-6xl mx-auto pb-12">
       {/* Header */}
       <div>
         <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
           <Sparkles className="w-4 h-4" />
-          <span>MOD-14 · Keleme AI Security & Threat Intelligence Copilot</span>
+          <span>MOD-14 · Keleme AI Security, Operations &amp; Provider Management</span>
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          Keleme Security Intelligence & CISO Copilot
+          Keleme Security Intelligence &amp; AI Control Console
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          Root-level AI assistant for zero-trust security architecture, cryptographic integrity, and disaster recovery
+          Root-level AI assistant, provider configuration, RAG index governance, interaction monitoring, and telemetry
         </p>
       </div>
 
       {/* Chat Window */}
-      <Card className="p-4 bg-white border-stitch-border flex flex-col h-[560px]">
+      <Card className="p-4 bg-white border-stitch-border flex flex-col h-[520px]">
+        <KelemeConversationToolbar
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          historyLoading={historyLoading}
+          onSelectConversation={(id) => void selectConversation(id)}
+          onNewConversation={startNewConversation}
+          onDeleteConversation={(id) => void removeConversation(id)}
+        />
+
         {/* Messages scroll area */}
         <div className="flex-1 overflow-y-auto space-y-4 p-2 text-xs">
           {messages.map((msg) => (
@@ -110,6 +70,13 @@ export default function KelemeSecurityCopilotPage() {
                 }`}
               >
                 <div className="whitespace-pre-line">{msg.text}</div>
+                {msg.sender === 'keleme' && (
+                  <KelemeMessageExtras
+                    message={msg}
+                    onRetry={(prompt) => void sendMessage(prompt)}
+                    onRate={rateMessage}
+                  />
+                )}
                 <div
                   className={`mt-2 text-[10px] ${
                     msg.sender === 'user' ? 'text-stitch-primary-200' : 'text-slate-400'
@@ -117,24 +84,6 @@ export default function KelemeSecurityCopilotPage() {
                 >
                   {msg.timestamp}
                 </div>
-
-                {msg.suggestions && msg.suggestions.length > 0 && (
-                  <div className="mt-3 pt-3 border-t border-slate-200 space-y-1.5">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                      Recommended Security Operations:
-                    </span>
-                    {msg.suggestions.map((sug) => (
-                      <button
-                        key={sug}
-                        type="button"
-                        onClick={() => handleSendMessage(sug)}
-                        className="block w-full text-left p-1.5 rounded-lg bg-white border border-slate-200 hover:border-stitch-gold text-[11px] text-slate-700 hover:text-stitch-primary transition-colors"
-                      >
-                        → {sug}
-                      </button>
-                    ))}
-                  </div>
-                )}
               </div>
               {msg.sender === 'user' && (
                 <div className="w-8 h-8 rounded-full bg-stitch-gold-600 text-white flex items-center justify-center shrink-0">
@@ -144,10 +93,10 @@ export default function KelemeSecurityCopilotPage() {
             </div>
           ))}
 
-          {isTyping && (
+          {isLoading && (
             <div className="flex gap-3 items-center text-slate-400 text-xs italic">
               <Sparkles className="w-4 h-4 text-stitch-gold animate-spin" />
-              <span>Keleme is inspecting cryptographic chains and telemetry logs...</span>
+              <span>Keleme is inspecting approved governance records and telemetry logs...</span>
             </div>
           )}
         </div>
@@ -156,22 +105,26 @@ export default function KelemeSecurityCopilotPage() {
         <div className="pt-3 border-t border-slate-100 flex gap-2">
           <input
             type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSendMessage()}
-            placeholder="Ask Keleme about Merkle audit checks, Argon2id parameters, or S3 disaster failover..."
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void sendMessage()}
+            placeholder="Ask Keleme about system health, audit logs, security rules, or navigation..."
             className="flex-1 px-4 py-2.5 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
           />
           <button
             type="button"
-            onClick={() => handleSendMessage()}
-            className="px-4 py-2.5 bg-stitch-primary text-white rounded-xl hover:bg-stitch-primary-600 font-bold flex items-center gap-1.5 text-xs shadow-sm"
+            disabled={isLoading || !inputText.trim()}
+            onClick={() => void sendMessage()}
+            className="px-4 py-2.5 bg-stitch-primary text-white rounded-xl hover:bg-stitch-primary-600 font-bold flex items-center gap-1.5 text-xs shadow-sm cursor-pointer disabled:opacity-50"
           >
             <Send className="w-3.5 h-3.5" />
             <span>Consult</span>
           </button>
         </div>
       </Card>
+
+      {/* Super Admin Keleme Management & Provider Configuration Console */}
+      <KelemeGovernanceConsole mode="superadmin" />
     </div>
   );
 }

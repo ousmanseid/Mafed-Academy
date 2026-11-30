@@ -20,6 +20,7 @@ export interface KnowledgeDocumentRecord {
   approvedByUserId?: string | null;
   createdAt: Date;
   rawContent?: string;
+  chunkCount?: number;
 }
 
 @Injectable()
@@ -46,7 +47,69 @@ export class KnowledgeDocumentService {
       approvedByUserId: item.approvedByUserId,
       createdAt: item.createdAt,
       rawContent: item.rawContent ?? fallbackContent,
+      chunkCount: typeof item._count?.knowledgeChunks === 'number' ? item._count.knowledgeChunks : item.chunkCount,
     };
+  }
+
+  async updateDocument(
+    documentId: string,
+    dto: Partial<Pick<CreateKnowledgeDocumentDto, 'title' | 'sourceOffice' | 'audienceScope' | 'contentText' | 'rawContent'>>,
+  ): Promise<KnowledgeDocumentRecord> {
+    const existing = await this.getDocumentById(documentId);
+    if (!existing) {
+      throw new NotFoundException(`Knowledge document not found: ${documentId}`);
+    }
+
+    const validOffices = ['Registrar', 'Finance', 'Academics', 'Director'];
+    if (dto.sourceOffice && !validOffices.includes(dto.sourceOffice)) {
+      throw new BadRequestException(`Invalid source office: ${dto.sourceOffice}`);
+    }
+    const validScopes = ['Public', 'Student', 'Parent', 'Staff', 'All'];
+    if (dto.audienceScope && !validScopes.includes(dto.audienceScope)) {
+      throw new BadRequestException(`Invalid audience scope: ${dto.audienceScope}`);
+    }
+
+    const nextTitle = dto.title !== undefined ? dto.title.trim() : existing.title;
+    const nextContent =
+      dto.contentText !== undefined || dto.rawContent !== undefined
+        ? (dto.contentText ?? dto.rawContent ?? '').trim()
+        : existing.rawContent ?? '';
+    if (!nextTitle || !nextContent) {
+      throw new BadRequestException('Document title and contentText are required.');
+    }
+
+    const nextOffice = dto.sourceOffice ?? existing.sourceOffice;
+    const nextScope = dto.audienceScope ?? existing.audienceScope;
+    const nextVersion = existing.versionNo + 1;
+
+    if (!this.hasDbModel()) {
+      const updatedMem: KnowledgeDocumentRecord = {
+        ...existing,
+        title: nextTitle,
+        sourceOffice: nextOffice,
+        audienceScope: nextScope,
+        rawContent: nextContent,
+        versionNo: nextVersion,
+      };
+      this.documents.set(documentId, updatedMem);
+      return updatedMem;
+    }
+
+    const updated = await this.prisma.aiKnowledgeDocument.update({
+      where: { id: documentId },
+      data: {
+        title: nextTitle,
+        sourceOffice: nextOffice,
+        audienceScope: nextScope,
+        rawContent: nextContent,
+        versionNo: nextVersion,
+      },
+      include: { _count: { select: { knowledgeChunks: true } } },
+    });
+
+    const record = this.mapRecord(updated, nextContent);
+    this.documents.set(documentId, record);
+    return record;
   }
 
   /**
@@ -223,6 +286,7 @@ export class KnowledgeDocumentService {
     }
 
     const list = await this.prisma.aiKnowledgeDocument.findMany({
+      include: { _count: { select: { knowledgeChunks: true } } },
       orderBy: { createdAt: 'desc' },
     });
 

@@ -7,11 +7,15 @@ import { PrismaService } from '../database/prisma.service.js';
 
 export interface KelemeCallerContext {
   userId?: string;
+  personId?: string;
   actorCode: ActorCode | string;
   roles?: string[];
   allowedScopes: string[];
   studentId?: string;
   linkedChildIds?: string[];
+  employeeId?: string;
+  departmentId?: string;
+  gradeId?: string;
   isAnonymous: boolean;
 }
 
@@ -47,6 +51,11 @@ export class KelemeRbacGuard implements CanActivate {
     if (session) {
       request.userSession = session;
     }
+
+    request.kelemeCredentials = {
+      cookie: typeof request.headers?.cookie === 'string' ? request.headers.cookie : undefined,
+      authorization: typeof request.headers?.authorization === 'string' ? request.headers.authorization : undefined,
+    };
 
     const callerContext = await this.deriveCallerContext(session ?? request.user);
     request.kelemeContext = callerContext;
@@ -92,7 +101,6 @@ export class KelemeRbacGuard implements CanActivate {
     try {
       return await this.sessionService.getSession(token);
     } catch {
-      // Invalid or expired session token falls back strictly to anonymous Public visitor
       return undefined;
     }
   }
@@ -107,14 +115,80 @@ export class KelemeRbacGuard implements CanActivate {
       };
     }
 
-    const actor: string = identity.actorCode || identity.role || 'ACT-PUBLIC';
-    const roles: string[] = Array.isArray(identity.roles) && identity.roles.length > 0
-      ? identity.roles
-      : actor !== 'ACT-PUBLIC'
-        ? [actor]
-        : [];
-    const allowedScopes = new Set<string>(['Public', 'All']);
+    let actor: string = identity.actorCode || identity.role || 'ACT-PUBLIC';
+    let roles: string[] =
+      Array.isArray(identity.roles) && identity.roles.length > 0
+        ? Array.from(new Set(identity.roles.map(String)))
+        : actor !== 'ACT-PUBLIC' && actor !== ActorCode.ACT_13
+          ? [actor]
+          : actor === ActorCode.ACT_13
+            ? [ActorCode.ACT_13]
+            : [];
 
+    let studentId: string | undefined = identity.studentId;
+    let linkedChildIds: string[] = Array.isArray(identity.linkedChildIds) ? identity.linkedChildIds : [];
+    let employeeId: string | undefined;
+    let departmentId: string | undefined;
+    let gradeId: string | undefined;
+
+    // Hydrate verified student/guardian links & active leadership appointments from PostgreSQL
+    if (this.prisma && identity.personId) {
+      try {
+        if ((roles.includes(ActorCode.ACT_11) || actor === ActorCode.ACT_11) && !studentId && (this.prisma as any).student?.findUnique) {
+          const student = await this.prisma.student.findUnique({
+            where: { personId: identity.personId },
+            select: { id: true },
+          });
+          studentId = student?.id;
+        }
+        if ((roles.includes(ActorCode.ACT_12) || actor === ActorCode.ACT_12) && linkedChildIds.length === 0 && (this.prisma as any).guardian?.findUnique) {
+          const guardian = await this.prisma.guardian.findUnique({
+            where: { personId: identity.personId },
+            include: { parentStudentLinks: { select: { studentId: true } } },
+          });
+          linkedChildIds = guardian?.parentStudentLinks?.map((sg: { studentId: string }) => sg.studentId) ?? [];
+        }
+        if ((this.prisma as any).employee?.findUnique) {
+          const now = new Date();
+          const emp = await this.prisma.employee.findUnique({
+            where: { personId: identity.personId },
+            select: {
+              id: true,
+              departmentId: true,
+              appointments: {
+                where: {
+                  status: 'Active',
+                  startDate: { lte: now },
+                  endDate: { gte: now },
+                },
+                select: { appointmentType: true, departmentId: true, gradeId: true },
+              },
+            },
+          });
+          if (emp) {
+            employeeId = emp.id;
+            const hasDeptAppt = emp.appointments.find((a: any) => a.appointmentType === 'DepartmentHead');
+            const hasGradeAppt = emp.appointments.find((a: any) => a.appointmentType === 'HeadOfGrade');
+            departmentId = hasDeptAppt?.departmentId ?? emp.departmentId ?? undefined;
+            gradeId = hasGradeAppt?.gradeId ?? undefined;
+
+            // Strip ACT-09 / ACT-10 if employee does not hold an active non-expired appointment
+            if (!hasDeptAppt) {
+              roles = roles.filter((r) => r !== ActorCode.ACT_09);
+              if (actor === ActorCode.ACT_09) actor = roles[0] || ActorCode.ACT_08;
+            }
+            if (!hasGradeAppt) {
+              roles = roles.filter((r) => r !== ActorCode.ACT_10);
+              if (actor === ActorCode.ACT_10) actor = roles[0] || ActorCode.ACT_08;
+            }
+          }
+        }
+      } catch (err) {
+        this.logger.warn(`Unable to hydrate Keleme caller links/appointments: ${err}`);
+      }
+    }
+
+    const allowedScopes = new Set<string>(['Public', 'All']);
     if (roles.includes(ActorCode.ACT_11) || actor === ActorCode.ACT_11 || actor === 'ACT-11') {
       allowedScopes.add('Student');
     }
@@ -125,39 +199,18 @@ export class KelemeRbacGuard implements CanActivate {
       allowedScopes.add('Staff');
     }
 
-    let studentId: string | undefined = identity.studentId;
-    let linkedChildIds: string[] = Array.isArray(identity.linkedChildIds) ? identity.linkedChildIds : [];
-
-    // Hydrate verified student/guardian scope from PostgreSQL when personId is present
-    if (this.prisma && identity.personId) {
-      try {
-        if (allowedScopes.has('Student') && !studentId && (this.prisma as any).student?.findUnique) {
-          const student = await this.prisma.student.findUnique({
-            where: { personId: identity.personId },
-            select: { id: true },
-          });
-          studentId = student?.id;
-        }
-        if (allowedScopes.has('Parent') && linkedChildIds.length === 0 && (this.prisma as any).guardian?.findUnique) {
-          const guardian = await this.prisma.guardian.findUnique({
-            where: { personId: identity.personId },
-            include: { parentStudentLinks: { select: { studentId: true } } },
-          });
-          linkedChildIds = guardian?.parentStudentLinks?.map((sg: { studentId: string }) => sg.studentId) ?? [];
-        }
-      } catch (err) {
-        this.logger.warn(`Unable to hydrate Keleme caller student/guardian links: ${err}`);
-      }
-    }
-
     return {
       userId: identity.userId || identity.id,
+      personId: identity.personId,
       actorCode: actor,
       roles,
       allowedScopes: Array.from(allowedScopes),
       studentId,
       linkedChildIds,
-      isAnonymous: actor === 'ACT-PUBLIC',
+      employeeId,
+      departmentId,
+      gradeId,
+      isAnonymous: actor === 'ACT-PUBLIC' || actor === ActorCode.ACT_13,
     };
   }
 }

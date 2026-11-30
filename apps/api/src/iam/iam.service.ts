@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -9,6 +9,7 @@ import { SessionService } from '../auth/session.service.js';
 import { AccountService, AccountStatus } from '../auth/account.service.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { IamMailerService } from './iam-mailer.service.js';
+import { LlmAdapterService } from '../keleme/llm-adapter.service.js';
 
 const STAFF_EMPLOYEE_ROLES = new Set<string>([
   ActorCode.ACT_02,
@@ -50,6 +51,7 @@ export class IamService {
     private readonly accountService: AccountService,
     private readonly rateLimiter: RateLimiterService,
     private readonly mailer: IamMailerService,
+    @Optional() private readonly kelemeLlm?: LlmAdapterService,
   ) {}
 
   private sanitizeUsernameBase(fullName: string): string {
@@ -991,16 +993,31 @@ export class IamService {
       `,
     ]);
 
+    const kelemeHealth = this.kelemeLlm
+      ? await this.kelemeLlm.probeProviderHealth(1200).catch(() => null)
+      : null;
+
     return {
       databaseConnected: true,
       immutableAuditTriggerActive: triggerCheck.length > 0,
       mailerConfigured: this.mailer.isConfigured(),
       smsConfigured: Boolean(process.env.SMS_API_KEY?.trim()),
-      kelemeAiConfigured: Boolean(
-        process.env.KELEME_AI_API_KEY?.trim() ||
-          (process.env.KELEME_AI_PROVIDER === 'local_ollama' &&
-            process.env.KELEME_LOCAL_ENDPOINT?.trim()),
-      ),
+      kelemeAiConfigured: kelemeHealth
+        ? kelemeHealth.healthy
+        : Boolean(
+            process.env.KELEME_AI_API_KEY?.trim() &&
+              (process.env.KELEME_AI_PROVIDER === 'google_gemini' || process.env.KELEME_AI_PROVIDER === 'openai_compatible'),
+          ),
+      kelemeStatus: kelemeHealth
+        ? {
+            status: kelemeHealth.status,
+            provider: kelemeHealth.provider,
+            model: kelemeHealth.model,
+            detail: kelemeHealth.detail,
+            latencyMs: kelemeHealth.latencyMs,
+            missingEnvVars: kelemeHealth.missingEnvVars,
+          }
+        : null,
       counts: {
         users: usersCount,
         activeSessions: activeSessionsCount,

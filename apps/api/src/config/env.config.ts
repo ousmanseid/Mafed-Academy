@@ -63,10 +63,11 @@ export const envSchema = z.object({
 
   // Keleme AI (MOD-14, INT-11)
   KELEME_AI_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(true),
-  KELEME_AI_PROVIDER: z.enum(['local_ollama', 'google_gemini']).default('local_ollama'),
+  KELEME_AI_PROVIDER: z.enum(['local_ollama', 'google_gemini', 'openai_compatible']).default('local_ollama'),
   KELEME_AI_MODEL: z.string().default('gemini-1.5-flash'),
   KELEME_AI_API_KEY: z.string().optional().default(''),
   KELEME_LOCAL_ENDPOINT: z.string().url().default('http://localhost:11434'),
+  KELEME_AI_BASE_URL: z.string().optional().default(''),
 
   // Rate Limiting (SC-02, SC-33)
   RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(100),
