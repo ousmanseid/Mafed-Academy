@@ -9,13 +9,15 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
+  History,
+  FileEdit,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function TeacherGradebookPage() {
-  const { loadGradebook, saveDraftMarks, submitMarks } = useTeacherStore();
+  const { loadGradebook, saveDraftMarks, submitMarks, requestCorrection } = useTeacherStore();
   const [data, setData] = useState<TeacherGradebookData | null>(null);
   const [selectedSectionKey, setSelectedSectionKey] = useState('');
   const [selectedExamId, setSelectedExamId] = useState('');
@@ -25,6 +27,16 @@ export default function TeacherGradebookPage() {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Post-publication correction state
+  const [correctingStudent, setCorrectingStudent] = useState<{
+    studentEnrollmentId: string;
+    studentName: string;
+    currentScore: number;
+  } | null>(null);
+  const [proposedScore, setProposedScore] = useState('');
+  const [correctionReason, setCorrectionReason] = useState('');
+  const [sendingCorrection, setSendingCorrection] = useState(false);
 
   const hydrateGradebook = useCallback(
     async (examinationId?: string, sectionId?: string, subjectId?: string) => {
@@ -72,8 +84,15 @@ export default function TeacherGradebookPage() {
     void hydrateGradebook(examId, sectionId, subjectId);
   };
 
-  const handleScoreInput = (enrollmentId: string, componentId: string, val: string) => {
-    const parsed = Math.max(0, Number(val || 0));
+  const handleScoreInput = (enrollmentId: string, componentId: string, maxScore: number, val: string) => {
+    const num = Number(val || 0);
+    if (Number.isNaN(num)) return;
+    if (num > maxScore) {
+      setError(`Entered mark (${num}) cannot exceed component maximum score (${maxScore}).`);
+      return;
+    }
+    setError(null);
+    const parsed = Math.max(0, num);
     setDraftScores((prev) => ({
       ...prev,
       [enrollmentId]: {
@@ -85,6 +104,17 @@ export default function TeacherGradebookPage() {
 
   const handleSaveComponent = async (componentId: string) => {
     if (!data?.activeAssignment || !data.activeExaminationId) return;
+    const comp = data.components.find((c) => c.id === componentId);
+    if (comp) {
+      const invalid = data.roster.find(
+        (r) => (draftScores[r.studentEnrollmentId]?.[componentId] ?? 0) > comp.maxScore,
+      );
+      if (invalid) {
+        setError(`Score for ${invalid.studentName} exceeds component maximum (${comp.maxScore}).`);
+        return;
+      }
+    }
+
     setSaving(true);
     setError(null);
     try {
@@ -137,10 +167,42 @@ export default function TeacherGradebookPage() {
     }
   };
 
+  const handleSubmitCorrectionRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!correctingStudent || !data?.publication || !data.activeAssignment) return;
+    setSendingCorrection(true);
+    setError(null);
+    try {
+      await requestCorrection({
+        resultPublicationId: data.publication.id,
+        studentEnrollmentId: correctingStudent.studentEnrollmentId,
+        subjectId: data.activeAssignment.subjectId,
+        proposedScore: Number(proposedScore),
+        reason: correctionReason.trim(),
+      });
+      setFeedback(`Post-publication correction petition submitted for ${correctingStudent.studentName}.`);
+      setCorrectingStudent(null);
+      setCorrectionReason('');
+      await hydrateGradebook(
+        data.activeExaminationId || undefined,
+        data.activeAssignment.sectionId,
+        data.activeAssignment.subjectId,
+      );
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to submit post-publication correction.');
+    } finally {
+      setSendingCorrection(false);
+    }
+  };
+
   const latestSubmission = data?.submissions[0] || null;
   const isLocked =
-    latestSubmission &&
-    ['Submitted', 'SubjectApproved', 'GradeApproved', 'Published'].includes(latestSubmission.status);
+    Boolean(data?.isLocked) ||
+    Boolean(
+      latestSubmission &&
+        ['Submitted', 'SubjectApproved', 'GradeApproved', 'Published'].includes(latestSubmission.status),
+    );
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
@@ -154,7 +216,7 @@ export default function TeacherGradebookPage() {
             Classroom Gradebook &amp; Mark Entry
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Dynamic weighted assessment entry, validation against component max scores, and Tier 1 Department Head submission.
+            Weighted assessment entry, validation against component max scores, versioned moderation submissions, and post-publication correction requests.
           </p>
         </div>
 
@@ -164,7 +226,15 @@ export default function TeacherGradebookPage() {
           className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
         >
           <Send className="w-4 h-4 text-[#D99B26]" />
-          <span>{submitting ? 'Submitting...' : isLocked ? `Locked (${latestSubmission?.status})` : 'Submit for Moderation'}</span>
+          <span>
+            {submitting
+              ? 'Submitting...'
+              : isLocked
+                ? `Locked (${latestSubmission?.status})`
+                : latestSubmission?.status === 'ReturnedToTeacher'
+                  ? 'Resubmit Corrected Marks'
+                  : 'Submit for Moderation'}
+          </span>
         </Button>
       </div>
 
@@ -195,7 +265,7 @@ export default function TeacherGradebookPage() {
           >
             {(data?.assignments || []).map((a) => (
               <option key={a.id} value={`${a.sectionId}::${a.subjectId}`}>
-                {a.subjectName} — {a.sectionName}
+                {a.subjectName} — {a.sectionName} ({a.academicYearName})
               </option>
             ))}
           </select>
@@ -218,18 +288,68 @@ export default function TeacherGradebookPage() {
         </div>
       </div>
 
-      {/* Latest Moderation Status Banner */}
+      {/* Latest Moderation Status & Returned Feedback Banner */}
       {latestSubmission && (
-        <Card className="p-4 bg-slate-50 border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+        <Card
+          className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
+            latestSubmission.status === 'ReturnedToTeacher'
+              ? 'bg-red-50 border-red-200'
+              : 'bg-slate-50 border-slate-200'
+          }`}
+        >
           <div>
-            <span className="font-bold text-slate-800">Submission Status: </span>
+            <span className="font-bold text-slate-800">
+              Latest Submission (v{latestSubmission.versionNo ?? data?.submissions.length ?? 1}):{' '}
+            </span>
             <span className="font-mono font-bold text-[#0C3B2E]">{latestSubmission.status}</span>
           </div>
           {latestSubmission.approvals[0]?.comments && (
-            <span className="text-slate-600">
-              Reviewer Note: <strong>{latestSubmission.approvals[0].comments}</strong>
+            <span className="text-slate-700">
+              Reviewer Note ({latestSubmission.approvals[0].approverName || latestSubmission.approvals[0].approvalStage}):{' '}
+              <strong>{latestSubmission.approvals[0].comments}</strong>
             </span>
           )}
+        </Card>
+      )}
+
+      {/* Post-Publication Correction Request Modal/Panel */}
+      {correctingStudent && data?.publication && (
+        <Card className="p-5 bg-amber-50 border-amber-200 shadow-sm">
+          <form onSubmit={handleSubmitCorrectionRequest} className="space-y-3">
+            <h3 className="text-sm font-bold text-slate-900">
+              Request Post-Publication Correction · {correctingStudent.studentName} (Published Score:{' '}
+              {correctingStudent.currentScore}%)
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <Input
+                type="number"
+                min={0}
+                max={100}
+                step="0.5"
+                value={proposedScore}
+                onChange={(e) => setProposedScore(e.target.value)}
+                placeholder="Proposed weighted score (0-100)"
+                className="bg-white text-xs"
+                required
+              />
+              <Input
+                value={correctionReason}
+                onChange={(e) => setCorrectionReason(e.target.value)}
+                placeholder="Institutional justification (min 10 chars)..."
+                className="md:col-span-2 bg-white text-xs"
+                minLength={10}
+                required
+              />
+            </div>
+            <div className="flex gap-2">
+              <Button type="submit" disabled={sendingCorrection} className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+                {sendingCorrection ? 'Submitting Petition...' : 'Submit Correction Petition'}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setCorrectingStudent(null)} className="text-xs font-bold">
+                Cancel
+              </Button>
+            </div>
+          </form>
         </Card>
       )}
 
@@ -278,6 +398,7 @@ export default function TeacherGradebookPage() {
                     </th>
                   ))}
                   <th className="py-3.5 px-5 text-right">Weighted Total</th>
+                  {data.publication && <th className="py-3.5 px-5 text-right">Published / Correction</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
@@ -286,6 +407,7 @@ export default function TeacherGradebookPage() {
                     const val = draftScores[stu.studentEnrollmentId]?.[comp.id] ?? 0;
                     return comp.maxScore > 0 ? sum + (val / comp.maxScore) * comp.weightPercent : sum;
                   }, 0);
+                  const pubResult = data.publication?.resultsByEnrollment?.[stu.studentEnrollmentId];
 
                   return (
                     <tr key={stu.studentEnrollmentId} className="hover:bg-slate-50/70">
@@ -303,7 +425,7 @@ export default function TeacherGradebookPage() {
                             disabled={Boolean(isLocked)}
                             value={draftScores[stu.studentEnrollmentId]?.[comp.id] ?? 0}
                             onChange={(e) =>
-                              handleScoreInput(stu.studentEnrollmentId, comp.id, e.target.value)
+                              handleScoreInput(stu.studentEnrollmentId, comp.id, comp.maxScore, e.target.value)
                             }
                             className="w-24 h-8 text-xs font-mono"
                           />
@@ -312,6 +434,34 @@ export default function TeacherGradebookPage() {
                       <td className="py-3 px-5 text-right font-mono font-bold text-sm text-[#0C3B2E]">
                         {(Math.round(computedTotal * 10) / 10).toFixed(1)}%
                       </td>
+                      {data.publication && (
+                        <td className="py-3 px-5 text-right">
+                          {pubResult ? (
+                            <div className="inline-flex flex-col items-end gap-1">
+                              <span className="font-mono font-bold text-slate-800">
+                                {pubResult.finalScore}% ({pubResult.letterGrade || '-'})
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCorrectingStudent({
+                                    studentEnrollmentId: stu.studentEnrollmentId,
+                                    studentName: stu.studentName,
+                                    currentScore: pubResult.finalScore,
+                                  });
+                                  setProposedScore(String(pubResult.finalScore));
+                                  setCorrectionReason('');
+                                }}
+                                className="text-[10px] font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <FileEdit className="w-3 h-3" /> Request Correction
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">Not in pub v{data.publication.versionNo}</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -320,6 +470,45 @@ export default function TeacherGradebookPage() {
           </div>
         )}
       </Card>
+
+      {/* Submission Versions & Approval History */}
+      {(data?.submissions.length ?? 0) > 0 && (
+        <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
+          <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+            <History className="w-4 h-4 text-[#0C3B2E]" />
+            <span>Submission Versions &amp; Approval History ({data?.submissions.length})</span>
+          </h2>
+          <div className="space-y-3">
+            {data?.submissions.map((sub, idx) => (
+              <div key={sub.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 text-xs space-y-2">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="font-bold text-slate-900">
+                    Version {sub.versionNo ?? data.submissions.length - idx} · Status: {sub.status}
+                  </span>
+                  <span className="font-mono text-[11px] text-slate-500">
+                    {sub.submittedAt ? new Date(sub.submittedAt).toLocaleString() : ''}
+                  </span>
+                </div>
+                {sub.approvals.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">Awaiting Department Head review.</p>
+                ) : (
+                  <div className="space-y-1">
+                    {sub.approvals.map((app, aIdx) => (
+                      <p key={app.id || aIdx} className="text-[11px] text-slate-700">
+                        <strong>{app.approvalStage}</strong> ({app.approverName || 'Reviewer'}):{' '}
+                        <span className={app.decision === 'Returned' ? 'text-red-700 font-bold' : 'text-emerald-700 font-bold'}>
+                          {app.decision}
+                        </span>
+                        {app.comments ? ` — "${app.comments}"` : ''}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
     </div>
   );
 }

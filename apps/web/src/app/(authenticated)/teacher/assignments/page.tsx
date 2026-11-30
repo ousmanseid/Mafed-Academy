@@ -9,15 +9,27 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
+  Upload,
+  Download,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function TeacherAssignmentsPage() {
-  const { teacherAssignments, coursework, loading, error, createAssignment } = useTeacherStore();
+  const {
+    teacherAssignments,
+    coursework,
+    loading,
+    error,
+    createAssignment,
+    attachAssignmentMaterial,
+    updateAssignmentStatus,
+  } = useTeacherStore();
+
   const [isCreating, setIsCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingForId, setUploadingForId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -27,6 +39,7 @@ export default function TeacherAssignmentsPage() {
   const [maxScore, setMaxScore] = useState(20);
   const [dueAt, setDueAt] = useState('2026-12-20');
   const [allowLate, setAllowLate] = useState(false);
+  const [supportingFile, setSupportingFile] = useState<File | null>(null);
 
   useEffect(() => {
     if (!teacherAssignmentId && teacherAssignments.length > 0) {
@@ -41,7 +54,7 @@ export default function TeacherAssignmentsPage() {
     setSubmitting(true);
     setFormError(null);
     try {
-      await createAssignment({
+      const created = await createAssignment({
         teacherAssignmentId,
         title: title.trim(),
         instructions: instructions.trim(),
@@ -49,15 +62,52 @@ export default function TeacherAssignmentsPage() {
         dueAt,
         allowLate,
       });
+
+      if (supportingFile && created?.id) {
+        const fd = new FormData();
+        fd.append('file', supportingFile);
+        fd.append('title', `${title.trim()} — Supporting Material`);
+        await attachAssignmentMaterial(created.id, fd);
+      }
+
       setFeedback('Coursework assignment published to assigned class students.');
       setIsCreating(false);
       setTitle('');
       setInstructions('');
+      setSupportingFile(null);
       setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to create assignment.');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleAttachExisting = async (assignmentId: string, file: File | null) => {
+    if (!file) return;
+    setUploadingForId(assignmentId);
+    setFormError(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      await attachAssignmentMaterial(assignmentId, fd);
+      setFeedback('Supporting file uploaded and linked to assignment.');
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to attach file.');
+    } finally {
+      setUploadingForId(null);
+    }
+  };
+
+  const handleToggleStatus = async (assignmentId: string, nextStatus: 'Published' | 'Closed') => {
+    setFormError(null);
+    try {
+      await updateAssignmentStatus(assignmentId, nextStatus);
+      setFeedback(`Assignment status updated to ${nextStatus}.`);
+      setTimeout(() => setFeedback(null), 3000);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to update status.');
     }
   };
 
@@ -72,7 +122,7 @@ export default function TeacherAssignmentsPage() {
             Assignments &amp; Tasks
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Publish homework, projects, and lab tasks scoped strictly to your assigned sections.
+            Publish homework, projects, and supporting materials linked to your assigned sections, subjects, and academic year.
           </p>
         </div>
 
@@ -113,7 +163,7 @@ export default function TeacherAssignmentsPage() {
               >
                 {teacherAssignments.map((a) => (
                   <option key={a.id} value={a.id}>
-                    {a.subjectName} — {a.sectionName}
+                    {a.subjectName} — {a.sectionName} ({a.academicYearName})
                   </option>
                 ))}
               </select>
@@ -165,18 +215,29 @@ export default function TeacherAssignmentsPage() {
                 className="w-full p-3 rounded-lg border border-slate-200 text-xs"
               />
             </div>
-            <div className="flex items-center gap-2">
-              <input
-                id="allow-late"
-                type="checkbox"
-                checked={allowLate}
-                onChange={(e) => setAllowLate(e.target.checked)}
-              />
-              <label htmlFor="allow-late" className="text-xs text-slate-700 font-medium">
-                Allow late submissions
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Supporting Material (Optional · PDF/PNG/JPEG)
               </label>
+              <input
+                type="file"
+                accept=".pdf,image/png,image/jpeg,application/pdf"
+                onChange={(e) => setSupportingFile(e.target.files?.[0] || null)}
+                className="text-xs text-slate-600"
+              />
             </div>
-            <div className="flex justify-end">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <input
+                  id="allow-late"
+                  type="checkbox"
+                  checked={allowLate}
+                  onChange={(e) => setAllowLate(e.target.checked)}
+                />
+                <label htmlFor="allow-late" className="text-xs text-slate-700 font-medium">
+                  Allow late submissions
+                </label>
+              </div>
               <Button
                 type="submit"
                 disabled={submitting || !teacherAssignmentId}
@@ -201,15 +262,29 @@ export default function TeacherAssignmentsPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4">
           {coursework.map((item) => (
-            <Card key={item.id} className="p-5 bg-white border-slate-200 shadow-sm">
+            <Card key={item.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
                       {item.subjectName} · {item.sectionName}
                     </span>
+                    {item.academicYearName && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                        {item.academicYearName}{item.termName ? ` · ${item.termName}` : ''}
+                      </span>
+                    )}
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                       Max {item.maxScore} pts
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                        item.status === 'Published'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {item.status}
                     </span>
                   </div>
                   <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
@@ -220,16 +295,69 @@ export default function TeacherAssignmentsPage() {
                   <p className="text-[11px] font-mono text-slate-500 mt-2 flex items-center gap-1.5">
                     <Calendar className="w-3.5 h-3.5" />
                     Due: {new Date(item.dueAt).toLocaleDateString()} · Late Allowed: {item.allowLate ? 'Yes' : 'No'}
+                    {(item.lateSubmissionsCount ?? 0) > 0 && ` · ${item.lateSubmissionsCount} Late`}
                   </p>
                 </div>
-                <div className="text-right shrink-0">
-                  <p className="text-sm font-bold text-slate-900">
-                    {item.gradedCount} / {item.submissionsCount} Graded
-                  </p>
-                  <p className="text-[11px] text-amber-700 font-medium">
-                    {item.pendingCount} pending review
-                  </p>
+                <div className="text-right shrink-0 space-y-2">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">
+                      {item.gradedCount} / {item.submissionsCount} Graded
+                    </p>
+                    <p className="text-[11px] text-amber-700 font-medium">
+                      {item.pendingCount} pending review
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    {item.status === 'Published' ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleToggleStatus(item.id, 'Closed')}
+                        className="text-[11px] h-7 px-2.5 font-bold cursor-pointer"
+                      >
+                        Close Submissions
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        onClick={() => handleToggleStatus(item.id, 'Published')}
+                        className="bg-[#0C3B2E] text-white text-[11px] h-7 px-2.5 font-bold cursor-pointer"
+                      >
+                        Publish
+                      </Button>
+                    )}
+                  </div>
                 </div>
+              </div>
+
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {(item.supportingMaterials || []).map((mat) => (
+                    <a
+                      key={mat.id}
+                      href={mat.downloadUrl || '#'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg hover:bg-emerald-100"
+                    >
+                      <Download className="w-3 h-3" /> {mat.originalFilename}
+                    </a>
+                  ))}
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 hover:text-[#0C3B2E] cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingForId === item.id ? 'Uploading...' : 'Attach Supporting File'}</span>
+                  <input
+                    type="file"
+                    accept=".pdf,image/png,image/jpeg,application/pdf"
+                    disabled={uploadingForId === item.id}
+                    onChange={(e) => {
+                      void handleAttachExisting(item.id, e.target.files?.[0] || null);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                </label>
               </div>
             </Card>
           ))}

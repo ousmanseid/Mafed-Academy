@@ -183,18 +183,29 @@ export class NotificationDispatcherWorker {
         const mailer = loadNodemailer();
         if (mailer) {
           try {
+            const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
             const port = Number(process.env.SMTP_PORT || '587');
+            const rawPass = process.env.SMTP_PASS?.trim() || '';
+            const pass = host.toLowerCase().includes('gmail.com')
+              ? rawPass.replace(/\s+/g, '')
+              : rawPass;
+            const fromEmail =
+              process.env.SMTP_FROM_EMAIL?.trim() ||
+              process.env.SMTP_FROM?.trim() ||
+              process.env.SMTP_USER?.trim() ||
+              'mafedacademysupport@gmail.com';
             const transporter = mailer.createTransport({
-              host: process.env.SMTP_HOST,
+              host,
               port,
               secure: port === 465,
               auth: {
-                user: process.env.SMTP_USER,
-                pass: process.env.SMTP_PASS,
+                user: process.env.SMTP_USER?.trim(),
+                pass,
               },
             });
             const info = await transporter.sendMail({
-              from: process.env.SMTP_FROM || process.env.SMTP_USER,
+              from: `"MAFED Academy" <${fromEmail}>`,
+              replyTo: fromEmail,
               to: dto.recipientEmail,
               subject: dto.title || `MAFED Academy Notification (${dto.type})`,
               text: dto.message,

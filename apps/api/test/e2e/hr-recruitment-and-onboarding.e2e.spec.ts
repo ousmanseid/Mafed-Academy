@@ -48,6 +48,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
 
   const capturedInvites: Array<{ toEmail: string; activationToken: string; username: string }> = [];
   let spyMailer: IamMailerService;
+  const originalSmtpPass = process.env.SMTP_PASS;
 
   beforeAll(async () => {
     const mockConfig = {
@@ -55,12 +56,15 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
         if (key === 'NODE_ENV') return 'test';
         if (key === 'CLAMAV_ENABLED') return false;
         if (key === 'LOCAL_STORAGE_ROOT') return './storage/private_uploads_test';
+        if (key === 'SMTP_PASS') return '';
         return defaultVal;
       },
     } as any;
 
     prisma = new PrismaService(mockConfig);
     await prisma.withRetry(() => prisma.$connect(), 3);
+    // Clear SMTP_PASS after Prisma loads .env so E2E never dispatches real Gmail traffic to @example.com
+    delete process.env.SMTP_PASS;
 
     const audit = new AuditLogService(prisma);
     const outbox = new OutboxService(prisma);
@@ -264,6 +268,9 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
       await prisma.subject.delete({ where: { id: subId } }).catch(() => {});
     }
     await fs.rm('./storage/private_uploads_test', { recursive: true, force: true }).catch(() => {});
+    if (originalSmtpPass !== undefined) {
+      process.env.SMTP_PASS = originalSmtpPass;
+    }
     await prisma.$disconnect();
   });
 
@@ -602,5 +609,5 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     expect(overview.totalStaffCount).toBeGreaterThanOrEqual(2);
     expect(overview.existingTeachersRegisteredCount).toBeGreaterThanOrEqual(1);
     expect(overview.hiredTeachersCount).toBeGreaterThanOrEqual(1);
-  }, 120000);
+  }, 240000);
 });

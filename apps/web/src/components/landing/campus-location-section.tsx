@@ -50,7 +50,7 @@ export const CampusLocationContent: React.FC = () => {
       setIsSubmitting(false);
       setIsSubmitted(true);
       // Auto-construct mailto fallback
-      const mailtoUrl = `mailto:info@mafedschool.edu.et?subject=${encodeURIComponent(
+      const mailtoUrl = `mailto:mafedacademysupport@gmail.com?subject=${encodeURIComponent(
         formData.subject || 'Inquiry from MAFED Website'
       )}&body=${encodeURIComponent(
         `From: ${formData.name} (${formData.email})\n\nMessage:\n${formData.message}`
@@ -193,8 +193,8 @@ export const CampusLocationContent: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-2">
                       <Mail className="w-3.5 h-3.5 text-[#0B3A2C] shrink-0" />
-                      <a href="mailto:info@mafedschool.edu.et" className="text-[#0B3A2C] font-semibold hover:underline">
-                        info@mafedschool.edu.et
+                      <a href="mailto:mafedacademysupport@gmail.com" className="text-[#0B3A2C] font-semibold hover:underline">
+                        mafedacademysupport@gmail.com
                       </a>
                     </div>
                   </div>
@@ -290,10 +290,10 @@ export const CampusLocationContent: React.FC = () => {
                       All admissions inquiries, records verification, and communications are processed via email:
                     </p>
                     <a
-                      href="mailto:info@mafedschool.edu.et"
+                      href="mailto:mafedacademysupport@gmail.com"
                       className="text-[#0B3A2C] font-bold text-sm hover:underline block mt-1"
                     >
-                      info@mafedschool.edu.et
+                      mafedacademysupport@gmail.com
                     </a>
                   </div>
                 </div>
@@ -360,10 +360,10 @@ export const CampusLocationContent: React.FC = () => {
                       General &amp; Admissions Desk
                     </span>
                     <a
-                      href="mailto:info@mafedschool.edu.et"
+                      href="mailto:mafedacademysupport@gmail.com"
                       className="text-base sm:text-lg font-bold text-[#0B3A2C] hover:underline"
                     >
-                      info@mafedschool.edu.et
+                      mafedacademysupport@gmail.com
                     </a>
                   </div>
                 </div>
@@ -373,7 +373,7 @@ export const CampusLocationContent: React.FC = () => {
 
                 {/* Primary Professional "Send Us an Email" Button */}
                 <a
-                  href="mailto:info@mafedschool.edu.et?subject=Admissions%20Inquiry%20-%20MAFED%20Academy"
+                  href="mailto:mafedacademysupport@gmail.com?subject=Admissions%20Inquiry%20-%20MAFED%20Academy"
                   className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0B3A2C] hover:bg-[#07241C] text-white text-xs font-bold uppercase tracking-wider transition-all shadow-md hover:shadow-lg cursor-pointer"
                 >
                   <Mail className="w-4 h-4 text-[#E5A83B]" />
@@ -408,7 +408,7 @@ export const CampusLocationContent: React.FC = () => {
                   <CheckCircle2 className="w-8 h-8 text-[#0B3A2C] mx-auto" />
                   <h5 className="font-bold text-[#0B3A2C] text-sm">Message Dispatch Initiated</h5>
                   <p className="text-xs text-slate-600 max-w-sm mx-auto">
-                    Your email client has been prepared with your inquiry to <strong>info@mafedschool.edu.et</strong>.
+                    Your email client has been prepared with your inquiry to <strong>mafedacademysupport@gmail.com</strong>.
                   </p>
                   <button
                     type="button"
@@ -482,7 +482,7 @@ export const CampusLocationContent: React.FC = () => {
 
                   <div className="pt-1 flex items-center justify-between gap-4">
                     <span className="text-[11px] text-slate-400">
-                      Primary Destination: <strong>info@mafedschool.edu.et</strong>
+                      Primary Destination: <strong>mafedacademysupport@gmail.com</strong>
                     </span>
                     <button
                       type="submit"

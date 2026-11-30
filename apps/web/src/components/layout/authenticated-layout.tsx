@@ -349,15 +349,52 @@ export function AuthenticatedLayout({
       .catch(() => {});
   }, [pathname]);
 
+  const isAppointmentCurrentlyActive = (apt: NonNullable<AuthenticatedUser['appointments']>[number]) => {
+    if (apt.status !== 'Active') return false;
+    const now = Date.now();
+    if (apt.startDate) {
+      const startMs = Date.parse(apt.startDate);
+      if (!Number.isNaN(startMs) && startMs > now) return false;
+    }
+    if (apt.endDate) {
+      const normalizedEnd = /^\d{4}-\d{2}-\d{2}$/.test(apt.endDate)
+        ? `${apt.endDate}T23:59:59.999Z`
+        : apt.endDate;
+      const endMs = Date.parse(normalizedEnd);
+      if (!Number.isNaN(endMs) && endMs < now) return false;
+    }
+    return true;
+  };
+
   const effectiveActors = useMemo(() => {
+    const isTeacherPortalUser =
+      user.actorCode === ActorCode.ACT_08 ||
+      user.actorCode === ActorCode.ACT_09 ||
+      user.actorCode === ActorCode.ACT_10;
+
     const actors = new Set<ActorCode>([user.actorCode]);
     for (const r of user.roles ?? []) {
+      if (isTeacherPortalUser && (r === ActorCode.ACT_09 || r === ActorCode.ACT_10)) {
+        continue;
+      }
       actors.add(r as ActorCode);
     }
-    for (const apt of user.appointments ?? []) {
-      if (apt.status === 'Active') {
-        if (apt.appointmentType === 'DepartmentHead') actors.add(ActorCode.ACT_09);
-        if (apt.appointmentType === 'HeadOfGrade') actors.add(ActorCode.ACT_10);
+
+    if (isTeacherPortalUser) {
+      actors.delete(ActorCode.ACT_09);
+      actors.delete(ActorCode.ACT_10);
+      for (const apt of user.appointments ?? []) {
+        if (isAppointmentCurrentlyActive(apt)) {
+          if (apt.appointmentType === 'DepartmentHead') actors.add(ActorCode.ACT_09);
+          if (apt.appointmentType === 'HeadOfGrade') actors.add(ActorCode.ACT_10);
+        }
+      }
+    } else {
+      for (const apt of user.appointments ?? []) {
+        if (isAppointmentCurrentlyActive(apt)) {
+          if (apt.appointmentType === 'DepartmentHead') actors.add(ActorCode.ACT_09);
+          if (apt.appointmentType === 'HeadOfGrade') actors.add(ActorCode.ACT_10);
+        }
       }
     }
     return actors;

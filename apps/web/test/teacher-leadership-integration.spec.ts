@@ -6,11 +6,15 @@ import { AuthenticatedLayout, AuthenticatedUser } from '../src/components/layout
 
 import { GET as getTeacherOverview } from '../src/app/api/v1/teacher/overview/route';
 import { GET as getTeacherAttendance } from '../src/app/api/v1/teacher/attendance/route';
+import { GET as getTeacherMaterials } from '../src/app/api/v1/teacher/materials/route';
+import { GET as getTeacherAttendanceRecords } from '../src/app/api/v1/teacher/attendance/records/route';
+import { POST as postForgotPassword } from '../src/app/api/v1/auth/forgot-password/route';
 import { GET as getDeptModeration } from '../src/app/api/v1/depthead/moderation/route';
 import { GET as getGradeProbation } from '../src/app/api/v1/gradehead/probation/route';
 
 import TeacherOverviewPage from '../src/app/(authenticated)/teacher/page';
 import TeacherTimetablePage from '../src/app/(authenticated)/teacher/timetable/page';
+import TeacherAttendancePage from '../src/app/(authenticated)/teacher/attendance/page';
 import TeacherGradebookPage from '../src/app/(authenticated)/teacher/gradebook/page';
 import TeacherAssignmentsPage from '../src/app/(authenticated)/teacher/assignments/page';
 import TeacherSubmissionsPage from '../src/app/(authenticated)/teacher/submissions/page';
@@ -69,11 +73,19 @@ describe('Stage 2 Unified Teacher + Integrated DeptHead & HeadOfGrade Suite', ()
 
     await getTeacherOverview(makeReq('http://localhost:3000/api/v1/teacher/overview'));
     await getTeacherAttendance(makeReq('http://localhost:3000/api/v1/teacher/attendance'));
+    await getTeacherMaterials(makeReq('http://localhost:3000/api/v1/teacher/materials'));
+    await getTeacherAttendanceRecords(makeReq('http://localhost:3000/api/v1/teacher/attendance/records?sectionId=sec-1'));
     await getDeptModeration(makeReq('http://localhost:3000/api/v1/depthead/moderation'));
     await getGradeProbation(makeReq('http://localhost:3000/api/v1/gradehead/probation'));
+    await postForgotPassword({
+      url: 'http://localhost:3000/api/v1/auth/forgot-password',
+      method: 'POST',
+      headers: { get: () => null },
+      text: async () => JSON.stringify({ identifier: 'teacher.dawit' }),
+    } as unknown as Request);
 
-    expect(fetchMock).toHaveBeenCalledTimes(4);
-    for (const call of fetchMock.mock.calls as any[][]) {
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    for (const call of fetchMock.mock.calls.slice(0, 6) as any[][]) {
       const headers: Headers = call[1].headers;
       expect(headers.get('cookie')).toBe('mafed_session=t_tok');
     }
@@ -126,12 +138,45 @@ describe('Stage 2 Unified Teacher + Integrated DeptHead & HeadOfGrade Suite', ()
     expect(dualHtml).toContain('Period Attendance');
     expect(dualHtml).toContain('Mark Moderation Docket');
     expect(dualHtml).toContain('Disciplinary &amp; Pastoral Cases');
+
+    // Expired appointments must revoke ACT-09 and ACT-10 UI navigation even if roles still list them
+    const expiredAppointedTeacher: AuthenticatedUser = {
+      ...plainTeacher,
+      roles: [ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10],
+      appointments: [
+        {
+          id: 'apt-exp-1',
+          employeeId: 'emp-1',
+          appointmentType: 'DepartmentHead',
+          departmentId: 'dept-1',
+          startDate: '2024-09-01',
+          endDate: '2025-07-01',
+          status: 'Active',
+        },
+        {
+          id: 'apt-exp-2',
+          employeeId: 'emp-1',
+          appointmentType: 'HeadOfGrade',
+          gradeId: 'grade-11',
+          startDate: '2024-09-01',
+          endDate: '2025-07-01',
+          status: 'Active',
+        },
+      ],
+    };
+    const expiredHtml = renderToStaticMarkup(
+      React.createElement(AuthenticatedLayout, { user: expiredAppointedTeacher }, React.createElement('div', null, 'Body')),
+    );
+    expect(expiredHtml).toContain('Period Attendance');
+    expect(expiredHtml).not.toContain('Mark Moderation Docket');
+    expect(expiredHtml).not.toContain('Disciplinary &amp; Pastoral Cases');
   });
 
-  it('renders all 25 integrated Teacher, Department Head, and Head of Grade pages via SSR', () => {
+  it('renders all 26 integrated Teacher, Department Head, and Head of Grade pages via SSR', () => {
     const pages = [
       TeacherOverviewPage,
       TeacherTimetablePage,
+      TeacherAttendancePage,
       TeacherGradebookPage,
       TeacherAssignmentsPage,
       TeacherSubmissionsPage,

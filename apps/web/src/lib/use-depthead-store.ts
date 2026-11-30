@@ -20,11 +20,15 @@ export interface DeptHeadOverviewData {
     pendingLessonReviewsCount: number;
     totalLessonPlansCount: number;
     averageScorePercent: number;
+    unassignedFacultyCount?: number;
+    subjectCoveragePercent?: number;
+    uncoveredSlotsCount?: number;
   };
 }
 
 export interface DeptModerationBatch {
   id: string;
+  versionNo?: number;
   examinationId: string;
   examinationName: string;
   subjectId: string;
@@ -38,7 +42,23 @@ export interface DeptModerationBatch {
   submittedAt: string;
   studentCount: number;
   averageScore: number;
-  approvals: { approvalStage: string; decision: string; comments?: string | null; createdAt: string }[];
+  components?: { id: string; name: string; maxScore: number; weightPercent: number }[];
+  lines?: {
+    id: string;
+    studentEnrollmentId: string;
+    studentCode: string;
+    studentName: string;
+    totalWeightedScore: number;
+    componentBreakdown?: Record<string, { name?: string; rawScore?: number; maxScore?: number; weight?: number; weightedScore?: number }>;
+  }[];
+  approvals: {
+    id?: string;
+    approvalStage: string;
+    decision: string;
+    comments?: string | null;
+    approverName?: string;
+    createdAt: string;
+  }[];
 }
 
 export interface DeptLessonReviewItem {
@@ -88,6 +108,30 @@ export interface DeptAssignmentOptionsData {
   sections: Array<{ id: string; name: string; gradeName: string; label: string }>;
   academicYears: Array<{ id: string; name: string; isActive: boolean }>;
   faculty: DeptFacultyItem[];
+  coverage?: {
+    totalExpectedSlots: number;
+    coveredSlotsCount: number;
+    coveragePercent: number;
+    uncoveredSlots: Array<{
+      sectionId: string;
+      sectionLabel: string;
+      subjectId: string;
+      subjectCode: string;
+      subjectName: string;
+    }>;
+    duplicateAssignments: Array<{
+      key: string;
+      sectionLabel: string;
+      subjectName: string;
+      teachers: string[];
+    }>;
+    teachersWithoutAssignments: Array<{
+      employeeId: string;
+      employeeCode: string;
+      fullName: string;
+      teachingMajor?: string | null;
+    }>;
+  };
 }
 
 export interface DeptTimetableSlot {

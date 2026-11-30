@@ -87,12 +87,12 @@ export default function TeacherDepartmentOverviewPage() {
               </span>
             </Card>
             <Card className="p-5 bg-white border-slate-200 shadow-sm">
-              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Department Faculty</p>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Subject Coverage &amp; Faculty</p>
               <p className="text-2xl font-serif font-black text-slate-900 mt-1">
-                {metrics?.facultyCount ?? 0}
+                {metrics?.subjectCoveragePercent ?? 100}%
               </p>
               <span className="text-[11px] text-slate-500 mt-1 inline-block">
-                Across {metrics?.subjectsCount ?? 0} subject(s)
+                {metrics?.facultyCount ?? 0} teachers · {metrics?.unassignedFacultyCount ?? 0} unassigned · {metrics?.uncoveredSlotsCount ?? 0} gap(s)
               </span>
             </Card>
             <Card className="p-5 bg-white border-slate-200 shadow-sm">

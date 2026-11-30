@@ -11,6 +11,8 @@ import {
   ShieldAlert,
   AlertTriangle,
   Loader2,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -19,6 +21,7 @@ import { Input } from '@/components/ui/input';
 export default function TeacherDepartmentModerationPage() {
   const { moderationBatches, loading, error, reviewModerationBatch } = useDeptHeadStore();
   const [returningId, setReturningId] = useState<string | null>(null);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -66,7 +69,7 @@ export default function TeacherDepartmentModerationPage() {
           Tier 1 Mark Moderation Docket (BR-018 / IC-05)
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Verify department subject mark batches prior to Head of Grade review. Self-submitted marks cannot be self-approved under IC-05.
+          Inspect submitted student marks and assessment components before approving or returning with mandatory comments. Self-submitted marks cannot be self-approved under IC-05.
         </p>
       </div>
 
@@ -118,62 +121,137 @@ export default function TeacherDepartmentModerationPage() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {moderationBatches.map((batch) => (
-            <Card key={batch.id} className="p-5 bg-white border-slate-200 shadow-sm">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
-                      {batch.subjectName} · {batch.sectionName}
-                    </span>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
-                      {batch.status}
-                    </span>
+          {moderationBatches.map((batch) => {
+            const isExpanded = expandedId === batch.id;
+            return (
+              <Card key={batch.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                        {batch.subjectName} · {batch.sectionName}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                        {batch.status} (v{batch.versionNo ?? 1})
+                      </span>
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
+                      <ClipboardCheck className="w-4 h-4 text-[#0C3B2E]" />
+                      <span>{batch.examinationName}</span>
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-1">
+                      Submitted by <strong>{batch.submittedByName}</strong> · {batch.studentCount} students · Batch Average:{' '}
+                      <strong>{batch.averageScore}%</strong>
+                    </p>
                   </div>
-                  <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
-                    <ClipboardCheck className="w-4 h-4 text-[#0C3B2E]" />
-                    <span>{batch.examinationName}</span>
-                  </h3>
-                  <p className="text-xs text-slate-600 mt-1">
-                    Submitted by <strong>{batch.submittedByName}</strong> · {batch.studentCount} students · Batch Average:{' '}
-                    <strong>{batch.averageScore}%</strong>
-                  </p>
+
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setExpandedId(isExpanded ? null : batch.id)}
+                      className="text-xs font-bold cursor-pointer"
+                    >
+                      {isExpanded ? <ChevronUp className="w-4 h-4 mr-1" /> : <ChevronDown className="w-4 h-4 mr-1" />}
+                      Inspect Marks &amp; Components
+                    </Button>
+
+                    {batch.status === 'Submitted' && (
+                      batch.isSelfSubmission ? (
+                        <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl flex items-center gap-2">
+                          <ShieldAlert className="w-4 h-4 shrink-0" />
+                          <span>IC-05 Separation of Duties: Cannot self-approve own marks</span>
+                        </div>
+                      ) : (
+                        <>
+                          <Button
+                            size="sm"
+                            disabled={submitting}
+                            onClick={() => handleApprove(batch.id)}
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-4 h-4 mr-1" /> Approve Tier 1
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={submitting}
+                            onClick={() => {
+                              setReturningId(batch.id);
+                              setComments('');
+                            }}
+                            className="text-red-700 border-red-200 hover:bg-red-50 text-xs font-bold cursor-pointer"
+                          >
+                            <XCircle className="w-4 h-4 mr-1" /> Return
+                          </Button>
+                        </>
+                      )
+                    )}
+                  </div>
                 </div>
 
-                {batch.status === 'Submitted' && (
-                  batch.isSelfSubmission ? (
-                    <div className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl flex items-center gap-2">
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
-                      <span>IC-05 Separation of Duties: Cannot self-approve own marks</span>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 shrink-0">
-                      <Button
-                        size="sm"
-                        disabled={submitting}
-                        onClick={() => handleApprove(batch.id)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-4 h-4 mr-1" /> Approve Tier 1
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={submitting}
-                        onClick={() => {
-                          setReturningId(batch.id);
-                          setComments('');
-                        }}
-                        className="text-red-700 border-red-200 hover:bg-red-50 text-xs font-bold cursor-pointer"
-                      >
-                        <XCircle className="w-4 h-4 mr-1" /> Return
-                      </Button>
-                    </div>
-                  )
+                {isExpanded && (
+                  <div className="pt-3 border-t border-slate-100 space-y-3 text-xs">
+                    {batch.components && batch.components.length > 0 && (
+                      <div className="flex flex-wrap gap-2">
+                        {batch.components.map((c) => (
+                          <span key={c.id} className="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-semibold">
+                            {c.name}: Max {c.maxScore} ({c.weightPercent}%)
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {batch.lines && batch.lines.length > 0 && (
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left border border-slate-200 rounded-lg">
+                          <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
+                            <tr>
+                              <th className="py-2 px-3">Student ID</th>
+                              <th className="py-2 px-3">Name</th>
+                              <th className="py-2 px-3">Component Breakdown</th>
+                              <th className="py-2 px-3 text-right">Weighted Total</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {batch.lines.map((line) => (
+                              <tr key={line.id}>
+                                <td className="py-2 px-3 font-mono font-bold">{line.studentCode}</td>
+                                <td className="py-2 px-3">{line.studentName}</td>
+                                <td className="py-2 px-3 text-[11px] text-slate-600">
+                                  {line.componentBreakdown
+                                    ? Object.values(line.componentBreakdown)
+                                        .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
+                                        .join(' · ')
+                                    : '-'}
+                                </td>
+                                <td className="py-2 px-3 text-right font-mono font-bold text-[#0C3B2E]">
+                                  {line.totalWeightedScore}%
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {batch.approvals.length > 0 && (
+                      <div className="bg-slate-50 p-3 rounded-lg space-y-1">
+                        <p className="font-bold text-slate-700">Approval History:</p>
+                        {batch.approvals.map((app, aIdx) => (
+                          <p key={app.id || aIdx} className="text-[11px] text-slate-600">
+                            <strong>{app.approvalStage}</strong> ({app.approverName || 'Reviewer'}):{' '}
+                            <strong>{app.decision}</strong>
+                            {app.comments ? ` — "${app.comments}"` : ''} · {new Date(app.createdAt).toLocaleString()}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
-              </div>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>

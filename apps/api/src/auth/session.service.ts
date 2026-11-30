@@ -259,20 +259,42 @@ export class SessionService {
         })
       : [];
 
-    const roleSet = new Set<string>(activeRoles.map((ur) => ur.role.code));
+    const appointedRoleSet = new Set<string>();
     const appointedRoleCodes: string[] = [];
     for (const apt of activeAppointments) {
       if (apt.appointmentType === 'DepartmentHead') {
-        roleSet.add(ActorCode.ACT_09);
+        appointedRoleSet.add(ActorCode.ACT_09);
         appointedRoleCodes.push(ActorCode.ACT_09);
       } else if (apt.appointmentType === 'HeadOfGrade') {
-        roleSet.add(ActorCode.ACT_10);
+        appointedRoleSet.add(ActorCode.ACT_10);
         appointedRoleCodes.push(ActorCode.ACT_10);
       }
     }
 
+    const hasTeacherRole = activeRoles.some((ur) => ur.role.code === ActorCode.ACT_08);
+    const appointmentCount =
+      typeof (this.prisma as any).appointment?.count === 'function'
+        ? await this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
+        : 0;
+    const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
+
+    const effectiveUserRoles = gateLeadershipRolesByAppointment
+      ? activeRoles.filter((ur) => {
+          const code = ur.role.code;
+          if (code === ActorCode.ACT_09 || code === ActorCode.ACT_10) {
+            return appointedRoleSet.has(code);
+          }
+          return true;
+        })
+      : activeRoles;
+
+    const roleSet = new Set<string>([
+      ...effectiveUserRoles.map((ur) => ur.role.code),
+      ...appointedRoleCodes,
+    ]);
+
     const permissionSet = new Set<string>(
-      activeRoles.flatMap((ur) =>
+      effectiveUserRoles.flatMap((ur) =>
         (ur.role?.rolePermissions ?? []).map((rp) => rp.permission.code),
       ),
     );

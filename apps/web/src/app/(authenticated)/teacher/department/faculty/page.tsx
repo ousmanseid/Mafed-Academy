@@ -121,6 +121,60 @@ export default function TeacherDepartmentFacultyPage() {
         </div>
       )}
 
+      {assignmentOptions?.coverage && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <Card className="p-4 bg-white border-slate-200 shadow-sm">
+            <p className="text-[10px] font-bold uppercase text-slate-500">Department Subject Coverage</p>
+            <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">
+              {assignmentOptions.coverage.coveragePercent}%
+            </p>
+            <p className="text-xs text-slate-600 mt-1">
+              {assignmentOptions.coverage.coveredSlotsCount} / {assignmentOptions.coverage.totalExpectedSlots} section-subject slots covered
+            </p>
+          </Card>
+          <Card className="p-4 bg-white border-slate-200 shadow-sm">
+            <p className="text-[10px] font-bold uppercase text-slate-500">Teachers Without Assignments</p>
+            <p className="text-2xl font-serif font-black text-amber-600 mt-1">
+              {assignmentOptions.coverage.teachersWithoutAssignments.length}
+            </p>
+            <p className="text-xs text-slate-600 mt-1">
+              {assignmentOptions.coverage.teachersWithoutAssignments.length > 0
+                ? assignmentOptions.coverage.teachersWithoutAssignments.map((t) => t.fullName).join(', ')
+                : 'All active department faculty assigned'}
+            </p>
+          </Card>
+          <Card className="p-4 bg-white border-slate-200 shadow-sm">
+            <p className="text-[10px] font-bold uppercase text-slate-500">Duplicate Assignment Check</p>
+            <p className="text-2xl font-serif font-black text-slate-900 mt-1">
+              {assignmentOptions.coverage.duplicateAssignments.length}
+            </p>
+            <p className="text-xs text-slate-600 mt-1">
+              {assignmentOptions.coverage.duplicateAssignments.length > 0
+                ? `${assignmentOptions.coverage.duplicateAssignments.length} duplicate Primary allocation(s) found`
+                : 'Zero duplicate Primary assignments'}
+            </p>
+          </Card>
+        </div>
+      )}
+
+      {assignmentOptions?.coverage && assignmentOptions.coverage.uncoveredSlots.length > 0 && (
+        <Card className="p-4 bg-amber-50 border-amber-200 text-xs space-y-2">
+          <p className="font-bold text-amber-900">
+            Uncovered Department Subject Slots ({assignmentOptions.coverage.uncoveredSlots.length})
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {assignmentOptions.coverage.uncoveredSlots.slice(0, 12).map((slot, idx) => (
+              <span
+                key={`${slot.sectionId}-${slot.subjectId}-${idx}`}
+                className="px-2.5 py-1 rounded-lg bg-white border border-amber-200 text-amber-900 font-semibold"
+              >
+                {slot.sectionLabel}: {slot.subjectName}
+              </span>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {assignmentOptions && assignmentOptions.faculty.length > 0 && assignmentOptions.subjects.length > 0 && (
         <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
           <div className="border-b border-slate-100 pb-3">

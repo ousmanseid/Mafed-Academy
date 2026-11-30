@@ -302,11 +302,11 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           <div className="flex items-center space-x-7 text-emerald-100 text-[12px] font-medium tracking-wide">
             {/* Primary Email */}
             <a
-              href="mailto:info@mafedschool.edu.et"
+              href="mailto:mafedacademysupport@gmail.com"
               className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
             >
               <Mail className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span className="text-white/95 font-sans font-medium">info@mafedschool.edu.et</span>
+              <span className="text-white/95 font-sans font-medium">mafedacademysupport@gmail.com</span>
             </a>
 
             {/* Office Hours */}

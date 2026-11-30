@@ -31,7 +31,8 @@ export class IamMailerService {
     const host = this.config.get<string>('SMTP_HOST')?.trim() || process.env.SMTP_HOST?.trim() || '';
     const port = Number(this.config.get<number>('SMTP_PORT') || process.env.SMTP_PORT || 587);
     const user = this.config.get<string>('SMTP_USER')?.trim() || process.env.SMTP_USER?.trim() || '';
-    const pass = this.config.get<string>('SMTP_PASS')?.trim() || process.env.SMTP_PASS?.trim() || '';
+    const rawPass = this.config.get<string>('SMTP_PASS')?.trim() || process.env.SMTP_PASS?.trim() || '';
+    const pass = host.toLowerCase().includes('gmail.com') ? rawPass.replace(/\s+/g, '') : rawPass;
     const from =
       this.config.get<string>('SMTP_FROM_EMAIL')?.trim() ||
       process.env.SMTP_FROM_EMAIL?.trim() ||
@@ -91,17 +92,20 @@ export class IamMailerService {
   }): Promise<EmailDispatchResult> {
     const smtp = this.getSmtpConfig();
     const senderEmail = smtp.from;
-    const replyToEmail = params.replyTo?.trim() || undefined;
+    const replyToEmail = params.replyTo?.trim() || this.getHrRecruitmentEmail();
     const bodyPreview = params.text.slice(0, 800);
 
     if (!smtp.configured) {
-      this.logger.warn(
-        `Email not sent to ${params.to} (${params.subject}): SMTP credentials are not configured.`,
-      );
+      const missing: string[] = [];
+      if (!smtp.host) missing.push('SMTP_HOST');
+      if (!smtp.user) missing.push('SMTP_USER');
+      if (!smtp.pass) missing.push('SMTP_PASS');
+      const errorMsg = `SMTP email delivery requires ${missing.join(', ')} in environment.`;
+      this.logger.warn(`Email not sent to ${params.to} (${params.subject}): ${errorMsg}`);
       return {
         sent: false,
         status: 'SMTP_NOT_CONFIGURED',
-        error: 'SMTP host/user/password is not configured in environment.',
+        error: errorMsg,
         senderEmail,
         replyToEmail,
         subject: params.subject,

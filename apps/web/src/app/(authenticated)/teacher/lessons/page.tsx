@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
   BookOpen,
@@ -9,6 +9,10 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
+  Upload,
+  Download,
+  FileText,
+  Pencil,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -18,10 +22,13 @@ export default function TeacherLessonsPage() {
   const {
     teacherAssignments,
     lessonPlans,
+    materials,
     loading,
     error,
     createLessonPlan,
     submitLessonPlan,
+    uploadMaterial,
+    updateMaterial,
   } = useTeacherStore();
 
   const [isCreating, setIsCreating] = useState(false);
@@ -35,11 +42,35 @@ export default function TeacherLessonsPage() {
   const [objectives, setObjectives] = useState('');
   const [materialsSummary, setMaterialsSummary] = useState('');
 
+  // Teaching Materials Upload & Update state (Req F)
+  const [isUploadingMat, setIsUploadingMat] = useState(false);
+  const [editingMaterialId, setEditingMaterialId] = useState<string | null>(null);
+  const [matAssignmentId, setMatAssignmentId] = useState('');
+  const [matTitle, setMatTitle] = useState('');
+  const [matDescription, setMatDescription] = useState('');
+  const [matFile, setMatFile] = useState<File | null>(null);
+  const [matFilterSubject, setMatFilterSubject] = useState<string>('ALL');
+  const [savingMat, setSavingMat] = useState(false);
+
   useEffect(() => {
     if (!teacherAssignmentId && teacherAssignments.length > 0) {
       setTeacherAssignmentId(teacherAssignments[0]!.id);
     }
-  }, [teacherAssignments, teacherAssignmentId]);
+    if (!matAssignmentId && teacherAssignments.length > 0) {
+      setMatAssignmentId(teacherAssignments[0]!.id);
+    }
+  }, [teacherAssignments, teacherAssignmentId, matAssignmentId]);
+
+  const subjectOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const a of teacherAssignments) map.set(a.subjectId, a.subjectName);
+    return [...map.entries()];
+  }, [teacherAssignments]);
+
+  const filteredMaterials = useMemo(() => {
+    if (matFilterSubject === 'ALL') return materials;
+    return materials.filter((m) => m.subjectId === matFilterSubject);
+  }, [materials, matFilterSubject]);
 
   const handleCreate = async (e: React.FormEvent, submitNow = false) => {
     e.preventDefault();
@@ -84,28 +115,81 @@ export default function TeacherLessonsPage() {
     }
   };
 
+  const handleMaterialSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!matAssignmentId || !matTitle.trim()) return;
+    if (!editingMaterialId && !matFile) {
+      setFormError('Please select a PDF, PNG, or JPEG teaching material file to upload.');
+      return;
+    }
+
+    setSavingMat(true);
+    setFormError(null);
+    try {
+      const fd = new FormData();
+      fd.append('teacherAssignmentId', matAssignmentId);
+      fd.append('title', matTitle.trim());
+      if (matDescription.trim()) fd.append('description', matDescription.trim());
+      if (matFile) fd.append('file', matFile);
+
+      if (editingMaterialId) {
+        await updateMaterial(editingMaterialId, fd);
+        setFeedback('Teaching material updated in secure storage.');
+      } else {
+        await uploadMaterial(fd);
+        setFeedback('Teaching material published to assigned class students.');
+      }
+      setIsUploadingMat(false);
+      setEditingMaterialId(null);
+      setMatTitle('');
+      setMatDescription('');
+      setMatFile(null);
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save teaching material.');
+    } finally {
+      setSavingMat(false);
+    }
+  };
+
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-            Curriculum Pacing · MOD-07
+            Curriculum Pacing &amp; Teaching Materials · MOD-07
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Lesson Plans &amp; Syllabus Delivery
+            Lesson Plans &amp; Teaching Materials
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Author weekly instructional plans and submit them to your Department Head for curriculum review.
+            Author weekly instructional plans and upload verified teaching materials organized by subject, grade, and section.
           </p>
         </div>
 
-        <Button
-          onClick={() => setIsCreating((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
-        >
-          <Plus className="w-4 h-4 text-[#D99B26]" />
-          <span>{isCreating ? 'Cancel' : 'Author Lesson Plan'}</span>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={() => {
+              setEditingMaterialId(null);
+              setMatTitle('');
+              setMatDescription('');
+              setMatFile(null);
+              setIsUploadingMat((prev) => !prev);
+            }}
+            variant="outline"
+            className="rounded-xl px-4 py-2 text-xs font-bold border-slate-200 flex items-center gap-2 cursor-pointer"
+          >
+            <Upload className="w-4 h-4 text-[#0C3B2E]" />
+            <span>{isUploadingMat ? 'Cancel Upload' : 'Upload Material'}</span>
+          </Button>
+          <Button
+            onClick={() => setIsCreating((prev) => !prev)}
+            className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
+          >
+            <Plus className="w-4 h-4 text-[#D99B26]" />
+            <span>{isCreating ? 'Cancel' : 'Author Lesson Plan'}</span>
+          </Button>
+        </div>
       </div>
 
       {feedback && (
@@ -121,6 +205,153 @@ export default function TeacherLessonsPage() {
           <span>{formError || error}</span>
         </div>
       )}
+
+      {/* Teaching Material Upload / Edit Form */}
+      {isUploadingMat && (
+        <Card className="p-6 bg-white border-emerald-200 shadow-sm">
+          <form onSubmit={handleMaterialSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <h2 className="text-sm font-bold text-slate-900">
+                {editingMaterialId ? 'Update Teaching Material' : 'Publish New Teaching Material (PDF/PNG/JPEG, Max 10MB)'}
+              </h2>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Subject, Grade &amp; Section
+              </label>
+              <select
+                value={matAssignmentId}
+                onChange={(e) => setMatAssignmentId(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
+              >
+                {teacherAssignments.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.subjectName} — {a.sectionName} ({a.academicYearName})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Material Title
+              </label>
+              <Input
+                placeholder="e.g., Chapter 4 Study Guide & Worksheets"
+                value={matTitle}
+                onChange={(e) => setMatTitle(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Notes / Summary
+              </label>
+              <Input
+                placeholder="Topics covered or reading instructions..."
+                value={matDescription}
+                onChange={(e) => setMatDescription(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                {editingMaterialId ? 'Replace File (Optional)' : 'Select File (Required)'}
+              </label>
+              <input
+                type="file"
+                accept=".pdf,image/png,image/jpeg,application/pdf"
+                onChange={(e) => setMatFile(e.target.files?.[0] || null)}
+                required={!editingMaterialId}
+                className="text-xs text-slate-600 pt-1.5"
+              />
+            </div>
+            <div className="md:col-span-2 flex justify-end gap-2">
+              <Button
+                type="submit"
+                disabled={savingMat || !matAssignmentId}
+                className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold cursor-pointer"
+              >
+                {savingMat ? 'Uploading & Scanning...' : editingMaterialId ? 'Save Changes' : 'Publish Material'}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {/* Teaching Materials Library */}
+      <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#0C3B2E]" />
+              <span>Published Teaching Materials ({filteredMaterials.length})</span>
+            </h2>
+            <p className="text-xs text-slate-500">Organized by subject, grade, and section with secure signed downloads.</p>
+          </div>
+          <select
+            value={matFilterSubject}
+            onChange={(e) => setMatFilterSubject(e.target.value)}
+            className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50"
+          >
+            <option value="ALL">All Assigned Subjects</option>
+            {subjectOptions.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {filteredMaterials.length === 0 ? (
+          <p className="text-xs text-slate-500 py-4 text-center">
+            No teaching materials uploaded yet. Click Upload Material to share resources with your assigned classes.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {filteredMaterials.map((mat) => (
+              <div key={mat.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                    {mat.subjectName} · {mat.sectionName}
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-500">
+                    {Math.max(1, Math.round(mat.byteSize / 1024))} KB
+                  </span>
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">{mat.title}</h3>
+                {mat.description && <p className="text-xs text-slate-600">{mat.description}</p>}
+                <div className="flex items-center justify-between pt-1">
+                  {mat.downloadUrl ? (
+                    <a
+                      href={mat.downloadUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-bold text-[#0C3B2E] hover:underline"
+                    >
+                      <Download className="w-3.5 h-3.5" /> {mat.originalFilename}
+                    </a>
+                  ) : (
+                    <span className="text-xs text-slate-400">{mat.originalFilename}</span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingMaterialId(mat.id);
+                      setMatAssignmentId(mat.teacherAssignmentId);
+                      setMatTitle(mat.title);
+                      setMatDescription(mat.description || '');
+                      setMatFile(null);
+                      setIsUploadingMat(true);
+                    }}
+                    className="text-xs font-bold text-slate-600 hover:text-[#0C3B2E] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3" /> Edit
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
 
       {isCreating && (
         <Card className="p-6 bg-white border-emerald-200 shadow-sm">

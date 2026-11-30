@@ -216,14 +216,14 @@ export const PublicFooter: React.FC = () => {
                 <div>
                   <span className="text-[10px] uppercase tracking-wider text-slate-400 block font-semibold">Primary Contact</span>
                   <a
-                    href="mailto:info@mafedschool.edu.et"
+                    href="mailto:mafedacademysupport@gmail.com"
                     className="text-white hover:text-[#D99B26] font-semibold transition-colors block"
                   >
-                    info@mafedschool.edu.et
+                    mafedacademysupport@gmail.com
                   </a>
                   <div className="pt-2">
                     <a
-                      href="mailto:info@mafedschool.edu.et?subject=Inquiry%20to%20MAFED%20Academy"
+                      href="mailto:mafedacademysupport@gmail.com?subject=Inquiry%20to%20MAFED%20Academy"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-[#D99B26] text-white hover:text-[#061812] font-bold text-[10px] uppercase tracking-wider transition-colors border border-white/15"
                     >
                       <Mail className="w-3 h-3" />

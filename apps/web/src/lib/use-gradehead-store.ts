@@ -18,7 +18,10 @@ export interface GradeHeadOverviewData {
     openDisciplinaryCasesCount: number;
     activeProbationCount: number;
     pendingGradeMarkApprovals: number;
+    pendingDeptHeadStageCount?: number;
     pendingConferencesCount: number;
+    assignmentCoveragePercent?: number;
+    uncoveredSubjectSlotsCount?: number;
     cohortAttendanceRate: number;
   };
 }
@@ -73,21 +76,71 @@ export function useGradeHeadStore() {
   const [academics, setAcademics] = useState<{
     submissions: {
       id: string;
+      versionNo?: number;
       examinationName: string;
       sectionName: string;
       subjectName: string;
+      submittedByName?: string;
       status: string;
       studentCount: number;
       averageScore: number;
       isSelfSubmission: boolean;
       submittedAt: string;
+      lines?: {
+        id: string;
+        studentCode: string;
+        studentName: string;
+        totalWeightedScore: number;
+      }[];
+      approvals?: {
+        id: string;
+        approvalStage: string;
+        decision: string;
+        comments?: string | null;
+        approverName?: string;
+        createdAt: string;
+      }[];
     }[];
     sectionSummaries: {
       sectionId: string;
       sectionName: string;
       submissionCount: number;
+      subjectApprovedCount?: number;
       gradeApprovedCount: number;
       averageScore: number;
+    }[];
+    gradePackages?: {
+      examinationId: string;
+      examinationName: string;
+      submittedCount: number;
+      subjectApprovedCount: number;
+      gradeApprovedCount: number;
+      publishedCount: number;
+      returnedCount: number;
+      latestPublicationVersion: number | null;
+    }[];
+    teacherCoverage?: {
+      totalExpectedSlots: number;
+      coveredSlotsCount: number;
+      coveragePercent: number;
+      uncoveredSlots: {
+        sectionId: string;
+        sectionName: string;
+        subjectId: string;
+        subjectName: string;
+      }[];
+    };
+    approvalHistory?: {
+      id: string;
+      submissionId: string;
+      examinationName: string;
+      sectionName: string;
+      subjectName: string;
+      approvalStage: string;
+      decision: string;
+      comments?: string | null;
+      approverName?: string;
+      createdAt: string;
     }[];
   }>({ submissions: [], sectionSummaries: [] });
   const [probation, setProbation] = useState<{
