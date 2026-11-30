@@ -553,18 +553,34 @@ export class AuthController {
           : [],
     );
 
+    const hasTeacherRole = userRoles.some((ur: any) => ur.role?.code === ActorCode.ACT_08);
+    const appointmentCount =
+      typeof (this.prisma as any).appointment?.count === 'function'
+        ? await this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
+        : 0;
+    const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
+    const effectiveUserRoles = gateLeadershipRolesByAppointment
+      ? userRoles.filter((ur: any) => {
+          const code = ur.role?.code;
+          if (code === ActorCode.ACT_09 || code === ActorCode.ACT_10) {
+            return appointedRoleCodes.includes(code);
+          }
+          return true;
+        })
+      : userRoles;
+
     const roleTitle = primaryRole?.name || 'Institutional Staff';
     const roles: string[] = Array.from(
       new Set([
-        ...(userRoles.length > 0
-          ? userRoles.map((ur: any) => ur.role.code)
+        ...(effectiveUserRoles.length > 0
+          ? effectiveUserRoles.map((ur: any) => ur.role.code)
           : [actorCode.toString()]),
         ...appointedRoleCodes,
       ]),
     );
     const permissionSet = new Set<string>(
-      userRoles.length > 0
-        ? userRoles.flatMap((ur: any) =>
+      effectiveUserRoles.length > 0
+        ? effectiveUserRoles.flatMap((ur: any) =>
             ur.role?.rolePermissions
               ? ur.role.rolePermissions.map((rp: any) => rp.permission.code)
               : [],
@@ -827,8 +843,24 @@ export class AuthController {
           : [],
     );
 
+    const hasTeacherRole = activeRoles.some((ur) => ur.role.code === ActorCode.ACT_08);
+    const appointmentCount =
+      typeof (this.prisma as any).appointment?.count === 'function'
+        ? await this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
+        : 0;
+    const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
+    const effectiveActiveRoles = gateLeadershipRolesByAppointment
+      ? activeRoles.filter((ur) => {
+          const code = ur.role.code;
+          if (code === ActorCode.ACT_09 || code === ActorCode.ACT_10) {
+            return appointedRoleCodes.includes(code as ActorCode);
+          }
+          return true;
+        })
+      : activeRoles;
+
     const permissionSet = new Set<string>(
-      activeRoles.flatMap((ur) => ur.role.rolePermissions.map((rp) => rp.permission.code)),
+      effectiveActiveRoles.flatMap((ur) => ur.role.rolePermissions.map((rp) => rp.permission.code)),
     );
     if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
       const appointedRoles = await this.prisma.role.findMany({
@@ -844,7 +876,7 @@ export class AuthController {
 
     const permissions = Array.from(permissionSet);
     const mergedRoles = Array.from(
-      new Set([...activeRoles.map((ur) => ur.role.code), ...appointedRoleCodes]),
+      new Set([...effectiveActiveRoles.map((ur) => ur.role.code), ...appointedRoleCodes]),
     );
     const fullName =
       `${user.person?.firstName ?? ''} ${user.person?.middleName ?? ''} ${user.person?.lastName ?? ''}`

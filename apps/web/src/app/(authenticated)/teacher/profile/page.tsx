@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
   User,
@@ -11,6 +12,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
+  BookOpen,
+  KeyRound,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -46,17 +49,25 @@ export default function TeacherProfilePage() {
   };
 
   return (
-    <div className="space-y-8 max-w-4xl mx-auto pb-12">
-      <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-          Faculty Identity &amp; Appointments · ACT-08
-        </span>
-        <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-          Teacher Identity &amp; Assignments
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Unified employee identity, active teaching load, and time-bounded leadership appointments.
-        </p>
+    <div className="space-y-8 max-w-5xl mx-auto pb-12">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+        <div>
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            Faculty Identity &amp; Appointments · ACT-08
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+            Teacher Identity &amp; Assignments
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Employee profile, assigned subjects, grades/sections, and active leadership responsibilities.
+          </p>
+        </div>
+        <Link href="/change-password">
+          <Button variant="outline" className="rounded-xl text-xs font-bold border-slate-200 cursor-pointer">
+            <KeyRound className="w-4 h-4 mr-1.5 text-[#0C3B2E]" />
+            Change Password
+          </Button>
+        </Link>
       </div>
 
       {saved && (
@@ -87,12 +98,32 @@ export default function TeacherProfilePage() {
                   {profile?.fullName || 'Teacher Profile'}
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  {profile?.employeeCode || ''} · Status: {profile?.employmentStatus || 'Active'} · Hired {profile?.hireDate || ''}
+                  {profile?.employeeCode || ''}
+                  {profile?.username ? ` · @${profile.username}` : ''}
+                  {profile?.departmentName ? ` · Dept: ${profile.departmentName}` : ''}
+                  {` · Status: ${profile?.employmentStatus || 'Active'} · Hired ${profile?.hireDate || ''}`}
                 </p>
+                {(profile?.teachingMajor || (profile?.qualifiedSubjects?.length ?? 0) > 0) && (
+                  <p className="text-xs text-slate-600 mt-1">
+                    {profile?.teachingMajor ? <span><strong>Major:</strong> {profile.teachingMajor}</span> : null}
+                    {(profile?.qualifiedSubjects?.length ?? 0) > 0 && (
+                      <span className="ml-3">
+                        <strong>Qualified Subjects:</strong> {profile?.qualifiedSubjects?.join(', ')}
+                      </span>
+                    )}
+                  </p>
+                )}
               </div>
-              <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
-                Unified Teacher Identity
-              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {(profile?.roles?.length ? profile.roles : ['ACT-08']).map((roleCode) => (
+                  <span
+                    key={roleCode}
+                    className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-[#0C3B2E] border border-emerald-200"
+                  >
+                    {roleCode}
+                  </span>
+                ))}
+              </div>
             </div>
 
             {profile && profile.appointments.length > 0 && (
@@ -107,7 +138,10 @@ export default function TeacherProfilePage() {
                       className="text-xs font-bold px-3 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 inline-flex items-center gap-1.5"
                     >
                       <Award className="w-3.5 h-3.5" />
-                      {apt.appointmentType} ({String(apt.startDate).split('T')[0]} → {String(apt.endDate).split('T')[0]})
+                      {apt.appointmentType}
+                      {apt.departmentName ? ` · ${apt.departmentName}` : ''}
+                      {apt.gradeName ? ` · ${apt.gradeName}` : ''}
+                      {` (${String(apt.startDate).split('T')[0]} → ${String(apt.endDate).split('T')[0]})`}
                     </span>
                   ))}
                 </div>
@@ -117,10 +151,52 @@ export default function TeacherProfilePage() {
         )}
       </Card>
 
+      {/* Assigned Subjects, Grades & Sections */}
+      <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
+        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+          <BookOpen className="w-4 h-4 text-[#0C3B2E]" />
+          <span>Active Teaching Assignments ({profile?.assignments.length ?? 0})</span>
+        </h3>
+        {!profile || profile.assignments.length === 0 ? (
+          <p className="text-xs text-slate-500">No active subject/section assignments found.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 px-3">Subject</th>
+                  <th className="py-2.5 px-3">Grade / Section</th>
+                  <th className="py-2.5 px-3">Academic Year</th>
+                  <th className="py-2.5 px-3">Classroom</th>
+                  <th className="py-2.5 px-3">Role</th>
+                  <th className="py-2.5 px-3 text-right">Students</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {profile.assignments.map((asg) => (
+                  <tr key={asg.id} className="hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3 font-bold text-slate-900">
+                      {asg.subjectName} <span className="font-mono text-[10px] text-slate-500">({asg.subjectCode})</span>
+                    </td>
+                    <td className="py-2.5 px-3">{asg.sectionName}</td>
+                    <td className="py-2.5 px-3">{asg.academicYearName}</td>
+                    <td className="py-2.5 px-3">{asg.classroom || 'TBD'}</td>
+                    <td className="py-2.5 px-3">{asg.assignmentRole}</td>
+                    <td className="py-2.5 px-3 text-right font-mono font-bold text-[#0C3B2E]">
+                      {asg.enrolledStudentsCount}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
       <Card className="p-6 bg-white border-slate-200 shadow-sm">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-4">
           <User className="w-4 h-4 text-[#0C3B2E]" />
-          <span>Contact Settings</span>
+          <span>Authorized Contact Settings</span>
         </h3>
         <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
@@ -152,7 +228,7 @@ export default function TeacherProfilePage() {
         </h3>
         <ul className="text-xs text-slate-600 list-disc pl-5 space-y-1">
           <li>Access is strictly scoped to actively assigned academic sections and subjects.</li>
-          <li>Leadership appointments (Department Head / Head of Grade) unlock integrated governance tabs under this same Teacher identity.</li>
+          <li>Leadership appointments (Department Head / Head of Grade) unlock integrated governance tabs only while active and within appointment dates.</li>
         </ul>
       </Card>
     </div>

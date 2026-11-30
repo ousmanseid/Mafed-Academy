@@ -3,5 +3,5 @@ import { proxyApiResponse } from '@/lib/server/api-proxy';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  return proxyApiResponse('/teacher/overview', {}, request);
+  return proxyApiResponse('/teacher/dashboard-metrics', {}, request);
 }

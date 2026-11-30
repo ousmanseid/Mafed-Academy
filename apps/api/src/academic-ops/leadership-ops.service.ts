@@ -26,15 +26,17 @@ export class LeadershipOpsService {
     appointmentType: 'DepartmentHead' | 'HeadOfGrade',
     preloaded?: Appointment,
   ): Promise<Appointment> {
+    const now = new Date();
     if (
       preloaded &&
       preloaded.appointmentType === appointmentType &&
-      preloaded.status === 'Active'
+      preloaded.status === 'Active' &&
+      new Date(preloaded.startDate) <= now &&
+      new Date(preloaded.endDate) >= now
     ) {
       return preloaded;
     }
 
-    const now = new Date();
     const active = await this.prisma.appointment.findFirst({
       where: {
         employee: { personId },
@@ -76,32 +78,63 @@ export class LeadershipOpsService {
     ]);
 
     const subjectIds = subjects.map((s) => s.id);
-    const [assignments, pendingModeration, reviewedModeration, lessonPlans, marks] =
-      subjectIds.length > 0
-        ? await Promise.all([
-            this.prisma.teacherAssignment.findMany({
+    const [assignments, deptEmployees, activeYear, allSections, pendingModeration, reviewedModeration, lessonPlans, marks] =
+      await Promise.all([
+        subjectIds.length > 0
+          ? this.prisma.teacherAssignment.findMany({
               where: { subjectId: { in: subjectIds }, isActive: true },
-              select: { employeeId: true },
-            }),
-            this.prisma.markSubmission.count({
+              select: { employeeId: true, academicYearId: true, sectionId: true, subjectId: true, assignmentRole: true },
+            })
+          : Promise.resolve([]),
+        this.prisma.employee.findMany({
+          where: { departmentId: appointment.departmentId, employmentStatus: 'Active' },
+          select: { id: true },
+        }),
+        this.prisma.academicYear.findFirst({
+          where: { isCurrent: true },
+          orderBy: { startDate: 'desc' },
+        }),
+        this.prisma.section.findMany({ select: { id: true, academicYearId: true } }),
+        subjectIds.length > 0
+          ? this.prisma.markSubmission.count({
               where: { subjectId: { in: subjectIds }, status: 'Submitted' },
-            }),
-            this.prisma.markSubmission.count({
+            })
+          : Promise.resolve(0),
+        subjectIds.length > 0
+          ? this.prisma.markSubmission.count({
               where: {
                 subjectId: { in: subjectIds },
                 status: { in: ['SubjectApproved', 'GradeApproved', 'Published'] },
               },
-            }),
-            this.prisma.lessonPlan.findMany({
+            })
+          : Promise.resolve(0),
+        subjectIds.length > 0
+          ? this.prisma.lessonPlan.findMany({
               where: { teacherAssignment: { subjectId: { in: subjectIds } } },
               select: { id: true, status: true },
-            }),
-            this.prisma.studentMark.findMany({
+            })
+          : Promise.resolve([]),
+        subjectIds.length > 0
+          ? this.prisma.studentMark.findMany({
               where: { assessmentComponent: { subjectId: { in: subjectIds } } },
               include: { assessmentComponent: { select: { maxScore: true } } },
-            }),
-          ])
-        : [[], 0, 0, [], []];
+            })
+          : Promise.resolve([]),
+      ]);
+
+    const currentSections = activeYear
+      ? allSections.filter((s) => s.academicYearId === activeYear.id)
+      : allSections;
+    const assignedEmployeeIds = new Set(assignments.map((a) => a.employeeId));
+    const unassignedFacultyCount = deptEmployees.filter((e) => !assignedEmployeeIds.has(e.id)).length;
+    const coveredPairs = new Set(
+      assignments
+        .filter((a) => !activeYear || a.academicYearId === activeYear.id)
+        .map((a) => `${a.sectionId}::${a.subjectId}`),
+    );
+    const totalExpectedPairs = currentSections.length * subjectIds.length;
+    const subjectCoveragePercent =
+      totalExpectedPairs > 0 ? Math.min(100, Math.round((coveredPairs.size / totalExpectedPairs) * 100)) : 100;
 
     const avgPercent =
       marks.length > 0
@@ -125,13 +158,16 @@ export class LeadershipOpsService {
         endDate: appointment.endDate.toISOString().split('T')[0],
       },
       metrics: {
-        facultyCount: new Set(assignments.map((a) => a.employeeId)).size,
+        facultyCount: new Set([...assignments.map((a) => a.employeeId), ...deptEmployees.map((e) => e.id)]).size,
         subjectsCount: subjects.length,
         pendingModerationCount: pendingModeration,
         approvedModerationCount: reviewedModeration,
         pendingLessonReviewsCount: lessonPlans.filter((l) => l.status === 'Submitted').length,
         totalLessonPlansCount: lessonPlans.length,
         averageScorePercent: avgPercent,
+        unassignedFacultyCount,
+        subjectCoveragePercent,
+        uncoveredSlotsCount: Math.max(0, totalExpectedPairs - coveredPairs.size),
       },
     };
   }
@@ -151,31 +187,60 @@ export class LeadershipOpsService {
     const subjectIds = subjects.map((s) => s.id);
     if (subjectIds.length === 0) return [];
 
-    const [submissions, sections] = await Promise.all([
+    const [submissions, sections, components] = await Promise.all([
       this.prisma.markSubmission.findMany({
         where: { subjectId: { in: subjectIds } },
         include: {
           examination: true,
-          markSubmissionLines: true,
+          markSubmissionLines: {
+            include: {
+              studentEnrollment: {
+                include: { student: { include: { person: true } } },
+              },
+            },
+          },
           markApprovals: { orderBy: { createdAt: 'desc' } },
         },
         orderBy: { createdAt: 'desc' },
       }),
       this.prisma.section.findMany({ include: { grade: true } }),
+      this.prisma.assessmentComponent.findMany({
+        where: { subjectId: { in: subjectIds } },
+        orderBy: { name: 'asc' },
+      }),
     ]);
 
-    const userIds = [...new Set(submissions.map((s) => s.submittedByUserId))];
-    const submitterUsers = await this.prisma.userAccount.findMany({
-      where: { id: { in: userIds } },
-      include: { person: true },
-    });
-    const submitterMap = new Map(
+    const userIds = [
+      ...new Set([
+        ...submissions.map((s) => s.submittedByUserId),
+        ...submissions.flatMap((s) => s.markApprovals.map((a) => a.approverUserId)),
+      ]),
+    ];
+    const submitterUsers =
+      userIds.length > 0
+        ? await this.prisma.userAccount.findMany({
+            where: { id: { in: userIds } },
+            include: { person: true },
+          })
+        : [];
+    const userMap = new Map(
       submitterUsers.map((u) => [
         u.id,
-        [u.person.firstName, u.person.lastName].filter(Boolean).join(' '),
+        [u.person.firstName, u.person.lastName].filter(Boolean).join(' ') || u.username,
       ]),
     );
     const sectionMap = new Map(sections.map((s) => [s.id, s]));
+
+    // Track versions per (examinationId, sectionId, subjectId) oldest -> newest
+    const versionGroups = new Map<string, number>();
+    const ascending = [...submissions].reverse();
+    const versionById = new Map<string, number>();
+    for (const s of ascending) {
+      const k = `${s.examinationId}::${s.sectionId}::${s.subjectId}`;
+      const v = (versionGroups.get(k) || 0) + 1;
+      versionGroups.set(k, v);
+      versionById.set(s.id, v);
+    }
 
     return submissions.map((s) => {
       const subject = subjectMap.get(s.subjectId);
@@ -185,9 +250,18 @@ export class LeadershipOpsService {
         lineScores.length > 0
           ? Math.round((lineScores.reduce((a, b) => a + b, 0) / lineScores.length) * 10) / 10
           : 0;
+      const examSubjectComponents = components
+        .filter((c) => c.examinationId === s.examinationId && c.subjectId === s.subjectId)
+        .map((c) => ({
+          id: c.id,
+          name: c.name,
+          maxScore: Number(c.maxScore),
+          weightPercent: Number(c.weightPercent),
+        }));
 
       return {
         id: s.id,
+        versionNo: versionById.get(s.id) || 1,
         examinationId: s.examinationId,
         examinationName: s.examination.name,
         subjectId: s.subjectId,
@@ -195,13 +269,34 @@ export class LeadershipOpsService {
         sectionId: s.sectionId,
         sectionName: section ? `${section.grade.name}-${section.name}` : s.sectionId,
         submittedByUserId: s.submittedByUserId,
-        submittedByName: submitterMap.get(s.submittedByUserId) || 'Faculty Member',
+        submittedByName: userMap.get(s.submittedByUserId) || 'Faculty Member',
         isSelfSubmission: s.submittedByUserId === session.userId,
         status: s.status,
         submittedAt: s.submittedAt?.toISOString() || s.createdAt.toISOString(),
         studentCount: s.markSubmissionLines.length,
         averageScore,
-        approvals: s.markApprovals,
+        components: examSubjectComponents,
+        lines: s.markSubmissionLines.map((l) => {
+          const stu = l.studentEnrollment?.student;
+          return {
+            id: l.id,
+            studentEnrollmentId: l.studentEnrollmentId,
+            studentCode: stu?.studentCode || l.studentEnrollmentId,
+            studentName: stu
+              ? [stu.person.firstName, stu.person.lastName].filter(Boolean).join(' ')
+              : 'Student',
+            totalWeightedScore: Number(l.totalWeightedScore),
+            componentBreakdown: l.componentBreakdown,
+          };
+        }),
+        approvals: s.markApprovals.map((a) => ({
+          id: a.id,
+          approvalStage: a.approvalStage,
+          decision: a.decision,
+          comments: a.comments,
+          approverName: userMap.get(a.approverUserId) || 'Reviewer',
+          createdAt: a.createdAt.toISOString(),
+        })),
       };
     });
   }
@@ -516,6 +611,70 @@ export class LeadershipOpsService {
       this.listDeptFaculty(session, appointment),
     ]);
 
+    const activeYear = academicYears.find((y) => y.isCurrent) || academicYears[0];
+    const activeSections = activeYear
+      ? sections.filter((s) => s.academicYearId === activeYear.id)
+      : sections;
+    const allDeptAssignments = faculty.flatMap((f) =>
+      f.assignments.map((a) => ({ ...a, teacherName: f.fullName, employeeId: f.employeeId })),
+    );
+    const activeYearAssignments = activeYear
+      ? allDeptAssignments.filter((a) => a.academicYearId === activeYear.id)
+      : allDeptAssignments;
+
+    const coveredKeySet = new Set(
+      activeYearAssignments.map((a) => `${a.sectionId}::${a.subjectId}`),
+    );
+    const uncoveredSlots: {
+      sectionId: string;
+      sectionLabel: string;
+      subjectId: string;
+      subjectCode: string;
+      subjectName: string;
+    }[] = [];
+
+    for (const sec of activeSections) {
+      for (const sub of subjects) {
+        if (!coveredKeySet.has(`${sec.id}::${sub.id}`)) {
+          uncoveredSlots.push({
+            sectionId: sec.id,
+            sectionLabel: `${sec.grade.name} - ${sec.name}`,
+            subjectId: sub.id,
+            subjectCode: sub.code,
+            subjectName: sub.name,
+          });
+        }
+      }
+    }
+
+    const slotAssignmentCounts = new Map<string, typeof activeYearAssignments>();
+    for (const a of activeYearAssignments) {
+      if (a.assignmentRole !== 'Primary') continue;
+      const key = `${a.sectionId}::${a.subjectId}`;
+      const list = slotAssignmentCounts.get(key) || [];
+      list.push(a);
+      slotAssignmentCounts.set(key, list);
+    }
+    const duplicateAssignments = [...slotAssignmentCounts.entries()]
+      .filter(([, list]) => list.length > 1)
+      .map(([key, list]) => ({
+        key,
+        sectionLabel: list[0]!.sectionLabel,
+        subjectName: list[0]!.subjectName,
+        teachers: list.map((l) => l.teacherName),
+      }));
+
+    const teachersWithoutAssignments = faculty
+      .filter((f) => f.activeAssignmentCount === 0)
+      .map((f) => ({
+        employeeId: f.employeeId,
+        employeeCode: f.employeeCode,
+        fullName: f.fullName,
+        teachingMajor: f.teachingMajor,
+      }));
+
+    const totalExpected = activeSections.length * subjects.length;
+
     return {
       departmentId: appointment.departmentId,
       departmentName: department?.name || 'Academic Department',
@@ -532,6 +691,15 @@ export class LeadershipOpsService {
         isActive: y.isCurrent,
       })),
       faculty,
+      coverage: {
+        totalExpectedSlots: totalExpected,
+        coveredSlotsCount: coveredKeySet.size,
+        coveragePercent:
+          totalExpected > 0 ? Math.min(100, Math.round((coveredKeySet.size / totalExpected) * 100)) : 100,
+        uncoveredSlots,
+        duplicateAssignments,
+        teachersWithoutAssignments,
+      },
     };
   }
 
@@ -921,7 +1089,7 @@ export class LeadershipOpsService {
     const sectionIds = sections.map((s) => s.id);
     const studentIds = [...new Set(enrollments.map((e) => e.studentId))];
 
-    const [totalAttendance, presentAttendance, pendingMarksCount, pendingConferencesCount] =
+    const [totalAttendance, presentAttendance, pendingMarksCount, pendingDeptStageCount, pendingConferencesCount, gradeAssignments, activeSubjects] =
       await Promise.all([
         enrollmentIds.length > 0
           ? this.prisma.attendanceRecord.count({ where: { studentEnrollmentId: { in: enrollmentIds } } })
@@ -930,7 +1098,7 @@ export class LeadershipOpsService {
           ? this.prisma.attendanceRecord.count({
               where: {
                 studentEnrollmentId: { in: enrollmentIds },
-                status: { in: ['Present', 'Late'] },
+                status: { in: ['Present', 'Late', 'PartialDay'] },
               },
             })
           : Promise.resolve(0),
@@ -939,12 +1107,32 @@ export class LeadershipOpsService {
               where: { sectionId: { in: sectionIds }, status: 'SubjectApproved' },
             })
           : Promise.resolve(0),
+        sectionIds.length > 0
+          ? this.prisma.markSubmission.count({
+              where: { sectionId: { in: sectionIds }, status: 'Submitted' },
+            })
+          : Promise.resolve(0),
         studentIds.length > 0
           ? this.prisma.meetingRequest.count({
               where: { studentId: { in: studentIds }, status: 'Pending' },
             })
           : Promise.resolve(0),
+        sectionIds.length > 0
+          ? this.prisma.teacherAssignment.findMany({
+              where: { sectionId: { in: sectionIds }, isActive: true },
+              select: { sectionId: true, subjectId: true },
+            })
+          : Promise.resolve([]),
+        this.prisma.subject.findMany({
+          where: { isActive: true },
+          select: { id: true },
+        }),
       ]);
+
+    const coveredPairs = new Set(gradeAssignments.map((a) => `${a.sectionId}::${a.subjectId}`)).size;
+    const expectedPairs = sectionIds.length * activeSubjects.length;
+    const assignmentCoveragePercent =
+      expectedPairs > 0 ? Math.min(100, Math.round((coveredPairs / expectedPairs) * 100)) : 100;
 
     return {
       appointment: {
@@ -961,7 +1149,10 @@ export class LeadershipOpsService {
         openDisciplinaryCasesCount: cases.filter((c) => c.status !== 'Closed').length,
         activeProbationCount: probationCount,
         pendingGradeMarkApprovals: pendingMarksCount,
+        pendingDeptHeadStageCount: pendingDeptStageCount,
         pendingConferencesCount,
+        assignmentCoveragePercent,
+        uncoveredSubjectSlotsCount: Math.max(0, expectedPairs - coveredPairs),
         cohortAttendanceRate:
           totalAttendance > 0 ? Math.round((presentAttendance / totalAttendance) * 100) : 100,
       },
@@ -1088,22 +1279,67 @@ export class LeadershipOpsService {
     const sectionIds = sections.map((s) => s.id);
     const sectionMap = new Map(sections.map((s) => [s.id, `${s.grade.name}-${s.name}`]));
 
-    const [submissions, subjects] = await Promise.all([
+    const [submissions, subjects, activeAssignments, publications] = await Promise.all([
       sectionIds.length > 0
         ? this.prisma.markSubmission.findMany({
             where: { sectionId: { in: sectionIds } },
             include: {
               examination: true,
-              markSubmissionLines: true,
+              markSubmissionLines: {
+                include: {
+                  studentEnrollment: {
+                    include: { student: { include: { person: true } } },
+                  },
+                },
+              },
               markApprovals: { orderBy: { createdAt: 'desc' } },
             },
             orderBy: { createdAt: 'desc' },
           })
         : Promise.resolve([]),
-      this.prisma.subject.findMany(),
+      this.prisma.subject.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
+      sectionIds.length > 0
+        ? this.prisma.teacherAssignment.findMany({
+            where: { sectionId: { in: sectionIds }, isActive: true },
+            include: { employee: { include: { person: true } } },
+          })
+        : Promise.resolve([]),
+      this.prisma.resultPublication.findMany({
+        where: { gradeId: appointment.gradeId, isCurrent: true },
+        orderBy: { publishedAt: 'desc' },
+      }),
     ]);
 
+    const userIds = [
+      ...new Set([
+        ...submissions.map((s) => s.submittedByUserId),
+        ...submissions.flatMap((s) => s.markApprovals.map((a) => a.approverUserId)),
+      ]),
+    ];
+    const users =
+      userIds.length > 0
+        ? await this.prisma.userAccount.findMany({
+            where: { id: { in: userIds } },
+            include: { person: true },
+          })
+        : [];
+    const userMap = new Map(
+      users.map((u) => [
+        u.id,
+        [u.person.firstName, u.person.lastName].filter(Boolean).join(' ') || u.username,
+      ]),
+    );
     const subjectMap = new Map(subjects.map((s) => [s.id, s.name]));
+
+    const ascendingSubs = [...submissions].reverse();
+    const versionGroups = new Map<string, number>();
+    const versionById = new Map<string, number>();
+    for (const s of ascendingSubs) {
+      const k = `${s.examinationId}::${s.sectionId}::${s.subjectId}`;
+      const v = (versionGroups.get(k) || 0) + 1;
+      versionGroups.set(k, v);
+      versionById.set(s.id, v);
+    }
 
     const formattedSubmissions = submissions.map((s) => {
       const scores = s.markSubmissionLines.map((l) => Number(l.totalWeightedScore));
@@ -1113,14 +1349,40 @@ export class LeadershipOpsService {
           : 0;
       return {
         id: s.id,
+        versionNo: versionById.get(s.id) || 1,
+        examinationId: s.examinationId,
         examinationName: s.examination.name,
+        sectionId: s.sectionId,
         sectionName: sectionMap.get(s.sectionId) || s.sectionId,
+        subjectId: s.subjectId,
         subjectName: subjectMap.get(s.subjectId) || s.subjectId,
+        submittedByName: userMap.get(s.submittedByUserId) || 'Teacher',
         status: s.status,
         studentCount: scores.length,
         averageScore,
         isSelfSubmission: s.submittedByUserId === session.userId,
         submittedAt: (s.submittedAt || s.createdAt).toISOString(),
+        lines: s.markSubmissionLines.map((l) => {
+          const stu = l.studentEnrollment?.student;
+          return {
+            id: l.id,
+            studentEnrollmentId: l.studentEnrollmentId,
+            studentCode: stu?.studentCode || l.studentEnrollmentId,
+            studentName: stu
+              ? [stu.person.firstName, stu.person.lastName].filter(Boolean).join(' ')
+              : 'Student',
+            totalWeightedScore: Number(l.totalWeightedScore),
+            componentBreakdown: l.componentBreakdown,
+          };
+        }),
+        approvals: s.markApprovals.map((a) => ({
+          id: a.id,
+          approvalStage: a.approvalStage,
+          decision: a.decision,
+          comments: a.comments,
+          approverName: userMap.get(a.approverUserId) || 'Reviewer',
+          createdAt: a.createdAt.toISOString(),
+        })),
       };
     });
 
@@ -1136,12 +1398,101 @@ export class LeadershipOpsService {
         sectionId: sec.id,
         sectionName: `${sec.grade.name}-${sec.name}`,
         submissionCount: secSubs.length,
+        subjectApprovedCount: secSubs.filter((s) => s.status === 'SubjectApproved').length,
         gradeApprovedCount: secSubs.filter((s) => ['GradeApproved', 'Published'].includes(s.status)).length,
         averageScore: avg,
       };
     });
 
-    return { submissions: formattedSubmissions, sectionSummaries };
+    // Grade-level assessment/result packages grouped by examination
+    const examPackagesMap = new Map<
+      string,
+      {
+        examinationId: string;
+        examinationName: string;
+        submittedCount: number;
+        subjectApprovedCount: number;
+        gradeApprovedCount: number;
+        publishedCount: number;
+        returnedCount: number;
+        latestPublicationVersion: number | null;
+      }
+    >();
+    for (const sub of formattedSubmissions) {
+      const pkg = examPackagesMap.get(sub.examinationId) || {
+        examinationId: sub.examinationId,
+        examinationName: sub.examinationName,
+        submittedCount: 0,
+        subjectApprovedCount: 0,
+        gradeApprovedCount: 0,
+        publishedCount: 0,
+        returnedCount: 0,
+        latestPublicationVersion:
+          publications.find((p) => p.examinationId === sub.examinationId)?.versionNo ?? null,
+      };
+      if (sub.status === 'Submitted') pkg.submittedCount += 1;
+      else if (sub.status === 'SubjectApproved') pkg.subjectApprovedCount += 1;
+      else if (sub.status === 'GradeApproved') pkg.gradeApprovedCount += 1;
+      else if (sub.status === 'Published') pkg.publishedCount += 1;
+      else if (sub.status === 'ReturnedToTeacher') pkg.returnedCount += 1;
+      examPackagesMap.set(sub.examinationId, pkg);
+    }
+
+    // Grade teacher assignment coverage matrix (section x subject)
+    const coverageMatrix: {
+      sectionId: string;
+      sectionName: string;
+      subjectId: string;
+      subjectName: string;
+      teacherName: string | null;
+      isCovered: boolean;
+    }[] = [];
+    for (const sec of sections) {
+      for (const subj of subjects) {
+        const match = activeAssignments.find(
+          (a) => a.sectionId === sec.id && a.subjectId === subj.id,
+        );
+        coverageMatrix.push({
+          sectionId: sec.id,
+          sectionName: `${sec.grade.name}-${sec.name}`,
+          subjectId: subj.id,
+          subjectName: subj.name,
+          teacherName: match
+            ? [match.employee.person.firstName, match.employee.person.lastName].filter(Boolean).join(' ')
+            : null,
+          isCovered: Boolean(match),
+        });
+      }
+    }
+
+    const approvalHistory = formattedSubmissions
+      .flatMap((s) =>
+        s.approvals.map((a) => ({
+          ...a,
+          submissionId: s.id,
+          examinationName: s.examinationName,
+          sectionName: s.sectionName,
+          subjectName: s.subjectName,
+        })),
+      )
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 50);
+
+    return {
+      submissions: formattedSubmissions,
+      sectionSummaries,
+      gradePackages: [...examPackagesMap.values()],
+      teacherCoverage: {
+        totalExpectedSlots: coverageMatrix.length,
+        coveredSlotsCount: coverageMatrix.filter((c) => c.isCovered).length,
+        coveragePercent:
+          coverageMatrix.length > 0
+            ? Math.round((coverageMatrix.filter((c) => c.isCovered).length / coverageMatrix.length) * 100)
+            : 100,
+        uncoveredSlots: coverageMatrix.filter((c) => !c.isCovered),
+      },
+      approvalHistory,
+    };
   }
 
   async reviewGradeMarkSubmission(

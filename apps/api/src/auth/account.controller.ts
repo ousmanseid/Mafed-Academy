@@ -1,9 +1,12 @@
-import { Controller, Get, Post, Body, Query, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Req, HttpCode, HttpStatus, Optional } from '@nestjs/common';
+import type { Request } from 'express';
 import { AccountService, AccountStatus } from './account.service.js';
 import { PasswordService } from './password.service.js';
 import { SessionService } from './session.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { PublicRoute } from './decorators/auth.decorators.js';
 import {
   ActivateAccountSchema,
@@ -22,6 +25,8 @@ export class AccountController {
     private readonly sessionService: SessionService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly rateLimiter?: RateLimiterService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   /**
@@ -149,6 +154,113 @@ export class AccountController {
     });
 
     return { success: true, message: 'Account successfully activated. You may now log in.' };
+  }
+
+  /**
+   * Public self-service password recovery initiation (UC-02, BR-032)
+   * Dispatches a one-time recovery link to the verified institutional email via IAM mailer.
+   */
+  @PublicRoute()
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.OK)
+  async forgotPassword(
+    @Body() body: { identifier?: string; email?: string },
+    @Req() req?: Request,
+  ): Promise<{ success: boolean; message: string }> {
+    const rawIdentifier = (body?.identifier || body?.email || '').trim().toLowerCase();
+    if (!rawIdentifier || rawIdentifier.length < 3) {
+      throw Errors.validation('Please enter your username or institutional email address.');
+    }
+
+    const clientIp = req?.ip || 'unknown';
+    const rateCheck = this.rateLimiter?.checkLimit(`recovery:${clientIp}:${rawIdentifier}`, 5, 300);
+    if (rateCheck && !rateCheck.isAllowed) {
+      throw Errors.forbidden(
+        'Too many password recovery requests. Please wait a few minutes and try again.',
+        'RATE_LIMIT_EXCEEDED',
+      );
+    }
+
+    const uniformResponse = {
+      success: true,
+      message:
+        'If an active institutional account matches that identifier with a registered email address, password recovery instructions have been sent.',
+    };
+
+    const user = await this.prisma.userAccount.findFirst({
+      where: {
+        OR: [
+          { username: { equals: rawIdentifier, mode: 'insensitive' } },
+          { email: { equals: rawIdentifier, mode: 'insensitive' } },
+          { person: { primaryEmail: { equals: rawIdentifier, mode: 'insensitive' } } },
+        ],
+      },
+      include: {
+        person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+        userRoles: {
+          where: { revokedAt: null },
+          orderBy: { assignedAt: 'asc' },
+          include: { role: { select: { code: true, name: true } } },
+        },
+      },
+    });
+
+    if (!user || ['Suspended', 'Archived', 'Deactivated'].includes(user.status)) {
+      return uniformResponse;
+    }
+
+    const toEmail = (user.email || user.person?.primaryEmail || '').trim();
+    if (!toEmail) {
+      return uniformResponse;
+    }
+
+    const { rawToken, tokenHash, expiresAt } = this.accountService.generateSecureToken(24);
+    const purpose: 'Activation' | 'Recovery' =
+      user.status === 'PendingActivation' || user.status === 'Invited' ? 'Activation' : 'Recovery';
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.activationToken.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      await tx.activationToken.create({
+        data: {
+          userId: user.id,
+          purpose,
+          tokenHash,
+          channel: 'Email',
+          expiresAt,
+        },
+      });
+      await this.audit.log({
+        entityType: 'UserAccount',
+        entityId: user.id,
+        eventCategory: 'Auth',
+        action: 'PASSWORD_RECOVERY_REQUESTED',
+        actorUserId: user.id,
+        actorCode: (user.userRoles?.[0]?.role?.code as ActorCode) || undefined,
+        ipAddress: req?.ip,
+        userAgent: req?.headers?.['user-agent'],
+        afterState: { username: user.username, channel: 'Email', purpose },
+      });
+    });
+
+    if (this.mailer) {
+      const fullName =
+        `${user.person?.firstName ?? ''} ${user.person?.lastName ?? ''}`.trim() || user.username;
+      const roleTitle = user.userRoles?.[0]?.role?.name || 'Institutional Staff';
+      await this.mailer.sendActivationInvite({
+        toEmail,
+        fullName,
+        username: user.username,
+        roleTitle,
+        activationToken: rawToken,
+        expiresAt,
+        purpose,
+      });
+    }
+
+    return uniformResponse;
   }
 
   /**

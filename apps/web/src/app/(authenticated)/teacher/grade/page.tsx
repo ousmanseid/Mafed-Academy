@@ -101,7 +101,7 @@ export default function TeacherGradeOverviewPage() {
                 {metrics?.pendingGradeMarkApprovals ?? 0}
               </p>
               <span className="text-[11px] text-slate-500 mt-1 inline-block">
-                {metrics?.pendingConferencesCount ?? 0} conference request(s)
+                {metrics?.pendingDeptHeadStageCount ?? 0} in Dept Stage · {metrics?.assignmentCoveragePercent ?? 100}% teaching coverage
               </span>
             </Card>
           </div>

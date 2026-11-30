@@ -145,38 +145,87 @@ export default function TeacherOverviewPage() {
       {/* KPI Metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Assigned Sections</p>
+          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Classes Today</p>
           <p className="text-2xl font-serif font-black text-slate-900 mt-1">
-            {loading && !overview ? '...' : metrics?.assignedSectionsCount ?? 0}
+            {loading && !overview ? '...' : metrics?.classesToday ?? todaysSchedule.length}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            {metrics?.assignedSubjectsCount ?? 0} distinct subject(s)
+            {metrics?.weeklyPeriodsCount ?? 0} periods/week · {metrics?.assignedSectionsCount ?? 0} section(s)
           </span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Enrolled Students</p>
-          <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">
-            {loading && !overview ? '...' : metrics?.totalStudentsCount ?? 0}
-          </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">Scoped under BR-017</span>
-        </Card>
-        <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pending Grading</p>
+          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Attendance Not Recorded</p>
           <p className="text-2xl font-serif font-black text-amber-600 mt-1">
-            {loading && !overview ? '...' : metrics?.pendingGradingCount ?? 0}
+            {loading && !overview ? '...' : metrics?.attendanceNotRecorded ?? 0}
           </p>
-          <span className="text-[11px] text-slate-500 mt-1 inline-block">Submissions awaiting score</span>
+          <span className="text-[11px] text-slate-500 mt-1 inline-block">
+            {metrics?.totalStudentsCount ?? 0} enrolled student(s) (BR-017)
+          </span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
-          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Weekly Periods</p>
-          <p className="text-2xl font-serif font-black text-slate-900 mt-1">
-            {loading && !overview ? '...' : metrics?.weeklyPeriodsCount ?? 0}
+          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Assignments Awaiting Grading</p>
+          <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">
+            {loading && !overview ? '...' : metrics?.assignmentsAwaitingGrading ?? metrics?.pendingGradingCount ?? 0}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
             {metrics?.lessonPlansCount ?? 0} lesson plan(s) authored
           </span>
         </Card>
+        <Card className="p-5 bg-white border-slate-200 shadow-sm">
+          <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Marks Outstanding</p>
+          <p className="text-2xl font-serif font-black text-slate-900 mt-1">
+            {loading && !overview ? '...' : metrics?.marksOutstanding ?? 0}
+          </p>
+          <span className="text-[11px] text-red-700 font-semibold mt-1 inline-block">
+            {(metrics?.returnedMarkSubmissions ?? 0) > 0
+              ? `${metrics?.returnedMarkSubmissions} returned for revision`
+              : `${metrics?.assignedSubjectsCount ?? 0} assigned subject(s)`}
+          </span>
+        </Card>
       </div>
+
+      {(overview?.timetableConflictsCount ?? 0) > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex items-center justify-between gap-3 text-xs font-bold text-amber-900">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700" />
+            <span>
+              {overview?.timetableConflictsCount} scheduling conflict(s) detected in your published timetable.
+            </span>
+          </div>
+          <Link href="/teacher/timetable" className="underline text-[#0C3B2E]">
+            Inspect Timetable
+          </Link>
+        </div>
+      )}
+
+      {(deptLeadership || gradeLeadership) && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {metrics?.pendingDepartmentalApprovals !== null && metrics?.pendingDepartmentalApprovals !== undefined && (
+            <Card className="p-4 bg-emerald-50/70 border-emerald-200">
+              <p className="text-[10px] font-bold uppercase text-[#0C3B2E]">Pending Departmental Approvals</p>
+              <p className="text-xl font-serif font-black text-[#0C3B2E] mt-1">
+                {metrics.pendingDepartmentalApprovals}
+              </p>
+            </Card>
+          )}
+          {metrics?.teachingAssignmentCoverage !== null && metrics?.teachingAssignmentCoverage !== undefined && (
+            <Card className="p-4 bg-emerald-50/70 border-emerald-200">
+              <p className="text-[10px] font-bold uppercase text-[#0C3B2E]">Department Assignment Coverage</p>
+              <p className="text-xl font-serif font-black text-[#0C3B2E] mt-1">
+                {metrics.teachingAssignmentCoverage}%
+              </p>
+            </Card>
+          )}
+          {metrics?.pendingGradeApprovals !== null && metrics?.pendingGradeApprovals !== undefined && (
+            <Card className="p-4 bg-amber-50/70 border-amber-200">
+              <p className="text-[10px] font-bold uppercase text-amber-900">Pending Grade Approvals</p>
+              <p className="text-xl font-serif font-black text-amber-900 mt-1">
+                {metrics.pendingGradeApprovals}
+              </p>
+            </Card>
+          )}
+        </div>
+      )}
 
       {/* Main Content Split: Today's Timetable & Assigned Classes */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -257,6 +306,7 @@ export default function TeacherOverviewPage() {
                     </p>
                     <p className="text-[11px] text-slate-500 mt-0.5">
                       {a.departmentName || 'Academic Dept'} · {a.academicYearName} ({a.assignmentRole})
+                      {a.classroom ? ` · Room ${a.classroom}` : ''}
                     </p>
                   </div>
                   <span className="text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg shrink-0">

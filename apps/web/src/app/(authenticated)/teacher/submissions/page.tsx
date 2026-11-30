@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
   CheckCircle2,
@@ -8,18 +8,31 @@ import {
   FileCheck,
   AlertTriangle,
   Loader2,
+  Download,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function TeacherSubmissionsPage() {
-  const { submissions, loading, error, gradeSubmission } = useTeacherStore();
+  const { submissions, coursework, loading, error, gradeSubmission } = useTeacherStore();
   const [scores, setScores] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'GRADED' | 'LATE'>('ALL');
+  const [assignmentFilter, setAssignmentFilter] = useState<string>('ALL');
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const filteredSubmissions = useMemo(() => {
+    return submissions.filter((sub) => {
+      if (assignmentFilter !== 'ALL' && sub.assignmentId !== assignmentFilter) return false;
+      if (statusFilter === 'PENDING' && sub.status !== 'Pending Review') return false;
+      if (statusFilter === 'GRADED' && sub.status !== 'Graded') return false;
+      if (statusFilter === 'LATE' && !sub.isLate) return false;
+      return true;
+    });
+  }, [submissions, assignmentFilter, statusFilter]);
 
   const handleGrade = async (subId: string) => {
     const score = Number(scores[subId]);
@@ -50,8 +63,47 @@ export default function TeacherSubmissionsPage() {
           Coursework Submissions Grading Inbox
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Evaluate versioned student submissions, record scores, and dispatch formative feedback.
+          Evaluate versioned student submissions, download authorized attachment files, track late turn-ins, and dispatch formative feedback.
         </p>
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['ALL', 'All Submissions'],
+              ['PENDING', 'Pending Review'],
+              ['GRADED', 'Graded'],
+              ['LATE', 'Late Only'],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setStatusFilter(val)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                statusFilter === val
+                  ? 'bg-[#0C3B2E] text-white border-[#0C3B2E]'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <select
+          value={assignmentFilter}
+          onChange={(e) => setAssignmentFilter(e.target.value)}
+          className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50"
+        >
+          <option value="ALL">All Assignments</option>
+          {coursework.map((cw) => (
+            <option key={cw.id} value={cw.id}>
+              {cw.title} ({cw.sectionName})
+            </option>
+          ))}
+        </select>
       </div>
 
       {feedback && (
@@ -73,13 +125,13 @@ export default function TeacherSubmissionsPage() {
           <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
           <span>Loading student submissions...</span>
         </Card>
-      ) : submissions.length === 0 ? (
+      ) : filteredSubmissions.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No student assignment submissions have been uploaded yet.
+          No student assignment submissions match the selected filters.
         </Card>
       ) : (
         <div className="space-y-4">
-          {submissions.map((sub) => (
+          {filteredSubmissions.map((sub) => (
             <Card key={sub.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-4">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
@@ -103,12 +155,30 @@ export default function TeacherSubmissionsPage() {
                   </div>
                   <p className="text-xs font-medium text-slate-600 mt-1">
                     {sub.assignmentTitle} · {sub.subjectName} ({sub.sectionName})
+                    {sub.academicYearName ? ` · ${sub.academicYearName}` : ''}
                   </p>
                   <p className="text-[11px] font-mono text-slate-400 mt-1 flex items-center gap-1">
                     <Clock className="w-3 h-3" /> Submitted {new Date(sub.submittedAt).toLocaleString()}
                   </p>
                   {sub.notes && (
-                    <p className="text-xs text-slate-600 mt-2 italic">Student Note: "{sub.notes}"</p>
+                    <p className="text-xs text-slate-600 mt-2 italic">Student Note: &quot;{sub.notes}&quot;</p>
+                  )}
+
+                  {sub.files && sub.files.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      {sub.files.map((f) => (
+                        <a
+                          key={f.id}
+                          href={f.downloadUrl || '#'}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg hover:bg-emerald-100"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{f.originalFilename}</span>
+                        </a>
+                      ))}
+                    </div>
                   )}
                 </div>
 

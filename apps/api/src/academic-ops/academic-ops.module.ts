@@ -5,9 +5,12 @@ import { AttendanceModule } from '../attendance/attendance.module.js';
 import { ExaminationsModule } from '../examinations/examinations.module.js';
 import { GovernanceModule } from '../governance/governance.module.js';
 import { StaffModule } from '../staff/staff.module.js';
+import { StorageModule } from '../storage/storage.module.js';
 import { TeacherOpsService } from './teacher-ops.service.js';
+import { TeacherMaterialsService } from './teacher-materials.service.js';
 import { LeadershipOpsService } from './leadership-ops.service.js';
 import { AcademicOperationsController } from './academic-ops.controller.js';
+import { TeacherWorkspaceController } from './teacher-workspace.controller.js';
 
 @Module({
   imports: [
@@ -17,9 +20,10 @@ import { AcademicOperationsController } from './academic-ops.controller.js';
     ExaminationsModule,
     GovernanceModule,
     StaffModule,
+    StorageModule,
   ],
-  controllers: [AcademicOperationsController],
-  providers: [TeacherOpsService, LeadershipOpsService],
-  exports: [TeacherOpsService, LeadershipOpsService],
+  controllers: [AcademicOperationsController, TeacherWorkspaceController],
+  providers: [TeacherOpsService, TeacherMaterialsService, LeadershipOpsService],
+  exports: [TeacherOpsService, TeacherMaterialsService, LeadershipOpsService],
 })
 export class AcademicOperationsModule {}

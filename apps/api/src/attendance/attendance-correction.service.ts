@@ -5,7 +5,7 @@ import { Errors } from '@mafed/shared';
 
 export interface CorrectAttendanceDto {
   attendanceRecordId: string;
-  correctedStatus: 'Present' | 'AbsentUnexcused' | 'AbsentExcused' | 'Late' | 'PartialDay';
+  correctedStatus: 'Present' | 'AbsentUnexcused' | 'AbsentExcused' | 'Late' | 'PartialDay' | 'PendingReview';
   reason: string; // Mandatory audit reason (TC-030)
 }
 

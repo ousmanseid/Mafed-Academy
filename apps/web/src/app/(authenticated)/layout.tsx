@@ -152,12 +152,38 @@ export default function AuthenticatedGroupLayout({
   }
 
   const matchedRule = ROUTE_ACCESS_RULES.find((r) => pathname.startsWith(r.pathPrefix));
+  const nowMs = Date.now();
+  const isAppointmentCurrentlyActive = (apt: NonNullable<AuthenticatedUser['appointments']>[number]) => {
+    if (apt.status !== 'Active') return false;
+    if (apt.startDate) {
+      const startMs = Date.parse(apt.startDate);
+      if (!Number.isNaN(startMs) && startMs > nowMs) return false;
+    }
+    if (apt.endDate) {
+      const normalizedEnd = /^\d{4}-\d{2}-\d{2}$/.test(apt.endDate)
+        ? `${apt.endDate}T23:59:59.999Z`
+        : apt.endDate;
+      const endMs = Date.parse(normalizedEnd);
+      if (!Number.isNaN(endMs) && endMs < nowMs) return false;
+    }
+    return true;
+  };
+  const isTeacherPortalUser =
+    currentUser.actorCode === ActorCode.ACT_08 ||
+    currentUser.actorCode === ActorCode.ACT_09 ||
+    currentUser.actorCode === ActorCode.ACT_10;
   const effectiveUserActors = new Set<string>([
     currentUser.actorCode,
-    ...(currentUser.roles ?? []),
+    ...(currentUser.roles ?? []).filter(
+      (r) => !(isTeacherPortalUser && (r === ActorCode.ACT_09 || r === ActorCode.ACT_10)),
+    ),
   ]);
+  if (isTeacherPortalUser) {
+    effectiveUserActors.delete(ActorCode.ACT_09);
+    effectiveUserActors.delete(ActorCode.ACT_10);
+  }
   for (const apt of currentUser.appointments ?? []) {
-    if (apt.status === 'Active') {
+    if (isAppointmentCurrentlyActive(apt)) {
       if (apt.appointmentType === 'DepartmentHead') effectiveUserActors.add(ActorCode.ACT_09);
       if (apt.appointmentType === 'HeadOfGrade') effectiveUserActors.add(ActorCode.ACT_10);
     }

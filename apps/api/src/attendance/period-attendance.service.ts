@@ -98,6 +98,20 @@ export class PeriodAttendanceService {
               recordedByUserId,
             },
           });
+          if (
+            existing.status !== entry.status &&
+            typeof (tx as any).attendanceCorrection?.create === 'function'
+          ) {
+            await (tx as any).attendanceCorrection.create({
+              data: {
+                attendanceRecordId: existing.id,
+                previousStatus: existing.status,
+                correctedStatus: entry.status,
+                reason: 'Updated via period attendance roll-call session',
+                approvedByUserId: recordedByUserId,
+              },
+            });
+          }
           records.push(updated);
         } else {
           const created = await tx.attendanceRecord.create({
@@ -198,6 +212,12 @@ export class PeriodAttendanceService {
               include: { person: true },
             },
           },
+        },
+        attendanceCorrections: {
+          orderBy: { createdAt: 'desc' },
+        },
+        absenceExplanations: {
+          orderBy: { createdAt: 'desc' },
         },
       },
     });
