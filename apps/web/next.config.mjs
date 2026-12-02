@@ -8,24 +8,21 @@ const __dirname = path.dirname(__filename);
 const nextConfig = {
   transpilePackages: ['@mafed/shared'],
   async rewrites() {
-    if (process.env.NEXT_PUBLIC_API_URL) {
-      const trimmed = process.env.NEXT_PUBLIC_API_URL.replace(/\/+$/, '');
-      const cleanBase = trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
-      return {
-        beforeFiles: [],
-        afterFiles: [],
-        fallback: [
-          {
-            source: '/api/v1/:path*',
-            destination: `${cleanBase}/:path*`,
-          },
-        ],
-      };
-    }
+    const rawTarget =
+      process.env.NEXT_PUBLIC_API_URL ||
+      process.env.API_BASE_URL ||
+      `http://127.0.0.1:${process.env.API_PORT || 4000}/api/v1`;
+    const trimmed = rawTarget.replace(/\/+$/, '');
+    const cleanBase = trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
     return {
       beforeFiles: [],
       afterFiles: [],
-      fallback: [],
+      fallback: [
+        {
+          source: '/api/v1/:path*',
+          destination: `${cleanBase}/:path*`,
+        },
+      ],
     };
   },
   webpack: (config, { dev }) => {

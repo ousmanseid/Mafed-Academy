@@ -4,9 +4,9 @@
   "private": true,
   "description": "MAFED Academy SMIS — Next.js App Router Frontend with Stitch UI",
   "scripts": {
-    "dev": "next dev -p 3000",
+    "dev": "node scripts/start-web.mjs --dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/start-web.mjs",
     "lint": "next lint",
     "test": "vitest run"
   },
