@@ -141,7 +141,7 @@ export class ExaminationsController {
    * Save draft marks for a component (TC-032, TC-034)
    */
   @Post('marks/draft')
-  @RequireActor(ActorCode.ACT_08)
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
   async saveDraftMarks(
     @Body() dto: SaveDraftMarksDto,
     @CurrentSession() session: SmisSession,
@@ -153,7 +153,7 @@ export class ExaminationsController {
    * Submit marks for Department Head review (WF-07, EV-05)
    */
   @Post('marks/submit')
-  @RequireActor(ActorCode.ACT_08)
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
   async submitMarks(
     @Body() dto: SubmitMarksForReviewDto,
     @CurrentSession() session: SmisSession,

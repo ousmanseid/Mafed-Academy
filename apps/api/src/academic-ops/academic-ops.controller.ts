@@ -1,0 +1,445 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
+import type { Request } from 'express';
+import type { Appointment } from '@prisma/client';
+import { ActorCode } from '@mafed/shared';
+import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
+import {
+  CurrentSession,
+  RequireActor,
+  RequireAppointment,
+} from '../auth/decorators/auth.decorators.js';
+import type { SmisSession } from '../auth/session.service.js';
+import { TeacherOpsService } from './teacher-ops.service.js';
+import { LeadershipOpsService } from './leadership-ops.service.js';
+import type { DisciplinarySeverity, DisciplinaryStatus } from '../governance/disciplinary-case.service.js';
+
+interface AppointmentRequest extends Request {
+  activeAppointment?: Appointment;
+}
+
+@Controller()
+@UseGuards(SmisAuthzGuard)
+export class AcademicOperationsController {
+  constructor(
+    private readonly teacherOps: TeacherOpsService,
+    private readonly leadershipOps: LeadershipOpsService,
+  ) {}
+
+  // =========================================================================
+  // TEACHER PORTAL ENDPOINTS (ACT-08 + Teachers with Active Appointments)
+  // =========================================================================
+
+  @Get('teacher/overview')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeacherOverview(@CurrentSession() session: SmisSession) {
+    return this.teacherOps.getOverview(session);
+  }
+
+  @Get('teacher/timetable')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeacherTimetable(@CurrentSession() session: SmisSession) {
+    return this.teacherOps.getTimetable(session);
+  }
+
+  @Get('teacher/gradebook')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeacherGradebook(
+    @CurrentSession() session: SmisSession,
+    @Query('examinationId') examinationId?: string,
+    @Query('sectionId') sectionId?: string,
+    @Query('subjectId') subjectId?: string,
+  ) {
+    return this.teacherOps.getGradebookWorkbench(session, { examinationId, sectionId, subjectId });
+  }
+
+  @Post('teacher/gradebook/draft')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  saveTeacherDraftMarks(@Body() body: any, @CurrentSession() session: SmisSession) {
+    return this.teacherOps.saveDraftMarksForTeacher(body, session);
+  }
+
+  @Post('teacher/gradebook/submit')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  submitTeacherMarks(@Body() body: any, @CurrentSession() session: SmisSession) {
+    return this.teacherOps.submitMarksForTeacher(body, session);
+  }
+
+  @Get('teacher/students')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeacherStudents(@CurrentSession() session: SmisSession) {
+    return this.teacherOps.listStudentsWithPastoral(session);
+  }
+
+  @Post('teacher/pastoral-notes')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  createPastoralNote(@Body() body: any, @CurrentSession() session: SmisSession) {
+    return this.teacherOps.addPastoralNote(body, session);
+  }
+
+  @Get('teacher/assignments')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeacherAssignments(@CurrentSession() session: SmisSession) {
+    return this.teacherOps.listAssignments(session);
+  }
+
+  @Post('teacher/assignments')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  createTeacherAssignment(@Body() body: any, @CurrentSession() session: SmisSession) {
+    return this.teacherOps.createAssignment(body, session);
+  }
+
+  @Get('teacher/submissions')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeacherSubmissions(
+    @CurrentSession() session: SmisSession,
+    @Query('assignmentId') assignmentId?: string,
+  ) {
+    return this.teacherOps.listSubmissions(session, assignmentId);
+  }
+
+  @Post('teacher/submissions/:id/grade')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  gradeSubmission(
+    @Param('id') id: string,
+    @Body() body: { score: number; comment?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return this.teacherOps.gradeSubmission(id, body, session);
+  }
+
+  @Get('teacher/lessons')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeacherLessons(@CurrentSession() session: SmisSession) {
+    return this.teacherOps.listLessonPlans(session);
+  }
+
+  @Post('teacher/lessons')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  createTeacherLesson(@Body() body: any, @CurrentSession() session: SmisSession) {
+    return this.teacherOps.createLessonPlan(body, session);
+  }
+
+  @Post('teacher/lessons/:id/submit')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  submitTeacherLesson(@Param('id') id: string, @CurrentSession() session: SmisSession) {
+    return this.teacherOps.submitLessonPlan(id, session);
+  }
+
+  @Get('teacher/profile')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeacherProfile(@CurrentSession() session: SmisSession) {
+    return this.teacherOps.getProfile(session);
+  }
+
+  @Put('teacher/profile')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  updateTeacherProfile(
+    @Body() body: { phone?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return this.teacherOps.updateContact(body, session);
+  }
+
+  // =========================================================================
+  // INTEGRATED DEPARTMENT HEAD ENDPOINTS (ACT-09 + IC-11 Active Appointment)
+  // =========================================================================
+
+  @Get('depthead/overview')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptOverview(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getDeptHeadOverview(session, req.activeAppointment);
+  }
+
+  @Get('depthead/moderation')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptModeration(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listDeptModerationSubmissions(session, req.activeAppointment);
+  }
+
+  @Post('depthead/moderation')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  reviewDeptModeration(
+    @Body() body: { markSubmissionId: string; decision: 'Approved' | 'Returned'; comments?: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.reviewDeptModeration(body, session, req.activeAppointment);
+  }
+
+  @Get('depthead/lesson-reviews')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptLessonReviews(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listDeptLessonPlans(session, req.activeAppointment);
+  }
+
+  @Post('depthead/lesson-reviews')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  postDeptLessonReview(
+    @Body() body: { lessonPlanId: string; decision: 'Approved' | 'RevisionRequested'; reviewComment?: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.reviewDeptLessonPlan(body, session, req.activeAppointment);
+  }
+
+  @Get('depthead/faculty')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptFaculty(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listDeptFaculty(session, req.activeAppointment);
+  }
+
+  @Get('depthead/assignment-options')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptAssignmentOptions(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getDeptAssignmentOptions(session, req.activeAppointment);
+  }
+
+  @Post('depthead/assignments')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  assignDeptTeacher(
+    @Body()
+    body: {
+      academicYearId?: string;
+      sectionId: string;
+      subjectId: string;
+      employeeId: string;
+      assignmentRole?: 'Primary' | 'CoTeacher';
+    },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.assignDeptTeacher(body, session, req.activeAppointment);
+  }
+
+  @Post('depthead/assignments/:id/deactivate')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  deactivateDeptAssignment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.deactivateDeptAssignment(id, session, req.activeAppointment);
+  }
+
+  @Get('depthead/timetables')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptTimetables(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listDeptTimetables(session, req.activeAppointment);
+  }
+
+  @Get('depthead/curriculum')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptCurriculum(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listDeptCurriculum(session, req.activeAppointment);
+  }
+
+  @Post('depthead/curriculum')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  addDeptCurriculum(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.addDeptCurriculumItem(body, session, req.activeAppointment);
+  }
+
+  @Get('depthead/analytics')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptAnalytics(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getDeptAnalytics(session, req.activeAppointment);
+  }
+
+  @Get('depthead/discrepancies')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  getDeptDiscrepancies(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getDeptDiscrepancies(session, req.activeAppointment);
+  }
+
+  // =========================================================================
+  // INTEGRATED HEAD OF GRADE ENDPOINTS (ACT-10 + IC-11 Active Appointment)
+  // =========================================================================
+
+  @Get('gradehead/overview')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeOverview(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getGradeHeadOverview(session, req.activeAppointment);
+  }
+
+  @Get('gradehead/cases')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeCases(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listGradeCases(session, req.activeAppointment);
+  }
+
+  @Post('gradehead/cases')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  createGradeCase(
+    @Body() body: { studentId: string; academicYearId?: string; severity: DisciplinarySeverity; summary: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.createGradeCase(body, session, req.activeAppointment);
+  }
+
+  @Post('gradehead/cases/:id/transition')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  transitionGradeCase(
+    @Param('id') id: string,
+    @Body() body: { newStatus: DisciplinaryStatus; notes?: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.transitionGradeCase(id, body, session, req.activeAppointment);
+  }
+
+  @Get('gradehead/academics')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeAcademics(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getGradeAcademics(session, req.activeAppointment);
+  }
+
+  @Post('gradehead/moderation')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  reviewGradeModeration(
+    @Body() body: { markSubmissionId: string; decision: 'Approved' | 'Returned'; comments?: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.reviewGradeMarkSubmission(body, session, req.activeAppointment);
+  }
+
+  @Get('gradehead/probation')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeProbation(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listProbationCases(session, req.activeAppointment);
+  }
+
+  @Post('gradehead/probation')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  createGradeProbation(
+    @Body() body: { studentEnrollmentId: string; triggerReason: string; interventionPlan: string; averageScore?: number },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.createProbationCase(body, session, req.activeAppointment);
+  }
+
+  @Patch('gradehead/probation/:id')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  updateGradeProbation(
+    @Param('id') id: string,
+    @Body() body: { status: 'Active' | 'Monitoring' | 'Cleared' | 'Escalated'; interventionPlan?: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.updateProbationStatus(id, body, session, req.activeAppointment);
+  }
+
+  @Get('gradehead/attendance')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeAttendance(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getGradeAttendanceOverview(session, req.activeAppointment);
+  }
+
+  @Get('gradehead/sections')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeSections(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listGradeSections(session, req.activeAppointment);
+  }
+
+  @Post('gradehead/sections/balance')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  balanceGradeSection(
+    @Body() body: { studentEnrollmentId: string; targetSectionId: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.reassignStudentSection(body, session, req.activeAppointment);
+  }
+
+  @Get('gradehead/houses')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeHouses(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listHouses(session, req.activeAppointment);
+  }
+
+  @Post('gradehead/houses')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  createGradeHouseRecord(
+    @Body() body: { houseName: string; category?: string; points: number; prefectTitle?: string; reason: string; sectionId?: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.createHouseRecord(body, session, req.activeAppointment);
+  }
+
+  @Get('gradehead/conferences')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeConferences(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.listConferences(session, req.activeAppointment);
+  }
+
+  @Post('gradehead/conferences')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  scheduleGradeConference(
+    @Body() body: { studentId: string; proposedSlot: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.scheduleConference(body, session, req.activeAppointment);
+  }
+
+  @Patch('gradehead/conferences/:id')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  updateGradeConference(
+    @Param('id') id: string,
+    @Body() body: { status: 'Accepted' | 'Declined' | 'Completed' },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.updateConferenceStatus(id, body, session, req.activeAppointment);
+  }
+}

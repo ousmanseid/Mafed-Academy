@@ -10,6 +10,7 @@ import { SystemConfigController } from './system-config.controller.js';
   imports: [
     NestConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: ['.env', '../../.env'],
       validate: (config) => validateEnv(config),
     }),
     DatabaseModule,

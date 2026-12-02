@@ -46,7 +46,7 @@ export class AcademicStructureController {
   }
 
   @Post('years')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05, ActorCode.ACT_03)
   async createYear(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -71,7 +71,7 @@ export class AcademicStructureController {
   }
 
   @Post('years/:id/set-current')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_03)
   async setCurrentYear(
     @Param('id') id: string,
     @CurrentSession() session: SmisSession,
@@ -108,7 +108,7 @@ export class AcademicStructureController {
   }
 
   @Post('terms')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05, ActorCode.ACT_03)
   async createTerm(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -117,7 +117,7 @@ export class AcademicStructureController {
   }
 
   @Post('years/terms')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_03)
   async createYearTerm(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -223,7 +223,7 @@ export class AcademicStructureController {
   }
 
   @Post('departments')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05, ActorCode.ACT_03)
   async createDepartment(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -255,7 +255,7 @@ export class AcademicStructureController {
   }
 
   @Post('subjects')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05, ActorCode.ACT_03, ActorCode.ACT_09)
   async createSubject(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -274,7 +274,7 @@ export class AcademicStructureController {
   }
 
   @Post('curriculum')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05, ActorCode.ACT_03, ActorCode.ACT_09)
   async mapCurriculum(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -327,7 +327,7 @@ export class AcademicStructureController {
   }
 
   @Post('timetables')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_05, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_05, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_03)
   async createTimetable(
     @Body() body: { academicYearId: string; termId: string },
     @CurrentSession() session: SmisSession,
@@ -340,7 +340,7 @@ export class AcademicStructureController {
   }
 
   @Post('timetables/slots')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_05, ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_05, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_03)
   async addSlot(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -349,7 +349,7 @@ export class AcademicStructureController {
   }
 
   @Post('timetables/:id/publish')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_05, ActorCode.ACT_01)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_03)
   async publishTimetable(
     @Param('id') id: string,
     @CurrentSession() session: SmisSession,

@@ -226,20 +226,23 @@ export class MarkEntryService {
     });
 
     return await this.prisma.$transaction(async (tx) => {
-      // Find or create MarkSubmission
-      let submission = await tx.markSubmission.findFirst({
+      // Find latest MarkSubmission (ordered newest first to preserve version history across returns)
+      const latestSubmission = await tx.markSubmission.findFirst({
         where: {
           examinationId: dto.examinationId,
           sectionId: dto.sectionId,
           subjectId: dto.subjectId,
         },
+        orderBy: { createdAt: 'desc' },
       });
 
-      if (submission && !['Draft', 'ReturnedToTeacher'].includes(submission.status)) {
-        throw Errors.conflict(`Marks already submitted with status: ${submission.status}`);
+      if (latestSubmission && !['Draft', 'ReturnedToTeacher'].includes(latestSubmission.status)) {
+        throw Errors.conflict(`Marks already submitted with status: ${latestSubmission.status}`);
       }
 
-      if (!submission) {
+      let submission: any;
+      if (!latestSubmission || latestSubmission.status === 'ReturnedToTeacher') {
+        // Preserve returned submission snapshot & approvals immutably by creating a new version
         submission = await tx.markSubmission.create({
           data: {
             examinationId: dto.examinationId,
@@ -251,8 +254,13 @@ export class MarkEntryService {
           },
         });
       } else {
+        if (typeof (tx as any).markSubmissionLine?.deleteMany === 'function') {
+          await (tx as any).markSubmissionLine.deleteMany({
+            where: { markSubmissionId: latestSubmission.id },
+          });
+        }
         submission = await tx.markSubmission.update({
-          where: { id: submission.id },
+          where: { id: latestSubmission.id },
           data: {
             status: 'Submitted',
             submittedByUserId: userId,

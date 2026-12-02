@@ -1,40 +1,79 @@
-import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
-import { ActorCode, SmisError, ErrorCode } from '@mafed/shared';
+import { Injectable, CanActivate, ExecutionContext, ForbiddenException, Optional, Logger } from '@nestjs/common';
+import { ActorCode } from '@mafed/shared';
 import { QueryClassifierService } from './query-classifier.service.js';
+import { SessionService, type SmisSession } from '../auth/session.service.js';
+import { SESSION_COOKIE_NAME } from '../auth/guards/smis-authz.guard.js';
+import { PrismaService } from '../database/prisma.service.js';
 
 export interface KelemeCallerContext {
   userId?: string;
+  personId?: string;
   actorCode: ActorCode | string;
+  roles?: string[];
   allowedScopes: string[];
   studentId?: string;
   linkedChildIds?: string[];
+  employeeId?: string;
+  departmentId?: string;
+  gradeId?: string;
   isAnonymous: boolean;
 }
 
+const STAFF_ACTOR_CODES = new Set<string>([
+  ActorCode.ACT_01,
+  ActorCode.ACT_02,
+  ActorCode.ACT_03,
+  ActorCode.ACT_04,
+  ActorCode.ACT_05,
+  ActorCode.ACT_06,
+  ActorCode.ACT_07,
+  ActorCode.ACT_08,
+  ActorCode.ACT_09,
+  ActorCode.ACT_10,
+  ActorCode.ACT_14,
+  ActorCode.ACT_15,
+  ActorCode.ACT_16,
+]);
+
 @Injectable()
 export class KelemeRbacGuard implements CanActivate {
-  constructor(private readonly queryClassifier: QueryClassifierService) {}
+  private readonly logger = new Logger(KelemeRbacGuard.name);
 
-  canActivate(context: ExecutionContext): boolean {
+  constructor(
+    private readonly queryClassifier: QueryClassifierService,
+    @Optional() private readonly sessionService?: SessionService,
+    @Optional() private readonly prisma?: PrismaService,
+  ) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
-    const user = request.user;
-    const body = request.body || {};
-    const prompt = body.prompt || body.query || '';
+    const session = await this.resolveSession(request);
+    if (session) {
+      request.userSession = session;
+    }
 
-    // Build caller context
-    const callerContext = this.deriveCallerContext(user);
+    request.kelemeCredentials = {
+      cookie: typeof request.headers?.cookie === 'string' ? request.headers.cookie : undefined,
+      authorization: typeof request.headers?.authorization === 'string' ? request.headers.authorization : undefined,
+    };
+
+    const callerContext = await this.deriveCallerContext(session ?? request.user);
     request.kelemeContext = callerContext;
 
-    // Run classification
+    const method = (request.method || 'POST').toUpperCase();
+    const body = request.body || {};
+    const prompt = typeof body.prompt === 'string' ? body.prompt : typeof body.query === 'string' ? body.query : '';
+
+    // For GET requests (e.g. GET /keleme/documents), classify as Public unless a query is provided
     const classification = this.queryClassifier.classifyQuery(
-      prompt,
+      method === 'GET' ? '' : prompt,
       callerContext.actorCode,
-      callerContext.userId
+      callerContext.userId,
     );
 
     if (!classification.isAuthorizedForCaller) {
       throw new ForbiddenException(
-        classification.rejectionReason || 'Access to this knowledge scope is restricted (SC-25).'
+        classification.rejectionReason || 'Access to this knowledge scope is restricted (SC-25).',
       );
     }
 
@@ -42,49 +81,136 @@ export class KelemeRbacGuard implements CanActivate {
     return true;
   }
 
-  deriveCallerContext(user?: any): KelemeCallerContext {
-    if (!user) {
+  private async resolveSession(request: any): Promise<SmisSession | undefined> {
+    if (request.userSession) {
+      return request.userSession as SmisSession;
+    }
+    if (!this.sessionService) return undefined;
+
+    let token: string | undefined;
+    if (request.signedCookies?.[SESSION_COOKIE_NAME]) {
+      token = request.signedCookies[SESSION_COOKIE_NAME];
+    } else if (request.cookies?.[SESSION_COOKIE_NAME]) {
+      token = request.cookies[SESSION_COOKIE_NAME];
+    } else if (typeof request.headers?.authorization === 'string' && request.headers.authorization.startsWith('Bearer ')) {
+      token = request.headers.authorization.slice(7).trim();
+    }
+
+    if (!token) return undefined;
+
+    try {
+      return await this.sessionService.getSession(token);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async deriveCallerContext(identity?: any): Promise<KelemeCallerContext> {
+    if (!identity) {
       return {
         actorCode: 'ACT-PUBLIC',
+        roles: [],
         allowedScopes: ['Public', 'All'],
         isAnonymous: true,
       };
     }
 
-    const actor = user.actorCode || user.role || 'ACT-PUBLIC';
-    const allowedScopes = ['Public', 'All'];
+    let actor: string = identity.actorCode || identity.role || 'ACT-PUBLIC';
+    let roles: string[] =
+      Array.isArray(identity.roles) && identity.roles.length > 0
+        ? Array.from(new Set(identity.roles.map(String)))
+        : actor !== 'ACT-PUBLIC' && actor !== ActorCode.ACT_13
+          ? [actor]
+          : actor === ActorCode.ACT_13
+            ? [ActorCode.ACT_13]
+            : [];
 
-    if (actor === ActorCode.ACT_11 || actor === 'ACT-11') {
-      allowedScopes.push('Student');
-    } else if (actor === ActorCode.ACT_12 || actor === 'ACT-12') {
-      allowedScopes.push('Parent');
-    } else if (
-      [
-        ActorCode.ACT_01,
-        ActorCode.ACT_02,
-        ActorCode.ACT_03,
-        ActorCode.ACT_04,
-        ActorCode.ACT_05,
-        ActorCode.ACT_06,
-        ActorCode.ACT_07,
-        ActorCode.ACT_08,
-        ActorCode.ACT_09,
-        ActorCode.ACT_10,
-        ActorCode.ACT_14,
-        ActorCode.ACT_15,
-        ActorCode.ACT_16,
-      ].includes(actor)
-    ) {
-      allowedScopes.push('Staff');
+    let studentId: string | undefined = identity.studentId;
+    let linkedChildIds: string[] = Array.isArray(identity.linkedChildIds) ? identity.linkedChildIds : [];
+    let employeeId: string | undefined;
+    let departmentId: string | undefined;
+    let gradeId: string | undefined;
+
+    // Hydrate verified student/guardian links & active leadership appointments from PostgreSQL
+    if (this.prisma && identity.personId) {
+      try {
+        if ((roles.includes(ActorCode.ACT_11) || actor === ActorCode.ACT_11) && !studentId && (this.prisma as any).student?.findUnique) {
+          const student = await this.prisma.student.findUnique({
+            where: { personId: identity.personId },
+            select: { id: true },
+          });
+          studentId = student?.id;
+        }
+        if ((roles.includes(ActorCode.ACT_12) || actor === ActorCode.ACT_12) && linkedChildIds.length === 0 && (this.prisma as any).guardian?.findUnique) {
+          const guardian = await this.prisma.guardian.findUnique({
+            where: { personId: identity.personId },
+            include: { parentStudentLinks: { select: { studentId: true } } },
+          });
+          linkedChildIds = guardian?.parentStudentLinks?.map((sg: { studentId: string }) => sg.studentId) ?? [];
+        }
+        if ((this.prisma as any).employee?.findUnique) {
+          const now = new Date();
+          const emp = await this.prisma.employee.findUnique({
+            where: { personId: identity.personId },
+            select: {
+              id: true,
+              departmentId: true,
+              appointments: {
+                where: {
+                  status: 'Active',
+                  startDate: { lte: now },
+                  endDate: { gte: now },
+                },
+                select: { appointmentType: true, departmentId: true, gradeId: true },
+              },
+            },
+          });
+          if (emp) {
+            employeeId = emp.id;
+            const hasDeptAppt = emp.appointments.find((a: any) => a.appointmentType === 'DepartmentHead');
+            const hasGradeAppt = emp.appointments.find((a: any) => a.appointmentType === 'HeadOfGrade');
+            departmentId = hasDeptAppt?.departmentId ?? emp.departmentId ?? undefined;
+            gradeId = hasGradeAppt?.gradeId ?? undefined;
+
+            // Strip ACT-09 / ACT-10 if employee does not hold an active non-expired appointment
+            if (!hasDeptAppt) {
+              roles = roles.filter((r) => r !== ActorCode.ACT_09);
+              if (actor === ActorCode.ACT_09) actor = roles[0] || ActorCode.ACT_08;
+            }
+            if (!hasGradeAppt) {
+              roles = roles.filter((r) => r !== ActorCode.ACT_10);
+              if (actor === ActorCode.ACT_10) actor = roles[0] || ActorCode.ACT_08;
+            }
+          }
+        }
+      } catch (err) {
+        this.logger.warn(`Unable to hydrate Keleme caller links/appointments: ${err}`);
+      }
+    }
+
+    const allowedScopes = new Set<string>(['Public', 'All']);
+    if (roles.includes(ActorCode.ACT_11) || actor === ActorCode.ACT_11 || actor === 'ACT-11') {
+      allowedScopes.add('Student');
+    }
+    if (roles.includes(ActorCode.ACT_12) || actor === ActorCode.ACT_12 || actor === 'ACT-12') {
+      allowedScopes.add('Parent');
+    }
+    if (roles.some((r) => STAFF_ACTOR_CODES.has(r)) || STAFF_ACTOR_CODES.has(actor)) {
+      allowedScopes.add('Staff');
     }
 
     return {
-      userId: user.id || user.userId,
+      userId: identity.userId || identity.id,
+      personId: identity.personId,
       actorCode: actor,
-      allowedScopes,
-      studentId: user.studentId,
-      linkedChildIds: user.linkedChildIds || [],
-      isAnonymous: false,
+      roles,
+      allowedScopes: Array.from(allowedScopes),
+      studentId,
+      linkedChildIds,
+      employeeId,
+      departmentId,
+      gradeId,
+      isAnonymous: actor === 'ACT-PUBLIC' || actor === ActorCode.ACT_13,
     };
   }
 }

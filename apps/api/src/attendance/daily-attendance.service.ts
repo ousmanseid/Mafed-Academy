@@ -3,9 +3,17 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { ActorCode, Errors } from '@mafed/shared';
 
+export type MafedAttendanceStatus =
+  | 'Present'
+  | 'AbsentUnexcused'
+  | 'AbsentExcused'
+  | 'Late'
+  | 'PartialDay'
+  | 'PendingReview';
+
 export interface StudentAttendanceEntry {
   studentEnrollmentId: string;
-  status: 'Present' | 'AbsentUnexcused' | 'AbsentExcused' | 'Late';
+  status: MafedAttendanceStatus;
 }
 
 export interface RecordDailyAttendanceDto {
@@ -81,6 +89,20 @@ export class DailyAttendanceService {
               recordedByUserId,
             },
           });
+          if (
+            existing.status !== entry.status &&
+            typeof (tx as any).attendanceCorrection?.create === 'function'
+          ) {
+            await (tx as any).attendanceCorrection.create({
+              data: {
+                attendanceRecordId: existing.id,
+                previousStatus: existing.status,
+                correctedStatus: entry.status,
+                reason: 'Updated via daily attendance roll-call session',
+                approvedByUserId: recordedByUserId,
+              },
+            });
+          }
           records.push(updated);
         } else {
           const created = await tx.attendanceRecord.create({

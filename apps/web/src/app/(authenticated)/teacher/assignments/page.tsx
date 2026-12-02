@@ -1,239 +1,366 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React, { useState, useEffect } from 'react';
+import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
-  BookOpen,
   Plus,
-  Calendar,
-  CheckCircle,
-  Users,
-  ArrowLeft,
-  Clock,
   FileText,
-  AlertCircle,
+  Calendar,
+  CheckCircle2,
+  AlertTriangle,
+  Loader2,
+  Upload,
+  Download,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { useTeacherStore } from '@/lib/use-teacher-store';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 export default function TeacherAssignmentsPage() {
-  const { assignments, createAssignment } = useTeacherStore();
+  const {
+    teacherAssignments,
+    coursework,
+    loading,
+    error,
+    createAssignment,
+    attachAssignmentMaterial,
+    updateAssignmentStatus,
+  } = useTeacherStore();
 
-  const [showModal, setShowModal] = useState(false);
-  // ZERO-MOCK: fabricated records removed; live data hydration pending.
-  const [formData, setFormData] = useState({
-    title: '',
-    gradeSection: '',
-    subject: '',
-    maxScore: 0,
-    dueDate: '',
-    description: '',
-  });
+  const [isCreating, setIsCreating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [uploadingForId, setUploadingForId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const [teacherAssignmentId, setTeacherAssignmentId] = useState('');
+  const [title, setTitle] = useState('');
+  const [instructions, setInstructions] = useState('');
+  const [maxScore, setMaxScore] = useState(20);
+  const [dueAt, setDueAt] = useState('2026-12-20');
+  const [allowLate, setAllowLate] = useState(false);
+  const [supportingFile, setSupportingFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    if (!teacherAssignmentId && teacherAssignments.length > 0) {
+      setTeacherAssignmentId(teacherAssignments[0]!.id);
+    }
+  }, [teacherAssignments, teacherAssignmentId]);
+
+  const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = createAssignment(formData);
-    setShowModal(false);
-    setFeedback(`Assignment ${created.assignmentCode} recorded locally (not connected to a live service).`);
-    setTimeout(() => setFeedback(null), 5000);
+    if (!teacherAssignmentId || !title.trim() || !instructions.trim()) return;
+
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      const created = await createAssignment({
+        teacherAssignmentId,
+        title: title.trim(),
+        instructions: instructions.trim(),
+        maxScore: Number(maxScore),
+        dueAt,
+        allowLate,
+      });
+
+      if (supportingFile && created?.id) {
+        const fd = new FormData();
+        fd.append('file', supportingFile);
+        fd.append('title', `${title.trim()} — Supporting Material`);
+        await attachAssignmentMaterial(created.id, fd);
+      }
+
+      setFeedback('Coursework assignment published to assigned class students.');
+      setIsCreating(false);
+      setTitle('');
+      setInstructions('');
+      setSupportingFile(null);
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to create assignment.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAttachExisting = async (assignmentId: string, file: File | null) => {
+    if (!file) return;
+    setUploadingForId(assignmentId);
+    setFormError(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      await attachAssignmentMaterial(assignmentId, fd);
+      setFeedback('Supporting file uploaded and linked to assignment.');
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to attach file.');
+    } finally {
+      setUploadingForId(null);
+    }
+  };
+
+  const handleToggleStatus = async (assignmentId: string, nextStatus: 'Published' | 'Closed') => {
+    setFormError(null);
+    try {
+      await updateAssignmentStatus(assignmentId, nextStatus);
+      setFeedback(`Assignment status updated to ${nextStatus}.`);
+      setTimeout(() => setFeedback(null), 3000);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to update status.');
+    }
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
+    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <div className="flex items-center gap-2">
-            <Link href="/teacher" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Assignments & Coursework Tasks
-            </h1>
-            <Badge variant="neutral" className="bg-blue-50 text-blue-900 border-blue-200 text-xs">
-              MOD-07 Curriculum
-            </Badge>
-          </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Publish academic assignments, problem sets, and homework to student portals
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            Classroom Coursework · MOD-07
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+            Assignments &amp; Tasks
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Publish homework, projects, and supporting materials linked to your assigned sections, subjects, and academic year.
           </p>
         </div>
 
-        <button
-          onClick={() => setShowModal(true)}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#c98d20] shadow-sm transition-colors"
+        <Button
+          onClick={() => setIsCreating((prev) => !prev)}
+          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
         >
-          <Plus className="w-4 h-4" />
-          Create Assignment
-        </button>
+          <Plus className="w-4 h-4 text-[#D99B26]" />
+          <span>{isCreating ? 'Cancel' : 'Create Assignment'}</span>
+        </Button>
       </div>
 
-      {/* Toast Feedback */}
       {feedback && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between text-xs text-emerald-900">
-          <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
-            <span>{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold">
-            ×
-          </button>
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback}</span>
         </div>
       )}
 
-      {/* Assignments List */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {assignments.map((asn) => (
-          <Card key={asn.id} className="p-5 border-slate-200 bg-white space-y-3 flex flex-col justify-between">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs font-bold text-slate-500">{asn.assignmentCode}</span>
-                {asn.status === 'ACTIVE' ? (
-                  <Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]">
-                    Active
-                  </Badge>
-                ) : (
-                  <Badge variant="neutral" className="bg-slate-100 text-slate-600 border-slate-200 text-[10px]">
-                    Closed
-                  </Badge>
-                )}
-              </div>
+      {(error || formError) && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{formError || error}</span>
+        </div>
+      )}
 
-              <h3 className="font-bold text-sm text-slate-900 line-clamp-2">{asn.title}</h3>
-
-              <p className="text-xs text-slate-600 line-clamp-3 leading-relaxed">{asn.description}</p>
-            </div>
-
-            <div className="space-y-3 pt-3 border-t border-slate-100 text-xs text-slate-500">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1 font-medium text-slate-700">
-                  <Users className="w-3.5 h-3.5 text-slate-400" />
-                  {asn.gradeSection}
-                </span>
-                <span className="font-mono font-bold text-slate-900">Max: {asn.maxScore} Pts</span>
-              </div>
-
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                  Due: {asn.dueDate}
-                </span>
-                <span className="font-semibold text-emerald-700">
-                  {asn.submissionCount} / {asn.totalStudents} Submitted
-                </span>
-              </div>
-
-              <Link
-                href="/teacher/submissions"
-                className="w-full inline-flex items-center justify-center py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 transition-colors"
+      {isCreating && (
+        <Card className="p-6 bg-white border-emerald-200 shadow-sm">
+          <form onSubmit={handleCreate} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Target Section &amp; Subject
+              </label>
+              <select
+                value={teacherAssignmentId}
+                onChange={(e) => setTeacherAssignmentId(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
               >
-                View Submissions
-              </Link>
+                {teacherAssignments.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.subjectName} — {a.sectionName} ({a.academicYearName})
+                  </option>
+                ))}
+              </select>
             </div>
-          </Card>
-        ))}
-      </div>
-
-      {/* Create Modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <Card className="bg-white p-6 max-w-lg w-full space-y-4 shadow-xl">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <h3 className="font-bold text-slate-900 font-serif">Create Coursework Assignment</h3>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 font-bold">
-                ×
-              </button>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Assignment Title
+              </label>
+              <Input
+                placeholder="e.g., Unit 3 Calculus Problem Set"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                required
+              />
             </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Assignment Title</label>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Maximum Score
+              </label>
+              <Input
+                type="number"
+                min={1}
+                value={maxScore}
+                onChange={(e) => setMaxScore(Number(e.target.value))}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Due Date
+              </label>
+              <Input
+                type="date"
+                value={dueAt}
+                onChange={(e) => setDueAt(e.target.value)}
+                required
+              />
+            </div>
+            <div className="md:col-span-2">
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Instructions
+              </label>
+              <textarea
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+                rows={3}
+                required
+                placeholder="Detailed expectations and submission guidelines..."
+                className="w-full p-3 rounded-lg border border-slate-200 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                Supporting Material (Optional · PDF/PNG/JPEG)
+              </label>
+              <input
+                type="file"
+                accept=".pdf,image/png,image/jpeg,application/pdf"
+                onChange={(e) => setSupportingFile(e.target.files?.[0] || null)}
+                className="text-xs text-slate-600"
+              />
+            </div>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
                 <input
-                  type="text"
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                  required
+                  id="allow-late"
+                  type="checkbox"
+                  checked={allowLate}
+                  onChange={(e) => setAllowLate(e.target.checked)}
                 />
+                <label htmlFor="allow-late" className="text-xs text-slate-700 font-medium">
+                  Allow late submissions
+                </label>
+              </div>
+              <Button
+                type="submit"
+                disabled={submitting || !teacherAssignmentId}
+                className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold px-6 cursor-pointer"
+              >
+                {submitting ? 'Publishing...' : 'Publish Assignment'}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {loading && coursework.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <span>Loading published assignments...</span>
+        </Card>
+      ) : coursework.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
+          No assignments published yet. Click Create Assignment to issue coursework to your classes.
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 gap-4">
+          {coursework.map((item) => (
+            <Card key={item.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                      {item.subjectName} · {item.sectionName}
+                    </span>
+                    {item.academicYearName && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                        {item.academicYearName}{item.termName ? ` · ${item.termName}` : ''}
+                      </span>
+                    )}
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                      Max {item.maxScore} pts
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                        item.status === 'Published'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-slate-100 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      {item.status}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
+                    <FileText className="w-4 h-4 text-[#0C3B2E]" />
+                    <span>{item.title}</span>
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-1">{item.instructions}</p>
+                  <p className="text-[11px] font-mono text-slate-500 mt-2 flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5" />
+                    Due: {new Date(item.dueAt).toLocaleDateString()} · Late Allowed: {item.allowLate ? 'Yes' : 'No'}
+                    {(item.lateSubmissionsCount ?? 0) > 0 && ` · ${item.lateSubmissionsCount} Late`}
+                  </p>
+                </div>
+                <div className="text-right shrink-0 space-y-2">
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">
+                      {item.gradedCount} / {item.submissionsCount} Graded
+                    </p>
+                    <p className="text-[11px] text-amber-700 font-medium">
+                      {item.pendingCount} pending review
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    {item.status === 'Published' ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleToggleStatus(item.id, 'Closed')}
+                        className="text-[11px] h-7 px-2.5 font-bold cursor-pointer"
+                      >
+                        Close Submissions
+                      </Button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        onClick={() => handleToggleStatus(item.id, 'Published')}
+                        className="bg-[#0C3B2E] text-white text-[11px] h-7 px-2.5 font-bold cursor-pointer"
+                      >
+                        Publish
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Target Section</label>
-                  <select
-                    value={formData.gradeSection}
-                    onChange={(e) => setFormData({ ...formData, gradeSection: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                  >
-                    <option value="Grade 10-A">Grade 10-A</option>
-                    <option value="Grade 10-B">Grade 10-B</option>
-                    <option value="Grade 11-STEM">Grade 11-STEM</option>
-                  </select>
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {(item.supportingMaterials || []).map((mat) => (
+                    <a
+                      key={mat.id}
+                      href={mat.downloadUrl || '#'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg hover:bg-emerald-100"
+                    >
+                      <Download className="w-3 h-3" /> {mat.originalFilename}
+                    </a>
+                  ))}
                 </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Subject</label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 hover:text-[#0C3B2E] cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{uploadingForId === item.id ? 'Uploading...' : 'Attach Supporting File'}</span>
                   <input
-                    type="text"
-                    value={formData.subject}
-                    onChange={(e) => setFormData({ ...formData, subject: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    required
+                    type="file"
+                    accept=".pdf,image/png,image/jpeg,application/pdf"
+                    disabled={uploadingForId === item.id}
+                    onChange={(e) => {
+                      void handleAttachExisting(item.id, e.target.files?.[0] || null);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
                   />
-                </div>
+                </label>
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Max Score (Points)</label>
-                  <input
-                    type="number"
-                    value={formData.maxScore}
-                    onChange={(e) => setFormData({ ...formData, maxScore: Number(e.target.value) })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">Due Date</label>
-                  <input
-                    type="date"
-                    value={formData.dueDate}
-                    onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Instructions & Rubric</label>
-                <textarea
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg h-24"
-                  required
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-1.5 rounded-lg bg-stitch-primary text-white hover:bg-stitch-primary-700 font-semibold"
-                >
-                  Publish Assignment
-                </button>
-              </div>
-            </form>
-          </Card>
+            </Card>
+          ))}
         </div>
       )}
     </div>

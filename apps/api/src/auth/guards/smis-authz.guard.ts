@@ -36,7 +36,9 @@ export class SmisAuthzGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<Request & { userSession?: SmisSession }>();
+    const request = context
+      .switchToHttp()
+      .getRequest<Request & { userSession?: SmisSession; activeAppointment?: unknown }>();
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -138,7 +140,10 @@ export class SmisAuthzGuard implements CanActivate {
     }
 
     if (requiredActors && requiredActors.length > 0) {
-      if (!requiredActors.includes(session.actorCode)) {
+      const hasMatchingRole =
+        requiredActors.includes(session.actorCode) ||
+        requiredActors.some((actor) => (session.roles ?? []).includes(actor));
+      if (!hasMatchingRole) {
         throw Errors.forbidden(
           `Actor '${session.actorCode}' lacks authorization for this endpoint (SC-06).`,
           'ACTOR_FORBIDDEN',
@@ -184,6 +189,8 @@ export class SmisAuthzGuard implements CanActivate {
           'APPOINTMENT_EXPIRED_OR_INACTIVE',
         );
       }
+
+      request.activeAppointment = activeAppointment;
     }
 
     // =========================================================================

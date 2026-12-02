@@ -1,172 +1,151 @@
 'use client';
 
-import React from 'react';
-import Link from 'next/link';
-import {
-  Wifi,
-  ArrowLeft,
-  CheckCircle,
-  AlertTriangle,
-  RotateCcw,
-  Activity,
-  Globe,
-  Radio,
-  Layers,
-  Shield,
-  Zap,
-} from 'lucide-react';
-import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
+import React, { useState } from 'react';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
+import { Activity, Plus, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
-export default function CampusNetworkPage() {
-  const { accessPoints, restartAccessPoint, feedbackMessage, setFeedbackMessage } = useItSupportStore();
+export default function ItSupportNetworkPage() {
+  const { networkAps, loading, error, upsertNetworkAp } = useItSupportStore();
+  const [isAdding, setIsAdding] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const totalClients = accessPoints.reduce((acc, ap) => acc + ap.connectedClients, 0);
-  const totalThroughput = accessPoints.reduce((acc, ap) => acc + ap.bandwidthUtilizationMbps, 0).toFixed(1);
+  const [apCode, setApCode] = useState('');
+  const [ssid, setSsid] = useState('MAFED-CAMPUS');
+  const [location, setLocation] = useState('');
+  const [vlanTag, setVlanTag] = useState('VLAN-10');
+  const [ipAddress, setIpAddress] = useState('');
+  const [status, setStatus] = useState('Operational');
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!apCode.trim() || !location.trim()) return;
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await upsertNetworkAp({
+        apCode: apCode.trim(),
+        ssid: ssid.trim(),
+        location: location.trim(),
+        vlanTag: vlanTag.trim() || undefined,
+        ipAddress: ipAddress.trim() || undefined,
+        status,
+      });
+      setFeedback('Network access point saved in PostgreSQL.');
+      setIsAdding(false);
+      setApCode('');
+      setLocation('');
+      setIpAddress('');
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save AP.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Link href="/it-support" className="hover:underline flex items-center gap-1">
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>IT Support Workspace</span>
-            </Link>
-            <span>/</span>
-            <span>Campus Network NOC</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Campus Network & Wireless Connectivity Controller
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            Campus Network Registry · network_access_point
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+            Network &amp; Wi-Fi Access Points
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Ethio Telecom dedicated fiber gateway, 4G failover, and UniFi Enterprise Wi-Fi mesh telemetry
+          <p className="text-xs sm:text-sm text-slate-600 mt-1">
+            Track campus routers, VLANs, wireless AP status, and network latency incidents.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1.5">
-            <Radio className="w-4 h-4 text-emerald-600" />
-            <span>{totalClients} Wireless Clients Active</span>
-          </span>
-        </div>
+        <Button
+          onClick={() => setIsAdding((prev) => !prev)}
+          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer"
+        >
+          <Plus className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+          {isAdding ? 'Cancel' : 'Register / Update AP'}
+        </Button>
       </div>
 
-      {feedbackMessage && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{feedbackMessage}</span>
-          <button onClick={() => setFeedbackMessage(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
+      {feedback && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback}</span>
         </div>
       )}
 
-      {/* Gateway Telemetry Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Card className="p-5 bg-white border-stitch-border">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Primary WAN Uplink</span>
-            <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">ONLINE</span>
-          </div>
-          <div className="mt-2">
-            <div className="text-2xl font-black text-slate-900">48 Mbps</div>
-            <p className="text-xs text-slate-500 mt-0.5">Ethio Telecom Dedicated Metro-Ethernet Fiber</p>
-          </div>
-          <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>Gateway: 197.156.104.1</span>
-            <span className="font-mono text-emerald-600 font-bold">22 ms RTT</span>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Redundant WAN Failover</span>
-            <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-bold">STANDBY</span>
-          </div>
-          <div className="mt-2">
-            <div className="text-2xl font-black text-slate-900">4G LTE-A</div>
-            <p className="text-xs text-slate-500 mt-0.5">Automated BGP Failover Router (Cisco ISR 1100)</p>
-          </div>
-          <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>Failover Latency: &lt; 3 Sec</span>
-            <span className="text-slate-400">Heartbeat: OK</span>
-          </div>
-        </Card>
-
-        <Card className="p-5 bg-white border-stitch-border">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Aggregated Wi-Fi Load</span>
-            <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-bold">5 APs</span>
-          </div>
-          <div className="mt-2">
-            <div className="text-2xl font-black text-slate-900">{totalThroughput} Mbps</div>
-            <p className="text-xs text-slate-500 mt-0.5">Combined Campus Throughput across Blocks A–D</p>
-          </div>
-          <div className="mt-3 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
-            <span>Controller: UniFi OS v3.2.12</span>
-            <span className="text-purple-600 font-bold">{totalClients} Endpoints</span>
-          </div>
-        </Card>
-      </div>
-
-      {/* Access Points Grid */}
-      <Card className="p-6 bg-white border-stitch-border">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-          <div className="flex items-center gap-2">
-            <Radio className="w-4 h-4 text-stitch-gold-700" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Campus Wireless Access Points & Mesh Topology
-            </h3>
-          </div>
-          <span className="text-xs text-slate-500">IEEE 802.11ax (Wi-Fi 6) Enterprise Fleet</span>
+      {(error || formError) && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{formError || error}</span>
         </div>
+      )}
 
-        <div className="mt-4 divide-y divide-slate-100">
-          {accessPoints.map((ap) => (
-            <div key={ap.apId} className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono font-bold text-slate-800 text-xs px-2 py-0.5 rounded bg-slate-100">
-                    {ap.apId}
-                  </span>
-                  <h4 className="font-bold text-slate-900 text-sm">{ap.name}</h4>
-                  <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200">
-                    {ap.status}
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-slate-50 text-slate-600 text-[10px] font-mono border border-slate-200">
-                    {ap.channel}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-y-1 gap-x-4 text-xs text-slate-500 pt-1">
-                  <span>Zone: <strong className="text-slate-700">{ap.buildingZone}</strong></span>
-                  <span>•</span>
-                  <span>IP: <strong className="font-mono text-slate-700">{ap.ipAddress}</strong></span>
-                  <span>•</span>
-                  <span>Clients: <strong className="text-stitch-primary font-bold">{ap.connectedClients} devices</strong></span>
-                  <span>•</span>
-                  <span>Signal Quality: <strong className="text-emerald-700">{ap.signalQualityPercent}%</strong></span>
-                  <span>•</span>
-                  <span>Throughput: <strong className="text-slate-800 font-mono">{ap.bandwidthUtilizationMbps} Mbps</strong></span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => restartAccessPoint(ap.apId)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-bold transition-colors"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Soft Reboot</span>
-                </button>
-              </div>
+      {isAdding && (
+        <Card className="p-6 bg-white border-emerald-200 shadow-sm">
+          <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Input placeholder="AP Code (e.g. AP-BLDG-A1)" value={apCode} onChange={(e) => setApCode(e.target.value)} required />
+            <Input placeholder="SSID" value={ssid} onChange={(e) => setSsid(e.target.value)} required />
+            <Input placeholder="Building / Hall Location" value={location} onChange={(e) => setLocation(e.target.value)} required />
+            <Input placeholder="VLAN Tag" value={vlanTag} onChange={(e) => setVlanTag(e.target.value)} />
+            <Input placeholder="Management IP" value={ipAddress} onChange={(e) => setIpAddress(e.target.value)} />
+            <select
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+              className="h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
+            >
+              <option value="Operational">Operational</option>
+              <option value="Degraded">Degraded</option>
+              <option value="Offline">Offline</option>
+            </select>
+            <div className="md:col-span-3 flex justify-end">
+              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold px-6 cursor-pointer">
+                {submitting ? 'Saving...' : 'Save Access Point'}
+              </Button>
             </div>
+          </form>
+        </Card>
+      )}
+
+      {loading && networkAps.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <span>Loading network nodes...</span>
+        </Card>
+      ) : networkAps.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
+          No wireless access points or network nodes registered yet.
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {networkAps.map((ap) => (
+            <Card key={ap.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-xs font-bold text-[#0C3B2E] flex items-center gap-1.5">
+                  <Activity className="w-4 h-4" />
+                  {ap.apCode}
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                  {ap.status}
+                </span>
+              </div>
+              <h3 className="text-sm font-bold text-slate-900">{ap.location}</h3>
+              <p className="text-xs text-slate-600">
+                SSID: {ap.ssid} {ap.vlanTag ? `· ${ap.vlanTag}` : ''}
+              </p>
+              <p className="text-[11px] font-mono text-slate-500">
+                {ap.ipAddress || 'DHCP'} · {ap.connectedClientsCount} clients
+                {ap.latencyMs !== null && ap.latencyMs !== undefined ? ` · ${ap.latencyMs}ms` : ''}
+              </p>
+            </Card>
           ))}
         </div>
-      </Card>
+      )}
     </div>
   );
 }

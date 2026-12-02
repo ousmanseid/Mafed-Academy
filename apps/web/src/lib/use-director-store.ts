@@ -1,249 +1,289 @@
 'use client';
 
-// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+import { useState, useEffect, useCallback } from 'react';
+import { extractApiError } from './api-error';
 
-import { useState, useCallback } from 'react';
-import {
-  DirectorProfile,
-  ExecutiveAppealItem,
-  LeadershipAppointmentItem,
-  InstitutionalMetrics,
-  DirectorCircular,
-} from './director-data';
-
-const STORAGE_PREFIX = 'mafed_director_';
-
-const EMPTY_DIRECTOR_PROFILE: DirectorProfile = {
-  id: '',
-  fullName: '',
-  title: '',
-  academicTitle: '',
-  highestDegree: '',
-  email: '',
-  phone: '',
-  officeLocation: '',
-  tenureStartYear: '',
-  executiveStatement: '',
-  appointedByBoardDate: '',
-};
-
-const EMPTY_INSTITUTIONAL_METRICS: InstitutionalMetrics = {
-  totalEnrollment: 0,
-  boleCampusEnrollment: 0,
-  sarisCampusEnrollment: 0,
-  enrolledMale: 0,
-  enrolledFemale: 0,
-  totalFacultyCount: 0,
-  facultyAttendanceRate: 0,
-  studentAverageGpa: 0,
-  studentAttendanceRate: 0,
-  totalBudgetEtb: 0,
-  collectedFeesEtb: 0,
-  collectionProgressPct: 0,
-  activeSectionsCount: 0,
-  stemScholarsPct: 0,
-};
-
-function getStored<T>(key: string, fallback: T): T {
-  if (typeof window === 'undefined') return fallback;
-  try {
-    const raw = localStorage.getItem(STORAGE_PREFIX + key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
+export interface DirectorOverviewData {
+  director: {
+    fullName: string;
+    email: string;
+    phone: string;
+    department: string;
+    roleTitle: string;
+    staffId: string;
+    officeLocation: string;
+  } | null;
+  institutionalMetrics: any;
+  dockets: {
+    pendingHiringCount: number;
+    pendingCorrectionsCount: number;
+    pendingAppealsCount: number;
+    escalatedDisciplinaryCount: number;
+    activeAppointmentsCount: number;
+    openRequestsCount: number;
+    totalPendingApprovals: number;
+  };
+  pendingHiringPreview: any[];
+  pendingCorrectionsPreview: any[];
 }
 
-function setStored<T>(key: string, val: T): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(STORAGE_PREFIX + key, JSON.stringify(val));
-  } catch {
-    // storage quota fallback
-  }
+export interface DirectorAppealsData {
+  hiringDocket: {
+    id: string;
+    applicationCode: string;
+    candidateName: string;
+    vacancyTitle: string;
+    department: string;
+    interviewScore?: number;
+    status: string;
+    directorApprovalStatus: string;
+    decisionReason?: string | null;
+  }[];
+  correctionRequests: {
+    id: string;
+    subjectName: string;
+    studentCode: string;
+    studentName: string;
+    proposedScore: number;
+    reason: string;
+    status: string;
+    createdAt: string;
+  }[];
+  restrictionAppeals: {
+    id: string;
+    restrictionId: string;
+    username: string;
+    fullName: string;
+    restrictionReason: string;
+    appealText: string;
+    outcome: string;
+    decisionNotes?: string | null;
+    createdAt: string;
+  }[];
+  disciplinaryCases: {
+    id: string;
+    studentCode: string;
+    studentName: string;
+    severity: string;
+    status: string;
+    summary: string;
+    createdAt: string;
+  }[];
+}
+
+export interface DirectorAppointmentsWorkbench {
+  appointments: {
+    id: string;
+    employeeId: string;
+    employeeCode: string;
+    employeeName: string;
+    appointmentType: string;
+    departmentId?: string | null;
+    departmentName?: string | null;
+    gradeId?: string | null;
+    gradeName?: string | null;
+    startDate: string;
+    endDate: string;
+    status: string;
+  }[];
+  employees: { id: string; employeeCode: string; fullName: string; jobTitle?: string }[];
+  departments: { id: string; code: string; name: string }[];
+  grades: { id: string; gradeNumber: number; name: string }[];
 }
 
 export function useDirectorStore() {
-  const [profile, setProfileState] = useState<DirectorProfile>(() =>
-    getStored('profile', EMPTY_DIRECTOR_PROFILE)
-  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const [appeals, setAppealsState] = useState<ExecutiveAppealItem[]>(() =>
-    getStored<ExecutiveAppealItem[]>('appeals', [])
-  );
+  const [overview, setOverview] = useState<DirectorOverviewData | null>(null);
+  const [analytics, setAnalytics] = useState<{
+    overview: any;
+    gradeDistribution: { gradeId: string; gradeName: string; gradeNumber: number; enrolledCount: number }[];
+    departmentMetrics: { departmentId: string; code: string; name: string; subjectsCount: number; assignedFacultyCount: number }[];
+  } | null>(null);
+  const [appeals, setAppeals] = useState<DirectorAppealsData>({
+    hiringDocket: [],
+    correctionRequests: [],
+    restrictionAppeals: [],
+    disciplinaryCases: [],
+  });
+  const [appointmentsWorkbench, setAppointmentsWorkbench] = useState<DirectorAppointmentsWorkbench>({
+    appointments: [],
+    employees: [],
+    departments: [],
+    grades: [],
+  });
+  const [curriculum, setCurriculum] = useState<{
+    academicYears: { id: string; code: string; name: string; isCurrent: boolean }[];
+    grades: { id: string; name: string }[];
+    departments: { id: string; name: string }[];
+    policies: {
+      passingScorePercentage: number;
+      absenceWarningPercent: number;
+      absenceCriticalPercent: number;
+    };
+    curricula: {
+      id: string;
+      academicYearName: string;
+      gradeName: string;
+      streamName: string;
+      departmentName: string;
+      subjectCode: string;
+      subjectName: string;
+      weeklyPeriods: number;
+      passingMark: number;
+    }[];
+  }>({
+    academicYears: [],
+    grades: [],
+    departments: [],
+    policies: { passingScorePercentage: 50, absenceWarningPercent: 15, absenceCriticalPercent: 20 },
+    curricula: [],
+  });
+  const [facultyState, setFacultyState] = useState<{
+    employees: any[];
+    contractSummary: { monthlyPayrollEtb: number; permanentCount: number; fixedTermCount: number; totalActiveContracts: number };
+    departments: { id: string; name: string }[];
+  }>({
+    employees: [],
+    contractSummary: { monthlyPayrollEtb: 0, permanentCount: 0, fixedTermCount: 0, totalActiveContracts: 0 },
+    departments: [],
+  });
+  const [circulars, setCirculars] = useState<
+    { id: string; title: string; bodySanitized: string; audienceScope: string; status: string; publishedAt: string | null; createdAt: string }[]
+  >([]);
+  const [requests, setRequests] = useState<any[]>([]);
+  const [profile, setProfile] = useState<{
+    fullName: string;
+    email: string;
+    phone: string;
+    staffId: string;
+    roleTitle: string;
+    department: string;
+    officeLocation: string;
+    hireDate?: string | null;
+  } | null>(null);
 
-  const [appointments, setAppointmentsState] = useState<LeadershipAppointmentItem[]>(() =>
-    getStored<LeadershipAppointmentItem[]>('appointments', [])
-  );
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [ovRes, anaRes, appRes, aptRes, curRes, facRes, cirRes, reqRes, profRes] =
+        await Promise.all([
+          fetch('/api/v1/director/overview', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/director/analytics', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/director/appeals', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/director/appointments', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/director/curriculum', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/director/faculty', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/director/circulars', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/director/requests', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/director/profile', { cache: 'no-store', credentials: 'include' }),
+        ]);
 
-  const [metrics, setMetricsState] = useState<InstitutionalMetrics>(() =>
-    getStored('metrics', EMPTY_INSTITUTIONAL_METRICS)
-  );
+      if (!ovRes.ok) {
+        setError(await extractApiError(ovRes, 'Unable to load School Director console.'));
+      } else {
+        setOverview(await ovRes.json());
+      }
 
-  const [circulars, setCircularsState] = useState<DirectorCircular[]>(() =>
-    getStored<DirectorCircular[]>('circulars', [])
-  );
-
-  const setAppeals = useCallback((updater: (prev: ExecutiveAppealItem[]) => ExecutiveAppealItem[]) => {
-    setAppealsState((prev) => {
-      const next = updater(prev);
-      setStored('appeals', next);
-      return next;
-    });
+      if (anaRes.ok) setAnalytics(await anaRes.json());
+      if (appRes.ok) setAppeals(await appRes.json());
+      if (aptRes.ok) setAppointmentsWorkbench(await aptRes.json());
+      if (curRes.ok) setCurriculum(await curRes.json());
+      if (facRes.ok) setFacultyState(await facRes.json());
+      if (cirRes.ok) {
+        const d = await cirRes.json();
+        if (Array.isArray(d)) setCirculars(d);
+      }
+      if (reqRes.ok) {
+        const d = await reqRes.json();
+        if (Array.isArray(d)) setRequests(d);
+      }
+      if (profRes.ok) setProfile(await profRes.json());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to synchronize Director console.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const setAppointments = useCallback((updater: (prev: LeadershipAppointmentItem[]) => LeadershipAppointmentItem[]) => {
-    setAppointmentsState((prev) => {
-      const next = updater(prev);
-      setStored('appointments', next);
-      return next;
-    });
-  }, []);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
 
-  const setCirculars = useCallback((updater: (prev: DirectorCircular[]) => DirectorCircular[]) => {
-    setCircularsState((prev) => {
-      const next = updater(prev);
-      setStored('circulars', next);
-      return next;
-    });
-  }, []);
-
-  // 1. WF-14: Executive Appeal Resolution
-  const resolveAppeal = useCallback(
-    (appealId: string, decision: 'APPROVED' | 'REJECTED', notes: string) => {
-      setAppeals((prev) =>
-        prev.map((a) =>
-          a.id === appealId || a.ticketNumber === appealId
-            ? {
-                ...a,
-                status: decision,
-                decisionDate: new Date().toISOString().split('T')[0]!,
-                decisionRationale: notes,
-                decidedByDirector: profile.fullName,
-              }
-            : a
-        )
-      );
+  const sendJson = useCallback(
+    async (url: string, body: unknown = {}, method: 'POST' | 'PUT' = 'POST') => {
+      const res = await fetch(url, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Request failed.'));
+      }
+      const data = await res.json();
+      await refresh();
+      return data;
     },
-    [profile.fullName, setAppeals]
+    [refresh],
   );
-
-  // 2. WF-13 & BR-021: Activate Leadership Appointment
-  const activateAppointment = useCallback(
-    (appointmentId: string) => {
-      setAppointments((prev) =>
-        prev.map((apt) =>
-          apt.id === appointmentId || apt.appointmentRef === appointmentId
-            ? { ...apt, status: 'Active', appointedAt: new Date().toISOString().split('T')[0]! }
-            : apt
-        )
-      );
-    },
-    [setAppointments]
-  );
-
-  // 3. WF-13: Revoke Leadership Appointment (Mandatory Audited Reason)
-  const revokeAppointment = useCallback(
-    (appointmentId: string, reason: string) => {
-      setAppointments((prev) =>
-        prev.map((apt) =>
-          apt.id === appointmentId || apt.appointmentRef === appointmentId
-            ? {
-                ...apt,
-                status: 'Revoked',
-                revocationReason: reason,
-                revokedAt: new Date().toISOString().split('T')[0]!,
-              }
-            : apt
-        )
-      );
-    },
-    [setAppointments]
-  );
-
-  // 4. IC-11: Create / Draft New Leadership Appointment
-  const createAppointment = useCallback(
-    (
-      leaderName: string,
-      roleTitle: 'Department Head' | 'Head of Grade' | 'Academic Supervisor' | 'Curriculum Coordinator',
-      departmentOrGrade: string,
-      startDate: string,
-      endDate: string
-    ) => {
-      const refNum = Math.floor(Math.random() * 800) + 100;
-      const refCode = `APT-2026-0${refNum}`;
-      const staffId = `STF-LDR-0${refNum}`;
-
-      const newApt: LeadershipAppointmentItem = {
-        id: `apt-${Date.now()}`,
-        appointmentRef: refCode,
-        leaderName,
-        staffId,
-        roleTitle,
-        departmentOrGrade,
-        startDate,
-        endDate,
-        status: 'Draft',
-        appointedBy: profile.fullName,
-        appointedAt: new Date().toISOString().split('T')[0]!,
-      };
-
-      setAppointments((prev) => [newApt, ...prev]);
-      return newApt;
-    },
-    [profile.fullName, setAppointments]
-  );
-
-  // 5. COM-01: Publish Official Director Circular
-  const publishDirectorCircular = useCallback(
-    (
-      title: string,
-      summary: string,
-      content: string,
-      targetAudience: 'All School Community' | 'Faculty & Staff' | 'Parents & Guardians' | 'Secondary Scholars',
-      isUrgent?: boolean
-    ) => {
-      const randNum = Math.floor(Math.random() * 900) + 100;
-      const circCode = `DIR-CIR-2026-${String(randNum).padStart(3, '0')}`;
-
-      const newCirc: DirectorCircular = {
-        id: `dc-${Date.now()}`,
-        circularNumber: circCode,
-        title,
-        summary,
-        content,
-        targetAudience,
-        publishedDate: new Date().toISOString().split('T')[0]!,
-        isUrgent,
-        signedBy: profile.fullName,
-      };
-
-      setCirculars((prev) => [newCirc, ...prev]);
-      return newCirc;
-    },
-    [profile.fullName, setCirculars]
-  );
-
-  // 6. Update Profile
-  const updateProfile = useCallback((phone: string, executiveStatement: string) => {
-    setProfileState((prev) => {
-      const next = { ...prev, phone, executiveStatement };
-      setStored('profile', next);
-      return next;
-    });
-  }, []);
 
   return {
-    profile,
+    loading,
+    error,
+    refresh,
+    overview,
+    analytics,
     appeals,
-    appointments,
-    metrics,
+    appointmentsWorkbench,
+    curriculum,
+    facultyState,
     circulars,
-    resolveAppeal,
-    activateAppointment,
-    revokeAppointment,
-    createAppointment,
-    publishDirectorCircular,
-    updateProfile,
+    requests,
+    profile,
+    decideHiring: (applicationId: string, decision: 'Approved' | 'Rejected', reason?: string) =>
+      sendJson(`/api/v1/director/appeals/hiring/${applicationId}`, { decision, reason }),
+    decideCorrection: (requestId: string, decision: 'Approved' | 'Rejected', reviewReason?: string) =>
+      sendJson(`/api/v1/director/appeals/corrections/${requestId}`, { decision, reviewReason }),
+    publishCorrection: (requestId: string) =>
+      sendJson(`/api/v1/director/appeals/corrections/${requestId}/publish`, {}),
+    decideRestrictionAppeal: (reviewId: string, outcome: 'Upheld' | 'Restored', decisionNotes?: string) =>
+      sendJson(`/api/v1/director/appeals/restrictions/${reviewId}`, { outcome, decisionNotes }),
+    transitionDisciplinary: (caseId: string, newStatus: string, notes?: string) =>
+      sendJson(`/api/v1/director/appeals/disciplinary/${caseId}`, { newStatus, notes }),
+    createAppointment: (payload: {
+      employeeId: string;
+      appointmentType: 'DepartmentHead' | 'HeadOfGrade';
+      departmentId?: string;
+      gradeId?: string;
+      startDate: string;
+      endDate: string;
+      activateImmediately?: boolean;
+    }) => sendJson('/api/v1/director/appointments', payload),
+    activateAppointment: (appointmentId: string) =>
+      sendJson(`/api/v1/director/appointments/${appointmentId}/activate`, {}),
+    endAppointment: (appointmentId: string, reason: string) =>
+      sendJson(`/api/v1/director/appointments/${appointmentId}/end`, { reason }),
+    updateAcademicPolicies: (payload: {
+      passingScorePercentage?: number;
+      absenceWarningPercent?: number;
+      absenceCriticalPercent?: number;
+    }) => sendJson('/api/v1/director/curriculum', payload, 'PUT'),
+    createCircular: (payload: {
+      title: string;
+      body: string;
+      audienceScope: string;
+      publishImmediately?: boolean;
+    }) => sendJson('/api/v1/director/circulars', payload),
+    publishCircular: (id: string) => sendJson(`/api/v1/director/circulars/${id}/publish`, {}),
+    withdrawCircular: (id: string) => sendJson(`/api/v1/director/circulars/${id}/withdraw`, {}),
+    handleRequest: (
+      id: string,
+      payload: { action: 'assign' | 'comment' | 'resolve' | 'close'; message?: string },
+    ) => sendJson(`/api/v1/director/requests/${id}`, payload),
+    updateProfileContact: (phone: string, officeLocation: string) =>
+      sendJson('/api/v1/director/profile', { phone, officeLocation }, 'PUT'),
   };
 }

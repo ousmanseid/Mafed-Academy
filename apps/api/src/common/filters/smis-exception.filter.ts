@@ -69,6 +69,12 @@ export class SmisExceptionFilter implements ExceptionFilter {
         status = HttpStatus.NOT_FOUND;
         code = ApiErrorCode.ERR_04;
         message = 'The requested resource was not found.'; // Uniform 404 (SC-08)
+      } else if (prismaErr.code === 'P1001' || prismaErr.code === 'P1002' || prismaErr.code === 'P1017') {
+        this.logger.warn(`Transient database connectivity failure [${requestId}]: ${prismaErr.message}`);
+        status = HttpStatus.SERVICE_UNAVAILABLE;
+        code = ApiErrorCode.ERR_15;
+        subCode = 'DATABASE_UNAVAILABLE';
+        message = 'Database service is temporarily waking up or unreachable. Please retry in a moment.';
       } else if (typeof prismaErr.message === 'string' && prismaErr.message.includes('IC-')) {
         // Native trigger constraint violation (IC-01..IC-14)
         status = HttpStatus.UNPROCESSABLE_ENTITY;

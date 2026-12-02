@@ -210,6 +210,7 @@ class EmailService {
       path.resolve(process.cwd(), 'apps/web/.env.local'),
       path.resolve(process.cwd(), '../../.env'),
       path.resolve(process.cwd(), '../../.env.local'),
+      path.resolve(process.cwd(), '../../apps/api/.env'),
     ];
 
     for (const envPath of candidateEnvPaths) {
@@ -241,11 +242,11 @@ class EmailService {
     }
 
     return {
-      smtpHost: host || 'smtp.mailtrap.io',
-      smtpPort: port || 2525,
+      smtpHost: host || 'smtp.gmail.com',
+      smtpPort: port || 587,
       smtpUser: user || undefined,
       smtpPass: pass || undefined,
-      fromEmail: from || 'notifications@mafed.edu.et',
+      fromEmail: from || 'mafedacademysupport@gmail.com',
     };
   }
 
@@ -317,6 +318,7 @@ class EmailService {
 
           await transporter.sendMail({
             from: `"MAFED Academy" <${fromEmail}>`,
+            replyTo: fromEmail,
             to: cleanTo,
             subject: params.subject,
             text: params.plainTextPreview,
@@ -425,7 +427,7 @@ Administration Office`;
       <p style="font-weight: bold; color: #0C3B2E; margin-bottom: 0;">Administration Office</p>
 
       <p style="font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
-        MAFED Academy · Bole Bulbula &amp; Saris Campuses, Addis Ababa, Ethiopia · support@mafed.edu.et
+        MAFED Academy · Bole Bulbula &amp; Saris Campuses, Addis Ababa, Ethiopia · mafedacademysupport@gmail.com
       </p>
     </div>
   </div>
@@ -497,7 +499,7 @@ Administration Office`;
 
       <p style="font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
         MAFED Academy · Bole Bulbula & Saris Campuses, Addis Ababa, Ethiopia<br/>
-        Email: info@mafed.edu.et | Phone: +251 11 629 8899
+        Email: mafedacademysupport@gmail.com | Phone: +251 11 629 8899
       </p>
     </div>
   </div>
@@ -700,7 +702,7 @@ Administration Office`;
       </p>
 
       <p style="font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
-        MAFED Academy Registrar Office · Addis Ababa, Ethiopia · support@mafed.edu.et
+        MAFED Academy Registrar Office · Addis Ababa, Ethiopia · mafedacademysupport@gmail.com
       </p>
     </div>
   </div>

@@ -23,18 +23,6 @@ export class OperationsPortalController {
     return this.ops.createFacility(body, { userId: session.userId, actorCode: session.actorCode });
   }
 
-  @Get('hr/candidates')
-  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
-  getHrCandidates() {
-    return this.ops.listHrCandidates();
-  }
-
-  @Post('hr/candidates')
-  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
-  postHrCandidate(@Body() body: any, @CurrentSession() session: SmisSession) {
-    return this.ops.createVacancyOrCandidate(body, { userId: session.userId, actorCode: session.actorCode });
-  }
-
   @Get('hr/leaves')
   @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
   getHrLeaves() {
@@ -45,82 +33,6 @@ export class OperationsPortalController {
   @RequireActor(ActorCode.ACT_06, ActorCode.ACT_03, ActorCode.ACT_02)
   postHrLeave(@Body() body: any, @CurrentSession() session: SmisSession) {
     return this.ops.handleHrLeave(body, { userId: session.userId, actorCode: session.actorCode });
-  }
-
-  @Get('teacher/assignments')
-  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_03)
-  getTeacherAssignments(@CurrentSession() session: SmisSession) {
-    return this.ops.listTeacherAssignments(session);
-  }
-
-  @Post('teacher/assignments')
-  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09)
-  createTeacherAssignment(@Body() body: any, @CurrentSession() session: SmisSession) {
-    return this.ops.createTeacherAssignment(body, session);
-  }
-
-  @Get('depthead/lesson-reviews')
-  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_03, ActorCode.ACT_02)
-  getLessonReviews() {
-    return this.ops.listLessonReviews();
-  }
-
-  @Post('depthead/lesson-reviews')
-  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_03)
-  postLessonReview(@Body() body: any, @CurrentSession() session: SmisSession) {
-    return this.ops.createOrReviewLessonPlan(body, { userId: session.userId, actorCode: session.actorCode });
-  }
-
-  @Get('gradehead/houses')
-  @RequireActor(ActorCode.ACT_10, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_02)
-  getGradeHeadHouses() {
-    return this.ops.listGradeHeadHouses();
-  }
-
-  @Post('gradehead/houses')
-  @RequireActor(ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
-  createGradeHeadHouse(@Body() body: any, @CurrentSession() session: SmisSession) {
-    return this.ops.createGradeSection(body, { userId: session.userId, actorCode: session.actorCode });
-  }
-
-  @Get('itsupport/tickets')
-  @RequireActor(ActorCode.ACT_14, ActorCode.ACT_01, ActorCode.ACT_02)
-  getItTickets() {
-    return this.ops.listSupportTickets();
-  }
-
-  @Post('itsupport/tickets')
-  @RequireActor(ActorCode.ACT_14, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_08, ActorCode.ACT_04)
-  postItTicket(@Body() body: any, @CurrentSession() session: SmisSession) {
-    return this.ops.createOrUpdateSupportTicket(body, session);
-  }
-
-  @Get('itsupport/workstations')
-  @RequireActor(ActorCode.ACT_14, ActorCode.ACT_01)
-  getWorkstations() {
-    return this.ops.listWorkstations();
-  }
-
-  @Post('itsupport/workstations')
-  @RequireActor(ActorCode.ACT_14, ActorCode.ACT_01)
-  registerWorkstation(@Body() body: any, @CurrentSession() session: SmisSession) {
-    return this.ops.registerWorkstation(body, session);
-  }
-
-  @Get('itsupport/passwords')
-  @RequireActor(ActorCode.ACT_14, ActorCode.ACT_01)
-  getItPasswords() {
-    return this.ops.listRecoverableAccountsForItSupport();
-  }
-
-  @Post('itsupport/passwords')
-  @RequireActor(ActorCode.ACT_14, ActorCode.ACT_01)
-  issueItRecovery(
-    @Body() body: { userId: string },
-    @CurrentSession() session: SmisSession,
-    @Req() req: Request,
-  ) {
-    return this.ops.issueItRecoveryLink(body.userId, session, req.ip);
   }
 
   @Get('finance/payments')

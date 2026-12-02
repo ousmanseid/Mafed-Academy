@@ -1,210 +1,128 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
-import {
-  Sparkles,
-  ArrowLeft,
-  Terminal,
-  Send,
-} from 'lucide-react';
+import React from 'react';
+import { Sparkles, Send, ShieldCheck } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { useKelemeChat } from '@/lib/use-keleme-chat';
+import { KelemeConversationToolbar, KelemeMessageExtras } from '@/components/keleme/keleme-chat-controls';
 
-interface DiagnosticPrompt {
-  id: string;
-  title: string;
-  category: string;
-  query: string;
-}
-
-// ZERO-MOCK: canned answers and fabricated diagnostic claims removed; Keleme is served by the live API.
-const PREBUILT_DIAGNOSTICS: DiagnosticPrompt[] = [
-  {
-    id: 'diag-01',
-    title: 'Classroom Projector HDMI Signal Flutter',
-    category: 'Audio-Visual',
-    query: 'Epson EB-X49 ceiling projector drops video sync every 4 minutes over long wall plate cable run.',
-  },
-  {
-    id: 'diag-02',
-    title: 'Ubuntu Lab Workstation OS Update Freeze',
-    category: 'Software / OS',
-    query: 'Workstation in Computer Lab 2 hung at 84% during unattended-upgrades lock release.',
-  },
-  {
-    id: 'diag-03',
-    title: 'Zebra PVC Card Printer Ribbon Drift',
-    category: 'Peripherals',
-    query: 'ZXP Series 7 reports ribbon sensor calibration error during student ID batch print.',
-  },
+const SUGGESTED_QUERIES = [
+  'Show my IT Support overview of open tickets and monitored workstations',
+  'Explain SC-05 password reset boundaries between IT Support and Super Admin',
+  'Summarize SMIS database readiness and disaster recovery compliance rules under SC-32',
+  'What steps should IT Support follow before escalating a security incident ticket?',
 ];
 
-export default function KelemeItCopilotPage() {
-  const [selectedPrompt, setSelectedPrompt] = useState<DiagnosticPrompt>(PREBUILT_DIAGNOSTICS[0]!);
-  const [customQuery, setCustomQuery] = useState('');
-  const [activeResponse, setActiveResponse] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const askKeleme = async (prompt: string) => {
-    setIsLoading(true);
-    setActiveResponse(null);
-    try {
-      const response = await fetch('/api/v1/keleme/query', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt }),
-      });
-      const data = await response.json();
-      setActiveResponse(data.answer || data.answerText || 'Assistant unavailable');
-    } catch {
-      setActiveResponse('Assistant unavailable');
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleSelectPrompt = (prompt: DiagnosticPrompt) => {
-    setSelectedPrompt(prompt);
-    setCustomQuery('');
-    void askKeleme(prompt.query);
-  };
-
-  const handleRunCustomQuery = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!customQuery.trim()) return;
-    void askKeleme(customQuery.trim());
-  };
+export default function ItSupportKelemePage() {
+  const {
+    messages,
+    conversations,
+    activeConversationId,
+    inputText,
+    setInputText,
+    isLoading,
+    historyLoading,
+    sendMessage,
+    selectConversation,
+    startNewConversation,
+    removeConversation,
+    rateMessage,
+  } = useKelemeChat({ persistentConversations: true });
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Link href="/it-support" className="hover:underline flex items-center gap-1">
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>IT Support Workspace</span>
-            </Link>
-            <span>/</span>
-            <span>MOD-15 Technical Intelligence</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Keleme IT Diagnostic & Triage Copilot
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Specialized institutional troubleshooting copilot for classroom hardware, lab terminals, and local network anomalies
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-purple-50 text-purple-700 border border-purple-200 flex items-center gap-1.5">
-            <Sparkles className="w-4 h-4 text-purple-600" />
-            <span>Keleme IT Model Active</span>
-          </span>
-        </div>
+    <div className="space-y-8 max-w-6xl mx-auto pb-12">
+      <div className="border-b border-slate-200 pb-5">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          Keleme Tech Copilot · MOD-14 / ACT-14
+        </span>
+        <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+          Keleme Technical Operations Assistant
+        </h1>
+        <p className="text-xs sm:text-sm text-slate-600 mt-1">
+          Security runbooks, infrastructure policies, and IT incident triage guidance.
+        </p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left: Prebuilt Playbooks */}
-        <div className="space-y-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Common Hardware & Network Playbooks
-          </h3>
+        <Card className="lg:col-span-2 p-5 bg-white border-slate-200 shadow-sm min-h-[420px] flex flex-col justify-between">
+          <KelemeConversationToolbar
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            historyLoading={historyLoading}
+            onSelectConversation={(id) => void selectConversation(id)}
+            onNewConversation={startNewConversation}
+            onDeleteConversation={(id) => void removeConversation(id)}
+          />
 
-          <div className="space-y-2.5">
-            {PREBUILT_DIAGNOSTICS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => handleSelectPrompt(p)}
-                className={`w-full text-left p-4 rounded-xl border transition-all ${
-                  selectedPrompt.id === p.id && !activeResponse
-                    ? 'bg-stitch-primary text-white border-stitch-primary shadow-md'
-                    : 'bg-white border-slate-200 text-slate-800 hover:border-slate-300'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      selectedPrompt.id === p.id && !activeResponse
-                        ? 'bg-white/20 text-white'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {p.category}
-                  </span>
-                  <Terminal className="w-3.5 h-3.5 opacity-70" />
-                </div>
-                <h4 className="font-bold text-xs">{p.title}</h4>
-                <p
-                  className={`text-[11px] mt-1 line-clamp-2 ${
-                    selectedPrompt.id === p.id && !activeResponse
-                      ? 'text-white/80'
-                      : 'text-slate-500'
+          <div className="flex-1 space-y-3 overflow-y-auto max-h-[420px]">
+            {messages.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-500">
+                <Sparkles className="w-8 h-8 text-[#D99B26] mx-auto mb-2" />
+                <p className="font-bold text-slate-700">Ask Keleme about IT runbooks, support tickets, SC-05 controls, or hardware policy</p>
+              </div>
+            ) : (
+              messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`p-3.5 rounded-2xl text-xs max-w-[88%] ${
+                    m.sender === 'user'
+                      ? 'ml-auto bg-[#0C3B2E] text-white'
+                      : 'bg-slate-100 text-slate-800 border border-slate-200'
                   }`}
                 >
-                  {p.query}
-                </p>
+                  <p className="whitespace-pre-wrap">{m.text}</p>
+                  {m.sender === 'keleme' && (
+                    <KelemeMessageExtras
+                      message={m}
+                      onRetry={(prompt) => void sendMessage(prompt)}
+                      onRate={rateMessage}
+                    />
+                  )}
+                </div>
+              ))
+            )}
+            {isLoading && <p className="text-xs text-slate-500 italic">Analyzing technical knowledge base &amp; support queue...</p>}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendMessage();
+            }}
+            className="flex gap-2 pt-4 border-t border-slate-100 mt-4"
+          >
+            <Input
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              placeholder="Ask IT operations, ticket queue, or troubleshooting question..."
+              className="text-xs"
+            />
+            <Button type="submit" disabled={isLoading || !inputText.trim()} className="bg-[#0C3B2E] text-white text-xs font-bold px-4 cursor-pointer">
+              <Send className="w-4 h-4" />
+            </Button>
+          </form>
+        </Card>
+
+        <Card className="p-5 bg-white border-slate-200 shadow-sm space-y-3 h-fit">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+            <span>IT Runbook Prompts</span>
+          </h2>
+          <div className="space-y-2">
+            {SUGGESTED_QUERIES.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => void sendMessage(q)}
+                className="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-[#0C3B2E] hover:bg-emerald-50/40 text-xs text-slate-700 transition-colors cursor-pointer"
+              >
+                {q}
               </button>
             ))}
           </div>
-        </div>
-
-        {/* Right: Diagnostic Workspace & Command Generator */}
-        <div className="lg:col-span-2 space-y-4">
-          <Card className="p-6 bg-white border-stitch-border space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-stitch-gold-700" />
-                <h3 className="text-sm font-bold text-slate-900">{selectedPrompt.title}</h3>
-              </div>
-              <span className="text-xs text-slate-400 font-mono">{selectedPrompt.id}</span>
-            </div>
-
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
-              <span className="font-bold text-slate-900 block mb-1">Incident Symptom:</span>
-              <p>{customQuery || selectedPrompt.query}</p>
-            </div>
-
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-slate-900 block">Keleme Technical Recommendation:</span>
-              <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                {isLoading
-                  ? 'Keleme is analyzing...'
-                  : activeResponse || 'Select a playbook or ask a question to receive a live recommendation.'}
-              </p>
-            </div>
-          </Card>
-
-          {/* Custom Query Box */}
-          <Card className="p-5 bg-white border-stitch-border">
-            <form onSubmit={handleRunCustomQuery} className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Terminal className="w-4 h-4 text-stitch-gold-700" />
-                <label className="text-xs font-bold text-slate-800">
-                  Ask Keleme for Hardware / Diagnostic Advice:
-                </label>
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="e.g. MikroTik switch drops VLAN 20 packets during peak morning bell..."
-                  value={customQuery}
-                  onChange={(e) => setCustomQuery(e.target.value)}
-                  className="flex-1 px-3.5 py-2 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
-                />
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-lg bg-stitch-primary text-white hover:bg-stitch-primary-600 font-bold text-xs flex items-center gap-1.5"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Analyze</span>
-                </button>
-              </div>
-            </form>
-          </Card>
-        </div>
+        </Card>
       </div>
     </div>
   );

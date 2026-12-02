@@ -1,51 +1,130 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   Globe,
   CheckCircle,
   RefreshCw,
   AlertTriangle,
-  Key,
   ExternalLink,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-
-interface IntegrationConnector {
-  id: string;
-  name: string;
-  provider: string;
-  endpoint: string;
-  authMethod: string;
-  status: 'CONNECTED' | 'STANDBY' | 'DEGRADED';
-  lastPing: string;
-  totalTransfersToday: number;
-}
-
-const CONNECTORS: IntegrationConnector[] = []; // ZERO-MOCK: fabricated records removed; live data hydration pending.
+import { useSuperAdminStore } from '@/lib/use-superadmin-store';
+import {
+  getKelemeConfig,
+  probeKelemeConfig,
+  type KelemeEffectiveConfig,
+  type KelemeProviderProbeResult,
+} from '@/lib/keleme-client';
 
 export default function ApiIntegrationsPage() {
-  const [connectors, setConnectors] = useState<IntegrationConnector[]>(CONNECTORS);
+  const { telemetry, refresh } = useSuperAdminStore();
+  const [kelemeConfig, setKelemeConfig] = useState<KelemeEffectiveConfig | null>(null);
+  const [kelemeProbe, setKelemeProbe] = useState<KelemeProviderProbeResult | null>(null);
+  const [probing, setProbing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  const handleTestConnection = (name: string) => {
-    setNotice(`Connection probe for ${name} is not connected to a live service. No health result was recorded.`);
+  const loadKeleme = useCallback(async () => {
+    try {
+      const res = await getKelemeConfig();
+      setKelemeConfig(res.config);
+      setKelemeProbe(res.health);
+    } catch {
+      // Leave null when offline or unauthorized
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadKeleme();
+  }, [loadKeleme]);
+
+  const handleProbeAll = async () => {
+    setProbing(true);
+    setNotice(null);
+    try {
+      const [, probeRes] = await Promise.all([refresh(), probeKelemeConfig()]);
+      setKelemeProbe(probeRes);
+      setNotice(`Live connector health refreshed. Keleme AI status: ${probeRes.status} (${probeRes.detail})`);
+    } catch (err: any) {
+      setNotice(err?.message || 'Unable to complete live connection probe.');
+    } finally {
+      setProbing(false);
+    }
   };
+
+  const connectors = [
+    {
+      id: 'INT-KELEME',
+      name: 'Keleme AI Grounded Assistant',
+      provider: kelemeConfig ? `${kelemeConfig.provider} · ${kelemeConfig.model}` : 'Keleme LLM Adapter',
+      endpoint: kelemeProbe?.endpoint || kelemeConfig?.localEndpoint || 'Configured via KELEME_AI_PROVIDER',
+      authMethod: kelemeConfig?.provider === 'local_ollama' ? 'Local Endpoint' : 'Environment API Key (`KELEME_AI_API_KEY`)',
+      healthy: Boolean(kelemeProbe?.healthy ?? telemetry?.kelemeAiConfigured),
+      statusLabel: kelemeProbe?.status || (telemetry?.kelemeAiConfigured ? 'CONNECTED' : 'UNCONFIGURED'),
+      detail: kelemeProbe?.detail || telemetry?.kelemeStatus?.detail || 'Click Probe Live Connectors to verify.',
+      manageHref: '/admin/super/keleme',
+    },
+    {
+      id: 'INT-SMTP',
+      name: 'SMTP Transactional Mailer',
+      provider: 'Nodemailer SMTP Transport',
+      endpoint: 'Configured via SMTP_HOST / SMTP_PORT',
+      authMethod: 'SMTP_USER + SMTP_PASS',
+      healthy: Boolean(telemetry?.mailerConfigured),
+      statusLabel: telemetry?.mailerConfigured ? 'CONNECTED' : 'UNCONFIGURED',
+      detail: telemetry?.mailerConfigured ? 'SMTP credentials active for invitations and recovery.' : 'Set SMTP_PASS in environment.',
+      manageHref: '/admin/super/telemetry',
+    },
+    {
+      id: 'INT-SMS',
+      name: 'SMS Notification Gateway',
+      provider: 'Ethio Telecom / Twilio',
+      endpoint: 'Configured via SMS_PROVIDER',
+      authMethod: 'SMS_API_KEY',
+      healthy: Boolean(telemetry?.smsConfigured),
+      statusLabel: telemetry?.smsConfigured ? 'CONNECTED' : 'UNCONFIGURED',
+      detail: telemetry?.smsConfigured ? 'SMS API key active.' : 'Awaiting SMS_API_KEY in environment.',
+      manageHref: '/admin/super/telemetry',
+    },
+    {
+      id: 'INT-PG',
+      name: 'Primary PostgreSQL / Neon Cluster',
+      provider: 'PostgreSQL + Immutable Triggers (IC-14)',
+      endpoint: 'Configured via DATABASE_URL',
+      authMethod: 'TLS Connection String',
+      healthy: Boolean(telemetry?.databaseConnected),
+      statusLabel: telemetry?.databaseConnected ? 'CONNECTED' : 'PENDING',
+      detail: `${telemetry?.counts.users ?? 0} users · ${telemetry?.counts.auditLogs ?? 0} immutable audit logs`,
+      manageHref: '/admin/super/telemetry',
+    },
+  ];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
-      <div>
-        <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-          <Globe className="w-4 h-4" />
-          <span>Institutional API Connectors & External Webhooks</span>
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
+            <Globe className="w-4 h-4" />
+            <span>Institutional API Connectors &amp; External Webhooks</span>
+          </div>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
+            Payment Gateways &amp; Live Service Integrations
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Live environment connector status for PostgreSQL, SMTP Mailer, SMS Gateway, and Keleme AI
+          </p>
         </div>
-        <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          Payment Gateways & Government Sync Integrations
-        </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Cryptographically signed endpoints for Telebirr, CBE Birr, Ministry of Education, and Keleme AI
-        </p>
+        <button
+          type="button"
+          disabled={probing}
+          onClick={() => void handleProbeAll()}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 shadow-sm cursor-pointer disabled:opacity-50"
+        >
+          <RefreshCw className={`w-4 h-4 ${probing ? 'animate-spin' : ''}`} />
+          <span>{probing ? 'Probing Live Services...' : 'Probe Live Connectors'}</span>
+        </button>
       </div>
 
       {notice && (
@@ -63,9 +142,13 @@ export default function ApiIntegrationsPage() {
           <Card key={c.id} className="p-6 bg-white border-stitch-border">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <span className="font-mono text-xs font-bold text-slate-400">{c.id}</span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">
-                <CheckCircle className="w-3.5 h-3.5" />
-                {c.status}
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                  c.healthy ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                }`}
+              >
+                {c.healthy ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
+                {c.statusLabel}
               </span>
             </div>
             <h3 className="text-base font-bold text-slate-900 mt-3">{c.name}</h3>
@@ -79,24 +162,25 @@ export default function ApiIntegrationsPage() {
                 <span className="text-slate-400">Authentication:</span>
                 <span className="font-bold text-slate-700">{c.authMethod}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Live Health:</span>
-                <span className="font-mono text-emerald-600">{c.lastPing}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-400">Transactions Today:</span>
-                <span className="font-bold text-stitch-primary font-mono">{c.totalTransfersToday} txns</span>
-              </div>
+              <p className="text-[11px] text-slate-600 pt-1">{c.detail}</p>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-100 flex justify-end">
+            <div className="mt-4 pt-3 border-t border-slate-100 flex justify-between items-center">
+              <Link
+                href={c.manageHref}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-stitch-primary hover:underline"
+              >
+                <span>Open Configuration</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </Link>
               <button
                 type="button"
-                onClick={() => handleTestConnection(c.name)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold"
+                disabled={probing}
+                onClick={() => void handleProbeAll()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>Test Webhook Ping</span>
+                <span>Test Live Ping</span>
               </button>
             </div>
           </Card>

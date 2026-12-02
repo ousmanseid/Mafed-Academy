@@ -178,8 +178,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             'ACT-06': '/hr',
             'ACT-07': '/finance',
             'ACT-08': '/teacher',
-            'ACT-09': '/department-head',
-            'ACT-10': '/grade-head',
+            'ACT-09': '/teacher',
+            'ACT-10': '/teacher',
             'ACT-11': '/student',
             'ACT-12': '/parent',
             'ACT-13': '/applicant',
@@ -302,11 +302,11 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           <div className="flex items-center space-x-7 text-emerald-100 text-[12px] font-medium tracking-wide">
             {/* Primary Email */}
             <a
-              href="mailto:info@mafedschool.edu.et"
+              href="mailto:mafedacademysupport@gmail.com"
               className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
             >
               <Mail className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span className="text-white/95 font-sans font-medium">info@mafedschool.edu.et</span>
+              <span className="text-white/95 font-sans font-medium">mafedacademysupport@gmail.com</span>
             </a>
 
             {/* Office Hours */}

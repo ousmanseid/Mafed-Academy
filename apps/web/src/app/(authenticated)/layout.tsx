@@ -26,9 +26,11 @@ const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
   { pathPrefix: '/admissions', allowedActors: [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_03], title: 'Admission Office Console' },
   { pathPrefix: '/hr', allowedActors: [ActorCode.ACT_06, ActorCode.ACT_03], title: 'Human Resources Console' },
   { pathPrefix: '/finance', allowedActors: [ActorCode.ACT_07, ActorCode.ACT_03], title: 'Finance & Bursar Console' },
-  { pathPrefix: '/teacher', allowedActors: [ActorCode.ACT_08], title: 'Teacher Classroom Workspace' },
-  { pathPrefix: '/department-head', allowedActors: [ActorCode.ACT_09, ActorCode.ACT_03], title: 'Department Head Review Desk' },
-  { pathPrefix: '/grade-head', allowedActors: [ActorCode.ACT_10, ActorCode.ACT_03], title: 'Head of Grade & Conduct Desk' },
+  { pathPrefix: '/teacher/department', allowedActors: [ActorCode.ACT_09], title: 'Department Head Desk (Teacher Portal)' },
+  { pathPrefix: '/teacher/grade', allowedActors: [ActorCode.ACT_10], title: 'Head of Grade Desk (Teacher Portal)' },
+  { pathPrefix: '/teacher', allowedActors: [ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10], title: 'Teacher Classroom Workspace' },
+  { pathPrefix: '/department-head', allowedActors: [ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10], title: 'Teacher Portal Redirect' },
+  { pathPrefix: '/grade-head', allowedActors: [ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10], title: 'Teacher Portal Redirect' },
   { pathPrefix: '/student', allowedActors: [ActorCode.ACT_11], title: 'Student Portal' },
   { pathPrefix: '/parent', allowedActors: [ActorCode.ACT_12], title: 'Parent & Guardian Portal' },
   { pathPrefix: '/applicant', allowedActors: [ActorCode.ACT_13], title: 'Applicant Tracking Dashboard' },
@@ -104,6 +106,8 @@ export default function AuthenticatedGroupLayout({
           scope: serverUser.department || 'MAFED Academy Campus',
           avatarInitials: initials,
           dashboardUrl: serverUser.dashboardUrl || '/dashboard',
+          roles: Array.isArray(serverUser.roles) ? serverUser.roles : [serverUser.actorCode],
+          appointments: Array.isArray(serverUser.appointments) ? serverUser.appointments : [],
         };
 
         localStorage.setItem('mafed_user_session', JSON.stringify(hydratedUser));
@@ -150,7 +154,44 @@ export default function AuthenticatedGroupLayout({
   }
 
   const matchedRule = ROUTE_ACCESS_RULES.find((r) => pathname.startsWith(r.pathPrefix));
-  const isAccessDenied = matchedRule && !matchedRule.allowedActors.includes(currentUser.actorCode);
+  const nowMs = Date.now();
+  const isAppointmentCurrentlyActive = (apt: NonNullable<AuthenticatedUser['appointments']>[number]) => {
+    if (apt.status !== 'Active') return false;
+    if (apt.startDate) {
+      const startMs = Date.parse(apt.startDate);
+      if (!Number.isNaN(startMs) && startMs > nowMs) return false;
+    }
+    if (apt.endDate) {
+      const normalizedEnd = /^\d{4}-\d{2}-\d{2}$/.test(apt.endDate)
+        ? `${apt.endDate}T23:59:59.999Z`
+        : apt.endDate;
+      const endMs = Date.parse(normalizedEnd);
+      if (!Number.isNaN(endMs) && endMs < nowMs) return false;
+    }
+    return true;
+  };
+  const isTeacherPortalUser =
+    currentUser.actorCode === ActorCode.ACT_08 ||
+    currentUser.actorCode === ActorCode.ACT_09 ||
+    currentUser.actorCode === ActorCode.ACT_10;
+  const effectiveUserActors = new Set<string>([
+    currentUser.actorCode,
+    ...(currentUser.roles ?? []).filter(
+      (r) => !(isTeacherPortalUser && (r === ActorCode.ACT_09 || r === ActorCode.ACT_10)),
+    ),
+  ]);
+  if (isTeacherPortalUser) {
+    effectiveUserActors.delete(ActorCode.ACT_09);
+    effectiveUserActors.delete(ActorCode.ACT_10);
+  }
+  for (const apt of currentUser.appointments ?? []) {
+    if (isAppointmentCurrentlyActive(apt)) {
+      if (apt.appointmentType === 'DepartmentHead') effectiveUserActors.add(ActorCode.ACT_09);
+      if (apt.appointmentType === 'HeadOfGrade') effectiveUserActors.add(ActorCode.ACT_10);
+    }
+  }
+  const isAccessDenied =
+    matchedRule && !matchedRule.allowedActors.some((actor) => effectiveUserActors.has(actor));
 
   if (isAccessDenied && matchedRule) {
     return (

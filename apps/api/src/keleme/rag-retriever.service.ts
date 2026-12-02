@@ -8,6 +8,7 @@ export interface RetrievedChunkContext {
   documentId: string;
   documentTitle: string;
   sourceOffice: string;
+  audienceScope?: string;
   chunkIndex: number;
   contentText: string;
   relevanceScore: number;
@@ -27,32 +28,31 @@ export class RagRetrieverService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly docService: KnowledgeDocumentService,
-    private readonly chunker: KnowledgeChunkerService
+    private readonly chunker: KnowledgeChunkerService,
   ) {}
 
   /**
-   * Retrieve grounded context strictly using smis_readonly_ai principles (SC-26, SC-27)
+   * Retrieve grounded context strictly from approved institutional knowledge chunks (SC-26, SC-27).
    */
   async retrieveGroundedContext(
     query: string,
     callerContext: KelemeCallerContext,
     topK = 3,
-    minScoreThreshold = 0.2
+    minScoreThreshold = 0.18,
   ): Promise<RagRetrievalResult> {
     const queryEmbedding = this.chunker.generateDeterministicEmbedding(query);
-    const queryTerms = query.toLowerCase().split(/\W+/).filter((t) => t.length > 2);
+    const queryTerms = query
+      .toLowerCase()
+      .split(/\W+/)
+      .filter((t) => t.length > 2);
 
     const candidates: RetrievedChunkContext[] = [];
-
     const allowedScopes = callerContext.allowedScopes || ['Public'];
 
-    // ZERO-MOCK: only approved knowledge chunks persisted in the institutional
-    // repository may be used as grounding. No in-memory policy text is allowed.
-    const allowedChunkScopes = Array.from(
-      new Set([...allowedScopes, 'Public', 'All']),
-    );
+    // ZERO-MOCK: only approved knowledge chunks persisted in the institutional repository may be used.
+    const allowedChunkScopes = Array.from(new Set([...allowedScopes, 'Public', 'All']));
 
-    let approvedChunks;
+    let approvedChunks: any[] = [];
     try {
       approvedChunks = await this.prisma.knowledgeChunk.findMany({
         where: {
@@ -72,19 +72,22 @@ export class RagRetrieverService {
     }
 
     for (const chunk of approvedChunks) {
+      if (!chunk?.document || chunk.document.approvalStatus !== 'Approved') continue;
       const chunkText = chunk.contentText;
       const storedEmbedding = chunk.embeddingJson;
       const chunkEmbedding =
         Array.isArray(storedEmbedding) && storedEmbedding.every((v) => typeof v === 'number')
           ? (storedEmbedding as number[])
           : this.chunker.generateDeterministicEmbedding(chunkText);
-      const score = this.calculateSimilarity(queryEmbedding, chunkEmbedding, queryTerms, chunkText);
+      const searchableText = `${chunk.document.title || ''} ${chunk.document.sourceOffice || ''} ${chunkText}`;
+      const score = this.calculateSimilarity(queryEmbedding, chunkEmbedding, queryTerms, searchableText);
 
       if (score >= minScoreThreshold) {
         candidates.push({
           documentId: chunk.document.id,
           documentTitle: chunk.document.title,
           sourceOffice: chunk.document.sourceOffice,
+          audienceScope: chunk.document.audienceScope ?? chunk.audienceScope,
           chunkIndex: chunk.chunkIndex,
           contentText: chunkText,
           relevanceScore: score,
@@ -92,7 +95,6 @@ export class RagRetrieverService {
       }
     }
 
-    // Sort by relevance score descending
     candidates.sort((a, b) => b.relevanceScore - a.relevanceScore);
     const selectedChunks = candidates.slice(0, topK);
 
@@ -108,7 +110,7 @@ export class RagRetrieverService {
     const assembled = selectedChunks
       .map(
         (c) =>
-          `[Source: "${c.documentTitle}" (${c.sourceOffice}) - Ref: ${c.documentId}#${c.chunkIndex}]\n${c.contentText}`
+          `[Source: "${c.documentTitle}" (${c.sourceOffice}) - Ref: ${c.documentId}#${c.chunkIndex}]\n${c.contentText}`,
       )
       .join('\n\n');
 
@@ -129,7 +131,7 @@ export class RagRetrieverService {
     v1: number[],
     v2: number[],
     queryTerms: string[],
-    chunkText: string
+    chunkText: string,
   ): number {
     let dot = 0;
     for (let i = 0; i < Math.min(v1.length, v2.length); i++) {

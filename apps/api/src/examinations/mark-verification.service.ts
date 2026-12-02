@@ -90,7 +90,7 @@ export class MarkVerificationService {
         },
       });
 
-      // If returned to teacher, unlock student marks back to Draft
+      // If returned to teacher, unlock student marks back to Draft (strictly scoped to submitted section)
       if (dto.decision === 'Returned') {
         const components = await tx.assessmentComponent.findMany({
           where: {
@@ -103,6 +103,7 @@ export class MarkVerificationService {
         await tx.studentMark.updateMany({
           where: {
             assessmentComponentId: { in: compIds },
+            ...(submission.sectionId ? { studentEnrollment: { sectionId: submission.sectionId } } : {}),
             status: 'LockedInSubmission',
           },
           data: {
@@ -198,6 +199,7 @@ export class MarkVerificationService {
         await tx.studentMark.updateMany({
           where: {
             assessmentComponentId: { in: compIds },
+            ...(submission.sectionId ? { studentEnrollment: { sectionId: submission.sectionId } } : {}),
             status: 'LockedInSubmission',
           },
           data: {

@@ -1,371 +1,354 @@
 'use client';
 
-// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
-
 import { useState, useEffect, useCallback } from 'react';
-import {
-  GradeHeadProfile,
-  DisciplinaryCaseItem,
-  CohortSectionSummary,
-  AcademicProbationItem,
-  AttendanceInterventionItem,
-  HousePointsItem,
-  ParentConferenceItem,
-  GradeHeadMetrics,
-} from './gradehead-data';
+import { extractApiError } from './api-error';
 
-const STORAGE_KEY = 'mafed_gradehead_store_v1';
+export interface GradeHeadOverviewData {
+  appointment: {
+    id: string;
+    gradeId: string;
+    gradeName: string;
+    gradeNumber: number | null;
+    startDate: string;
+    endDate: string;
+  };
+  metrics: {
+    enrolledStudentsCount: number;
+    sectionsCount: number;
+    openDisciplinaryCasesCount: number;
+    activeProbationCount: number;
+    pendingGradeMarkApprovals: number;
+    pendingDeptHeadStageCount?: number;
+    pendingConferencesCount: number;
+    assignmentCoveragePercent?: number;
+    uncoveredSubjectSlotsCount?: number;
+    cohortAttendanceRate: number;
+  };
+}
 
-const EMPTY_GRADE_HEAD_PROFILE: GradeHeadProfile = {
-  id: '',
-  fullName: '',
-  staffId: '',
-  roleTitle: '',
-  email: '',
-  phone: '',
-  officeLocation: '',
-  assignedGrade: '',
-  cohortSections: [],
-  totalCohortStudents: 0,
-  academicYear: '',
-  authorityStatement: '',
-};
+export interface GradeCaseItem {
+  id: string;
+  studentId: string;
+  studentCode: string;
+  studentName: string;
+  severity: string;
+  status: string;
+  summary: string;
+  createdAt: string;
+}
 
-const EMPTY_GRADE_HEAD_METRICS: GradeHeadMetrics = {
-  totalStudents: 0,
-  totalSections: 0,
-  averageCohortAttendance: 0,
-  activeProbationCount: 0,
-  openDisciplinaryCases: 0,
-  scheduledConferences: 0,
-  cohortGpa: 0,
-};
+export interface GradeProbationCaseItem {
+  id: string;
+  studentEnrollmentId: string;
+  studentCode: string;
+  studentName: string;
+  triggerReason: string;
+  averageScore: number | null;
+  absencePercent: number | null;
+  status: string;
+  interventionPlan: string;
+  createdAt: string;
+}
 
-interface GradeHeadStoreState {
-  profile: GradeHeadProfile;
-  cases: DisciplinaryCaseItem[];
-  sections: CohortSectionSummary[];
-  probationList: AcademicProbationItem[];
-  attendanceInterventions: AttendanceInterventionItem[];
-  houses: HousePointsItem[];
-  conferences: ParentConferenceItem[];
-  metrics: GradeHeadMetrics;
+export interface GradeHouseLeaderboard {
+  leaderboard: { houseName: string; totalPoints: number }[];
+  records: {
+    id: string;
+    houseName: string;
+    category: string;
+    points: number;
+    prefectTitle?: string | null;
+    reason: string;
+    awardedAt: string;
+  }[];
+  sections: { id: string; name: string }[];
 }
 
 export function useGradeHeadStore() {
-  const [state, setState] = useState<GradeHeadStoreState>({
-    profile: EMPTY_GRADE_HEAD_PROFILE,
-    cases: [],
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [overview, setOverview] = useState<GradeHeadOverviewData | null>(null);
+  const [cases, setCases] = useState<GradeCaseItem[]>([]);
+  const [caseStudents, setCaseStudents] = useState<
+    { studentId: string; studentEnrollmentId: string; studentCode: string; studentName: string }[]
+  >([]);
+  const [academicYears, setAcademicYears] = useState<{ id: string; name: string }[]>([]);
+  const [academics, setAcademics] = useState<{
+    submissions: {
+      id: string;
+      versionNo?: number;
+      examinationName: string;
+      sectionName: string;
+      subjectName: string;
+      submittedByName?: string;
+      status: string;
+      studentCount: number;
+      averageScore: number;
+      isSelfSubmission: boolean;
+      submittedAt: string;
+      lines?: {
+        id: string;
+        studentCode: string;
+        studentName: string;
+        totalWeightedScore: number;
+      }[];
+      approvals?: {
+        id: string;
+        approvalStage: string;
+        decision: string;
+        comments?: string | null;
+        approverName?: string;
+        createdAt: string;
+      }[];
+    }[];
+    sectionSummaries: {
+      sectionId: string;
+      sectionName: string;
+      submissionCount: number;
+      subjectApprovedCount?: number;
+      gradeApprovedCount: number;
+      averageScore: number;
+    }[];
+    gradePackages?: {
+      examinationId: string;
+      examinationName: string;
+      submittedCount: number;
+      subjectApprovedCount: number;
+      gradeApprovedCount: number;
+      publishedCount: number;
+      returnedCount: number;
+      latestPublicationVersion: number | null;
+    }[];
+    teacherCoverage?: {
+      totalExpectedSlots: number;
+      coveredSlotsCount: number;
+      coveragePercent: number;
+      uncoveredSlots: {
+        sectionId: string;
+        sectionName: string;
+        subjectId: string;
+        subjectName: string;
+      }[];
+    };
+    approvalHistory?: {
+      id: string;
+      submissionId: string;
+      examinationName: string;
+      sectionName: string;
+      subjectName: string;
+      approvalStage: string;
+      decision: string;
+      comments?: string | null;
+      approverName?: string;
+      createdAt: string;
+    }[];
+  }>({ submissions: [], sectionSummaries: [] });
+  const [probation, setProbation] = useState<{
+    cases: GradeProbationCaseItem[];
+    students: { studentEnrollmentId: string; studentCode: string; studentName: string }[];
+  }>({ cases: [], students: [] });
+  const [attendance, setAttendance] = useState<{
+    sections: {
+      sectionId: string;
+      sectionName: string;
+      totalRecords: number;
+      attendanceRatePercent: number;
+      unexcusedAbsences: number;
+      excusedAbsences: number;
+      alertStudentsCount: number;
+    }[];
+    flaggedStudents: {
+      studentEnrollmentId: string;
+      studentCode?: string;
+      studentName?: string;
+      sectionName: string;
+      absenceRatePercentage: number;
+      thresholdStatus: string;
+    }[];
+  }>({ sections: [], flaggedStudents: [] });
+  const [sectionsState, setSectionsState] = useState<{
+    sections: {
+      id: string;
+      name: string;
+      rawName: string;
+      streamName: string;
+      roomCode: string;
+      capacity: number;
+      enrolledCount: number;
+      maleCount: number;
+      femaleCount: number;
+    }[];
+    enrollments: {
+      id: string;
+      studentCode: string;
+      studentName: string;
+      gender: string;
+      sectionId: string | null;
+    }[];
+  }>({ sections: [], enrollments: [] });
+  const [houses, setHouses] = useState<GradeHouseLeaderboard>({
+    leaderboard: [],
+    records: [],
     sections: [],
-    probationList: [],
-    attendanceInterventions: [],
-    houses: [],
-    conferences: [],
-    metrics: EMPTY_GRADE_HEAD_METRICS,
   });
+  const [conferencesState, setConferencesState] = useState<{
+    conferences: {
+      id: string;
+      studentId: string | null;
+      studentCode: string;
+      studentName: string;
+      guardianName: string;
+      proposedSlot: string;
+      status: string;
+      createdAt: string;
+    }[];
+    students: {
+      studentId: string;
+      studentCode: string;
+      studentName: string;
+      guardianPersonId: string | null;
+    }[];
+  }>({ conferences: [], students: [] });
 
-  const [isLoaded, setIsLoaded] = useState(false);
-
-  // Hydrate from localStorage
-  useEffect(() => {
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setState((prev) => ({
-          ...prev,
-          ...parsed,
-        }));
+      const [ovRes, caseRes, acadRes, probRes, attRes, secRes, houseRes, confRes] =
+        await Promise.all([
+          fetch('/api/v1/gradehead/overview', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/gradehead/cases', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/gradehead/academics', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/gradehead/probation', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/gradehead/attendance', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/gradehead/sections', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/gradehead/houses', { cache: 'no-store', credentials: 'include' }),
+          fetch('/api/v1/gradehead/conferences', { cache: 'no-store', credentials: 'include' }),
+        ]);
+
+      if (!ovRes.ok) {
+        setError(await extractApiError(ovRes, 'Head of Grade appointment required.'));
+      } else {
+        setOverview(await ovRes.json());
       }
-    } catch {
-      // Fallback
+
+      if (caseRes.ok) {
+        const d = await caseRes.json();
+        if (Array.isArray(d?.cases)) setCases(d.cases);
+        if (Array.isArray(d?.students)) setCaseStudents(d.students);
+        if (Array.isArray(d?.academicYears)) setAcademicYears(d.academicYears);
+      }
+      if (acadRes.ok) setAcademics(await acadRes.json());
+      if (probRes.ok) setProbation(await probRes.json());
+      if (attRes.ok) setAttendance(await attRes.json());
+      if (secRes.ok) setSectionsState(await secRes.json());
+      if (houseRes.ok) setHouses(await houseRes.json());
+      if (confRes.ok) setConferencesState(await confRes.json());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to synchronize Head of Grade desk.');
     } finally {
-      setIsLoaded(true);
+      setLoading(false);
     }
   }, []);
 
-  const persistState = useCallback((updater: (prev: GradeHeadStoreState) => GradeHeadStoreState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // SSR
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const sendJson = useCallback(
+    async (url: string, body: unknown, method: 'POST' | 'PATCH' = 'POST') => {
+      const res = await fetch(url, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Request failed.'));
       }
-      return next;
-    });
-  }, []);
-
-  /**
-   * MOD-09 / WF-08 / BR-016: Log a new disciplinary incident
-   */
-  const logDisciplinaryCase = useCallback(
-    (caseData: Omit<DisciplinaryCaseItem, 'id' | 'caseNumber' | 'reportedAt'>) => {
-      persistState((prev) => {
-        const randNum = Math.floor(100 + Math.random() * 900);
-        const newCase: DisciplinaryCaseItem = {
-          ...caseData,
-          id: `case-${Date.now()}`,
-          caseNumber: `DISC-2026-${randNum}`,
-          reportedAt: 'Just now',
-        };
-
-        const updatedCases = [newCase, ...prev.cases];
-        const openCount = updatedCases.filter((c) => c.status !== 'RESOLVED').length;
-
-        return {
-          ...prev,
-          cases: updatedCases,
-          metrics: {
-            ...prev.metrics,
-            openDisciplinaryCases: openCount,
-          },
-        };
-      });
+      const data = await res.json();
+      await refresh();
+      return data;
     },
-    [persistState]
+    [refresh],
   );
 
-  /**
-   * Conclude or update status of disciplinary case
-   */
-  const updateCaseStatus = useCallback(
-    (
-      id: string,
-      status: DisciplinaryCaseItem['status'],
-      hearingNotes?: string,
-      restorativeOutcome?: string
-    ) => {
-      persistState((prev) => {
-        const updatedCases = prev.cases.map((c) => {
-          if (c.id === id) {
-            return {
-              ...c,
-              status,
-              hearingNotes: hearingNotes ?? c.hearingNotes,
-              restorativeOutcome: restorativeOutcome ?? c.restorativeOutcome,
-            };
-          }
-          return c;
-        });
-
-        const openCount = updatedCases.filter((c) => c.status !== 'RESOLVED').length;
-
-        return {
-          ...prev,
-          cases: updatedCases,
-          metrics: {
-            ...prev.metrics,
-            openDisciplinaryCases: openCount,
-          },
-        };
-      });
-    },
-    [persistState]
+  const createCase = useCallback(
+    (payload: { studentId: string; academicYearId?: string; severity: string; summary: string }) =>
+      sendJson('/api/v1/gradehead/cases', payload),
+    [sendJson],
   );
 
-  /**
-   * Escalate Level 3 case to School Director (ACT-03)
-   */
-  const escalateToDirector = useCallback(
-    (id: string, notes: string) => {
-      persistState((prev) => {
-        const updatedCases = prev.cases.map((c) => {
-          if (c.id === id) {
-            return {
-              ...c,
-              status: 'ESCALATED_TO_DIRECTOR' as const,
-              severity: 'LEVEL_3_SUSPENSION_REVIEW' as const,
-              hearingNotes: notes,
-            };
-          }
-          return c;
-        });
-
-        return {
-          ...prev,
-          cases: updatedCases,
-        };
-      });
-    },
-    [persistState]
+  const transitionCase = useCallback(
+    (caseId: string, newStatus: string, notes?: string) =>
+      sendJson(`/api/v1/gradehead/cases/${caseId}/transition`, { newStatus, notes }),
+    [sendJson],
   );
 
-  /**
-   * MOD-05 / BR-010: Flag chronic absenteeism intervention
-   */
-  const flagAttendanceIntervention = useCallback(
-    (data: Omit<AttendanceInterventionItem, 'id' | 'flaggedDate'>) => {
-      persistState((prev) => {
-        const newItem: AttendanceInterventionItem = {
-          ...data,
-          id: `att-${Date.now()}`,
-          flaggedDate: new Date().toISOString().split('T')[0] ?? '',
-        };
-
-        return {
-          ...prev,
-          attendanceInterventions: [newItem, ...prev.attendanceInterventions],
-        };
-      });
-    },
-    [persistState]
+  const reviewGradeSubmission = useCallback(
+    (markSubmissionId: string, decision: 'Approved' | 'Returned', comments?: string) =>
+      sendJson('/api/v1/gradehead/academics', { markSubmissionId, decision, comments }),
+    [sendJson],
   );
 
-  /**
-   * Update attendance intervention status
-   */
-  const updateAttendanceStatus = useCallback(
-    (id: string, status: AttendanceInterventionItem['interventionStatus']) => {
-      persistState((prev) => ({
-        ...prev,
-        attendanceInterventions: prev.attendanceInterventions.map((item) =>
-          item.id === id ? { ...item, interventionStatus: status } : item
-        ),
-      }));
-    },
-    [persistState]
+  const createProbationCase = useCallback(
+    (payload: { studentEnrollmentId: string; triggerReason: string; interventionPlan: string; averageScore?: number }) =>
+      sendJson('/api/v1/gradehead/probation', payload),
+    [sendJson],
   );
 
-  /**
-   * MOD-13: Award or deduct house points
-   */
-  const awardHousePoints = useCallback(
-    (houseId: string, pointsDelta: number, reason: string) => {
-      persistState((prev) => {
-        const updatedHouses = prev.houses.map((h) => {
-          if (h.houseId === houseId) {
-            return {
-              ...h,
-              totalPoints: h.totalPoints + pointsDelta,
-              grade11Points: h.grade11Points + pointsDelta,
-              recentMerit: `${pointsDelta >= 0 ? '+' : ''}${pointsDelta} points: ${reason}`,
-            };
-          }
-          return h;
-        });
-
-        return {
-          ...prev,
-          houses: updatedHouses,
-        };
-      });
-    },
-    [persistState]
+  const updateProbationStatus = useCallback(
+    (caseId: string, status: string, interventionPlan?: string) =>
+      sendJson(`/api/v1/gradehead/probation/${caseId}`, { status, interventionPlan }, 'PATCH'),
+    [sendJson],
   );
 
-  /**
-   * MOD-11: Schedule parent conference
-   */
+  const reassignSection = useCallback(
+    (studentEnrollmentId: string, targetSectionId: string) =>
+      sendJson('/api/v1/gradehead/sections', { studentEnrollmentId, targetSectionId }),
+    [sendJson],
+  );
+
+  const awardHouseRecord = useCallback(
+    (payload: { houseName: string; category?: string; points: number; prefectTitle?: string; reason: string; sectionId?: string }) =>
+      sendJson('/api/v1/gradehead/houses', payload),
+    [sendJson],
+  );
+
   const scheduleConference = useCallback(
-    (confData: Omit<ParentConferenceItem, 'id' | 'conferenceId'>) => {
-      persistState((prev) => {
-        const randNum = Math.floor(100 + Math.random() * 900);
-        const newConf: ParentConferenceItem = {
-          ...confData,
-          id: `conf-${Date.now()}`,
-          conferenceId: `CONF-2026-${randNum}`,
-        };
-
-        const updatedConfs = [newConf, ...prev.conferences];
-        const scheduled = updatedConfs.filter((c) => c.status === 'SCHEDULED').length;
-
-        return {
-          ...prev,
-          conferences: updatedConfs,
-          metrics: {
-            ...prev.metrics,
-            scheduledConferences: scheduled,
-          },
-        };
-      });
-    },
-    [persistState]
+    (payload: { studentId: string; proposedSlot: string }) =>
+      sendJson('/api/v1/gradehead/conferences', payload),
+    [sendJson],
   );
 
-  /**
-   * Update parent conference status
-   */
   const updateConferenceStatus = useCallback(
-    (id: string, status: ParentConferenceItem['status'], outcome?: string) => {
-      persistState((prev) => {
-        const updatedConfs = prev.conferences.map((c) =>
-          c.id === id ? { ...c, status, outcomeAgreement: outcome ?? c.outcomeAgreement } : c
-        );
-        const scheduled = updatedConfs.filter((c) => c.status === 'SCHEDULED').length;
-
-        return {
-          ...prev,
-          conferences: updatedConfs,
-          metrics: {
-            ...prev.metrics,
-            scheduledConferences: scheduled,
-          },
-        };
-      });
-    },
-    [persistState]
-  );
-
-  /**
-   * Update academic probation status or action plan
-   */
-  const updateProbationPlan = useCallback(
-    (id: string, actionPlan: string, status: AcademicProbationItem['status']) => {
-      persistState((prev) => {
-        const updatedList = prev.probationList.map((p) =>
-          p.id === id ? { ...p, actionPlan, status } : p
-        );
-        const activeCount = updatedList.filter((p) => p.status === 'ACTIVE').length;
-
-        return {
-          ...prev,
-          probationList: updatedList,
-          metrics: {
-            ...prev.metrics,
-            activeProbationCount: activeCount,
-          },
-        };
-      });
-    },
-    [persistState]
-  );
-
-  /**
-   * Update Grade Head Profile
-   */
-  const updateProfile = useCallback(
-    (patch: Partial<GradeHeadProfile>) => {
-      persistState((prev) => ({
-        ...prev,
-        profile: {
-          ...prev.profile,
-          ...patch,
-        },
-      }));
-    },
-    [persistState]
+    (id: string, status: 'Accepted' | 'Declined' | 'Completed') =>
+      sendJson(`/api/v1/gradehead/conferences/${id}`, { status }, 'PATCH'),
+    [sendJson],
   );
 
   return {
-    isLoaded,
-    profile: state.profile,
-    cases: state.cases,
-    sections: state.sections,
-    probationList: state.probationList,
-    attendanceInterventions: state.attendanceInterventions,
-    houses: state.houses,
-    conferences: state.conferences,
-    metrics: state.metrics,
-    logDisciplinaryCase,
-    updateCaseStatus,
-    escalateToDirector,
-    flagAttendanceIntervention,
-    updateAttendanceStatus,
-    awardHousePoints,
+    loading,
+    error,
+    refresh,
+    overview,
+    cases,
+    caseStudents,
+    academicYears,
+    academics,
+    probation,
+    attendance,
+    sectionsState,
+    houses,
+    conferencesState,
+    createCase,
+    transitionCase,
+    reviewGradeSubmission,
+    createProbationCase,
+    updateProbationStatus,
+    reassignSection,
+    awardHouseRecord,
     scheduleConference,
     updateConferenceStatus,
-    updateProbationPlan,
-    updateProfile,
   };
 }

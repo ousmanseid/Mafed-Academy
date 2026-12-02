@@ -1,83 +1,231 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useHrStore } from '@/lib/use-hr-store';
+import { JobVacancyItem } from '@/lib/hr-data';
 import {
-  Briefcase,
   Plus,
   Building,
   Calendar,
   Users,
   CheckCircle2,
   Lock,
-  Search,
+  AlertTriangle,
+  Loader2,
+  Edit3,
+  Megaphone,
+  Eye,
+  X,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function HrVacanciesPage() {
-  const { vacancies, publishVacancy, closeVacancy } = useHrStore();
-  const [isPublishing, setIsPublishing] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const {
+    vacancies,
+    departments,
+    subjects,
+    loading,
+    error,
+    publishVacancy,
+    updateVacancy,
+    publishDraftVacancy,
+    closeVacancy,
+    getVacancyApplicants,
+  } = useHrStore();
 
-  // New vacancy form state
+  const [showForm, setShowForm] = useState(false);
+  const [editingVacancy, setEditingVacancy] = useState<JobVacancyItem | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+
   const [title, setTitle] = useState('');
-  const [department, setDepartment] = useState('Natural Sciences Directorate');
+  const [departmentId, setDepartmentId] = useState('');
+  const [subjectId, setSubjectId] = useState('');
+  const [requiredMajor, setRequiredMajor] = useState('');
   const [openPositions, setOpenPositions] = useState(1);
   const [qualification, setQualification] = useState('');
+  const [experienceRequired, setExperienceRequired] = useState('');
+  const [requiredDocuments, setRequiredDocuments] = useState(
+    'CV / Resume, Academic Degree Certificate, Teaching License / PGDT',
+  );
+  const [eligibilityRequirements, setEligibilityRequirements] = useState('');
+  const [openDate, setOpenDate] = useState(new Date().toISOString().split('T')[0]!);
   const [deadline, setDeadline] = useState('2026-12-31');
 
-  const handlePublish = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim() || !qualification.trim()) return;
+  const [applicantsModal, setApplicantsModal] = useState<{
+    vacancyTitle: string;
+    applicants: any[];
+  } | null>(null);
+  const [loadingApplicants, setLoadingApplicants] = useState(false);
 
-    const created = publishVacancy({
-      title,
-      department,
-      openPositions: Number(openPositions),
-      qualificationRequired: qualification,
-      deadlineDate: deadline,
-    });
+  useEffect(() => {
+    if (!departmentId && departments.length > 0) {
+      setDepartmentId(departments[0]!.id);
+    }
+  }, [departments, departmentId]);
 
-    setFeedback(`New recruitment vacancy ${created.vacancyCode} recorded locally (not connected to a live service).`);
-    setIsPublishing(false);
+  const deptSubjects = subjects.filter((s) => !departmentId || s.departmentId === departmentId);
+
+  const resetForm = () => {
     setTitle('');
+    setSubjectId('');
+    setRequiredMajor('');
+    setOpenPositions(1);
     setQualification('');
-    setTimeout(() => setFeedback(null), 3500);
+    setExperienceRequired('');
+    setRequiredDocuments('CV / Resume, Academic Degree Certificate, Teaching License / PGDT');
+    setEligibilityRequirements('');
+    setOpenDate(new Date().toISOString().split('T')[0]!);
+    setDeadline('2026-12-31');
+    setEditingVacancy(null);
   };
 
-  const handleToggleClose = (vacId: string) => {
-    closeVacancy(vacId);
-    setFeedback(`Vacancy ${vacId} closed. Applicant pipeline locked.`);
-    setTimeout(() => setFeedback(null), 3000);
+  const openEditForm = (vac: JobVacancyItem) => {
+    setEditingVacancy(vac);
+    setTitle(vac.title);
+    setDepartmentId(vac.departmentId || departments[0]?.id || '');
+    setSubjectId(vac.subjectId || '');
+    setRequiredMajor(vac.requiredMajor || '');
+    setOpenPositions(vac.openPositions);
+    setQualification(vac.qualificationRequired);
+    setExperienceRequired(vac.experienceRequired || '');
+    setRequiredDocuments(
+      (vac.requiredDocuments && vac.requiredDocuments.length > 0
+        ? vac.requiredDocuments
+        : ['CV / Resume', 'Academic Degree Certificate']
+      ).join(', '),
+    );
+    setEligibilityRequirements(vac.eligibilityRequirements || '');
+    setOpenDate(vac.openDate || vac.postedDate || new Date().toISOString().split('T')[0]!);
+    setDeadline(vac.deadlineDate);
+    setShowForm(true);
+  };
+
+  const handleSave = async (publishNow: boolean) => {
+    if (!title.trim() || !qualification.trim()) {
+      setFormError('Vacancy title and academic qualifications are required.');
+      return;
+    }
+
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      const payload = {
+        title,
+        departmentId,
+        subjectId: subjectId || undefined,
+        requiredMajor: requiredMajor || undefined,
+        openPositions: Number(openPositions),
+        qualificationRequired: qualification,
+        experienceRequired: experienceRequired || undefined,
+        requiredDocuments,
+        eligibilityRequirements: eligibilityRequirements || undefined,
+        openDate,
+        deadlineDate: deadline,
+      };
+
+      if (editingVacancy) {
+        await updateVacancy(editingVacancy.id, payload);
+        if (publishNow && editingVacancy.status === 'Draft') {
+          await publishDraftVacancy(editingVacancy.id);
+          setFeedback(`Vacancy ${editingVacancy.vacancyCode} updated and published to Public Announcements.`);
+        } else {
+          setFeedback(`Vacancy ${editingVacancy.vacancyCode} updated.`);
+        }
+      } else {
+        const created = await publishVacancy({
+          ...payload,
+          status: publishNow ? 'Published' : 'Draft',
+          publishNow,
+        });
+        setFeedback(
+          publishNow
+            ? `Vacancy ${created.vacancyCode || created.title} published directly to the Public Announcements feed.`
+            : `Vacancy ${created.vacancyCode || created.title} saved as Draft.`,
+        );
+      }
+
+      setShowForm(false);
+      resetForm();
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save job vacancy.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePublishDraft = async (vacId: string) => {
+    setFormError(null);
+    try {
+      await publishDraftVacancy(vacId);
+      setFeedback('Vacancy published to the Public Announcements noticeboard.');
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to publish vacancy.');
+    }
+  };
+
+  const handleToggleClose = async (vacId: string) => {
+    setFormError(null);
+    try {
+      await closeVacancy(vacId);
+      setFeedback('Vacancy closed and linked public announcement withdrawn.');
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to close vacancy.');
+    }
+  };
+
+  const handleViewApplicants = async (vac: JobVacancyItem) => {
+    setLoadingApplicants(true);
+    setFormError(null);
+    try {
+      const data = await getVacancyApplicants(vac.id);
+      setApplicantsModal({
+        vacancyTitle: `${vac.vacancyCode} · ${vac.title}`,
+        applicants: Array.isArray(data?.applications) ? data.applications : [],
+      });
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to load applicants.');
+    } finally {
+      setLoadingApplicants(false);
+    }
   };
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
             Recruitment Operations · MOD-07 / WF-05
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Academic & Administrative Job Vacancies
+            Academic &amp; Administrative Job Vacancies
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Authoritative faculty requisitions, headcount demands, and public recruitment announcements.
+            Create draft requisitions, publish directly to the public Announcements noticeboard, manage deadlines, and review applicants.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Button
-            onClick={() => setIsPublishing((prev) => !prev)}
-            className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
-          >
-            <Plus className="w-4 h-4 text-[#D99B26]" />
-            <span>{isPublishing ? 'Cancel Requisition' : 'Create Job Vacancy'}</span>
-          </Button>
-        </div>
+        <Button
+          onClick={() => {
+            if (showForm) {
+              setShowForm(false);
+              resetForm();
+            } else {
+              resetForm();
+              setShowForm(true);
+            }
+          }}
+          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+        >
+          <Plus className="w-4 h-4 text-[#D99B26]" />
+          <span>{showForm ? 'Cancel Requisition' : 'Create Job Vacancy'}</span>
+        </Button>
       </div>
 
       {feedback && (
@@ -87,43 +235,84 @@ export default function HrVacanciesPage() {
         </div>
       )}
 
-      {/* New Vacancy Form */}
-      {isPublishing && (
+      {(error || formError) && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center gap-3">
+          <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+          <span>{formError || error}</span>
+        </div>
+      )}
+
+      {showForm && (
         <Card className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-lg space-y-4">
           <div className="border-b border-slate-100 pb-3">
             <h2 className="text-base font-serif font-black text-slate-900">
-              Publish New Vacancy Requisition (WF-05)
+              {editingVacancy
+                ? `Edit Vacancy: ${editingVacancy.vacancyCode}`
+                : 'Teacher Vacancy Requisition (Draft or Public Notice)'}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Specify approved teaching headcount demand, qualification standards, and submission deadline.
+              Define teaching subject, major, qualifications, experience, required documents, and application dates.
             </p>
           </div>
 
-          <form onSubmit={handlePublish} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Vacancy Title</label>
-              <Input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Senior Cambridge IGCSE Biology Lecturer"
-                required
-                className="rounded-xl text-xs"
-              />
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Vacancy Title *</label>
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Senior Secondary Mathematics Teacher"
+                  className="rounded-xl text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Required Teaching Major *</label>
+                <Input
+                  value={requiredMajor}
+                  onChange={(e) => setRequiredMajor(e.target.value)}
+                  placeholder="e.g. Mathematics, Physics, Chemistry"
+                  className="rounded-xl text-xs"
+                />
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Target Department</label>
                 <select
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
+                  value={departmentId}
+                  onChange={(e) => {
+                    setDepartmentId(e.target.value);
+                    setSubjectId('');
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
                 >
-                  <option value="Natural Sciences Directorate">Natural Sciences</option>
-                  <option value="Mathematics & Computer Studies">Mathematics & Computer Studies</option>
-                  <option value="Languages & Social Humanities">Languages & Social Humanities</option>
-                  <option value="Primary & Foundation Learning">Primary Foundation</option>
-                  <option value="Secondary Directorate">Secondary Directorate</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Teaching Subject (Optional)</label>
+                <select
+                  value={subjectId}
+                  onChange={(e) => {
+                    setSubjectId(e.target.value);
+                    const match = subjects.find((s) => s.id === e.target.value);
+                    if (match && !requiredMajor) setRequiredMajor(match.name);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                >
+                  <option value="">General / All Department Subjects</option>
+                  {deptSubjects.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.code})
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -132,21 +321,39 @@ export default function HrVacanciesPage() {
                 <Input
                   type="number"
                   min={1}
-                  max={10}
+                  max={25}
                   value={openPositions}
                   onChange={(e) => setOpenPositions(Number(e.target.value))}
-                  required
                   className="rounded-xl text-xs"
                 />
               </div>
+            </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Application Deadline</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Opening Date</label>
+                <Input
+                  type="date"
+                  value={openDate}
+                  onChange={(e) => setOpenDate(e.target.value)}
+                  className="rounded-xl text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Closing Date *</label>
                 <Input
                   type="date"
                   value={deadline}
                   onChange={(e) => setDeadline(e.target.value)}
-                  required
+                  className="rounded-xl text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Experience Requirement</label>
+                <Input
+                  value={experienceRequired}
+                  onChange={(e) => setExperienceRequired(e.target.value)}
+                  placeholder="e.g. Minimum 3 years secondary teaching"
                   className="rounded-xl text-xs"
                 />
               </div>
@@ -154,98 +361,244 @@ export default function HrVacanciesPage() {
 
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1">
-                Required Academic Qualifications & Experience
+                Academic Qualifications *
               </label>
               <textarea
                 value={qualification}
                 onChange={(e) => setQualification(e.target.value)}
-                rows={3}
-                placeholder="Specify degree prerequisites, MoE licensing, and Cambridge CIE accreditations..."
-                required
-                className="w-full p-3 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 focus:outline-hidden"
+                rows={2}
+                placeholder="e.g. B.Sc. / B.Ed. or M.Sc. in Mathematics with valid MoE pedagogical certification..."
+                className="w-full p-3 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-hidden"
               />
             </div>
 
-            <div className="flex justify-end gap-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Required Documents (comma separated)
+                </label>
+                <Input
+                  value={requiredDocuments}
+                  onChange={(e) => setRequiredDocuments(e.target.value)}
+                  className="rounded-xl text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Additional Eligibility Requirements
+                </label>
+                <Input
+                  value={eligibilityRequirements}
+                  onChange={(e) => setEligibilityRequirements(e.target.value)}
+                  placeholder="e.g. Clear Ethiopian police clearance, fluency in English..."
+                  className="rounded-xl text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-3 pt-2">
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsPublishing(false)}
+                onClick={() => {
+                  setShowForm(false);
+                  resetForm();
+                }}
                 className="rounded-xl text-xs"
               >
                 Cancel
               </Button>
+              {(!editingVacancy || editingVacancy.status === 'Draft') && (
+                <Button
+                  type="button"
+                  disabled={submitting}
+                  variant="outline"
+                  onClick={() => void handleSave(false)}
+                  className="rounded-xl text-xs font-bold border-slate-300"
+                >
+                  Save as Draft
+                </Button>
+              )}
               <Button
-                type="submit"
-                className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl"
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleSave(true)}
+                className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl flex items-center gap-1.5"
               >
-                Publish Job Vacancy
+                <Megaphone className="w-3.5 h-3.5 text-[#D99B26]" />
+                <span>
+                  {submitting
+                    ? 'Saving...'
+                    : editingVacancy
+                      ? editingVacancy.status === 'Draft'
+                        ? 'Save & Publish Announcement'
+                        : 'Save Changes'
+                      : 'Publish to Public Announcements'}
+                </span>
               </Button>
             </div>
-          </form>
+          </div>
         </Card>
       )}
 
-      {/* Vacancies Grid */}
-      <div className="space-y-4">
-        {vacancies.map((vac) => (
-          <Card
-            key={vac.id}
-            className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-xs space-y-4"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
-                    {vac.vacancyCode}
-                  </span>
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      vac.status === 'Open'
-                        ? 'bg-emerald-50 text-emerald-800'
-                        : vac.status === 'Shortlisting'
-                        ? 'bg-blue-50 text-blue-800'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {vac.status.toUpperCase()}
-                  </span>
-                  <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                    {vac.openPositions} {vac.openPositions === 1 ? 'Position' : 'Positions'}
+      {applicantsModal && (
+        <Card className="p-6 bg-white border border-emerald-200 rounded-3xl shadow-lg space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Vacancy Applicants: {applicantsModal.vacancyTitle}
+              </h3>
+              <p className="text-xs text-slate-500">
+                {applicantsModal.applicants.length} application(s) recorded
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setApplicantsModal(null)}
+              className="p-1 text-slate-400 hover:text-slate-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {applicantsModal.applicants.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">
+              No public or HR-registered applications have been submitted for this vacancy yet.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100 text-xs">
+              {applicantsModal.applicants.map((app) => (
+                <div key={app.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-bold text-[#0C3B2E] mr-2">
+                      {app.applicationCode}
+                    </span>
+                    <strong className="text-slate-900">{app.candidateName}</strong>
+                    <span className="text-slate-500 ml-2">
+                      ({app.email} · Major: {app.teachingMajor || 'Unspecified'} · {app.experienceYears} yrs)
+                    </span>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-800">
+                    {app.status}
                   </span>
                 </div>
-                <h3 className="text-base font-serif font-bold text-slate-900 mt-2">
-                  {vac.title}
-                </h3>
-              </div>
-
-              {vac.status !== 'Closed' && (
-                <Button
-                  onClick={() => handleToggleClose(vac.id)}
-                  variant="outline"
-                  className="text-red-700 border-red-200 hover:bg-red-50 text-xs font-bold rounded-xl px-3 py-1.5"
-                >
-                  Close Vacancy
-                </Button>
-              )}
+              ))}
             </div>
+          )}
+        </Card>
+      )}
 
-            <p className="text-xs text-slate-600 bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
-              <strong>Prerequisites:</strong> {vac.qualificationRequired}
-            </p>
+      {loading ? (
+        <div className="py-12 flex justify-center text-slate-400">
+          <Loader2 className="w-6 h-6 animate-spin" />
+        </div>
+      ) : vacancies.length === 0 ? (
+        <Card className="p-8 bg-white border border-slate-200/80 rounded-3xl text-center text-xs text-slate-500">
+          No job vacancies posted yet. Use Create Job Vacancy to save a draft or publish an opening.
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {vacancies.map((vac) => (
+            <Card
+              key={vac.id}
+              className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-xs space-y-4"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                      {vac.vacancyCode}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                        vac.status === 'Closed'
+                          ? 'bg-slate-100 text-slate-600'
+                          : vac.status === 'Draft'
+                            ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                            : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      }`}
+                    >
+                      {vac.status}
+                    </span>
+                    {vac.publishedAnnouncementId && vac.status !== 'Closed' && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
+                        Public Announcement Active
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-base font-serif font-bold text-slate-900 mt-1">{vac.title}</h3>
+                  <p className="text-xs text-slate-600">
+                    <strong>Qualifications:</strong> {vac.qualificationRequired}
+                    {vac.requiredMajor ? ` · Major: ${vac.requiredMajor}` : ''}
+                    {vac.experienceRequired ? ` · Experience: ${vac.experienceRequired}` : ''}
+                  </p>
+                  {vac.requiredDocuments && vac.requiredDocuments.length > 0 && (
+                    <p className="text-[11px] text-slate-500">
+                      <strong>Required Docs:</strong> {vac.requiredDocuments.join(', ')}
+                    </p>
+                  )}
+                </div>
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs text-slate-500">
-              <div className="flex items-center gap-4">
-                <span>Department: <strong>{vac.department}</strong></span>
-                <span>Deadline: {vac.deadlineDate}</span>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    variant="outline"
+                    disabled={loadingApplicants}
+                    onClick={() => void handleViewApplicants(vac)}
+                    className="text-xs font-bold rounded-xl border-slate-200 text-slate-700 flex items-center gap-1.5"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Applicants ({vac.applicantsCount})</span>
+                  </Button>
+                  {vac.status !== 'Closed' && (
+                    <Button
+                      variant="outline"
+                      onClick={() => openEditForm(vac)}
+                      className="text-xs font-bold rounded-xl border-slate-200 text-slate-700 flex items-center gap-1.5"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </Button>
+                  )}
+                  {vac.status === 'Draft' && (
+                    <Button
+                      onClick={() => void handlePublishDraft(vac.id)}
+                      className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl flex items-center gap-1.5"
+                    >
+                      <Megaphone className="w-3.5 h-3.5 text-[#D99B26]" />
+                      <span>Publish</span>
+                    </Button>
+                  )}
+                  {vac.status !== 'Closed' && (
+                    <Button
+                      variant="outline"
+                      onClick={() => void handleToggleClose(vac.id)}
+                      className="text-xs font-bold rounded-xl border-slate-200 text-slate-700 hover:bg-slate-100 flex items-center gap-1.5"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      <span>Close Vacancy</span>
+                    </Button>
+                  )}
+                </div>
               </div>
-              <div className="font-semibold text-emerald-800">
-                {vac.applicantsCount} Candidate Applications Received
+
+              <div className="flex flex-wrap items-center gap-5 text-xs text-slate-500 pt-2 border-t border-slate-100">
+                <span className="flex items-center gap-1.5">
+                  <Building className="w-3.5 h-3.5 text-slate-400" />
+                  {vac.department} {vac.subjectName ? `· ${vac.subjectName}` : ''}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-slate-400" />
+                  {vac.openPositions} Positions · {vac.applicantsCount} Applicants
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  Window: {vac.openDate || vac.postedDate} to {vac.deadlineDate}
+                </span>
               </div>
-            </div>
-          </Card>
-        ))}
-      </div>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,19 @@
+import { proxyApiResponse } from '@/lib/server/api-proxy';
+
+export const dynamic = 'force-dynamic';
+
+export async function PUT(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const { id } = await Promise.resolve(context.params);
+  return proxyApiResponse(
+    `/keleme/documents/${encodeURIComponent(id)}`,
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: await request.text(),
+    },
+    request,
+  );
+}

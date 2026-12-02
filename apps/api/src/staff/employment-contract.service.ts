@@ -97,7 +97,7 @@ export class EmploymentContractService {
           entityType: 'EmploymentContract',
           entityId: newContract.id,
           action: 'CREATE',
-          actorCode: ActorCode.ACT_02, // Director / HR
+          actorUserId,
           afterState: {
             employeeId: dto.employeeId,
             versionNo: nextVersion,
@@ -143,7 +143,7 @@ export class EmploymentContractService {
       entityType: 'EmploymentContract',
       entityId: contractId,
       action: 'REVOKE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       beforeState: { status: contract.status },
       afterState: { status: 'Terminated', reason },
     });
@@ -159,5 +159,75 @@ export class EmploymentContractService {
     return await this.prisma.employmentContract.findFirst({
       where: { employeeId, status: 'Active' },
     });
+  }
+
+  /**
+   * List all employment contracts with confidential payroll summary (TC-055: HR / Director / Admin only)
+   */
+  async listContracts(filters?: { status?: string; search?: string }) {
+    const search = filters?.search?.trim().toLowerCase();
+    const [contracts, departments] = await Promise.all([
+      this.prisma.employmentContract.findMany({
+        where: filters?.status && filters.status !== 'ALL' ? { status: filters.status } : undefined,
+        include: {
+          employee: {
+            include: { person: true },
+          },
+        },
+        orderBy: [{ status: 'asc' }, { startDate: 'desc' }],
+      }),
+      this.prisma.department.findMany({ select: { id: true, name: true } }),
+    ]);
+
+    const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+
+    const mapped = contracts.map((c) => {
+      const fullName =
+        `${c.employee.person.firstName} ${c.employee.person.middleName} ${c.employee.person.lastName}`
+          .replace(/\s+/g, ' ')
+          .trim();
+      return {
+        id: c.id,
+        employeeId: c.employeeId,
+        employeeCode: c.employee.employeeCode,
+        employeeName: fullName,
+        departmentName: c.employee.departmentId
+          ? deptMap.get(c.employee.departmentId) || 'Academic Department'
+          : 'Unassigned',
+        jobTitle: c.employee.jobTitle,
+        versionNo: c.versionNo,
+        contractType: c.contractType,
+        startDate: c.startDate,
+        endDate: c.endDate,
+        salaryEtb: Number(c.salaryEtb),
+        status: c.status,
+        hireDate: c.employee.hireDate,
+        createdAt: c.createdAt,
+      };
+    });
+
+    const filtered = search
+      ? mapped.filter(
+          (item) =>
+            item.employeeName.toLowerCase().includes(search) ||
+            item.employeeCode.toLowerCase().includes(search) ||
+            item.departmentName.toLowerCase().includes(search),
+        )
+      : mapped;
+
+    const activeOnly = mapped.filter((m) => m.status === 'Active');
+    const monthlyPayrollEtb = activeOnly.reduce((sum, item) => sum + item.salaryEtb, 0);
+    const permanentCount = activeOnly.filter((m) => m.contractType === 'Permanent').length;
+    const fixedTermCount = activeOnly.filter((m) => m.contractType !== 'Permanent').length;
+
+    return {
+      contracts: filtered,
+      summary: {
+        monthlyPayrollEtb,
+        permanentCount,
+        fixedTermCount,
+        totalActiveContracts: activeOnly.length,
+      },
+    };
   }
 }

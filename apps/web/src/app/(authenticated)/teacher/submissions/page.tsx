@@ -1,221 +1,225 @@
 'use client';
 
-import React, { useState } from 'react';
-import Link from 'next/link';
+import React, { useMemo, useState } from 'react';
+import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
-  CheckCircle,
-  FileText,
-  Search,
-  ArrowLeft,
+  CheckCircle2,
   Clock,
-  User,
+  FileCheck,
+  AlertTriangle,
+  Loader2,
   Download,
-  Save,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { useTeacherStore } from '@/lib/use-teacher-store';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
-export default function SubmissionsGradingPage() {
-  const { submissions, gradeSubmission } = useTeacherStore();
+export default function TeacherSubmissionsPage() {
+  const { submissions, coursework, loading, error, gradeSubmission } = useTeacherStore();
+  const [scores, setScores] = useState<Record<string, string>>({});
+  const [comments, setComments] = useState<Record<string, string>>({});
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'GRADED' | 'LATE'>('ALL');
+  const [assignmentFilter, setAssignmentFilter] = useState<string>('ALL');
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  const [search, setSearch] = useState('');
-  const [selectedSubId, setSelectedSubId] = useState<string | null>(null);
-  const [gradeInput, setGradeInput] = useState(19);
-  const [feedbackInput, setFeedbackInput] = useState('Excellent analytical derivation.');
-  const [toast, setToast] = useState<string | null>(null);
+  const filteredSubmissions = useMemo(() => {
+    return submissions.filter((sub) => {
+      if (assignmentFilter !== 'ALL' && sub.assignmentId !== assignmentFilter) return false;
+      if (statusFilter === 'PENDING' && sub.status !== 'Pending Review') return false;
+      if (statusFilter === 'GRADED' && sub.status !== 'Graded') return false;
+      if (statusFilter === 'LATE' && !sub.isLate) return false;
+      return true;
+    });
+  }, [submissions, assignmentFilter, statusFilter]);
 
-  const filtered = submissions.filter((s) => {
-    return (
-      s.studentName.toLowerCase().includes(search.toLowerCase()) ||
-      s.studentCode.toLowerCase().includes(search.toLowerCase()) ||
-      s.assignmentCode.toLowerCase().includes(search.toLowerCase())
-    );
-  });
-
-  const handleOpenGrading = (id: string, currentGrade?: number, currentFb?: string) => {
-    setSelectedSubId(id);
-    setGradeInput(currentGrade || 18);
-    setFeedbackInput(currentFb || 'Good work on derivations.');
-  };
-
-  const handleConfirmGrade = () => {
-    if (!selectedSubId) return;
-    gradeSubmission(selectedSubId, gradeInput, feedbackInput);
-    setSelectedSubId(null);
-    setToast('Student submission recorded locally as evaluated (not connected to a live service).');
-    setTimeout(() => setToast(null), 4000);
+  const handleGrade = async (subId: string) => {
+    const score = Number(scores[subId]);
+    if (isNaN(score)) return;
+    setSubmittingId(subId);
+    setFormError(null);
+    try {
+      await gradeSubmission(subId, {
+        score,
+        comment: comments[subId]?.trim() || undefined,
+      });
+      setFeedback('Submission graded and student notified.');
+      setTimeout(() => setFeedback(null), 3500);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to grade submission.');
+    } finally {
+      setSubmittingId(null);
+    }
   };
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
-        <div>
-          <div className="flex items-center gap-2">
-            <Link href="/teacher" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Coursework Submissions Grading
-            </h1>
-            <Badge variant="neutral" className="bg-emerald-50 text-emerald-900 border-emerald-200 text-xs">
-              MOD-07 Evaluation
-            </Badge>
-          </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Review uploaded student coursework files, enter numerical marks, and provide qualitative feedback
-          </p>
-        </div>
-
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search student or assignment..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-stitch-primary w-64"
-          />
-        </div>
+    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+      <div className="border-b border-slate-200 pb-5">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          Student Work Review · MOD-07 / TC-032
+        </span>
+        <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+          Coursework Submissions Grading Inbox
+        </h1>
+        <p className="text-xs sm:text-sm text-slate-600 mt-1">
+          Evaluate versioned student submissions, download authorized attachment files, track late turn-ins, and dispatch formative feedback.
+        </p>
       </div>
 
-      {/* Toast Feedback */}
-      {toast && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between text-xs text-emerald-900">
-          <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
-            <span>{toast}</span>
-          </div>
-          <button onClick={() => setToast(null)} className="text-slate-400 hover:text-slate-600 font-bold">
-            ×
-          </button>
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200">
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              ['ALL', 'All Submissions'],
+              ['PENDING', 'Pending Review'],
+              ['GRADED', 'Graded'],
+              ['LATE', 'Late Only'],
+            ] as const
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              onClick={() => setStatusFilter(val)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                statusFilter === val
+                  ? 'bg-[#0C3B2E] text-white border-[#0C3B2E]'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <select
+          value={assignmentFilter}
+          onChange={(e) => setAssignmentFilter(e.target.value)}
+          className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50"
+        >
+          <option value="ALL">All Assignments</option>
+          {coursework.map((cw) => (
+            <option key={cw.id} value={cw.id}>
+              {cw.title} ({cw.sectionName})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {feedback && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{feedback}</span>
         </div>
       )}
 
-      {/* Submissions Table */}
-      <Card className="p-5 border-slate-200 bg-white">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs text-slate-600">
-            <thead className="bg-slate-50 text-slate-700 font-semibold uppercase tracking-wider text-[10px] border-b border-slate-200">
-              <tr>
-                <th className="py-2.5 px-3">Student Name</th>
-                <th className="py-2.5 px-3">Assignment Code</th>
-                <th className="py-2.5 px-3">Submission File</th>
-                <th className="py-2.5 px-3">Submitted At</th>
-                <th className="py-2.5 px-3">Score</th>
-                <th className="py-2.5 px-3">Teacher Feedback</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((sub) => (
-                <tr key={sub.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="py-3 px-3">
-                    <div className="font-semibold text-slate-800">{sub.studentName}</div>
-                    <div className="text-[10px] text-slate-400 font-mono">{sub.studentCode}</div>
-                  </td>
-                  <td className="py-3 px-3 font-mono font-bold text-slate-700">
-                    {sub.assignmentCode}
-                  </td>
-                  <td className="py-3 px-3">
-                    <span className="inline-flex items-center gap-1 text-blue-700 font-medium hover:underline cursor-pointer">
-                      <FileText className="w-3.5 h-3.5" />
-                      {sub.fileName}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-slate-500">{sub.submittedAt}</td>
-                  <td className="py-3 px-3 font-mono font-bold text-slate-900">
-                    {sub.grade !== undefined ? (
-                      <span className="text-emerald-700">{sub.grade} Pts</span>
-                    ) : (
-                      <span className="text-slate-400">—</span>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 max-w-[200px] truncate text-slate-600">
-                    {sub.feedback || 'Pending evaluation.'}
-                  </td>
-                  <td className="py-3 px-3">
-                    {sub.status === 'GRADED' ? (
-                      <Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]">
-                        Graded
-                      </Badge>
-                    ) : (
-                      <Badge variant="neutral" className="bg-amber-50 text-amber-800 border-amber-200 text-[10px]">
-                        Pending Review
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="py-3 px-3 text-right">
-                    <button
-                      onClick={() => handleOpenGrading(sub.id, sub.grade, sub.feedback)}
-                      className="px-2.5 py-1 bg-stitch-primary text-white rounded text-[11px] font-semibold hover:bg-stitch-primary-700 transition-colors"
-                    >
-                      {sub.status === 'GRADED' ? 'Edit Grade' : 'Grade'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {(error || formError) && (
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{formError || error}</span>
         </div>
-      </Card>
+      )}
 
-      {/* Grade Submission Modal */}
-      {selectedSubId && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-          <Card className="bg-white p-6 max-w-md w-full space-y-4 shadow-xl">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <h3 className="font-bold text-slate-900 font-serif">Evaluate Student Submission</h3>
-              <button onClick={() => setSelectedSubId(null)} className="text-slate-400 hover:text-slate-600 font-bold">
-                ×
-              </button>
-            </div>
+      {loading && submissions.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <span>Loading student submissions...</span>
+        </Card>
+      ) : filteredSubmissions.length === 0 ? (
+        <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
+          No student assignment submissions match the selected filters.
+        </Card>
+      ) : (
+        <div className="space-y-4">
+          {filteredSubmissions.map((sub) => (
+            <Card key={sub.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-4">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs font-bold text-slate-600">{sub.studentCode}</span>
+                    <h3 className="text-base font-bold text-slate-900">{sub.studentName}</h3>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                        sub.status === 'Graded'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                      }`}
+                    >
+                      {sub.status} (v{sub.versionNo})
+                    </span>
+                    {sub.isLate && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
+                        Late Submission
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs font-medium text-slate-600 mt-1">
+                    {sub.assignmentTitle} · {sub.subjectName} ({sub.sectionName})
+                    {sub.academicYearName ? ` · ${sub.academicYearName}` : ''}
+                  </p>
+                  <p className="text-[11px] font-mono text-slate-400 mt-1 flex items-center gap-1">
+                    <Clock className="w-3 h-3" /> Submitted {new Date(sub.submittedAt).toLocaleString()}
+                  </p>
+                  {sub.notes && (
+                    <p className="text-xs text-slate-600 mt-2 italic">Student Note: &quot;{sub.notes}&quot;</p>
+                  )}
 
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Numerical Grade (Max 20)</label>
-                <input
+                  {sub.files && sub.files.length > 0 && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      {sub.files.map((f) => (
+                        <a
+                          key={f.id}
+                          href={f.downloadUrl || '#'}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg hover:bg-emerald-100"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>{f.originalFilename}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {sub.score !== null && (
+                  <div className="text-right">
+                    <span className="text-lg font-serif font-black text-[#0C3B2E]">
+                      {sub.score} / {sub.maxScore}
+                    </span>
+                    {sub.comment && <p className="text-xs text-slate-500">{sub.comment}</p>}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+                <Input
                   type="number"
                   min={0}
-                  max={20}
-                  value={gradeInput}
-                  onChange={(e) => setGradeInput(Number(e.target.value))}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg font-mono font-bold"
-                  required
+                  max={sub.maxScore}
+                  step="0.5"
+                  placeholder={`Score (0-${sub.maxScore})`}
+                  value={scores[sub.id] ?? (sub.score !== null ? String(sub.score) : '')}
+                  onChange={(e) => setScores((prev) => ({ ...prev, [sub.id]: e.target.value }))}
+                  className="text-xs"
                 />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">Qualitative Feedback</label>
-                <textarea
-                  value={feedbackInput}
-                  onChange={(e) => setFeedbackInput(e.target.value)}
-                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg h-24"
-                  placeholder="Provide constructive guidance on mathematical derivation, clarity, and precision..."
-                  required
+                <Input
+                  placeholder="Formative feedback comment..."
+                  value={comments[sub.id] ?? (sub.comment || '')}
+                  onChange={(e) => setComments((prev) => ({ ...prev, [sub.id]: e.target.value }))}
+                  className="md:col-span-2 text-xs"
                 />
+                <Button
+                  disabled={submittingId === sub.id}
+                  onClick={() => handleGrade(sub.id)}
+                  className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold cursor-pointer"
+                >
+                  <FileCheck className="w-4 h-4 mr-1.5" />
+                  {submittingId === sub.id ? 'Saving...' : sub.status === 'Graded' ? 'Update Grade' : 'Record Grade'}
+                </Button>
               </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => setSelectedSubId(null)}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmGrade}
-                className="px-4 py-1.5 rounded-lg bg-stitch-primary text-white hover:bg-stitch-primary-700 text-xs font-semibold"
-              >
-                Save Evaluation
-              </button>
-            </div>
-          </Card>
+            </Card>
+          ))}
         </div>
       )}
     </div>

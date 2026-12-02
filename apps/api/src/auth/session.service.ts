@@ -5,6 +5,18 @@ import type { CookieOptions } from 'express';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 
+export interface ActiveAppointmentSummary {
+  id: string;
+  employeeId: string;
+  appointmentType: string;
+  departmentId?: string | null;
+  gradeId?: string | null;
+  sectionId?: string | null;
+  startDate: Date;
+  endDate: Date;
+  status: string;
+}
+
 export interface SmisSession {
   id: string;
   sessionRecordId?: string;
@@ -17,6 +29,7 @@ export interface SmisSession {
   roleTitle?: string;
   roles: string[];
   permissions: string[];
+  appointments?: ActiveAppointmentSummary[];
   dashboardUrl?: string;
   mustChangePassword?: boolean;
   mfaVerified: boolean;
@@ -36,8 +49,9 @@ const ROLE_DASHBOARD_MAP: Record<string, string> = {
   [ActorCode.ACT_06]: '/hr',
   [ActorCode.ACT_07]: '/finance',
   [ActorCode.ACT_08]: '/teacher',
-  [ActorCode.ACT_09]: '/department-head',
-  [ActorCode.ACT_10]: '/grade-head',
+  // P-2 & Master Prompt §1: Dept Head & Head of Grade operate inside the Teacher Dashboard
+  [ActorCode.ACT_09]: '/teacher',
+  [ActorCode.ACT_10]: '/teacher',
   [ActorCode.ACT_11]: '/student',
   [ActorCode.ACT_12]: '/parent',
   [ActorCode.ACT_13]: '/applicant',
@@ -156,20 +170,22 @@ export class SessionService {
     }
 
     const tokenHash = this.hashToken(sessionToken);
-    const record = await this.prisma.session.findUnique({
-      where: { tokenHash },
-      include: {
-        user: {
-          include: {
-            person: true,
-            userRoles: {
-              where: { revokedAt: null },
-              orderBy: { assignedAt: 'asc' },
-              include: {
-                role: {
-                  include: {
-                    rolePermissions: {
-                      include: { permission: true },
+    const lookupSession = () =>
+      this.prisma.session.findUnique({
+        where: { tokenHash },
+        include: {
+          user: {
+            include: {
+              person: true,
+              userRoles: {
+                where: { revokedAt: null },
+                orderBy: { assignedAt: 'asc' },
+                include: {
+                  role: {
+                    include: {
+                      rolePermissions: {
+                        include: { permission: true },
+                      },
                     },
                   },
                 },
@@ -177,8 +193,11 @@ export class SessionService {
             },
           },
         },
-      },
-    });
+      });
+    const record =
+      typeof (this.prisma as any).withRetry === 'function'
+        ? await this.prisma.withRetry(lookupSession)
+        : await lookupSession();
 
     if (!record || record.revokedAt) {
       throw Errors.unauthorized('Invalid or expired session. Please log in.');
@@ -218,13 +237,81 @@ export class SessionService {
       throw Errors.forbidden('User account has no active institutional role.', 'NO_ACTIVE_ROLE');
     }
 
-    const permissions = Array.from(
-      new Set(
-        activeRoles.flatMap((ur) =>
-          (ur.role?.rolePermissions ?? []).map((rp) => rp.permission.code),
-        ),
+    const activeAppointments: ActiveAppointmentSummary[] = this.prisma.appointment?.findMany
+      ? await this.prisma.appointment.findMany({
+          where: {
+            employee: { personId: user.personId },
+            status: 'Active',
+            startDate: { lte: now },
+            endDate: { gte: now },
+          },
+          select: {
+            id: true,
+            employeeId: true,
+            appointmentType: true,
+            departmentId: true,
+            gradeId: true,
+            sectionId: true,
+            startDate: true,
+            endDate: true,
+            status: true,
+          },
+        })
+      : [];
+
+    const appointedRoleSet = new Set<string>();
+    const appointedRoleCodes: string[] = [];
+    for (const apt of activeAppointments) {
+      if (apt.appointmentType === 'DepartmentHead') {
+        appointedRoleSet.add(ActorCode.ACT_09);
+        appointedRoleCodes.push(ActorCode.ACT_09);
+      } else if (apt.appointmentType === 'HeadOfGrade') {
+        appointedRoleSet.add(ActorCode.ACT_10);
+        appointedRoleCodes.push(ActorCode.ACT_10);
+      }
+    }
+
+    const hasTeacherRole = activeRoles.some((ur) => ur.role.code === ActorCode.ACT_08);
+    const appointmentCount =
+      typeof (this.prisma as any).appointment?.count === 'function'
+        ? await this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
+        : 0;
+    const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
+
+    const effectiveUserRoles = gateLeadershipRolesByAppointment
+      ? activeRoles.filter((ur) => {
+          const code = ur.role.code;
+          if (code === ActorCode.ACT_09 || code === ActorCode.ACT_10) {
+            return appointedRoleSet.has(code);
+          }
+          return true;
+        })
+      : activeRoles;
+
+    const roleSet = new Set<string>([
+      ...effectiveUserRoles.map((ur) => ur.role.code),
+      ...appointedRoleCodes,
+    ]);
+
+    const permissionSet = new Set<string>(
+      effectiveUserRoles.flatMap((ur) =>
+        (ur.role?.rolePermissions ?? []).map((rp) => rp.permission.code),
       ),
     );
+
+    if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
+      const appointedRoles = await this.prisma.role.findMany({
+        where: { code: { in: appointedRoleCodes } },
+        include: { rolePermissions: { include: { permission: true } } },
+      });
+      for (const r of appointedRoles) {
+        for (const rp of r.rolePermissions ?? []) {
+          permissionSet.add(rp.permission.code);
+        }
+      }
+    }
+
+    const permissions = Array.from(permissionSet);
     const firstName = user.person?.firstName ?? '';
     const lastName = user.person?.lastName ?? '';
     const name = `${firstName} ${lastName}`.trim() || user.username;
@@ -239,8 +326,9 @@ export class SessionService {
       email: user.email || user.person?.primaryEmail || '',
       actorCode,
       roleTitle: primaryRole?.name || 'Institutional Staff',
-      roles: activeRoles.map((ur) => ur.role.code),
+      roles: Array.from(roleSet),
       permissions,
+      appointments: activeAppointments,
       dashboardUrl: ROLE_DASHBOARD_MAP[actorCode] || '/dashboard',
       mustChangePassword: Boolean(user.mustChangePassword),
       mfaVerified: record.revokeReason !== 'MFA_PENDING',

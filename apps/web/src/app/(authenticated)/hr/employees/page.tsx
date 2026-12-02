@@ -1,102 +1,294 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useHrStore } from '@/lib/use-hr-store';
 import {
-  Users,
   Search,
-  Filter,
-  Plus,
+  UserPlus,
   Building,
   Phone,
   Mail,
-  ShieldCheck,
   CheckCircle2,
   Calendar,
-  DollarSign,
+  AlertTriangle,
+  Loader2,
+  GraduationCap,
+  ShieldAlert,
+  Eye,
+  X,
+  Send,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function HrEmployeesPage() {
-  const { employees, createEmployee } = useHrStore();
+  const {
+    employees,
+    departments,
+    subjects,
+    loading,
+    error,
+    createEmployee,
+    registerExistingTeacher,
+    getEmployeeDossier,
+    updateEmployeeDossier,
+    resendEmployeeActivation,
+  } = useHrStore();
+
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('ALL');
-  const [isAdding, setIsAdding] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<'none' | 'employee' | 'existing-teacher'>('none');
+  const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [policyWarnings, setPolicyWarnings] = useState<Array<{ roleCode: string; message: string }>>([]);
+  const [formError, setFormError] = useState<string | null>(null);
 
-  // New employee form state
+  // Generic Employee form
   const [fullName, setFullName] = useState('');
   const [gender, setGender] = useState<'MALE' | 'FEMALE'>('MALE');
   const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('+251 9');
-  const [nationalId, setNationalId] = useState('ETH-AA-');
-  const [department, setDepartment] = useState('Natural Sciences Directorate');
-  const [roleTitle, setRoleTitle] = useState('Teacher');
-  const [employmentType, setEmploymentType] = useState<'FULL_TIME' | 'CONTRACT' | 'PART_TIME'>('FULL_TIME');
-  const [salary, setSalary] = useState(28000);
-  const [campus, setCampus] = useState<'Bole Campus (HQ)' | 'Saris Campus' | 'Consolidated'>('Bole Campus (HQ)');
+  const [phone, setPhone] = useState('');
+  const [nationalId, setNationalId] = useState('');
+  const [departmentId, setDepartmentId] = useState('');
+  const [roleTitle, setRoleTitle] = useState('');
+  const [employmentType, setEmploymentType] = useState<'Permanent' | 'FixedTerm' | 'Probation'>('Permanent');
+  const [salary, setSalary] = useState(25000);
+  const [campus, setCampus] = useState('Bole Campus (HQ)');
+  const [hireDate, setHireDate] = useState(new Date().toISOString().split('T')[0]!);
 
-  const handleAddEmployee = (e: React.FormEvent) => {
+  // Existing Teacher Registration form (§F)
+  const [tFirstName, setTFirstName] = useState('');
+  const [tMiddleName, setTMiddleName] = useState('');
+  const [tLastName, setTLastName] = useState('');
+  const [tGender, setTGender] = useState<'MALE' | 'FEMALE'>('MALE');
+  const [tEmail, setTEmail] = useState('');
+  const [tPhone, setTPhone] = useState('');
+  const [tNationalId, setTNationalId] = useState('');
+  const [tDepartmentId, setTDepartmentId] = useState('');
+  const [tMajor, setTMajor] = useState('');
+  const [tQualifiedSubjects, setTQualifiedSubjects] = useState<string[]>([]);
+  const [tQualName, setTQualName] = useState('');
+  const [tInstitution, setTInstitution] = useState('');
+  const [tGradYear, setTGradYear] = useState(2020);
+  const [tMoeVerified, setTMoeVerified] = useState(true);
+  const [tSalary, setTSalary] = useState(24000);
+  const [tHireDate, setTHireDate] = useState(new Date().toISOString().split('T')[0]!);
+  const [tReqDeptHead, setTReqDeptHead] = useState(false);
+  const [tReqGradeHead, setTReqGradeHead] = useState(false);
+
+  // Employee Profile / Edit Dossier modal (§H)
+  const [dossier, setDossier] = useState<any | null>(null);
+  const [editPhone, setEditPhone] = useState('');
+  const [editJobTitle, setEditJobTitle] = useState('');
+  const [editMajor, setEditMajor] = useState('');
+  const [editStatus, setEditStatus] = useState('Active');
+  const [editDeptId, setEditDeptId] = useState('');
+
+  useEffect(() => {
+    if (departments.length > 0) {
+      if (!departmentId) setDepartmentId(departments[0]!.id);
+      if (!tDepartmentId) setTDepartmentId(departments[0]!.id);
+    }
+  }, [departments, departmentId, tDepartmentId]);
+
+  const deptSubjects = subjects.filter((s) => !tDepartmentId || s.departmentId === tDepartmentId);
+
+  const toggleQualifiedSubject = (subjectId: string) => {
+    setTQualifiedSubjects((prev) =>
+      prev.includes(subjectId) ? prev.filter((id) => id !== subjectId) : [...prev, subjectId],
+    );
+  };
+
+  const handleAddEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !email.trim() || !phone.trim() || !nationalId.trim()) return;
+    if (!fullName.trim() || !email.trim() || !phone.trim() || !roleTitle.trim()) return;
 
-    const created = createEmployee({
-      fullName,
-      gender,
-      email,
-      phone,
-      nationalIdOrKebele: nationalId,
-      department,
-      roleTitle,
-      employmentType,
-      hireDate: new Date().toISOString().split('T')[0]!,
-      tenureYears: 0,
-      salaryMonthlyEtb: Number(salary),
-      contractStatus: 'Active',
-      credentialStatus: 'Pending Document',
-      campusAllocation: campus,
-    });
+    setSubmitting(true);
+    setFormError(null);
+    setPolicyWarnings([]);
+    try {
+      const created = await createEmployee({
+        fullName,
+        gender,
+        email,
+        phone,
+        nationalIdOrKebele: nationalId,
+        departmentId,
+        jobTitle: roleTitle,
+        employmentType,
+        salaryEtb: Number(salary),
+        campusAllocation: campus,
+        hireDate,
+      });
 
-    setFeedback(`New employee record created locally under code ${created.employeeCode} (not connected to a live service).`);
-    setIsAdding(false);
-    setFullName('');
-    setTimeout(() => setFeedback(null), 3500);
+      setFeedback(`Employee ${created.employeeCode} registered and persisted in PostgreSQL.`);
+      setDrawerMode('none');
+      setFullName('');
+      setEmail('');
+      setPhone('');
+      setNationalId('');
+      setRoleTitle('');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to register employee.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRegisterExistingTeacher = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setFormError(null);
+    setPolicyWarnings([]);
+    try {
+      const requestedResponsibilities: Array<'ACT-08' | 'ACT-09' | 'ACT-10'> = ['ACT-08'];
+      if (tReqDeptHead) requestedResponsibilities.push('ACT-09');
+      if (tReqGradeHead) requestedResponsibilities.push('ACT-10');
+
+      const res = await registerExistingTeacher({
+        firstName: tFirstName,
+        middleName: tMiddleName,
+        lastName: tLastName,
+        gender: tGender,
+        email: tEmail,
+        phone: tPhone,
+        nationalIdOrKebele: tNationalId,
+        departmentId: tDepartmentId,
+        hireDate: tHireDate,
+        employmentType: 'Permanent',
+        salaryEtb: Number(tSalary),
+        qualificationName: tQualName,
+        institutionName: tInstitution,
+        graduationYear: Number(tGradYear),
+        moeEquivalenceCertified: tMoeVerified,
+        teachingMajor: tMajor,
+        qualifiedSubjectIds: tQualifiedSubjects,
+        requestedResponsibilities,
+      });
+
+      if (Array.isArray(res?.policyConflictFlags) && res.policyConflictFlags.length > 0) {
+        setPolicyWarnings(res.policyConflictFlags);
+      }
+
+      const emailStatus = res?.emailDelivery?.sent
+        ? 'Activation email sent.'
+        : `Activation invite not sent (${res?.emailDelivery?.status}${res?.emailDelivery?.missingConfig?.length ? `: configure ${res.emailDelivery.missingConfig.join(', ')}` : ''}).`;
+      setFeedback(
+        `Existing teacher ${res?.employee?.employeeCode} registered with Teacher account (${res?.username}, ${res?.accountStatus}). ${emailStatus}`,
+      );
+      setDrawerMode('none');
+      setTFirstName('');
+      setTMiddleName('');
+      setTLastName('');
+      setTEmail('');
+      setTPhone('');
+      setTMajor('');
+      setTQualName('');
+      setTQualifiedSubjects([]);
+      setTReqDeptHead(false);
+      setTReqGradeHead(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Existing teacher registration failed.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const openDossier = async (empId: string) => {
+    setFormError(null);
+    try {
+      const data = await getEmployeeDossier(empId);
+      setDossier(data);
+      setEditPhone(data.person?.primaryPhone || '');
+      setEditJobTitle(data.jobTitle || '');
+      setEditMajor(data.teachingMajor || '');
+      setEditStatus(data.employmentStatus || 'Active');
+      setEditDeptId(data.departmentId || '');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to load employee profile.');
+    }
+  };
+
+  const handleSaveDossier = async () => {
+    if (!dossier) return;
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      await updateEmployeeDossier(dossier.id, {
+        phone: editPhone,
+        jobTitle: editJobTitle,
+        teachingMajor: editMajor,
+        employmentStatus: editStatus,
+        departmentId: editDeptId || null,
+      });
+      await openDossier(dossier.id);
+      setFeedback(`Employee ${dossier.employeeCode} profile updated.`);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to update employee.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendActivation = async (empId: string) => {
+    setSubmitting(true);
+    setFormError(null);
+    try {
+      const res = await resendEmployeeActivation(empId);
+      setFeedback(
+        res?.emailDelivery?.sent
+          ? `Activation email sent to ${res.email}.`
+          : `Activation email not sent (${res?.emailDelivery?.status}${res?.emailDelivery?.missingConfig?.length ? `: configure ${res.emailDelivery.missingConfig.join(', ')}` : ''}).`,
+      );
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to resend activation link.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const filteredEmployees = employees.filter((emp) => {
     const matchesSearch =
       emp.fullName.toLowerCase().includes(search.toLowerCase()) ||
       emp.employeeCode.toLowerCase().includes(search.toLowerCase()) ||
-      emp.roleTitle.toLowerCase().includes(search.toLowerCase());
+      emp.roleTitle.toLowerCase().includes(search.toLowerCase()) ||
+      (emp.teachingMajor || '').toLowerCase().includes(search.toLowerCase());
     const matchesDept = deptFilter === 'ALL' || emp.department === deptFilter;
     return matchesSearch && matchesDept;
   });
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-            Employee Master Records · MOD-11 / FR-019
+            Staff Directory &amp; Existing Teacher Onboarding · MOD-11
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Faculty & Staff Master Directory
+            Faculty &amp; Administrative Employee Directory
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Authoritative registry of instructional faculty, Kebele identification, contracts, and campus deployments.
+            Register existing working teachers directly into service, manage employment contracts &amp; history, and issue secure account activation invites.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
-            onClick={() => setIsAdding((prev) => !prev)}
+            onClick={() =>
+              setDrawerMode((prev) => (prev === 'existing-teacher' ? 'none' : 'existing-teacher'))
+            }
+            className="bg-[#D99B26] text-white hover:bg-[#c58c1f] rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+          >
+            <GraduationCap className="w-4 h-4" />
+            <span>{drawerMode === 'existing-teacher' ? 'Close Form' : 'Register Existing Teacher'}</span>
+          </Button>
+          <Button
+            onClick={() => setDrawerMode((prev) => (prev === 'employee' ? 'none' : 'employee'))}
             className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
           >
-            <Plus className="w-4 h-4 text-[#D99B26]" />
-            <span>{isAdding ? 'Cancel Entry' : 'Onboard New Employee'}</span>
+            <UserPlus className="w-4 h-4 text-[#D99B26]" />
+            <span>{drawerMode === 'employee' ? 'Cancel' : 'Add Employee Record'}</span>
           </Button>
         </div>
       </div>
@@ -108,86 +300,210 @@ export default function HrEmployeesPage() {
         </div>
       )}
 
-      {/* Add Employee Form Drawer */}
-      {isAdding && (
+      {policyWarnings.map((w, idx) => (
+        <div
+          key={idx}
+          className="p-4 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-950 flex items-start gap-3"
+        >
+          <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+          <div>
+            <strong>Role-Assignment Governance Policy ({w.roleCode}):</strong> {w.message}
+          </div>
+        </div>
+      ))}
+
+      {(error || formError) && (
+        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center gap-3">
+          <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+          <span>{formError || error}</span>
+        </div>
+      )}
+
+      {/* Existing Teacher Registration Drawer (§F) */}
+      {drawerMode === 'existing-teacher' && (
+        <Card className="p-6 bg-white border border-amber-200 rounded-3xl shadow-lg space-y-4">
+          <div className="border-b border-slate-100 pb-3">
+            <h2 className="text-base font-serif font-black text-slate-900 flex items-center gap-2">
+              <GraduationCap className="w-5 h-5 text-[#D99B26]" />
+              <span>Register Existing Working Teacher (Direct Onboarding Without Application)</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Creates 1 Employee record, 1 Teacher (ACT-08) account in PendingActivation state, and sends a secure password-setup email link. Formal Department Head / Head of Grade roles create Draft appointments for Director confirmation (BR-021).
+            </p>
+          </div>
+
+          <form onSubmit={handleRegisterExistingTeacher} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">First Name *</label>
+                <Input value={tFirstName} onChange={(e) => setTFirstName(e.target.value)} required className="text-xs rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Middle Name</label>
+                <Input value={tMiddleName} onChange={(e) => setTMiddleName(e.target.value)} className="text-xs rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Last Name *</label>
+                <Input value={tLastName} onChange={(e) => setTLastName(e.target.value)} required className="text-xs rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
+                <select value={tGender} onChange={(e) => setTGender(e.target.value as any)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                  <option value="MALE">Male</option>
+                  <option value="FEMALE">Female</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Email (Activation Invite) *</label>
+                <Input type="email" value={tEmail} onChange={(e) => setTEmail(e.target.value)} required className="text-xs rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Phone *</label>
+                <Input value={tPhone} onChange={(e) => setTPhone(e.target.value)} required placeholder="+251 9..." className="text-xs rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Academic Department *</label>
+                <select value={tDepartmentId} onChange={(e) => setTDepartmentId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Teaching Major *</label>
+                <Input value={tMajor} onChange={(e) => setTMajor(e.target.value)} required placeholder="e.g. Mathematics" className="text-xs rounded-xl" />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Highest Qualification *</label>
+                <Input value={tQualName} onChange={(e) => setTQualName(e.target.value)} required placeholder="e.g. B.Sc. Mathematics" className="text-xs rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Institution</label>
+                <Input value={tInstitution} onChange={(e) => setTInstitution(e.target.value)} placeholder="Addis Ababa University" className="text-xs rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Monthly Salary (ETB)</label>
+                <Input type="number" min={1} value={tSalary} onChange={(e) => setTSalary(Number(e.target.value))} className="text-xs rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Original Hire Date *</label>
+                <Input type="date" value={tHireDate} onChange={(e) => setTHireDate(e.target.value)} required className="text-xs rounded-xl" />
+              </div>
+            </div>
+
+            {deptSubjects.length > 0 && (
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Qualified Teaching Subjects (Used by Department Head Assignment Enforcement)
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {deptSubjects.map((subj) => {
+                    const checked = tQualifiedSubjects.includes(subj.id);
+                    return (
+                      <button
+                        type="button"
+                        key={subj.id}
+                        onClick={() => toggleQualifiedSubject(subj.id)}
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                          checked
+                            ? 'bg-[#0C3B2E] text-white border-[#0C3B2E]'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {subj.name} ({subj.code})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+              <strong className="block text-slate-800">System Responsibilities &amp; Governance Policy</strong>
+              <p className="text-[11px] text-slate-600">
+                Standard <strong>Teacher (ACT-08)</strong> access is granted automatically. Selecting formal leadership duties creates a <strong>Draft Appointment</strong> flagged for School Director confirmation rather than silently bypassing Director authority:
+              </p>
+              <div className="flex flex-wrap gap-4 pt-1">
+                <label className="flex items-center gap-2 font-semibold text-slate-700">
+                  <input type="checkbox" checked readOnly /> Teacher (ACT-08)
+                </label>
+                <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tReqDeptHead}
+                    onChange={(e) => setTReqDeptHead(e.target.checked)}
+                  />
+                  Department Head Responsibility (ACT-09 · Draft for Director)
+                </label>
+                <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={tReqGradeHead}
+                    onChange={(e) => setTReqGradeHead(e.target.checked)}
+                  />
+                  Head of Grade Responsibility (ACT-10 · Draft for Director)
+                </label>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <Button type="button" variant="outline" onClick={() => setDrawerMode('none')} className="rounded-xl text-xs">
+                Cancel
+              </Button>
+              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl">
+                {submitting ? 'Provisioning...' : 'Register Existing Teacher & Send Activation'}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {/* Generic Employee Form Drawer */}
+      {drawerMode === 'employee' && (
         <Card className="p-6 bg-white border border-slate-200/80 rounded-3xl shadow-lg space-y-4">
           <div className="border-b border-slate-100 pb-3">
             <h2 className="text-base font-serif font-black text-slate-900">
               New Employee Registration (P-1, MOD-11)
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Enforces Ethiopian phone numbering and national identification verification.
-            </p>
           </div>
 
           <form onSubmit={handleAddEmployee} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Full Legal Name</label>
-                <Input
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="e.g. Yared Tadesse Asfaw"
-                  required
-                  className="rounded-xl text-xs"
-                />
+                <Input value={fullName} onChange={(e) => setFullName(e.target.value)} required className="rounded-xl text-xs" />
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>
-                <select
-                  value={gender}
-                  onChange={(e) => setGender(e.target.value as 'MALE' | 'FEMALE')}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
-                >
+                <select value={gender} onChange={(e) => setGender(e.target.value as any)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
                   <option value="MALE">Male</option>
                   <option value="FEMALE">Female</option>
                 </select>
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">National ID / Kebele</label>
-                <Input
-                  value={nationalId}
-                  onChange={(e) => setNationalId(e.target.value)}
-                  placeholder="ETH-AA-B..."
-                  required
-                  className="rounded-xl text-xs"
-                />
+                <Input value={nationalId} onChange={(e) => setNationalId(e.target.value)} className="rounded-xl text-xs" />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Institutional Email</label>
-                <Input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@mafed.edu.et"
-                  required
-                  className="rounded-xl text-xs"
-                />
+                <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required className="rounded-xl text-xs" />
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Ethiopian Phone (+251)</label>
-                <Input
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+251 9..."
-                  required
-                  className="rounded-xl text-xs"
-                />
+                <label className="block text-xs font-bold text-slate-700 mb-1">Phone</label>
+                <Input value={phone} onChange={(e) => setPhone(e.target.value)} required className="rounded-xl text-xs" />
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Campus Deployment</label>
-                <select
-                  value={campus}
-                  onChange={(e) => setCampus(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
-                >
+                <label className="block text-xs font-bold text-slate-700 mb-1">Campus</label>
+                <select value={campus} onChange={(e) => setCampus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
                   <option value="Bole Campus (HQ)">Bole Campus (HQ)</option>
                   <option value="Saris Campus">Saris Campus</option>
                   <option value="Consolidated">Consolidated</option>
@@ -195,73 +511,159 @@ export default function HrEmployeesPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Academic Department</label>
-                <select
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700"
-                >
-                  <option value="Natural Sciences Directorate">Natural Sciences</option>
-                  <option value="Mathematics & Computer Studies">Mathematics & Computer Studies</option>
-                  <option value="Languages & Social Humanities">Languages & Social Humanities</option>
-                  <option value="Primary & Foundation Learning">Primary & Foundation Learning</option>
-                  <option value="Secondary Directorate">Secondary Directorate</option>
+                <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
                 </select>
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Role Designation</label>
-                <Input
-                  value={roleTitle}
-                  onChange={(e) => setRoleTitle(e.target.value)}
-                  placeholder="e.g. Senior Teacher"
-                  required
-                  className="rounded-xl text-xs"
-                />
+                <Input value={roleTitle} onChange={(e) => setRoleTitle(e.target.value)} required className="rounded-xl text-xs" />
               </div>
-
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Monthly Salary (ETB)</label>
-                <Input
-                  type="number"
-                  value={salary}
-                  onChange={(e) => setSalary(Number(e.target.value))}
-                  required
-                  className="rounded-xl text-xs"
-                />
+                <label className="block text-xs font-bold text-slate-700 mb-1">Contract Type</label>
+                <select value={employmentType} onChange={(e) => setEmploymentType(e.target.value as any)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
+                  <option value="Permanent">Permanent</option>
+                  <option value="FixedTerm">Fixed-Term</option>
+                  <option value="Probation">Probation</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Salary (ETB)</label>
+                <Input type="number" min={1} value={salary} onChange={(e) => setSalary(Number(e.target.value))} required className="rounded-xl text-xs" />
               </div>
             </div>
 
             <div className="flex justify-end gap-3 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setIsAdding(false)}
-                className="rounded-xl text-xs"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl"
-              >
-                Create Employee Record
+              <Button type="button" variant="outline" onClick={() => setDrawerMode('none')} className="rounded-xl text-xs">Cancel</Button>
+              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl">
+                {submitting ? 'Saving...' : 'Create Employee Record'}
               </Button>
             </div>
           </form>
         </Card>
       )}
 
-      {/* Filter and Search Bar */}
+      {/* Employee Full Dossier & Edit Panel (§H) */}
+      {dossier && (
+        <Card className="p-6 bg-white border-2 border-[#0C3B2E]/25 rounded-3xl shadow-xl space-y-5">
+          <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                  {dossier.employeeCode}
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                  Source: {dossier.registrationSource || 'DirectHR'}
+                </span>
+                {dossier.userAccount && (
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200">
+                    Account ({dossier.userAccount.username}): {dossier.userAccount.status}
+                  </span>
+                )}
+              </div>
+              <h2 className="text-lg font-serif font-black text-slate-900 mt-1">{dossier.fullName}</h2>
+              <p className="text-xs text-slate-500">
+                {dossier.departmentName} · {dossier.person?.primaryEmail || 'No email'}
+              </p>
+            </div>
+            <button type="button" onClick={() => setDossier(null)} className="p-1 text-slate-400 hover:text-slate-700">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-xs bg-slate-50 p-4 rounded-2xl border border-slate-100">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Job Title</label>
+              <Input value={editJobTitle} onChange={(e) => setEditJobTitle(e.target.value)} className="text-xs bg-white rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Teaching Major</label>
+              <Input value={editMajor} onChange={(e) => setEditMajor(e.target.value)} className="text-xs bg-white rounded-xl" />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Department</label>
+              <select value={editDeptId} onChange={(e) => setEditDeptId(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+                <option value="">Unassigned</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Employment Status</label>
+              <select value={editStatus} onChange={(e) => setEditStatus(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs">
+                <option value="Active">Active</option>
+                <option value="OnLeave">OnLeave</option>
+                <option value="Suspended">Suspended</option>
+                <option value="Exited">Exited</option>
+              </select>
+            </div>
+            <div className="flex gap-2">
+              <Button type="button" disabled={submitting} onClick={() => void handleSaveDossier()} className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl w-full">
+                Save Update
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div className="p-3.5 rounded-2xl border border-slate-200 space-y-1.5">
+              <h4 className="font-bold text-slate-800">Contracts ({dossier.employmentContracts?.length || 0})</h4>
+              {(dossier.employmentContracts || []).map((c: any) => (
+                <p key={c.id} className="text-[11px] text-slate-600">
+                  v{c.versionNo} · {c.contractType} · {Number(c.salaryEtb).toLocaleString()} ETB ({c.status})
+                </p>
+              ))}
+            </div>
+            <div className="p-3.5 rounded-2xl border border-slate-200 space-y-1.5">
+              <h4 className="font-bold text-slate-800">Appointments ({dossier.appointments?.length || 0})</h4>
+              {(dossier.appointments || []).length === 0 ? (
+                <p className="text-[11px] text-slate-400">No leadership appointments recorded.</p>
+              ) : (
+                dossier.appointments.map((a: any) => (
+                  <p key={a.id} className="text-[11px] text-slate-600">
+                    {a.appointmentType} · <strong>{a.status}</strong> ({String(a.startDate).split('T')[0]})
+                  </p>
+                ))
+              )}
+            </div>
+            <div className="p-3.5 rounded-2xl border border-slate-200 space-y-1.5">
+              <h4 className="font-bold text-slate-800">Roles &amp; Leave History</h4>
+              <p className="text-[11px] text-slate-600">
+                Roles: {(dossier.userAccount?.roles || []).map((r: any) => r.code).join(', ') || 'None provisioned'}
+              </p>
+              <p className="text-[11px] text-slate-600">
+                Leave Requests: {dossier.leaveRequests?.length || 0}
+              </p>
+              {dossier.userAccount && ['PendingActivation', 'Invited'].includes(dossier.userAccount.status) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() => void handleResendActivation(dossier.id)}
+                  className="bg-[#D99B26] text-white text-[11px] font-bold rounded-xl mt-1"
+                >
+                  <Send className="w-3 h-3 mr-1" />
+                  Resend Activation Email
+                </Button>
+              )}
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Search and Filter */}
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search employee by name, code, or role..."
+            placeholder="Search employee by name, code, major, or role..."
             className="pl-10 rounded-xl bg-white border-slate-200 text-xs"
           />
         </div>
@@ -272,72 +674,101 @@ export default function HrEmployeesPage() {
           className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-hidden"
         >
           <option value="ALL">All Departments</option>
-          <option value="Natural Sciences Directorate">Natural Sciences</option>
-          <option value="Mathematics & Computer Studies">Mathematics & Computing</option>
-          <option value="Languages & Social Humanities">Languages & Humanities</option>
-          <option value="Primary & Foundation Learning">Primary Foundation</option>
-          <option value="Secondary Directorate">Secondary Directorate</option>
+          {departments.map((d) => (
+            <option key={d.id} value={d.name}>{d.name}</option>
+          ))}
         </select>
       </div>
 
       {/* Employee Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredEmployees.map((emp) => (
-          <Card
-            key={emp.id}
-            className="p-5 bg-white border border-slate-200/80 rounded-2xl shadow-xs flex flex-col justify-between space-y-4 hover:shadow-md transition-shadow"
-          >
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
-                    {emp.employeeCode}
+      {loading ? (
+        <div className="py-12 flex justify-center text-slate-400">
+          <Loader2 className="w-6 h-6 animate-spin" />
+        </div>
+      ) : filteredEmployees.length === 0 ? (
+        <Card className="p-8 bg-white border border-slate-200/80 rounded-2xl text-center text-xs text-slate-500">
+          No employees match your filter criteria.
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredEmployees.map((emp) => (
+            <Card
+              key={emp.id}
+              className="p-5 bg-white border border-slate-200/80 rounded-2xl shadow-xs flex flex-col justify-between space-y-4 hover:shadow-md transition-shadow"
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                        {emp.employeeCode}
+                      </span>
+                      {emp.accountStatus && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800">
+                          {emp.accountStatus}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-base font-serif font-bold text-slate-900 mt-2">
+                      {emp.fullName}
+                    </h3>
+                    <span className="text-[11px] text-slate-500 block">
+                      {emp.roleTitle}
+                      {emp.teachingMajor ? ` · Major: ${emp.teachingMajor}` : ''}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
+                      emp.contractStatus === 'Active'
+                        ? 'bg-emerald-50 text-emerald-800'
+                        : 'bg-red-50 text-red-800'
+                    }`}
+                  >
+                    {emp.contractStatus}
                   </span>
-                  <h3 className="text-base font-serif font-bold text-slate-900 mt-2">
-                    {emp.fullName}
-                  </h3>
-                  <span className="text-[11px] text-slate-500 block">{emp.roleTitle}</span>
                 </div>
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                    emp.contractStatus === 'Active'
-                      ? 'bg-emerald-50 text-emerald-800'
-                      : 'bg-red-50 text-red-800'
-                  }`}
+
+                <div className="text-xs text-slate-600 space-y-1.5 pt-2 border-t border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <Building className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="text-[11px]">{emp.department}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Phone className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="text-[11px]">{emp.phone || 'Not recorded'}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Mail className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="text-[11px]">{emp.email || 'Not recorded'}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="text-[11px]">
+                      {emp.tenureYears} Years Tenure · {emp.campusAllocation}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                <button
+                  type="button"
+                  onClick={() => void openDossier(emp.id)}
+                  className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1"
                 >
-                  {emp.contractStatus}
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Full Dossier</span>
+                </button>
+                <span className="font-bold text-[#0C3B2E]">
+                  {emp.salaryMonthlyEtb > 0
+                    ? `${emp.salaryMonthlyEtb.toLocaleString()} ETB/mo`
+                    : 'No active salary'}
                 </span>
               </div>
-
-              <div className="text-xs text-slate-600 space-y-1.5 pt-2 border-t border-slate-100">
-                <div className="flex items-center gap-2">
-                  <Building className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="text-[11px]">{emp.department}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Phone className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="text-[11px]">{emp.phone}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Mail className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="text-[11px]">{emp.email}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="text-[11px]">{emp.tenureYears} Years Tenure · {emp.campusAllocation}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-              <span className="font-mono text-[10px] text-slate-400">{emp.nationalIdOrKebele}</span>
-              <span className="font-bold text-[#0C3B2E]">
-                {emp.salaryMonthlyEtb.toLocaleString()} ETB/mo
-              </span>
-            </div>
-          </Card>
-        ))}
-      </div>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

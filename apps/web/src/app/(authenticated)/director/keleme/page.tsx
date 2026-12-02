@@ -1,188 +1,137 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Sparkles,
-  Send,
-  Bot,
-  User,
-  ShieldCheck,
-  TrendingUp,
-  Building,
-  Award,
-  HelpCircle,
-} from 'lucide-react';
+import React from 'react';
+import { Sparkles, Send, ShieldCheck } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'keleme';
-  text: string;
-  timestamp: string;
-}
-
-// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
-const INITIAL_MESSAGES: ChatMessage[] = [];
+import { useKelemeChat } from '@/lib/use-keleme-chat';
+import { KelemeConversationToolbar, KelemeMessageExtras } from '@/components/keleme/keleme-chat-controls';
+import { KelemeGovernanceConsole } from '@/components/keleme/keleme-governance-console';
 
 const SUGGESTED_QUERIES = [
-  'Audit MoE assessment policy compliance (40/20/40 rule)',
-  'Analyze Bole vs Saris campus gender parity indices',
-  'Review faculty tenure distribution & sabbatical eligibility',
-  'Summarize Cambridge IGCSE STEM pathway transition milestones',
+  'Summarize statutory rule BR-021 on exclusive Director hiring and appointment authority',
+  'Explain separation of duties across Department Head, Head of Grade, and Registrar mark publication',
+  'Show my Director overview pending hiring decisions and active appointments',
+  'Outline immutable governance restrictions and appeal restoration procedures under TC-058',
 ];
 
 export default function DirectorKelemePage() {
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
-  const [inputText, setInputText] = useState('');
-  const [isThinking, setIsThinking] = useState(false);
-
-  const handleSend = async (textToSend?: string) => {
-    const query = textToSend || inputText;
-    if (!query.trim()) return;
-
-    const userMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
-      sender: 'user',
-      text: query,
-      timestamp: 'Just now',
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    if (!textToSend) setInputText('');
-    setIsThinking(true);
-
-    try {
-      const res = await fetch('/api/v1/keleme/query', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: query }),
-      });
-      const data = await res.json();
-
-      const botMsg: ChatMessage = {
-        id: `msg-resp-${Date.now()}`,
-        sender: 'keleme',
-        text: data.answerText || data.answer || 'Assistant unavailable',
-        timestamp: 'Just now',
-      };
-
-      setMessages((prev) => [...prev, botMsg]);
-    } catch {
-      const errorMsg: ChatMessage = {
-        id: `msg-resp-${Date.now()}`,
-        sender: 'keleme',
-        text: 'Assistant unavailable',
-        timestamp: 'Just now',
-      };
-      setMessages((prev) => [...prev, errorMsg]);
-    } finally {
-      setIsThinking(false);
-    }
-  };
+  const {
+    messages,
+    conversations,
+    activeConversationId,
+    inputText,
+    setInputText,
+    isLoading,
+    historyLoading,
+    sendMessage,
+    selectConversation,
+    startNewConversation,
+    removeConversation,
+    rateMessage,
+  } = useKelemeChat({ persistentConversations: true });
 
   return (
     <div className="space-y-8 max-w-6xl mx-auto pb-12">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-            Institutional AI Advisory · MOD-14 / ACT-03
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Keleme Strategic Advisory Console
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Grounded intelligence assistant for high-level institutional analysis, policy alignment, and compliance verification.
-          </p>
-        </div>
+      <div className="border-b border-slate-200 pb-5">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          Keleme Executive Strategy · MOD-14 / ACT-03
+        </span>
+        <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
+          Keleme Executive Governance Assistant
+        </h1>
+        <p className="text-xs sm:text-sm text-slate-600 mt-1">
+          School-wide policy intelligence, compliance verification, and approved RAG knowledge base governance.
+        </p>
       </div>
 
-      {/* Suggested Quick Prompts */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {SUGGESTED_QUERIES.map((promptText, idx) => (
-          <button
-            key={idx}
-            onClick={() => handleSend(promptText)}
-            className="text-left p-3.5 rounded-2xl bg-white border border-slate-200/80 hover:border-[#0C3B2E] text-xs font-semibold text-slate-700 transition-all hover:shadow-xs flex items-center justify-between group cursor-pointer"
-          >
-            <span>{promptText}</span>
-            <Sparkles className="w-4 h-4 text-[#D99B26] group-hover:scale-110 transition-transform shrink-0 ml-2" />
-          </button>
-        ))}
-      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <Card className="lg:col-span-2 p-5 bg-white border-slate-200 shadow-sm min-h-[420px] flex flex-col justify-between">
+          <KelemeConversationToolbar
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            historyLoading={historyLoading}
+            onSelectConversation={(id) => void selectConversation(id)}
+            onNewConversation={startNewConversation}
+            onDeleteConversation={(id) => void removeConversation(id)}
+          />
 
-      {/* Interactive Chat Window */}
-      <Card className="bg-white border border-slate-200/80 rounded-3xl shadow-sm flex flex-col h-[520px] overflow-hidden">
-        {/* Chat Stream */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          {messages.map((m) => (
-            <div
-              key={m.id}
-              className={`flex gap-3 max-w-2xl ${
-                m.sender === 'user' ? 'ml-auto flex-row-reverse' : ''
-              }`}
-            >
-              <div
-                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                  m.sender === 'user'
-                    ? 'bg-[#0C3B2E] text-white'
-                    : 'bg-[#D99B26] text-slate-900 font-bold'
-                }`}
-              >
-                {m.sender === 'user' ? (
-                  <User className="w-4 h-4" />
-                ) : (
-                  <Sparkles className="w-4 h-4" />
-                )}
+          <div className="flex-1 space-y-3 overflow-y-auto max-h-[420px]">
+            {messages.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-500">
+                <Sparkles className="w-8 h-8 text-[#D99B26] mx-auto mb-2" />
+                <p className="font-bold text-slate-700">Ask Keleme about governance rules, staffing policies, or compliance</p>
               </div>
-
-              <div
-                className={`p-4 rounded-2xl text-xs leading-relaxed ${
-                  m.sender === 'user'
-                    ? 'bg-[#0C3B2E] text-white rounded-tr-none'
-                    : 'bg-slate-50 border border-slate-100 text-slate-800 rounded-tl-none whitespace-pre-line'
-                }`}
-              >
-                {m.text}
-                <span
-                  className={`block text-[9px] mt-1.5 ${
-                    m.sender === 'user' ? 'text-slate-300' : 'text-slate-400'
+            ) : (
+              messages.map((m) => (
+                <div
+                  key={m.id}
+                  className={`p-3.5 rounded-2xl text-xs max-w-[88%] ${
+                    m.sender === 'user'
+                      ? 'ml-auto bg-[#0C3B2E] text-white'
+                      : 'bg-slate-100 text-slate-800 border border-slate-200'
                   }`}
                 >
-                  {m.timestamp}
-                </span>
-              </div>
-            </div>
-          ))}
+                  <p className="whitespace-pre-wrap">{m.text}</p>
+                  {m.sender === 'keleme' && (
+                    <KelemeMessageExtras
+                      message={m}
+                      onRetry={(prompt) => void sendMessage(prompt)}
+                      onRate={rateMessage}
+                    />
+                  )}
+                </div>
+              ))
+            )}
+            {isLoading && <p className="text-xs text-slate-500 italic">Analyzing institutional knowledge...</p>}
+          </div>
 
-          {isThinking && (
-            <div className="flex items-center gap-2 text-xs text-slate-400 italic pl-11">
-              <Sparkles className="w-3.5 h-3.5 animate-spin text-[#D99B26]" />
-              Keleme is referencing institutional registers and MoE directives...
-            </div>
-          )}
-        </div>
-
-        {/* Input Bar */}
-        <div className="p-4 border-t border-slate-100 bg-slate-50 flex items-center gap-3">
-          <Input
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-            placeholder="Inquire regarding institutional policy, academic benchmarks, or campus metrics..."
-            className="bg-white rounded-xl text-xs"
-          />
-          <Button
-            onClick={() => handleSend()}
-            className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0"
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendMessage();
+            }}
+            className="flex gap-2 pt-4 border-t border-slate-100 mt-4"
           >
-            <Send className="w-3.5 h-3.5 text-[#D99B26]" />
-            <span>Consult</span>
-          </Button>
-        </div>
-      </Card>
+            <Input
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              placeholder="Ask executive governance question..."
+              className="text-xs"
+            />
+            <Button
+              type="submit"
+              disabled={isLoading || !inputText.trim()}
+              className="bg-[#0C3B2E] text-white text-xs font-bold px-4 cursor-pointer"
+            >
+              <Send className="w-4 h-4" />
+            </Button>
+          </form>
+        </Card>
+
+        <Card className="p-5 bg-white border-slate-200 shadow-sm space-y-3 h-fit">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+            <span>Executive Prompts</span>
+          </h2>
+          <div className="space-y-2">
+            {SUGGESTED_QUERIES.map((q) => (
+              <button
+                key={q}
+                type="button"
+                onClick={() => void sendMessage(q)}
+                className="w-full text-left p-3 rounded-xl border border-slate-200 hover:border-[#0C3B2E] hover:bg-emerald-50/40 text-xs text-slate-700 transition-colors cursor-pointer"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        </Card>
+      </div>
+
+      {/* Complete Knowledge Repository, Chunks, Retrieval Test, Monitoring, Error & Feedback Governance */}
+      <KelemeGovernanceConsole mode="director" />
     </div>
   );
 }

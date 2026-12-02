@@ -28,6 +28,10 @@ export default function PortalLoginPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [bootstrapRequired, setBootstrapRequired] = useState(false);
   const [showRecoveryInfo, setShowRecoveryInfo] = useState(false);
+  const [recoveryIdentifier, setRecoveryIdentifier] = useState('');
+  const [recoverySending, setRecoverySending] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
   const [isActivated, setIsActivated] = useState(false);
 
   useEffect(() => {
@@ -266,12 +270,68 @@ export default function PortalLoginPage() {
           </div>
 
           {showRecoveryInfo && (
-            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600 space-y-1.5 animate-in fade-in duration-200">
-              <p className="font-bold text-slate-800">Password Recovery &amp; Activation</p>
-              <p className="leading-relaxed">
-                If you are a staff member, your activation or recovery link was sent to your registered institutional email.
-                Contact your Super Administrator or IT Support if you need an activation link re-issued.
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-2.5 animate-in fade-in duration-200">
+              <p className="font-bold text-slate-900">Self-Service Password Recovery</p>
+              <p className="leading-relaxed text-slate-600">
+                Enter your MAFED Academy username or registered email address to receive a one-time recovery link from{' '}
+                <span className="font-semibold text-[#0C3B2E]">mafedacademysupport@gmail.com</span>.
               </p>
+              {recoveryMessage && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
+                  {recoveryMessage}
+                </div>
+              )}
+              {recoveryError && (
+                <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 font-medium">
+                  {recoveryError}
+                </div>
+              )}
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={recoveryIdentifier}
+                  onChange={(e) => setRecoveryIdentifier(e.target.value)}
+                  placeholder="Username or registered email"
+                  className="flex-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30"
+                />
+                <button
+                  type="button"
+                  disabled={recoverySending}
+                  onClick={async () => {
+                    const id = (recoveryIdentifier || username).trim();
+                    if (!id || id.length < 3) {
+                      setRecoveryError('Please enter your username or email address.');
+                      return;
+                    }
+                    setRecoverySending(true);
+                    setRecoveryError(null);
+                    setRecoveryMessage(null);
+                    try {
+                      const res = await fetch('/api/v1/auth/forgot-password', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ identifier: id }),
+                      });
+                      const data = await res.json().catch(() => ({}));
+                      if (!res.ok) {
+                        setRecoveryError(data?.message || data?.error?.message || 'Unable to process recovery request.');
+                      } else {
+                        setRecoveryMessage(
+                          data?.message ||
+                            'If an active institutional account matches that identifier, password reset instructions have been sent.',
+                        );
+                      }
+                    } catch {
+                      setRecoveryError('Network error requesting password recovery.');
+                    } finally {
+                      setRecoverySending(false);
+                    }
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-[#0C3B2E] hover:bg-[#144D3D] text-white font-bold text-xs cursor-pointer disabled:opacity-60"
+                >
+                  {recoverySending ? 'Sending...' : 'Send Reset Link'}
+                </button>
+              </div>
             </div>
           )}
 

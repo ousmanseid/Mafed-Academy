@@ -331,7 +331,12 @@ export class AcademicYearService {
       action: 'CREATE',
       actorCode: ActorCode.ACT_04,
       actorUserId,
-      afterState: { name: term.name, sequenceNo: term.sequenceNo, academicYear: academicYear.code },
+      afterState: {
+        academicYearId: dto.academicYearId,
+        name: term.name,
+        sequenceNo: term.sequenceNo,
+        academicYear: academicYear.code,
+      },
     });
 
     this.realtime?.publish({ domain: 'academics', action: 'TERM_CREATED', actorCode: ActorCode.ACT_04 });

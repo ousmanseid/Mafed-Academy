@@ -1,0 +1,3207 @@
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { createHash, randomBytes } from 'node:crypto';
+import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
+import { PrismaService } from '../database/prisma.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { OutboxService } from '../events/outbox.service.js';
+import { FileValidationService } from '../storage/file-validation.service.js';
+import { ClamavScannerService } from '../storage/clamav-scanner.service.js';
+import { PrivateStorageAdapter } from '../storage/private-storage.adapter.js';
+import { FileDownloadService } from '../storage/file-download.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
+import { AccountService } from '../auth/account.service.js';
+import {
+  buildEmailDeliverySummary,
+  getHrRecruitmentEmail,
+  getMissingSmtpConfigKeys,
+  normalizeStage,
+  parseStringList,
+  renderVacancyAnnouncementBody,
+} from './recruitment-helpers.js';
+import type { EmailDispatchResult } from '../iam/iam-mailer.service.js';
+
+@Injectable()
+export class HrWorkflowService {
+  private readonly logger = new Logger(HrWorkflowService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditLogService,
+    private readonly outbox: OutboxService,
+    private readonly fileValidation: FileValidationService,
+    private readonly clamav: ClamavScannerService,
+    private readonly storage: PrivateStorageAdapter,
+    private readonly fileDownload: FileDownloadService,
+    @Optional() private readonly mailer?: IamMailerService,
+    @Optional() private readonly accountService?: AccountService,
+  ) {}
+
+  private getWebBaseUrl(): string {
+    return process.env.WEB_BASE_URL?.trim() || 'http://localhost:3000';
+  }
+
+  private generateToken(validityHours = 72): { rawToken: string; tokenHash: string; expiresAt: Date } {
+    if (this.accountService) {
+      return this.accountService.generateSecureToken(validityHours);
+    }
+    const rawToken = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + validityHours * 3600000);
+    return { rawToken, tokenHash, expiresAt };
+  }
+
+  private hashToken(rawToken: string): string {
+    if (this.accountService) {
+      return this.accountService.hashToken(rawToken);
+    }
+    return createHash('sha256').update(rawToken).digest('hex');
+  }
+
+  private async recordStatusTransition(
+    tx: any,
+    applicationId: string,
+    fromStatus: string | null,
+    toStatus: string,
+    userId: string | null,
+    actorCode: string,
+    comment?: string | null,
+  ) {
+    if (typeof tx?.recruitmentStatusHistory?.create === 'function') {
+      await tx.recruitmentStatusHistory.create({
+        data: {
+          recruitmentApplicationId: applicationId,
+          fromStatus,
+          toStatus,
+          changedByUserId: userId,
+          changedByActorCode: actorCode,
+          comment: comment?.trim() || null,
+        },
+      });
+    }
+  }
+
+  private async recordEmailLog(params: {
+    recruitmentApplicationId: string;
+    recipientEmail: string;
+    recipientType?: 'Applicant' | 'HR';
+    templateType: string;
+    stageAtDispatch: string;
+    fallbackSubject: string;
+    result?: EmailDispatchResult | null;
+    triggeredByUserId?: string;
+  }) {
+    const repo = (this.prisma as any).recruitmentEmailLog;
+    if (!repo || typeof repo.create !== 'function') return;
+    try {
+      const hrEmail = this.mailer?.getHrRecruitmentEmail?.() || getHrRecruitmentEmail();
+      await repo.create({
+        data: {
+          recruitmentApplicationId: params.recruitmentApplicationId,
+          recipientEmail: params.recipientEmail,
+          recipientType: params.recipientType || 'Applicant',
+          senderEmail: params.result?.senderEmail || hrEmail,
+          replyToEmail: params.result?.replyToEmail || hrEmail,
+          subject: params.result?.subject || params.fallbackSubject,
+          bodyPreview: params.result?.bodyPreview || null,
+          templateType: params.templateType,
+          stageAtDispatch: params.stageAtDispatch,
+          deliveryStatus: params.result?.status || 'SMTP_NOT_CONFIGURED',
+          providerMessageId: params.result?.messageId || null,
+          errorMessage: params.result?.error || null,
+          triggeredByUserId: params.triggeredByUserId || null,
+        },
+      });
+    } catch (err: any) {
+      this.logger.warn(`Failed to write recruitment_email_log row: ${err?.message || err}`);
+    }
+  }
+
+  private buildTrackerRefUrl(applicationCodeOrId: string): string {
+    return `${this.getWebBaseUrl()}/vacancies/track?ref=${encodeURIComponent(applicationCodeOrId)}`;
+  }
+
+  private buildSignedAttachmentUrls(attachmentsJson: unknown, fallbackCvFileId?: string | null) {
+    const items: Array<{
+      documentFileId: string;
+      label: string;
+      originalFilename: string;
+      mimeType: string;
+      downloadUrl: string;
+    }> = [];
+
+    if (Array.isArray(attachmentsJson)) {
+      for (const raw of attachmentsJson) {
+        if (raw && typeof raw === 'object' && (raw as any).documentFileId) {
+          const docId = String((raw as any).documentFileId);
+          const signed = this.fileDownload.generateSignedToken(docId);
+          items.push({
+            documentFileId: docId,
+            label: String((raw as any).label || (raw as any).originalFilename || 'Document'),
+            originalFilename: String((raw as any).originalFilename || 'document'),
+            mimeType: String((raw as any).mimeType || 'application/octet-stream'),
+            downloadUrl: `/api/v1/files/${docId}/download?token=${signed.token}&expires=${signed.expiresAt}`,
+          });
+        }
+      }
+    }
+
+    if (fallbackCvFileId && !items.some((i) => i.documentFileId === fallbackCvFileId)) {
+      const signed = this.fileDownload.generateSignedToken(fallbackCvFileId);
+      items.push({
+        documentFileId: fallbackCvFileId,
+        label: 'Curriculum Vitae (CV)',
+        originalFilename: 'cv-document',
+        mimeType: 'application/pdf',
+        downloadUrl: `/api/v1/files/${fallbackCvFileId}/download?token=${signed.token}&expires=${signed.expiresAt}`,
+      });
+    }
+
+    return items;
+  }
+
+  async getOverview() {
+    const [
+      activeEmployees,
+      exitedEmployees,
+      activeContracts,
+      activeVacanciesCount,
+      pendingLeavesCount,
+      pendingDirectorHiringCount,
+    ] = await Promise.all([
+      this.prisma.employee.count({ where: { employmentStatus: { not: 'Exited' } } }),
+      this.prisma.employee.count({ where: { employmentStatus: 'Exited' } }),
+      this.prisma.employmentContract.findMany({
+        where: { status: 'Active' },
+        select: { contractType: true, salaryEtb: true },
+      }),
+      this.prisma.vacancy.count({ where: { status: { in: ['Published', 'Open', 'Reviewing'] } } }),
+      this.prisma.leaveRequest.count({ where: { status: { in: ['Submitted', 'Pending'] } } }),
+      this.prisma.recruitmentApplication.count({
+        where: { status: { in: ['SelectedForDirector', 'AwaitingDirectorApproval'] } },
+      }),
+    ]);
+
+    const extraVacancies =
+      (typeof this.prisma.vacancy?.findMany === 'function'
+        ? await this.prisma.vacancy.findMany({ select: { status: true } })
+        : undefined) ?? [];
+    const allApps =
+      (typeof this.prisma.recruitmentApplication?.findMany === 'function'
+        ? await this.prisma.recruitmentApplication.findMany({ select: { status: true } })
+        : undefined) ?? [];
+    const interviewsScheduledCount =
+      (typeof (this.prisma as any).interview?.count === 'function'
+        ? await (this.prisma as any).interview.count({ where: { status: 'Scheduled' } })
+        : 0) ?? 0;
+    const existingTeacherRows =
+      (typeof this.prisma.employee?.findMany === 'function'
+        ? await this.prisma.employee.findMany({
+            where: { registrationSource: 'ExistingTeacher', employmentStatus: { not: 'Exited' } },
+            select: { id: true },
+          })
+        : undefined) ?? [];
+
+    const applicationsByStage: Record<string, number> = {};
+    for (const app of allApps) {
+      const normalized = normalizeStage(app.status);
+      applicationsByStage[normalized] = (applicationsByStage[normalized] || 0) + 1;
+    }
+
+    const fullTimeCount = activeContracts.filter((c) => c.contractType === 'Permanent').length;
+    const contractCount = activeContracts.filter((c) => c.contractType !== 'Permanent').length;
+    const monthlyPayrollEtb = activeContracts.reduce((sum, c) => sum + Number(c.salaryEtb), 0);
+    const totalEver = activeEmployees + exitedEmployees;
+    const facultyRetentionPct =
+      totalEver > 0 ? Math.round((activeEmployees / totalEver) * 1000) / 10 : 0;
+
+    return {
+      totalStaffCount: activeEmployees,
+      fullTimeCount,
+      contractCount,
+      activeVacanciesCount,
+      openVacanciesCount: activeVacanciesCount,
+      draftVacanciesCount: extraVacancies.filter((v) => v.status === 'Draft').length,
+      closedVacanciesCount: extraVacancies.filter((v) => v.status === 'Closed').length,
+      totalApplicationsCount: allApps.length,
+      applicationsByStage,
+      interviewsScheduledCount,
+      pendingLeavesCount,
+      pendingDirectorHiringCount,
+      hiredTeachersCount: applicationsByStage['Hired'] || 0,
+      existingTeachersRegisteredCount: existingTeacherRows.length,
+      facultyRetentionPct,
+      monthlyPayrollEtb,
+      smtpConfigured: this.mailer?.isConfigured() ?? false,
+      missingSmtpConfig: getMissingSmtpConfigKeys(),
+    };
+  }
+
+  async listSubjects() {
+    const [subjects, departments] = await Promise.all([
+      this.prisma.subject.findMany({
+        where: { isActive: true },
+        orderBy: { name: 'asc' },
+      }),
+      this.prisma.department.findMany({ select: { id: true, name: true, code: true } }),
+    ]);
+
+    const deptMap = new Map(departments.map((d) => [d.id, d]));
+    return subjects.map((s) => ({
+      id: s.id,
+      code: s.code,
+      name: s.name,
+      departmentId: s.departmentId,
+      departmentName: deptMap.get(s.departmentId)?.name || 'Academic Department',
+    }));
+  }
+
+  async uploadHrDocument(
+    dto: { originalFilename: string; mimeType: string; contentBase64: string },
+    userId: string,
+    actorCode: string,
+  ) {
+    if (!dto?.contentBase64 || !dto?.originalFilename || !dto?.mimeType) {
+      throw Errors.validation('Document file name, MIME type, and file content are required.');
+    }
+
+    const base64Clean = dto.contentBase64.includes(',')
+      ? dto.contentBase64.split(',').pop() || ''
+      : dto.contentBase64;
+    const buffer = Buffer.from(base64Clean, 'base64');
+
+    const validated = this.fileValidation.validate(buffer, dto.mimeType, dto.originalFilename);
+    await this.clamav.scan(validated.buffer);
+    const stored = await this.storage.save(validated.buffer, validated.originalName);
+
+    const doc = await this.prisma.documentFile.create({
+      data: {
+        storageKey: stored.storageKey,
+        originalFilename: validated.originalName,
+        mimeType: validated.mimeType,
+        byteSize: BigInt(stored.sizeBytes),
+        sha256Hex: stored.sha256Checksum,
+        scanStatus: 'Clean',
+        uploadedByUserId: userId,
+      },
+    });
+
+    await this.audit.log({
+      entityType: 'DocumentFile',
+      entityId: doc.id,
+      eventCategory: 'HR',
+      action: 'HR_DOCUMENT_UPLOADED',
+      actorUserId: userId,
+      actorCode,
+      afterState: { originalFilename: doc.originalFilename, mimeType: doc.mimeType },
+    });
+
+    const signed = this.fileDownload.generateSignedToken(doc.id);
+    return {
+      documentFileId: doc.id,
+      originalFilename: doc.originalFilename,
+      mimeType: doc.mimeType,
+      sizeBytes: stored.sizeBytes,
+      downloadUrl: `/api/v1/files/${doc.id}/download?token=${signed.token}&expires=${signed.expiresAt}`,
+    };
+  }
+
+  async listVacancies() {
+    const [vacancies, departments, subjects] = await Promise.all([
+      this.prisma.vacancy.findMany({
+        orderBy: { createdAt: 'desc' },
+        include: {
+          _count: { select: { recruitmentApplications: true } },
+        },
+      }),
+      this.prisma.department.findMany({ select: { id: true, name: true } }),
+      typeof (this.prisma as any).subject?.findMany === 'function'
+        ? this.prisma.subject.findMany({ select: { id: true, name: true, code: true } })
+        : Promise.resolve([]),
+    ]);
+
+    const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+    const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+
+    return vacancies.map((v) => {
+      const subject = v.subjectId ? subjectMap.get(v.subjectId) : null;
+      return {
+        id: v.id,
+        vacancyCode: v.vacancyCode || `VAC-${v.id.slice(0, 8).toUpperCase()}`,
+        title: v.title,
+        departmentId: v.departmentId,
+        department: deptMap.get(v.departmentId) || 'Academic Department',
+        subjectId: v.subjectId,
+        subjectName: subject?.name || null,
+        subjectCode: subject?.code || null,
+        requiredMajor: v.requiredMajor || subject?.name || null,
+        openPositions: v.openingsCount,
+        qualificationRequired: v.qualificationRequired || 'B.Ed / B.Sc + PGDT or Equivalent',
+        experienceRequired: v.experienceRequired || null,
+        requiredDocuments: parseStringList(v.requiredDocumentsJson),
+        eligibilityRequirements: v.eligibilityRequirements || null,
+        openDate: (v.opensAt || v.createdAt).toISOString().split('T')[0],
+        opensAt: v.opensAt || v.createdAt,
+        deadlineDate: v.closesAt.toISOString().split('T')[0],
+        closesAt: v.closesAt,
+        status: v.status,
+        publishedAnnouncementId: v.publishedAnnouncementId,
+        publishedAt: v.publishedAt ? v.publishedAt.toISOString() : null,
+        applicantsCount: v._count.recruitmentApplications,
+        postedDate: v.createdAt.toISOString().split('T')[0],
+      };
+    });
+  }
+
+  async createVacancy(
+    dto: {
+      title: string;
+      departmentId?: string;
+      subjectId?: string;
+      requiredMajor?: string;
+      openPositions?: number;
+      qualificationRequired?: string;
+      experienceRequired?: string;
+      requiredDocuments?: string[] | string;
+      eligibilityRequirements?: string;
+      openDate?: string;
+      deadlineDate?: string;
+      status?: 'Draft' | 'Published';
+      publishNow?: boolean;
+    },
+    userId: string,
+    actorCode: string,
+  ) {
+    const title = dto.title?.trim();
+    if (!title || title.length < 3) {
+      throw Errors.validation('Vacancy title must be at least 3 characters.');
+    }
+
+    let departmentId = dto.departmentId?.trim() || '';
+    if (!departmentId) {
+      const firstDept = await this.prisma.department.findFirst({ orderBy: { name: 'asc' } });
+      if (!firstDept) {
+        throw Errors.validation('No institutional departments exist to associate with the vacancy.');
+      }
+      departmentId = firstDept.id;
+    }
+
+    const opensAt = dto.openDate ? new Date(dto.openDate) : new Date();
+    const closesAt = dto.deadlineDate
+      ? new Date(dto.deadlineDate)
+      : new Date(Date.now() + 30 * 86400000);
+    if (isNaN(opensAt.getTime()) || isNaN(closesAt.getTime())) {
+      throw Errors.validation('Valid opening and closing dates are required.');
+    }
+    if (closesAt < opensAt) {
+      throw Errors.validation('Closing deadline must be on or after the opening date.');
+    }
+
+    const requiredDocs = parseStringList(dto.requiredDocuments);
+    const effectiveDocs =
+      requiredDocs.length > 0 ? requiredDocs : ['CV / Resume', 'Academic Degree Certificate'];
+    const shouldPublish = dto.publishNow === true || dto.status === 'Published';
+    const year = new Date().getFullYear();
+    let vacSeq = (await this.prisma.vacancy.count()) + 1;
+    let vacancyCode = `VAC-${year}-${String(vacSeq).padStart(3, '0')}`;
+    if (typeof (this.prisma.vacancy as any).findUnique === 'function') {
+      while (await this.prisma.vacancy.findUnique({ where: { vacancyCode } })) {
+        vacSeq++;
+        vacancyCode = `VAC-${year}-${String(vacSeq).padStart(3, '0')}`;
+      }
+    }
+
+    const [dept, subject] = await Promise.all([
+      this.prisma.department.findUnique({ where: { id: departmentId }, select: { name: true } }),
+      dto.subjectId
+        ? this.prisma.subject.findUnique({ where: { id: dto.subjectId }, select: { id: true, name: true } })
+        : Promise.resolve(null),
+    ]);
+
+    const vacancy = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.vacancy.create({
+        data: {
+          vacancyCode,
+          departmentId,
+          subjectId: subject?.id || null,
+          title,
+          requiredMajor: dto.requiredMajor?.trim() || subject?.name || null,
+          qualificationRequired: dto.qualificationRequired?.trim() || null,
+          experienceRequired: dto.experienceRequired?.trim() || null,
+          requiredDocumentsJson: effectiveDocs,
+          eligibilityRequirements: dto.eligibilityRequirements?.trim() || null,
+          openingsCount: Math.max(1, Number(dto.openPositions || 1)),
+          status: shouldPublish ? 'Published' : 'Draft',
+          opensAt,
+          closesAt,
+          publishedAt: shouldPublish ? new Date() : null,
+        },
+      });
+
+      if (shouldPublish) {
+        const body = renderVacancyAnnouncementBody({
+          vacancyCode,
+          title,
+          departmentName: dept?.name || 'Academic Department',
+          subjectName: subject?.name,
+          requiredMajor: created.requiredMajor,
+          qualificationRequired: created.qualificationRequired,
+          experienceRequired: created.experienceRequired,
+          requiredDocuments: effectiveDocs,
+          eligibilityRequirements: created.eligibilityRequirements,
+          openingsCount: created.openingsCount,
+          opensAt,
+          closesAt,
+        });
+
+        const announcement = await tx.announcement.create({
+          data: {
+            title: `Teaching Vacancy: ${title}`,
+            bodySanitized: body,
+            audienceScope: 'Public',
+            audienceFilterJson: {
+              category: 'Vacancy',
+              targetAudience: 'PUBLIC',
+              vacancyId: created.id,
+              applyPath: `/vacancies/${created.id}`,
+              deadlineDate: closesAt.toISOString().split('T')[0],
+              pinned: true,
+            },
+            status: 'Published',
+            publishedAt: new Date(),
+          },
+        });
+
+        const withAnnouncement = await tx.vacancy.update({
+          where: { id: created.id },
+          data: { publishedAnnouncementId: announcement.id },
+        });
+
+        await this.outbox.emit(
+          OutboxEventType.EV_11_ANNOUNCEMENT_OR_ALERT_PUBLISHED,
+          {
+            aggregateType: 'Vacancy',
+            aggregateId: created.id,
+            announcementId: announcement.id,
+            status: 'Published',
+          },
+          tx,
+        );
+
+        await this.audit.log(
+          {
+            entityType: 'Vacancy',
+            entityId: created.id,
+            eventCategory: 'HR',
+            action: 'HR_VACANCY_CREATED_AND_PUBLISHED',
+            actorUserId: userId,
+            actorCode,
+            afterState: {
+              vacancyCode,
+              title,
+              departmentId,
+              announcementId: announcement.id,
+            },
+          },
+          tx,
+        );
+
+        return withAnnouncement;
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'Vacancy',
+          entityId: created.id,
+          eventCategory: 'HR',
+          action: 'HR_VACANCY_DRAFT_CREATED',
+          actorUserId: userId,
+          actorCode,
+          afterState: { vacancyCode, title, departmentId, status: 'Draft' },
+        },
+        tx,
+      );
+
+      return created;
+    });
+
+    return vacancy;
+  }
+
+  async updateVacancy(
+    vacancyId: string,
+    dto: {
+      title?: string;
+      departmentId?: string;
+      subjectId?: string | null;
+      requiredMajor?: string | null;
+      openPositions?: number;
+      qualificationRequired?: string | null;
+      experienceRequired?: string | null;
+      requiredDocuments?: string[] | string;
+      eligibilityRequirements?: string | null;
+      openDate?: string;
+      deadlineDate?: string;
+    },
+    userId: string,
+    actorCode: string,
+  ) {
+    const existing = await this.prisma.vacancy.findUnique({ where: { id: vacancyId } });
+    if (!existing) throw Errors.notFound(`Vacancy ${vacancyId} not found.`);
+    if (existing.status === 'Closed') {
+      throw Errors.conflict('Closed vacancies cannot be modified.');
+    }
+
+    const opensAt = dto.openDate ? new Date(dto.openDate) : existing.opensAt || existing.createdAt;
+    const closesAt = dto.deadlineDate ? new Date(dto.deadlineDate) : existing.closesAt;
+    if (isNaN(opensAt.getTime()) || isNaN(closesAt.getTime()) || closesAt < opensAt) {
+      throw Errors.validation('Opening date and closing deadline must form a valid date range.');
+    }
+
+    const nextDepartmentId = dto.departmentId?.trim() || existing.departmentId;
+    const nextSubjectId = dto.subjectId !== undefined ? dto.subjectId || null : existing.subjectId;
+    const nextRequiredDocs =
+      dto.requiredDocuments !== undefined
+        ? parseStringList(dto.requiredDocuments)
+        : parseStringList(existing.requiredDocumentsJson);
+
+    const [dept, subject] = await Promise.all([
+      this.prisma.department.findUnique({ where: { id: nextDepartmentId }, select: { name: true } }),
+      nextSubjectId
+        ? this.prisma.subject.findUnique({ where: { id: nextSubjectId }, select: { name: true } })
+        : Promise.resolve(null),
+    ]);
+
+    return await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.vacancy.update({
+        where: { id: vacancyId },
+        data: {
+          title: dto.title?.trim() || existing.title,
+          departmentId: nextDepartmentId,
+          subjectId: nextSubjectId,
+          requiredMajor:
+            dto.requiredMajor !== undefined
+              ? dto.requiredMajor?.trim() || null
+              : existing.requiredMajor,
+          openingsCount:
+            dto.openPositions !== undefined
+              ? Math.max(1, Number(dto.openPositions))
+              : existing.openingsCount,
+          qualificationRequired:
+            dto.qualificationRequired !== undefined
+              ? dto.qualificationRequired?.trim() || null
+              : existing.qualificationRequired,
+          experienceRequired:
+            dto.experienceRequired !== undefined
+              ? dto.experienceRequired?.trim() || null
+              : existing.experienceRequired,
+          requiredDocumentsJson: nextRequiredDocs,
+          eligibilityRequirements:
+            dto.eligibilityRequirements !== undefined
+              ? dto.eligibilityRequirements?.trim() || null
+              : existing.eligibilityRequirements,
+          opensAt,
+          closesAt,
+        },
+      });
+
+      if (
+        ['Published', 'Open'].includes(updated.status) &&
+        updated.publishedAnnouncementId
+      ) {
+        const body = renderVacancyAnnouncementBody({
+          vacancyCode: updated.vacancyCode || `VAC-${updated.id.slice(0, 8).toUpperCase()}`,
+          title: updated.title,
+          departmentName: dept?.name || 'Academic Department',
+          subjectName: subject?.name,
+          requiredMajor: updated.requiredMajor,
+          qualificationRequired: updated.qualificationRequired,
+          experienceRequired: updated.experienceRequired,
+          requiredDocuments: nextRequiredDocs,
+          eligibilityRequirements: updated.eligibilityRequirements,
+          openingsCount: updated.openingsCount,
+          opensAt,
+          closesAt,
+        });
+
+        await tx.announcement.update({
+          where: { id: updated.publishedAnnouncementId },
+          data: {
+            title: `Teaching Vacancy: ${updated.title}`,
+            bodySanitized: body,
+            audienceFilterJson: {
+              category: 'Vacancy',
+              targetAudience: 'PUBLIC',
+              vacancyId: updated.id,
+              applyPath: `/vacancies/${updated.id}`,
+              deadlineDate: closesAt.toISOString().split('T')[0],
+              pinned: true,
+            },
+          },
+        });
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'Vacancy',
+          entityId: vacancyId,
+          eventCategory: 'HR',
+          action: 'HR_VACANCY_UPDATED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { title: existing.title, status: existing.status },
+          afterState: { title: updated.title, status: updated.status },
+        },
+        tx,
+      );
+
+      return updated;
+    });
+  }
+
+  async publishVacancy(vacancyId: string, userId: string, actorCode: string) {
+    const existing = await this.prisma.vacancy.findUnique({ where: { id: vacancyId } });
+    if (!existing) throw Errors.notFound(`Vacancy ${vacancyId} not found.`);
+    if (existing.status === 'Closed') {
+      throw Errors.conflict('Closed vacancies cannot be published. Create a new vacancy instead.');
+    }
+
+    const [dept, subject] = await Promise.all([
+      this.prisma.department.findUnique({ where: { id: existing.departmentId }, select: { name: true } }),
+      existing.subjectId
+        ? this.prisma.subject.findUnique({ where: { id: existing.subjectId }, select: { name: true } })
+        : Promise.resolve(null),
+    ]);
+
+    const docs = parseStringList(existing.requiredDocumentsJson);
+    const body = renderVacancyAnnouncementBody({
+      vacancyCode: existing.vacancyCode || `VAC-${existing.id.slice(0, 8).toUpperCase()}`,
+      title: existing.title,
+      departmentName: dept?.name || 'Academic Department',
+      subjectName: subject?.name,
+      requiredMajor: existing.requiredMajor,
+      qualificationRequired: existing.qualificationRequired,
+      experienceRequired: existing.experienceRequired,
+      requiredDocuments: docs,
+      eligibilityRequirements: existing.eligibilityRequirements,
+      openingsCount: existing.openingsCount,
+      opensAt: existing.opensAt || existing.createdAt,
+      closesAt: existing.closesAt,
+    });
+
+    return await this.prisma.$transaction(async (tx) => {
+      let announcementId = existing.publishedAnnouncementId;
+      const announcementData = {
+        title: `Teaching Vacancy: ${existing.title}`,
+        bodySanitized: body,
+        audienceScope: 'Public',
+        audienceFilterJson: {
+          category: 'Vacancy',
+          targetAudience: 'PUBLIC',
+          vacancyId: existing.id,
+          applyPath: `/vacancies/${existing.id}`,
+          deadlineDate: existing.closesAt.toISOString().split('T')[0],
+          pinned: true,
+        },
+        status: 'Published',
+        publishedAt: new Date(),
+      };
+
+      if (announcementId) {
+        await tx.announcement.update({
+          where: { id: announcementId },
+          data: announcementData,
+        });
+      } else {
+        const ann = await tx.announcement.create({ data: announcementData });
+        announcementId = ann.id;
+      }
+
+      const updated = await tx.vacancy.update({
+        where: { id: vacancyId },
+        data: {
+          status: 'Published',
+          publishedAnnouncementId: announcementId,
+          publishedAt: existing.publishedAt || new Date(),
+        },
+      });
+
+      await this.outbox.emit(
+        OutboxEventType.EV_11_ANNOUNCEMENT_OR_ALERT_PUBLISHED,
+        {
+          aggregateType: 'Vacancy',
+          aggregateId: vacancyId,
+          announcementId,
+          status: 'Published',
+        },
+        tx,
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'Vacancy',
+          entityId: vacancyId,
+          eventCategory: 'HR',
+          action: 'HR_VACANCY_PUBLISHED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { status: existing.status },
+          afterState: { status: 'Published', announcementId },
+        },
+        tx,
+      );
+
+      return { vacancy: updated, announcementId };
+    });
+  }
+
+  async closeVacancy(vacancyId: string, userId: string, actorCode: string) {
+    const existing = await this.prisma.vacancy.findUnique({ where: { id: vacancyId } });
+    if (!existing) {
+      throw Errors.notFound(`Vacancy ${vacancyId} not found.`);
+    }
+    if (existing.status === 'Closed') {
+      throw Errors.conflict('Vacancy is already closed.');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const closed = await tx.vacancy.update({
+        where: { id: vacancyId },
+        data: { status: 'Closed' },
+      });
+
+      if (existing.publishedAnnouncementId && typeof tx?.announcement?.update === 'function') {
+        await tx.announcement.update({
+          where: { id: existing.publishedAnnouncementId },
+          data: { status: 'Withdrawn' },
+        });
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'Vacancy',
+          entityId: vacancyId,
+          eventCategory: 'HR',
+          action: 'HR_VACANCY_CLOSED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { status: existing.status },
+          afterState: { status: 'Closed' },
+        },
+        tx,
+      );
+
+      return closed;
+    });
+
+    return updated;
+  }
+
+  async getVacancyApplicants(vacancyId: string) {
+    const vacancy = await this.prisma.vacancy.findUnique({ where: { id: vacancyId } });
+    if (!vacancy) throw Errors.notFound(`Vacancy ${vacancyId} not found.`);
+    const applications = await this.listApplications({ vacancyId });
+    return { vacancy, applications };
+  }
+
+  async listApplications(filter?: {
+    vacancyId?: string;
+    status?: string;
+    search?: string;
+    submittedFrom?: string;
+    submittedTo?: string;
+  }) {
+    const normalizedFilterStatus = filter?.status?.trim();
+    const search = filter?.search?.trim().toLowerCase();
+    const submittedFromDate = filter?.submittedFrom?.trim()
+      ? new Date(`${filter.submittedFrom.trim()}T00:00:00.000Z`)
+      : null;
+    const submittedToDate = filter?.submittedTo?.trim()
+      ? new Date(`${filter.submittedTo.trim()}T23:59:59.999Z`)
+      : null;
+
+    const [applications, departments, employees] = await Promise.all([
+      this.prisma.recruitmentApplication.findMany({
+        where: {
+          ...(filter?.vacancyId && filter.vacancyId !== 'ALL'
+            ? { vacancyId: filter.vacancyId }
+            : {}),
+        },
+        orderBy: { submittedAt: 'desc' },
+        include: {
+          vacancy: true,
+          candidate: { include: { person: true } },
+          interviews: {
+            include: { evaluations: true },
+            orderBy: { scheduledAt: 'desc' },
+          },
+          hiringDecisions: {
+            orderBy: { decidedAt: 'desc' },
+          },
+          statusHistory: {
+            orderBy: { createdAt: 'desc' },
+          },
+          emailLogs: {
+            orderBy: { createdAt: 'desc' },
+          },
+        } as any,
+      }),
+      this.prisma.department.findMany({ select: { id: true, name: true } }),
+      this.prisma.employee.findMany({ select: { id: true, employeeCode: true } }),
+    ]);
+
+    const userIds = new Set<string>();
+    for (const app of applications as any[]) {
+      for (const h of app.statusHistory || []) {
+        if (h.changedByUserId) userIds.add(h.changedByUserId);
+      }
+      for (const e of app.emailLogs || []) {
+        if (e.triggeredByUserId) userIds.add(e.triggeredByUserId);
+      }
+    }
+
+    const userMap = new Map<string, { fullName: string; email: string }>();
+    const userRepo = (this.prisma as any).userAccount;
+    if (userIds.size > 0 && userRepo && typeof userRepo.findMany === 'function') {
+      const users = await userRepo.findMany({
+        where: { id: { in: Array.from(userIds) } },
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          person: { select: { firstName: true, lastName: true } },
+        },
+      });
+      for (const u of users || []) {
+        const fullName = u.person
+          ? `${u.person.firstName} ${u.person.lastName}`.trim()
+          : u.username || u.email || 'HR Officer';
+        userMap.set(u.id, { fullName, email: u.email || '' });
+      }
+    }
+
+    const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+    const empCodeMap = new Map(employees.map((e) => [e.id, e.employeeCode]));
+    const hrContactEmail = this.mailer?.getHrRecruitmentEmail?.() || getHrRecruitmentEmail();
+
+    return (applications as any[])
+      .map((app) => {
+        const canonicalStatus = normalizeStage(app.status);
+        const evals = (app.interviews || []).flatMap((i: any) => i.evaluations || []);
+        const interviewScore =
+          evals.length > 0
+            ? Math.round(evals.reduce((s: number, e: any) => s + Number(e.score), 0) / evals.length)
+            : undefined;
+        const latestDecision = app.hiringDecisions?.[0];
+        const latestInterview = app.interviews?.[0] || null;
+        const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+        const email = app.candidate.person.primaryEmail || '';
+        const phone = app.candidate.person.primaryPhone || '';
+        const code = app.applicationCode || `APP-${app.id.slice(0, 8).toUpperCase()}`;
+
+        const historyList = Array.isArray(app.statusHistory) ? app.statusHistory : [];
+        const latestHistoryAt = historyList[0]?.createdAt;
+        const candidateDates = [app.updatedAt, latestHistoryAt, app.submittedAt].filter(
+          (d): d is Date => d instanceof Date,
+        );
+        const lastUpdatedDate =
+          candidateDates.length > 0
+            ? new Date(Math.max(...candidateDates.map((d) => d.getTime())))
+            : app.submittedAt;
+
+        return {
+          id: app.id,
+          applicationCode: code,
+          candidateId: app.candidateId,
+          candidateName,
+          email,
+          phone,
+          degree: app.candidate.qualificationSummary || 'Qualification on file',
+          teachingMajor: app.teachingMajor || app.vacancy.requiredMajor || null,
+          experienceYears: app.experienceYears,
+          personalSummary: app.personalSummary,
+          qualificationsVerified: app.qualificationsVerified,
+          internalNotes: app.internalNotes,
+          rejectionReason: app.rejectionReason,
+          hrContactEmail,
+          attachments: this.buildSignedAttachmentUrls(app.attachmentsJson, app.candidate.cvFileId),
+          vacancyId: app.vacancyId,
+          vacancyCode: app.vacancy.vacancyCode || `VAC-${app.vacancy.id.slice(0, 8).toUpperCase()}`,
+          vacancyTitle: app.vacancy.title,
+          departmentId: app.vacancy.departmentId,
+          department: deptMap.get(app.vacancy.departmentId) || 'Academic Department',
+          status: canonicalStatus,
+          rawStatus: app.status,
+          interviewScore,
+          latestInterviewId: latestInterview?.id ?? null,
+          latestInterview: latestInterview
+            ? {
+                id: latestInterview.id,
+                scheduledAt: latestInterview.scheduledAt.toISOString(),
+                locationOrLink: latestInterview.locationOrLink,
+                interviewNotes: latestInterview.interviewNotes,
+                outcomeSummary: latestInterview.outcomeSummary,
+                status: latestInterview.status,
+                evaluations: (latestInterview.evaluations || []).map((e: any) => ({
+                  id: e.id,
+                  score: Number(e.score),
+                  recommendation: e.recommendation,
+                  notes: e.notes,
+                })),
+              }
+            : null,
+          directorApprovalStatus: latestDecision
+            ? latestDecision.decision.toUpperCase()
+            : 'PENDING',
+          decisionReason: latestDecision?.reason || null,
+          offer:
+            app.offerIssuedAt || app.offerSalaryEtb
+              ? {
+                  salaryEtb: app.offerSalaryEtb ? Number(app.offerSalaryEtb) : null,
+                  contractType: app.offerContractType,
+                  startDate: app.offerStartDate
+                    ? app.offerStartDate.toISOString().split('T')[0]
+                    : null,
+                  issuedAt: app.offerIssuedAt ? app.offerIssuedAt.toISOString() : null,
+                  expiresAt: app.offerExpiresAt ? app.offerExpiresAt.toISOString() : null,
+                  respondedAt: app.offerRespondedAt ? app.offerRespondedAt.toISOString() : null,
+                  responseNote: app.offerResponseNote,
+                }
+              : null,
+          hiredEmployeeId: app.hiredEmployeeId,
+          hiredEmployeeCode: app.hiredEmployeeId ? empCodeMap.get(app.hiredEmployeeId) || null : null,
+          statusHistory: historyList.map((h: any) => {
+            const actorUser = h.changedByUserId ? userMap.get(h.changedByUserId) : undefined;
+            return {
+              id: h.id,
+              fromStatus: h.fromStatus ? normalizeStage(h.fromStatus) : null,
+              toStatus: normalizeStage(h.toStatus),
+              changedByUserId: h.changedByUserId || null,
+              changedByName:
+                actorUser?.fullName ||
+                (h.changedByActorCode === 'PUBLIC_APPLICANT'
+                  ? candidateName
+                  : h.changedByActorCode || 'System'),
+              changedByEmail: actorUser?.email || null,
+              changedByActorCode: h.changedByActorCode,
+              comment: h.comment,
+              createdAt: h.createdAt.toISOString(),
+            };
+          }),
+          emailLogs: (Array.isArray(app.emailLogs) ? app.emailLogs : []).map((log: any) => {
+            const actorUser = log.triggeredByUserId ? userMap.get(log.triggeredByUserId) : undefined;
+            return {
+              id: log.id,
+              recipientEmail: log.recipientEmail,
+              recipientType: log.recipientType,
+              senderEmail: log.senderEmail,
+              replyToEmail: log.replyToEmail,
+              subject: log.subject,
+              bodyPreview: log.bodyPreview,
+              templateType: log.templateType,
+              stageAtDispatch: log.stageAtDispatch,
+              deliveryStatus: log.deliveryStatus,
+              providerMessageId: log.providerMessageId,
+              errorMessage: log.errorMessage,
+              triggeredByName:
+                actorUser?.fullName || (log.triggeredByUserId ? 'HR Admin' : 'Automated System'),
+              createdAt:
+                log.createdAt instanceof Date ? log.createdAt.toISOString() : String(log.createdAt),
+            };
+          }),
+          submittedAt: app.submittedAt.toISOString().split('T')[0],
+          submittedAtIso: app.submittedAt.toISOString(),
+          lastUpdatedAt: lastUpdatedDate.toISOString(),
+        };
+      })
+      .filter((item) => {
+        if (
+          normalizedFilterStatus &&
+          normalizedFilterStatus !== 'ALL' &&
+          item.status !== normalizeStage(normalizedFilterStatus)
+        ) {
+          return false;
+        }
+        if (submittedFromDate && !isNaN(submittedFromDate.getTime())) {
+          if (new Date(item.submittedAtIso) < submittedFromDate) return false;
+        }
+        if (submittedToDate && !isNaN(submittedToDate.getTime())) {
+          if (new Date(item.submittedAtIso) > submittedToDate) return false;
+        }
+        if (search) {
+          const hay = `${item.applicationCode} ${item.candidateName} ${item.email} ${item.degree} ${item.teachingMajor || ''} ${item.vacancyTitle}`.toLowerCase();
+          return hay.includes(search);
+        }
+        return true;
+      });
+  }
+
+  async getApplicationDetail(applicationId: string) {
+    const all = await this.listApplications();
+    const match = all.find((a) => a.id === applicationId);
+    if (!match) {
+      throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+    }
+    return match;
+  }
+
+  async listHrCandidates() {
+    const [vacancies, applications, departments, subjects] = await Promise.all([
+      this.listVacancies(),
+      this.listApplications(),
+      this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
+      this.listSubjects(),
+    ]);
+
+    return {
+      success: true,
+      vacancies,
+      departments,
+      subjects,
+      applications,
+    };
+  }
+
+  async registerCandidateManually(body: any, userId: string, actorCode: string) {
+    if (body?.type !== 'candidate') {
+      return await this.createVacancy(body, userId, actorCode);
+    }
+
+    const fullName = String(body.fullName || '').trim();
+    const email = String(body.email || '').trim().toLowerCase();
+    if (!fullName || !email.includes('@')) {
+      throw Errors.validation('Candidate fullName and valid email are required.');
+    }
+
+    let cvFileId = body.documentFileId ? String(body.documentFileId) : '';
+    let uploadedFilePayload:
+      | { buffer: Buffer; mimeType: string; originalName: string }
+      | undefined;
+
+    if (!cvFileId) {
+      const rawBase64 = body.cvContentBase64 ? String(body.cvContentBase64) : '';
+      const originalName = String(body.cvFilename || '');
+      const mimeType = String(body.cvMimeType || 'application/pdf');
+      if (!rawBase64 || !originalName) {
+        throw Errors.validation(
+          'A verified CV document upload (PDF/JPEG/PNG) or documentFileId is required for candidate registration.',
+        );
+      }
+      const cleanBase64 = rawBase64.includes(',') ? rawBase64.split(',').pop() || '' : rawBase64;
+      const buffer = Buffer.from(cleanBase64, 'base64');
+      const validated = this.fileValidation.validate(buffer, mimeType, originalName);
+      await this.clamav.scan(validated.buffer);
+      uploadedFilePayload = validated;
+    } else {
+      const existingDoc = await this.prisma.documentFile.findUnique({ where: { id: cvFileId } });
+      if (!existingDoc) {
+        throw Errors.notFound(`Uploaded CV document ${cvFileId} not found.`);
+      }
+    }
+
+    const parts = fullName.split(/\s+/);
+    const savedUpload = uploadedFilePayload
+      ? await this.storage.save(uploadedFilePayload.buffer, uploadedFilePayload.originalName)
+      : null;
+
+    const { rawToken, tokenHash } = this.generateToken(720);
+    const year = new Date().getFullYear();
+    let appSeq = (await this.prisma.recruitmentApplication.count()) + 1;
+    let applicationCode = `REC-${year}-${String(appSeq).padStart(4, '0')}`;
+    if (typeof (this.prisma.recruitmentApplication as any).findUnique === 'function') {
+      while (await this.prisma.recruitmentApplication.findUnique({ where: { applicationCode } })) {
+        appSeq++;
+        applicationCode = `REC-${year}-${String(appSeq).padStart(4, '0')}`;
+      }
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const person = await tx.person.create({
+        data: {
+          firstName: parts[0] || fullName,
+          middleName: '',
+          lastName: parts.slice(1).join(' ') || 'Candidate',
+          gender: 'UNSPECIFIED',
+          primaryPhone: String(body.phone || '').trim(),
+          primaryEmail: email,
+        },
+      });
+      if (!cvFileId && savedUpload && uploadedFilePayload) {
+        const cvFile = await tx.documentFile.create({
+          data: {
+            storageKey: savedUpload.storageKey,
+            originalFilename: uploadedFilePayload.originalName,
+            mimeType: uploadedFilePayload.mimeType,
+            byteSize: BigInt(savedUpload.sizeBytes),
+            sha256Hex: savedUpload.sha256Checksum,
+            scanStatus: 'Clean',
+            uploadedByUserId: userId,
+          },
+        });
+        cvFileId = cvFile.id;
+      }
+      const candidate = await tx.candidate.create({
+        data: {
+          personId: person.id,
+          cvFileId,
+          qualificationSummary: body.qualifications ? String(body.qualifications) : null,
+        },
+      });
+
+      let application: any = null;
+      if (body.vacancyId) {
+        application = await tx.recruitmentApplication.create({
+          data: {
+            applicationCode,
+            vacancyId: String(body.vacancyId),
+            candidateId: candidate.id,
+            status: 'Submitted',
+            experienceYears: Math.max(0, Number(body.experienceYears || 0)),
+            teachingMajor: body.teachingMajor ? String(body.teachingMajor) : null,
+            trackingTokenHash: tokenHash,
+            attachmentsJson: cvFileId
+              ? [{ documentFileId: cvFileId, label: 'CV Document', originalFilename: uploadedFilePayload?.originalName || 'cv.pdf', mimeType: uploadedFilePayload?.mimeType || 'application/pdf' }]
+              : [],
+          },
+        });
+        await this.recordStatusTransition(
+          tx,
+          application.id,
+          null,
+          'Submitted',
+          userId,
+          actorCode,
+          'Candidate registered via HR Office.',
+        );
+      }
+      await this.audit.log(
+        {
+          entityType: 'Candidate',
+          entityId: candidate.id,
+          eventCategory: 'HR',
+          action: 'HR_CANDIDATE_REGISTERED',
+          actorUserId: userId,
+          actorCode,
+        },
+        tx,
+      );
+      return { candidate, application, trackingToken: rawToken };
+    });
+
+    return { success: true, ...result };
+  }
+
+  async reviewApplication(
+    applicationId: string,
+    dto: {
+      internalNotes?: string;
+      qualificationsVerified?: boolean;
+      moveToUnderReview?: boolean;
+      comment?: string;
+    },
+    userId: string,
+    actorCode: string,
+  ) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+
+    const currentStage = normalizeStage(app.status);
+    const shouldTransition =
+      currentStage === 'Submitted' && (dto.moveToUnderReview !== false);
+    const nextStatus = shouldTransition ? 'UnderReview' : app.status;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const nextApp = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: {
+          status: nextStatus,
+          ...(dto.internalNotes !== undefined
+            ? { internalNotes: dto.internalNotes.trim() || null }
+            : {}),
+          ...(dto.qualificationsVerified !== undefined
+            ? { qualificationsVerified: Boolean(dto.qualificationsVerified) }
+            : {}),
+        },
+      });
+
+      if (shouldTransition || dto.comment || dto.qualificationsVerified !== undefined) {
+        await this.recordStatusTransition(
+          tx,
+          applicationId,
+          app.status,
+          nextStatus,
+          userId,
+          actorCode,
+          dto.comment?.trim() ||
+            (dto.qualificationsVerified !== undefined
+              ? `Qualifications verification marked: ${dto.qualificationsVerified ? 'Verified' : 'Unverified'}.`
+              : 'HR Officer initiated dossier review.'),
+        );
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'APPLICATION_REVIEW_UPDATED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: {
+            status: app.status,
+            qualificationsVerified: app.qualificationsVerified,
+          },
+          afterState: {
+            status: nextStatus,
+            qualificationsVerified: nextApp.qualificationsVerified,
+          },
+        },
+        tx,
+      );
+
+      return nextApp;
+    });
+
+    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    const email = app.candidate?.person?.primaryEmail;
+    if (shouldTransition && this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        statusLabel: 'UnderReview',
+        comment: 'HR has begun reviewing your qualifications and application dossier.',
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:UnderReview',
+        stageAtDispatch: 'UnderReview',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: UnderReview`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return { application: updated, emailDelivery };
+  }
+
+  async shortlistApplication(
+    applicationId: string,
+    userId: string,
+    actorCode: string,
+    comment?: string,
+  ) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+    const current = normalizeStage(app.status);
+    if (!['Submitted', 'UnderReview', 'OnHold'].includes(current)) {
+      throw Errors.conflict(
+        `Only Submitted, Under Review, or On Hold applications can be shortlisted (current: ${current}).`,
+      );
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const next = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: { status: 'Shortlisted' },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        'Shortlisted',
+        userId,
+        actorCode,
+        comment?.trim() || 'Candidate shortlisted by HR Officer.',
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'CANDIDATE_SHORTLISTED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { status: app.status },
+          afterState: { status: 'Shortlisted' },
+        },
+        tx,
+      );
+
+      return next;
+    });
+
+    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        statusLabel: 'Shortlisted',
+        comment: comment?.trim() || 'Congratulations! Your application has been shortlisted.',
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:Shortlisted',
+        stageAtDispatch: 'Shortlisted',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: Shortlisted`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return { ...updated, emailDelivery };
+  }
+
+  async rejectApplication(
+    applicationId: string,
+    dto: { reason: string; comment?: string },
+    userId: string,
+    actorCode: string,
+  ) {
+    const reason = dto.reason?.trim() || '';
+    if (reason.length < 5) {
+      throw Errors.validation('A documented rejection reason (minimum 5 characters) is required.');
+    }
+
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+
+    const current = normalizeStage(app.status);
+    if (['Hired', 'Closed', 'Rejected'].includes(current)) {
+      throw Errors.conflict(`Application cannot be rejected from terminal state '${current}'.`);
+    }
+    if (current === 'AwaitingDirectorApproval' && actorCode !== ActorCode.ACT_03) {
+      throw Errors.forbidden(
+        'Statutory rule BR-021: Applications awaiting Director approval must be decided by the School Director.',
+        'DIRECTOR_HIRING_AUTHORITY_REQUIRED',
+      );
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const next = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: {
+          status: 'Rejected',
+          rejectionReason: reason,
+        },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        'Rejected',
+        userId,
+        actorCode,
+        dto.comment?.trim() ? `${reason} (${dto.comment.trim()})` : reason,
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'APPLICATION_REJECTED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { status: app.status },
+          afterState: { status: 'Rejected', reason },
+        },
+        tx,
+      );
+
+      return next;
+    });
+
+    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendRecruitmentRejection({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        reason,
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:Rejected',
+        stageAtDispatch: 'Rejected',
+        fallbackSubject: `MAFED Academy — Application Outcome (${code})`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return { application: updated, emailDelivery };
+  }
+
+  async scheduleInterview(
+    applicationId: string,
+    dto: {
+      scheduledAt: string;
+      locationOrLink?: string;
+      notes?: string;
+      panelUserIds?: string[];
+    },
+    userId: string,
+    actorCode: string,
+  ) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+    const current = normalizeStage(app.status);
+    if (
+      ![
+        'Submitted',
+        'UnderReview',
+        'Shortlisted',
+        'OnHold',
+        'InterviewScheduled',
+        'InterviewCompleted',
+      ].includes(current)
+    ) {
+      throw Errors.conflict(`Cannot schedule interview in status '${current}'.`);
+    }
+
+    const scheduledAt = new Date(dto.scheduledAt);
+    if (isNaN(scheduledAt.getTime())) {
+      throw Errors.validation('Valid interview date and time required.');
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const interview = await tx.interview.create({
+        data: {
+          recruitmentApplicationId: applicationId,
+          scheduledAt,
+          locationOrLink: dto.locationOrLink?.trim() || 'MAFED Academy Main Campus / HR Room',
+          interviewNotes: dto.notes?.trim() || null,
+          panelUserIdsJson: dto.panelUserIds && dto.panelUserIds.length > 0 ? dto.panelUserIds : [userId],
+          status: 'Scheduled',
+        },
+      });
+
+      const updatedApp = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: { status: 'InterviewScheduled' },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        'InterviewScheduled',
+        userId,
+        actorCode,
+        `Interview scheduled for ${scheduledAt.toISOString()} (${interview.locationOrLink}).`,
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'Interview',
+          entityId: interview.id,
+          eventCategory: 'HR',
+          action: 'INTERVIEW_SCHEDULED',
+          actorUserId: userId,
+          actorCode,
+          afterState: {
+            applicationId,
+            scheduledAt: scheduledAt.toISOString(),
+            locationOrLink: interview.locationOrLink,
+          },
+        },
+        tx,
+      );
+
+      return { interview, application: updatedApp };
+    });
+
+    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendInterviewNotification({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        scheduledAt,
+        locationOrLink: result.interview.locationOrLink || undefined,
+        notes: result.interview.interviewNotes || undefined,
+        isReschedule: false,
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'InterviewInvite',
+        stageAtDispatch: 'InterviewScheduled',
+        fallbackSubject: `MAFED Academy — Interview Invitation (${code})`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return { ...result, emailDelivery };
+  }
+
+  async rescheduleInterview(
+    interviewId: string,
+    dto: { scheduledAt: string; locationOrLink?: string; notes?: string },
+    userId: string,
+    actorCode: string,
+  ) {
+    const existing = await this.prisma.interview.findUnique({
+      where: { id: interviewId },
+      include: {
+        recruitmentApplication: {
+          include: {
+            vacancy: true,
+            candidate: { include: { person: true } },
+          },
+        },
+      },
+    });
+    if (!existing) throw Errors.notFound(`Interview ${interviewId} not found.`);
+
+    const scheduledAt = new Date(dto.scheduledAt);
+    if (isNaN(scheduledAt.getTime())) {
+      throw Errors.validation('Valid revised interview date and time required.');
+    }
+
+    const app = existing.recruitmentApplication;
+    const result = await this.prisma.$transaction(async (tx) => {
+      const interview = await tx.interview.update({
+        where: { id: interviewId },
+        data: {
+          scheduledAt,
+          locationOrLink: dto.locationOrLink?.trim() || existing.locationOrLink,
+          interviewNotes:
+            dto.notes !== undefined ? dto.notes.trim() || null : existing.interviewNotes,
+          status: 'Scheduled',
+        },
+      });
+
+      const updatedApp = await tx.recruitmentApplication.update({
+        where: { id: app.id },
+        data: { status: 'InterviewScheduled' },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        app.id,
+        app.status,
+        'InterviewScheduled',
+        userId,
+        actorCode,
+        `Interview rescheduled to ${scheduledAt.toISOString()}.`,
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'Interview',
+          entityId: interviewId,
+          eventCategory: 'HR',
+          action: 'INTERVIEW_RESCHEDULED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { scheduledAt: existing.scheduledAt.toISOString() },
+          afterState: { scheduledAt: scheduledAt.toISOString() },
+        },
+        tx,
+      );
+
+      return { interview, application: updatedApp };
+    });
+
+    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || app.id;
+      const raw = await this.mailer.sendInterviewNotification({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        scheduledAt,
+        locationOrLink: result.interview.locationOrLink || undefined,
+        notes: result.interview.interviewNotes || undefined,
+        isReschedule: true,
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: app.id,
+        recipientEmail: email,
+        templateType: 'InterviewRescheduled',
+        stageAtDispatch: 'InterviewScheduled',
+        fallbackSubject: `MAFED Academy — Interview Schedule Updated (${code})`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return { ...result, emailDelivery };
+  }
+
+  async recordEvaluation(
+    interviewId: string,
+    dto: { score: number; recommendation: string; notes?: string; outcomeSummary?: string },
+    evaluatorUserId: string,
+    actorCode: string,
+  ) {
+    const score = Number(dto.score);
+    if (isNaN(score) || score < 0 || score > 100) {
+      throw Errors.validation('Interview evaluation score must be between 0 and 100.');
+    }
+    const allowedRecs = ['StrongHire', 'Hire', 'Hold', 'Reject'];
+    const recommendation = dto.recommendation || 'Hire';
+    if (!allowedRecs.includes(recommendation)) {
+      throw Errors.validation(`Recommendation must be one of: ${allowedRecs.join(', ')}.`);
+    }
+
+    const interview = await this.prisma.interview.findUnique({
+      where: { id: interviewId },
+      include: {
+        recruitmentApplication: {
+          include: {
+            vacancy: true,
+            candidate: { include: { person: true } },
+          },
+        },
+      },
+    });
+    if (!interview) throw Errors.notFound(`Interview ${interviewId} not found.`);
+
+    const transitionedToCompleted =
+      interview.recruitmentApplication &&
+      ['InterviewScheduled', 'Interviewed', 'Shortlisted'].includes(
+        normalizeStage(interview.recruitmentApplication.status),
+      );
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const evaluation = await tx.evaluation.upsert({
+        where: {
+          interviewId_evaluatorUserId: {
+            interviewId,
+            evaluatorUserId,
+          },
+        },
+        update: {
+          score,
+          recommendation,
+          notes: dto.notes?.trim() || null,
+        },
+        create: {
+          interviewId,
+          evaluatorUserId,
+          score,
+          recommendation,
+          notes: dto.notes?.trim() || null,
+        },
+      });
+
+      await tx.interview.update({
+        where: { id: interviewId },
+        data: {
+          status: 'Completed',
+          outcomeSummary:
+            dto.outcomeSummary?.trim() ||
+            `Score: ${score}/100 | Recommendation: ${recommendation}`,
+        },
+      });
+
+      if (transitionedToCompleted && interview.recruitmentApplication) {
+        await tx.recruitmentApplication.update({
+          where: { id: interview.recruitmentApplicationId },
+          data: { status: 'InterviewCompleted' },
+        });
+        await this.recordStatusTransition(
+          tx,
+          interview.recruitmentApplicationId,
+          interview.recruitmentApplication.status,
+          'InterviewCompleted',
+          evaluatorUserId,
+          actorCode,
+          `Interview completed (score ${score}/100, recommendation ${recommendation}).`,
+        );
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'Evaluation',
+          entityId: evaluation.id,
+          eventCategory: 'HR',
+          action: 'INTERVIEW_EVALUATION_RECORDED',
+          actorUserId: evaluatorUserId,
+          actorCode,
+          afterState: { interviewId, score, recommendation },
+        },
+        tx,
+      );
+
+      return evaluation;
+    });
+
+    const app = interview.recruitmentApplication as any;
+    const email = app?.candidate?.person?.primaryEmail;
+    if (transitionedToCompleted && this.mailer && email && app?.vacancy) {
+      const code = app.applicationCode || app.id;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        statusLabel: 'InterviewCompleted',
+        comment: 'Your interview has been marked as completed. HR is finalizing review.',
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      await this.recordEmailLog({
+        recruitmentApplicationId: app.id,
+        recipientEmail: email,
+        templateType: 'StageUpdate:InterviewCompleted',
+        stageAtDispatch: 'InterviewCompleted',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: InterviewCompleted`,
+        result: raw,
+        triggeredByUserId: evaluatorUserId,
+      });
+    }
+
+    return result;
+  }
+
+  async recommendForHiring(
+    applicationId: string,
+    dto: { comment?: string; internalNotes?: string },
+    userId: string,
+    actorCode: string,
+  ) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+    const current = normalizeStage(app.status);
+    if (!['Shortlisted', 'InterviewCompleted', 'Selected', 'OnHold'].includes(current)) {
+      throw Errors.conflict(
+        `Candidate must be Shortlisted, InterviewCompleted, Selected, or OnHold before recommending for hiring (current: ${current}).`,
+      );
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const next = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: {
+          status: 'RecommendedForHiring',
+          ...(dto.internalNotes !== undefined
+            ? { internalNotes: dto.internalNotes.trim() || app.internalNotes }
+            : {}),
+        },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        'RecommendedForHiring',
+        userId,
+        actorCode,
+        dto.comment?.trim() || 'HR prepared hiring recommendation for School Director review.',
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'RECOMMENDED_FOR_HIRING',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { status: app.status },
+          afterState: { status: 'RecommendedForHiring' },
+        },
+        tx,
+      );
+
+      return next;
+    });
+
+    const email = (app as any).candidate?.person?.primaryEmail;
+    if (this.mailer && email && (app as any).vacancy) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${(app as any).candidate.person.firstName} ${(app as any).candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: (app as any).vacancy.title,
+        statusLabel: 'RecommendedForHiring',
+        comment:
+          dto.comment?.trim() ||
+          'HR has recommended your application for final School Director review.',
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:RecommendedForHiring',
+        stageAtDispatch: 'RecommendedForHiring',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: RecommendedForHiring`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return updated;
+  }
+
+  async submitToDirector(
+    applicationId: string,
+    userId: string,
+    actorCode: string,
+    comment?: string,
+  ) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        candidate: { include: { person: true } },
+        vacancy: true,
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+    const current = normalizeStage(app.status);
+    if (
+      !['Shortlisted', 'InterviewCompleted', 'Selected', 'RecommendedForHiring'].includes(current)
+    ) {
+      throw Errors.conflict(
+        `Candidate must be Shortlisted, InterviewCompleted, Selected, or RecommendedForHiring before Director submission (current: ${current}).`,
+      );
+    }
+
+    const directors = await this.prisma.userRole.findMany({
+      where: { revokedAt: null, role: { code: ActorCode.ACT_03 }, user: { status: 'Active' } },
+      select: { userId: true },
+    });
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const nextApp = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: { status: 'AwaitingDirectorApproval' },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        'AwaitingDirectorApproval',
+        userId,
+        actorCode,
+        comment?.trim() || 'Submitted to School Director for final hiring approval (BR-021).',
+      );
+
+      const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+      for (const dir of directors) {
+        await tx.notification.create({
+          data: {
+            recipientUserId: dir.userId,
+            category: 'Academic',
+            title: 'Director Hiring Approval Required (BR-021)',
+            body: `HR Officer submitted ${candidateName} for vacancy "${app.vacancy.title}" for School Director hiring sign-off.`,
+          },
+        });
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'SUBMITTED_TO_DIRECTOR_FOR_HIRING',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { status: app.status },
+          afterState: { status: 'AwaitingDirectorApproval' },
+        },
+        tx,
+      );
+
+      return nextApp;
+    });
+
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        statusLabel: 'AwaitingDirectorApproval',
+        comment:
+          comment?.trim() ||
+          'Your file has been forwarded to the School Director for final hiring approval.',
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'StageUpdate:AwaitingDirectorApproval',
+        stageAtDispatch: 'AwaitingDirectorApproval',
+        fallbackSubject: `MAFED Academy — Application ${code} Update: AwaitingDirectorApproval`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return updated;
+  }
+
+  /**
+   * BR-021 & UC-40: Exclusive School Director (ACT-03) Final Hiring Approval
+   */
+  async recordDirectorHiringDecision(
+    applicationId: string,
+    dto: { decision: 'Approved' | 'Rejected'; reason?: string },
+    directorUserId: string,
+    actorCode: string,
+  ) {
+    if (actorCode !== ActorCode.ACT_03) {
+      throw Errors.forbidden(
+        'Statutory rule BR-021: Only the School Director (ACT-03) may approve or reject hiring decisions.',
+        'DIRECTOR_HIRING_AUTHORITY_REQUIRED',
+      );
+    }
+
+    if (!['Approved', 'Rejected'].includes(dto.decision)) {
+      throw Errors.validation("Decision must be 'Approved' or 'Rejected'.");
+    }
+
+    if (dto.decision === 'Rejected' && (!dto.reason || dto.reason.trim().length < 5)) {
+      throw Errors.validation('A documented reason (minimum 5 characters) is required when rejecting a candidate.');
+    }
+
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: { candidate: { include: { person: true } }, vacancy: true },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+    const current = normalizeStage(app.status);
+    if (!['AwaitingDirectorApproval', 'RecommendedForHiring', 'Selected'].includes(current)) {
+      throw Errors.conflict(
+        `Application must be in 'AwaitingDirectorApproval' state before Director decision (current: ${current}).`,
+      );
+    }
+
+    const hrUsers = await this.prisma.userRole.findMany({
+      where: { revokedAt: null, role: { code: ActorCode.ACT_06 }, user: { status: 'Active' } },
+      select: { userId: true },
+    });
+
+    const nextStatus = dto.decision === 'Approved' ? 'Approved' : 'Rejected';
+    const result = await this.prisma.$transaction(async (tx) => {
+      const decisionRecord = await tx.hiringDecision.create({
+        data: {
+          recruitmentApplicationId: applicationId,
+          directorUserId,
+          decision: dto.decision,
+          reason: dto.reason?.trim() || null,
+        },
+      });
+
+      const updatedApp = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: {
+          status: nextStatus,
+          ...(dto.decision === 'Rejected' ? { rejectionReason: dto.reason?.trim() || null } : {}),
+        },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        nextStatus,
+        directorUserId,
+        actorCode,
+        dto.decision === 'Approved'
+          ? 'School Director approved hiring recommendation. Ready for HR formal offer issuance.'
+          : dto.reason?.trim() || 'Rejected by School Director.',
+      );
+
+      const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+      for (const hr of hrUsers) {
+        await tx.notification.create({
+          data: {
+            recipientUserId: hr.userId,
+            category: 'Academic',
+            title: `Director Hiring Decision: ${dto.decision}`,
+            body: `School Director ${dto.decision.toLowerCase()} hiring dossier for ${candidateName} (${app.vacancy.title}).`,
+          },
+        });
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'HiringDecision',
+          entityId: decisionRecord.id,
+          eventCategory: 'HR',
+          action: `DIRECTOR_HIRING_${dto.decision.toUpperCase()}`,
+          actorUserId: directorUserId,
+          actorCode,
+          afterState: {
+            applicationId,
+            decision: dto.decision,
+            nextStatus,
+            reason: dto.reason?.trim() || null,
+          },
+        },
+        tx,
+      );
+
+      return { decision: decisionRecord, application: updatedApp };
+    });
+
+    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+      const raw =
+        dto.decision === 'Approved'
+          ? await this.mailer.sendRecruitmentStageUpdate({
+              toEmail: email,
+              applicantName: candidateName,
+              applicationCode: code,
+              vacancyTitle: app.vacancy.title,
+              statusLabel: 'Approved',
+              comment:
+                'Your candidacy received School Director approval. HR will issue your formal employment offer shortly.',
+              trackingUrl: this.buildTrackerRefUrl(code),
+            })
+          : await this.mailer.sendRecruitmentRejection({
+              toEmail: email,
+              applicantName: candidateName,
+              applicationCode: code,
+              vacancyTitle: app.vacancy.title,
+              reason: dto.reason?.trim() || 'Application not approved for hire.',
+              trackingUrl: this.buildTrackerRefUrl(code),
+            });
+      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: `DirectorDecision:${nextStatus}`,
+        stageAtDispatch: nextStatus,
+        fallbackSubject: `MAFED Academy — Application ${code} Decision: ${nextStatus}`,
+        result: raw,
+        triggeredByUserId: directorUserId,
+      });
+    }
+
+    return { ...result, emailDelivery };
+  }
+
+  async issueEmploymentOffer(
+    applicationId: string,
+    dto: {
+      salaryEtb: number;
+      contractType?: 'Permanent' | 'FixedTerm' | 'Probation';
+      startDate: string;
+      expiresInDays?: number;
+      notes?: string;
+    },
+    hrUserId: string,
+    actorCode: string,
+  ) {
+    const salaryEtb = Number(dto.salaryEtb);
+    if (isNaN(salaryEtb) || salaryEtb <= 0) {
+      throw Errors.validation('A valid positive monthly salary (ETB) is required for an employment offer.');
+    }
+    const startDate = new Date(dto.startDate);
+    if (isNaN(startDate.getTime())) {
+      throw Errors.validation('Valid proposed start date is required.');
+    }
+
+    const contractType = dto.contractType || 'Permanent';
+    if (!['Permanent', 'FixedTerm', 'Probation'].includes(contractType)) {
+      throw Errors.validation("Contract type must be 'Permanent', 'FixedTerm', or 'Probation'.");
+    }
+
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: { vacancy: true, candidate: { include: { person: true } } },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+    const current = normalizeStage(app.status);
+    if (current !== 'Approved') {
+      throw Errors.conflict(
+        `Formal offers can only be issued after School Director approval ('Approved'; current: ${current}).`,
+      );
+    }
+
+    const expiresInDays = Math.max(1, Math.min(60, Number(dto.expiresInDays || 14)));
+    const offerIssuedAt = new Date();
+    const offerExpiresAt = new Date(offerIssuedAt.getTime() + expiresInDays * 86400000);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const next = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: {
+          status: 'OfferIssued',
+          offerSalaryEtb: salaryEtb,
+          offerContractType: contractType,
+          offerStartDate: startDate,
+          offerIssuedAt,
+          offerExpiresAt,
+        },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        'OfferIssued',
+        hrUserId,
+        actorCode,
+        `Employment offer issued (${contractType}, ${salaryEtb.toLocaleString()} ETB, start ${startDate.toISOString().split('T')[0]}).${dto.notes ? ` ${dto.notes.trim()}` : ''}`,
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'EMPLOYMENT_OFFER_ISSUED',
+          actorUserId: hrUserId,
+          actorCode,
+          afterState: {
+            status: 'OfferIssued',
+            salaryEtb,
+            contractType,
+            startDate: startDate.toISOString().split('T')[0],
+          },
+        },
+        tx,
+      );
+
+      return next;
+    });
+
+    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendEmploymentOfferEmail({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        contractType,
+        salaryEtb,
+        startDate: startDate.toISOString().split('T')[0] || '',
+        expiresAt: offerExpiresAt,
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: 'EmploymentOffer',
+        stageAtDispatch: 'OfferIssued',
+        fallbackSubject: `MAFED Academy — Formal Employment Offer (${code})`,
+        result: raw,
+        triggeredByUserId: hrUserId,
+      });
+    }
+
+    return { application: updated, emailDelivery };
+  }
+
+  async onboardHiredCandidate(
+    applicationId: string,
+    dto: {
+      qualifiedSubjectIds?: string[];
+      jobTitle?: string;
+      employmentType?: 'Permanent' | 'FixedTerm' | 'Probation';
+      salaryEtb?: number;
+      hireDate?: string;
+      campusAllocation?: string;
+    },
+    hrUserId: string,
+    actorCode: string,
+  ) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: {
+          include: {
+            person: {
+              include: { employee: true, userAccount: true },
+            },
+          },
+        },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+
+    const current = normalizeStage(app.status);
+    if (current !== 'OfferAccepted') {
+      throw Errors.conflict(
+        `Candidate onboarding requires 'OfferAccepted' status (current: ${current}).`,
+      );
+    }
+
+    const person = app.candidate.person;
+    if (person.employee) {
+      throw Errors.conflict(
+        `Employee record already exists for this candidate (${person.employee.employeeCode}).`,
+      );
+    }
+    if (person.userAccount) {
+      throw Errors.conflict('A UserAccount already exists for this person.');
+    }
+
+    const email = person.primaryEmail?.trim().toLowerCase() || '';
+    if (!email || !email.includes('@')) {
+      throw Errors.validation('Candidate email is required to provision a teacher account.');
+    }
+
+    const existingEmailAccount = await this.prisma.userAccount.findFirst({
+      where: { email },
+      select: { id: true, username: true },
+    });
+    if (existingEmailAccount) {
+      throw Errors.conflict(`User account already exists with email ${email}.`);
+    }
+
+    const teacherRole = await this.prisma.role.findUnique({
+      where: { code: ActorCode.ACT_08 },
+    });
+    if (!teacherRole) {
+      throw Errors.notFound('System role ACT-08 (Teacher) is not seeded in the database.');
+    }
+
+    const dept = await this.prisma.department.findUnique({
+      where: { id: app.vacancy.departmentId },
+      select: { id: true, name: true },
+    });
+
+    const qualifiedSubjectIds =
+      dto.qualifiedSubjectIds && dto.qualifiedSubjectIds.length > 0
+        ? dto.qualifiedSubjectIds
+        : app.vacancy.subjectId
+          ? [app.vacancy.subjectId]
+          : [];
+
+    const hireDate = dto.hireDate
+      ? new Date(dto.hireDate)
+      : app.offerStartDate || new Date();
+    const contractType = dto.employmentType || app.offerContractType || 'Permanent';
+    const salaryEtb = Number(dto.salaryEtb || app.offerSalaryEtb || 15000);
+    const { rawToken, tokenHash, expiresAt } = this.generateToken(72);
+
+    const onboarded = await this.prisma.$transaction(async (tx) => {
+      const year = new Date().getFullYear();
+      let seq = (await tx.employee.count()) + 1;
+      let employeeCode = '';
+      while (true) {
+        const candidateCode = `EMP-${year}-${String(seq).padStart(4, '0')}`;
+        const clash = await tx.employee.findUnique({ where: { employeeCode: candidateCode } });
+        if (!clash) {
+          employeeCode = candidateCode;
+          break;
+        }
+        seq++;
+      }
+
+      const usernameSlug = `${person.firstName}.${person.lastName}`
+        .toLowerCase()
+        .replace(/[^a-z0-9.]/g, '')
+        .slice(0, 40) || 'teacher';
+      let username = usernameSlug;
+      let suffix = 1;
+      while (await tx.userAccount.findUnique({ where: { username } })) {
+        username = `${usernameSlug}.${suffix++}`;
+      }
+
+      const employee = await tx.employee.create({
+        data: {
+          personId: person.id,
+          employeeCode,
+          departmentId: app.vacancy.departmentId,
+          jobTitle: dto.jobTitle?.trim() || app.vacancy.title,
+          employmentStatus: 'Active',
+          registrationSource: 'Recruitment',
+          teachingMajor: app.teachingMajor || app.vacancy.requiredMajor || null,
+          qualifiedSubjectIdsJson: qualifiedSubjectIds,
+          hireDate,
+        },
+        include: { person: true },
+      });
+
+      await tx.employmentContract.create({
+        data: {
+          employeeId: employee.id,
+          versionNo: 1,
+          contractType,
+          startDate: hireDate,
+          endDate:
+            contractType === 'Permanent' ? null : new Date(hireDate.getTime() + 365 * 86400000),
+          salaryEtb,
+          status: 'Active',
+        },
+      });
+
+      if (app.candidate.qualificationSummary) {
+        await tx.employeeCredential.create({
+          data: {
+            employeeId: employee.id,
+            qualificationName: app.candidate.qualificationSummary,
+            institutionName: 'Verified during MAFED Recruitment',
+            graduationYear: year - Math.max(1, app.experienceYears),
+            moeEquivalenceCertified: app.qualificationsVerified,
+            documentFileId: app.candidate.cvFileId,
+            status: app.qualificationsVerified ? 'Verified' : 'PendingVerification',
+            ...(app.qualificationsVerified
+              ? { verifiedByUserId: hrUserId, verifiedAt: new Date() }
+              : {}),
+          },
+        });
+      }
+
+      // Create UserAccount in PendingActivation with unguessable placeholder hash (never plaintext password)
+      const placeholderHash = createHash('sha256')
+        .update(randomBytes(32).toString('hex'))
+        .digest('hex');
+
+      const userAccount = await tx.userAccount.create({
+        data: {
+          personId: person.id,
+          username,
+          email,
+          phone: person.primaryPhone || null,
+          passwordHash: placeholderHash,
+          status: 'PendingActivation',
+          mustChangePassword: true,
+          department: dept?.name || null,
+          createdByUserId: hrUserId,
+        },
+      });
+
+      await tx.userRole.create({
+        data: {
+          userId: userAccount.id,
+          roleId: teacherRole.id,
+          assignedByUserId: hrUserId,
+        },
+      });
+
+      await tx.activationToken.create({
+        data: {
+          userId: userAccount.id,
+          purpose: 'Activation',
+          channel: 'Email',
+          tokenHash,
+          expiresAt,
+        },
+      });
+
+      const updatedApp = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: {
+          status: 'Hired',
+          hiredEmployeeId: employee.id,
+        },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        'Hired',
+        hrUserId,
+        actorCode,
+        `Onboarded as ${employeeCode} with PendingActivation Teacher account (${username}).`,
+      );
+
+      // Auto-close vacancy if all openings are now filled
+      const hiredCount = await tx.recruitmentApplication.count({
+        where: { vacancyId: app.vacancyId, status: 'Hired' },
+      });
+      if (hiredCount >= app.vacancy.openingsCount) {
+        await tx.vacancy.update({
+          where: { id: app.vacancyId },
+          data: { status: 'Closed' },
+        });
+        if (app.vacancy.publishedAnnouncementId) {
+          await tx.announcement.update({
+            where: { id: app.vacancy.publishedAnnouncementId },
+            data: { status: 'Withdrawn' },
+          });
+        }
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'Employee',
+          entityId: employee.id,
+          eventCategory: 'HR',
+          action: 'RECRUITMENT_CANDIDATE_ONBOARDED',
+          actorUserId: hrUserId,
+          actorCode,
+          afterState: {
+            employeeCode,
+            userAccountId: userAccount.id,
+            username,
+            applicationId,
+            roleCode: ActorCode.ACT_08,
+            accountStatus: 'PendingActivation',
+          },
+        },
+        tx,
+      );
+
+      return { employee, userAccount, updatedApp };
+    }, { maxWait: 10000, timeout: 30000 });
+
+    const recipientName = `${person.firstName} ${person.lastName}`.trim();
+    const rawEmail = this.mailer
+      ? await this.mailer.sendActivationInvite({
+          toEmail: email,
+          fullName: recipientName,
+          username: onboarded.userAccount.username,
+          roleTitle: 'Teacher (ACT-08)',
+          activationToken: rawToken,
+          expiresAt,
+          purpose: 'Activation',
+        })
+      : undefined;
+
+    const emailDelivery = buildEmailDeliverySummary(
+      rawEmail,
+      this.mailer?.isConfigured() ?? false,
+    );
+
+    const notif = await this.prisma.notification.create({
+      data: {
+        recipientUserId: onboarded.userAccount.id,
+        category: 'Security',
+        title: 'Teacher Account Activation Invitation',
+        body: `Your MAFED Academy employee profile (${onboarded.employee.employeeCode}) and teacher account (${onboarded.userAccount.username}) have been provisioned.`,
+      },
+    });
+    if (typeof (this.prisma as any).notificationDelivery?.create === 'function') {
+      await (this.prisma as any).notificationDelivery.create({
+        data: {
+          notificationId: notif.id,
+          channel: 'Email',
+          providerMessageId: emailDelivery.messageId || null,
+          status: emailDelivery.sent ? 'Delivered' : 'Failed',
+        },
+      });
+    }
+
+    return {
+      employee: onboarded.employee,
+      userAccountId: onboarded.userAccount.id,
+      username: onboarded.userAccount.username,
+      email,
+      accountStatus: onboarded.userAccount.status,
+      application: onboarded.updatedApp,
+      emailDelivery,
+    };
+  }
+
+  async closeApplication(
+    applicationId: string,
+    comment: string | undefined,
+    userId: string,
+    actorCode: string,
+  ) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+    const current = normalizeStage(app.status);
+    if (current === 'Hired') {
+      throw Errors.conflict('Hired applications cannot be moved to Closed.');
+    }
+    if (current === 'Closed') {
+      throw Errors.conflict('Application is already closed.');
+    }
+
+    return await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: { status: 'Closed' },
+      });
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        'Closed',
+        userId,
+        actorCode,
+        comment?.trim() || 'Application file closed by HR.',
+      );
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'APPLICATION_CLOSED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { status: app.status },
+          afterState: { status: 'Closed' },
+        },
+        tx,
+      );
+      return updated;
+    });
+  }
+
+  async updateApplicationStatus(
+    applicationId: string,
+    dto: {
+      status: string;
+      reason?: string;
+      comment?: string;
+      internalNotes?: string;
+    },
+    userId: string,
+    actorCode: string,
+  ) {
+    const requestedStatus = normalizeStage(String(dto.status || '').trim());
+    if (!requestedStatus) {
+      throw Errors.validation('Target application status is required.');
+    }
+
+    if (requestedStatus === 'Rejected') {
+      return await this.rejectApplication(
+        applicationId,
+        {
+          reason: dto.reason?.trim() || dto.comment?.trim() || '',
+          comment: dto.comment,
+        },
+        userId,
+        actorCode,
+      );
+    }
+
+    if (requestedStatus === 'AwaitingDirectorApproval') {
+      const updated = await this.submitToDirector(applicationId, userId, actorCode, dto.comment);
+      return { application: updated };
+    }
+
+    if (requestedStatus === 'Closed') {
+      const updated = await this.closeApplication(applicationId, dto.comment, userId, actorCode);
+      return { application: updated };
+    }
+
+    if (requestedStatus === 'InterviewScheduled') {
+      throw Errors.validation(
+        'Use Schedule Interview to assign interview date, time, and meeting details.',
+      );
+    }
+
+    if (
+      ['Approved', 'OfferIssued', 'OfferAccepted', 'OfferDeclined', 'Hired'].includes(
+        requestedStatus,
+      )
+    ) {
+      throw Errors.forbidden(
+        `Status '${requestedStatus}' requires the designated Director approval, candidate offer response, or teacher onboarding gate.`,
+        'STAGE_GATE_REQUIRED',
+      );
+    }
+
+    const allowedHrDirectStatuses = new Set([
+      'Submitted',
+      'UnderReview',
+      'Shortlisted',
+      'InterviewCompleted',
+      'Selected',
+      'OnHold',
+      'RecommendedForHiring',
+    ]);
+    if (!allowedHrDirectStatuses.has(requestedStatus)) {
+      throw Errors.validation(`Unsupported HR status transition target '${requestedStatus}'.`);
+    }
+
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+
+    const current = normalizeStage(app.status);
+    if (['Hired', 'Closed', 'Rejected'].includes(current)) {
+      throw Errors.conflict(`Cannot update status from terminal state '${current}'.`);
+    }
+    if (current === 'AwaitingDirectorApproval' && actorCode !== ActorCode.ACT_03) {
+      throw Errors.forbidden(
+        'Statutory rule BR-021: Applications awaiting Director approval cannot be modified by HR until Director decision.',
+        'DIRECTOR_HIRING_AUTHORITY_REQUIRED',
+      );
+    }
+
+    const commentText =
+      dto.comment?.trim() ||
+      (requestedStatus === 'OnHold'
+        ? 'Application placed on hold pending staffing review.'
+        : requestedStatus === 'Selected'
+          ? 'Applicant selected by HR as a finalist.'
+          : `Application status updated to ${requestedStatus} by HR.`);
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const next = await tx.recruitmentApplication.update({
+        where: { id: applicationId },
+        data: {
+          status: requestedStatus,
+          ...(dto.internalNotes !== undefined
+            ? { internalNotes: dto.internalNotes.trim() || null }
+            : {}),
+        },
+      });
+
+      await this.recordStatusTransition(
+        tx,
+        applicationId,
+        app.status,
+        requestedStatus,
+        userId,
+        actorCode,
+        commentText,
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'APPLICATION_STATUS_UPDATED',
+          actorUserId: userId,
+          actorCode,
+          beforeState: { status: app.status },
+          afterState: { status: requestedStatus, comment: commentText },
+        },
+        tx,
+      );
+
+      return next;
+    });
+
+    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    const email = app.candidate?.person?.primaryEmail;
+    if (this.mailer && email) {
+      const code = app.applicationCode || applicationId;
+      const raw = await this.mailer.sendRecruitmentStageUpdate({
+        toEmail: email,
+        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+        applicationCode: code,
+        vacancyTitle: app.vacancy.title,
+        statusLabel: requestedStatus,
+        comment: commentText,
+        trackingUrl: this.buildTrackerRefUrl(code),
+      });
+      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: email,
+        templateType: `StageUpdate:${requestedStatus}`,
+        stageAtDispatch: requestedStatus,
+        fallbackSubject: `MAFED Academy — Application ${code} Update: ${requestedStatus}`,
+        result: raw,
+        triggeredByUserId: userId,
+      });
+    }
+
+    return { application: updated, emailDelivery };
+  }
+
+  async communicateWithApplicant(
+    applicationId: string,
+    dto: { subject: string; message: string },
+    hrUserId: string,
+    actorCode: string,
+  ) {
+    const subjectLine = dto.subject?.trim() || '';
+    const messageBody = dto.message?.trim() || '';
+    if (subjectLine.length < 3 || messageBody.length < 5) {
+      throw Errors.validation(
+        'Email subject (min 3 characters) and message body (min 5 characters) are required.',
+      );
+    }
+
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+
+    const email = app.candidate?.person?.primaryEmail;
+    if (!email) {
+      throw Errors.conflict('Applicant email address is not on file.');
+    }
+
+    let senderName = 'MAFED Academy Human Resources';
+    const userRepo = (this.prisma as any).userAccount;
+    if (userRepo && typeof userRepo.findUnique === 'function') {
+      const sender = await userRepo.findUnique({
+        where: { id: hrUserId },
+        select: {
+          email: true,
+          username: true,
+          person: { select: { firstName: true, lastName: true } },
+        },
+      });
+      if (sender?.person) {
+        senderName = `${sender.person.firstName} ${sender.person.lastName}`.trim();
+      } else if (sender?.username) {
+        senderName = sender.username;
+      }
+    }
+
+    const code = app.applicationCode || applicationId;
+    const raw = this.mailer
+      ? await this.mailer.sendHrDirectApplicantEmail({
+          toEmail: email,
+          applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          subjectLine,
+          messageBody,
+          senderName,
+          trackingUrl: this.buildTrackerRefUrl(code),
+        })
+      : undefined;
+
+    const emailDelivery = buildEmailDeliverySummary(raw, this.mailer?.isConfigured() ?? false);
+    await this.recordEmailLog({
+      recruitmentApplicationId: applicationId,
+      recipientEmail: email,
+      templateType: 'HrDirectCommunication',
+      stageAtDispatch: normalizeStage(app.status),
+      fallbackSubject: `MAFED Academy HR (${code}) — ${subjectLine}`,
+      result: raw,
+      triggeredByUserId: hrUserId,
+    });
+
+    await this.audit.log({
+      entityType: 'RecruitmentApplication',
+      entityId: applicationId,
+      eventCategory: 'HR',
+      action: 'HR_DIRECT_COMMUNICATION_SENT',
+      actorUserId: hrUserId,
+      actorCode,
+      afterState: {
+        recipientEmail: email,
+        subject: subjectLine,
+        deliveryStatus: emailDelivery.status,
+      },
+    });
+
+    return { applicationId, emailDelivery };
+  }
+
+  async resendApplicantNotification(
+    applicationId: string,
+    dto: { templateType?: string },
+    hrUserId: string,
+    actorCode: string,
+  ) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: {
+        vacancy: true,
+        candidate: { include: { person: true } },
+        interviews: { orderBy: { scheduledAt: 'desc' } },
+      },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+
+    const email = app.candidate?.person?.primaryEmail;
+    if (!email) {
+      throw Errors.conflict('Applicant email address is not on file.');
+    }
+
+    const code = app.applicationCode || applicationId;
+    const canonicalStatus = normalizeStage(app.status);
+    const applicantName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+    const trackingUrl = this.buildTrackerRefUrl(code);
+    const latestInterview = app.interviews?.[0];
+
+    let raw: EmailDispatchResult | undefined;
+    if (this.mailer) {
+      if (canonicalStatus === 'Submitted') {
+        raw = await this.mailer.sendRecruitmentApplicationConfirmation({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          trackingUrl,
+        });
+      } else if (canonicalStatus === 'InterviewScheduled' && latestInterview) {
+        raw = await this.mailer.sendInterviewNotification({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          scheduledAt: latestInterview.scheduledAt,
+          locationOrLink: latestInterview.locationOrLink || undefined,
+          notes: latestInterview.interviewNotes || undefined,
+          isReschedule: false,
+          trackingUrl,
+        });
+      } else if (canonicalStatus === 'Rejected') {
+        raw = await this.mailer.sendRecruitmentRejection({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          reason: app.rejectionReason || undefined,
+          trackingUrl,
+        });
+      } else if (canonicalStatus === 'OfferIssued' && app.offerSalaryEtb && app.offerStartDate) {
+        raw = await this.mailer.sendEmploymentOfferEmail({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          salaryEtb: Number(app.offerSalaryEtb),
+          contractType: app.offerContractType || 'Permanent',
+          startDate: app.offerStartDate.toISOString().split('T')[0] || '',
+          expiresAt: app.offerExpiresAt || new Date(Date.now() + 7 * 86400000),
+          trackingUrl,
+        });
+      } else {
+        raw = await this.mailer.sendRecruitmentStageUpdate({
+          toEmail: email,
+          applicantName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          statusLabel: canonicalStatus,
+          comment:
+            dto.templateType?.trim() ||
+            `Current status update for application ${code}: ${canonicalStatus}.`,
+          trackingUrl,
+        });
+      }
+    }
+
+    const emailDelivery = buildEmailDeliverySummary(raw, this.mailer?.isConfigured() ?? false);
+    await this.recordEmailLog({
+      recruitmentApplicationId: applicationId,
+      recipientEmail: email,
+      templateType: `ManualResend:${canonicalStatus}`,
+      stageAtDispatch: canonicalStatus,
+      fallbackSubject: `MAFED Academy — Application ${code} Status: ${canonicalStatus}`,
+      result: raw,
+      triggeredByUserId: hrUserId,
+    });
+
+    await this.audit.log({
+      entityType: 'RecruitmentApplication',
+      entityId: applicationId,
+      eventCategory: 'HR',
+      action: 'RECRUITMENT_NOTIFICATION_RESENT',
+      actorUserId: hrUserId,
+      actorCode,
+      afterState: {
+        status: canonicalStatus,
+        recipientEmail: email,
+        deliveryStatus: emailDelivery.status,
+      },
+    });
+
+    return { applicationId, status: canonicalStatus, emailDelivery };
+  }
+
+  async listHiringDocket() {
+    const all = await this.listApplications();
+    return all.filter((app) =>
+      [
+        'RecommendedForHiring',
+        'AwaitingDirectorApproval',
+        'Approved',
+        'OfferIssued',
+        'OfferAccepted',
+        'OfferDeclined',
+        'Hired',
+        'Rejected',
+      ].includes(app.status),
+    );
+  }
+
+  async decideLeave(
+    leaveId: string,
+    dto: {
+      decision: 'Approved' | 'Rejected';
+      reason?: string;
+      substituteEmployeeId?: string;
+    },
+    reviewerUserId: string,
+    actorCode: string,
+  ) {
+    if (!['Approved', 'Rejected'].includes(dto.decision)) {
+      throw Errors.validation("Leave decision must be 'Approved' or 'Rejected'.");
+    }
+    if (dto.decision === 'Rejected' && (!dto.reason || dto.reason.trim().length < 5)) {
+      throw Errors.validation('Denial rationale (minimum 5 characters) is required when rejecting leave.');
+    }
+
+    const leave = await this.prisma.leaveRequest.findUnique({
+      where: { id: leaveId },
+      include: { employee: { include: { person: { include: { userAccount: true } } } } },
+    });
+    if (!leave) {
+      throw Errors.notFound(`Leave request ${leaveId} not found.`);
+    }
+    if (!['Submitted', 'Pending'].includes(leave.status)) {
+      throw Errors.conflict(`Leave request is already finalized (${leave.status}).`);
+    }
+
+    const substituteId = dto.substituteEmployeeId || leave.substituteEmployeeId || null;
+    if (substituteId) {
+      if (substituteId === leave.employeeId) {
+        throw Errors.validation('Substitute teacher cannot be the employee requesting leave.');
+      }
+      const subEmp = await this.prisma.employee.findUnique({ where: { id: substituteId } });
+      if (!subEmp) {
+        throw Errors.notFound(`Designated substitute employee ${substituteId} not found.`);
+      }
+    }
+
+    return await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.leaveRequest.update({
+        where: { id: leaveId },
+        data: {
+          status: dto.decision,
+          reviewedByUserId: reviewerUserId,
+          reviewedAt: new Date(),
+          substituteEmployeeId: substituteId,
+          decisionReason: dto.reason?.trim() || null,
+        },
+      });
+
+      const recipientUserId = leave.employee.person.userAccount?.id;
+      if (recipientUserId) {
+        await tx.notification.create({
+          data: {
+            recipientUserId,
+            category: 'Academic',
+            title: `Leave Request ${dto.decision}`,
+            body: `Your ${leave.leaveType} leave request (${leave.startDate.toISOString().split('T')[0]} to ${leave.endDate.toISOString().split('T')[0]}) was ${dto.decision.toLowerCase()}${dto.reason ? `: ${dto.reason.trim()}` : '.'}`,
+          },
+        });
+      }
+
+      await this.outbox.emit(
+        OutboxEventType.EV_11_ANNOUNCEMENT_OR_ALERT_PUBLISHED,
+        {
+          aggregateType: 'LeaveRequest',
+          aggregateId: leaveId,
+          employeeId: leave.employeeId,
+          status: dto.decision,
+        },
+        tx,
+      );
+
+      await this.audit.log(
+        {
+          entityType: 'LeaveRequest',
+          entityId: leaveId,
+          eventCategory: 'HR',
+          action: `LEAVE_${dto.decision.toUpperCase()}`,
+          actorUserId: reviewerUserId,
+          actorCode,
+          beforeState: { status: leave.status },
+          afterState: {
+            status: dto.decision,
+            substituteEmployeeId: substituteId,
+            decisionReason: dto.reason?.trim() || null,
+          },
+        },
+        tx,
+      );
+
+      return updated;
+    });
+  }
+
+  async listCredentials() {
+    const credentials = await this.prisma.employeeCredential.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        employee: { include: { person: true } },
+      },
+    });
+
+    return credentials.map((c) => {
+      const signed = c.documentFileId
+        ? this.fileDownload.generateSignedToken(c.documentFileId)
+        : null;
+      return {
+        id: c.id,
+        employeeId: c.employeeId,
+        employeeCode: c.employee.employeeCode,
+        employeeName: `${c.employee.person.firstName} ${c.employee.person.lastName}`.trim(),
+        qualificationName: c.qualificationName,
+        institutionName: c.institutionName,
+        graduationYear: c.graduationYear,
+        moeEquivalenceCertified: c.moeEquivalenceCertified,
+        documentFileId: c.documentFileId,
+        downloadUrl: signed
+          ? `/api/v1/files/${c.documentFileId}/download?token=${signed.token}&expires=${signed.expiresAt}`
+          : null,
+        status: c.status === 'Verified' ? 'Verified' : 'Pending Verification',
+        rawStatus: c.status,
+        verifiedAt: c.verifiedAt ? c.verifiedAt.toISOString().split('T')[0] : null,
+      };
+    });
+  }
+
+  async createCredential(
+    dto: {
+      employeeId: string;
+      qualificationName: string;
+      institutionName: string;
+      graduationYear: number;
+      moeEquivalenceCertified?: boolean;
+      documentFileId?: string;
+    },
+    userId: string,
+    actorCode: string,
+  ) {
+    if (!dto.employeeId || !dto.qualificationName?.trim() || !dto.institutionName?.trim()) {
+      throw Errors.validation('Employee, qualification name, and institution name are required.');
+    }
+    const year = Number(dto.graduationYear);
+    if (isNaN(year) || year < 1950 || year > new Date().getFullYear() + 1) {
+      throw Errors.validation('Valid graduation year is required.');
+    }
+
+    const emp = await this.prisma.employee.findUnique({ where: { id: dto.employeeId } });
+    if (!emp) throw Errors.notFound(`Employee ${dto.employeeId} not found.`);
+
+    const created = await this.prisma.employeeCredential.create({
+      data: {
+        employeeId: dto.employeeId,
+        qualificationName: dto.qualificationName.trim(),
+        institutionName: dto.institutionName.trim(),
+        graduationYear: year,
+        moeEquivalenceCertified: Boolean(dto.moeEquivalenceCertified),
+        documentFileId: dto.documentFileId || null,
+        status: 'PendingVerification',
+      },
+    });
+
+    await this.audit.log({
+      entityType: 'EmployeeCredential',
+      entityId: created.id,
+      eventCategory: 'HR',
+      action: 'EMPLOYEE_CREDENTIAL_RECORDED',
+      actorUserId: userId,
+      actorCode,
+      afterState: {
+        employeeId: dto.employeeId,
+        qualificationName: created.qualificationName,
+      },
+    });
+
+    return created;
+  }
+
+  async verifyCredential(
+    credentialId: string,
+    dto: { status?: 'Verified' | 'Rejected'; moeEquivalenceCertified?: boolean },
+    userId: string,
+    actorCode: string,
+  ) {
+    const existing = await this.prisma.employeeCredential.findUnique({
+      where: { id: credentialId },
+    });
+    if (!existing) throw Errors.notFound(`Credential ${credentialId} not found.`);
+
+    const nextStatus = dto.status === 'Rejected' ? 'Rejected' : 'Verified';
+    const updated = await this.prisma.employeeCredential.update({
+      where: { id: credentialId },
+      data: {
+        status: nextStatus,
+        moeEquivalenceCertified:
+          dto.moeEquivalenceCertified !== undefined
+            ? Boolean(dto.moeEquivalenceCertified)
+            : nextStatus === 'Verified',
+        verifiedByUserId: userId,
+        verifiedAt: new Date(),
+      },
+    });
+
+    await this.audit.log({
+      entityType: 'EmployeeCredential',
+      entityId: credentialId,
+      eventCategory: 'HR',
+      action: `CREDENTIAL_${nextStatus.toUpperCase()}`,
+      actorUserId: userId,
+      actorCode,
+      beforeState: { status: existing.status },
+      afterState: {
+        status: nextStatus,
+        moeEquivalenceCertified: updated.moeEquivalenceCertified,
+      },
+    });
+
+    return updated;
+  }
+}

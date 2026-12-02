@@ -61,7 +61,7 @@ export class TimetableService {
       entityType: 'Timetable',
       entityId: timetable.id,
       action: 'CREATE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       afterState: { academicYearId, termId, versionNo: nextVersion, status: 'Draft' },
     });
 
@@ -127,7 +127,7 @@ export class TimetableService {
       entityType: 'TimetableSlot',
       entityId: slot.id,
       action: 'CREATE',
-      actorCode: ActorCode.ACT_02,
+      actorUserId,
       afterState: {
         timetableId: dto.timetableId,
         sectionName: slot.section.name,
@@ -188,7 +188,7 @@ export class TimetableService {
           entityType: 'Timetable',
           entityId: timetableId,
           action: 'APPROVE',
-          actorCode: ActorCode.ACT_02,
+          actorUserId,
           beforeState: { status: 'Draft' },
           afterState: { status: 'Published', versionNo: timetable.versionNo },
         },

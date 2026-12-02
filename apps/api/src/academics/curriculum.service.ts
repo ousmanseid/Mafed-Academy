@@ -385,7 +385,12 @@ export class CurriculumService {
       action: 'CREATE',
       actorCode: ActorCode.ACT_04,
       actorUserId,
-      afterState: { code: subject.code, name: subject.name, department: department.name },
+      afterState: {
+        code: subject.code,
+        name: subject.name,
+        departmentId: subject.departmentId,
+        department: department.name,
+      },
     });
 
     this.realtime?.publish({ domain: 'academics', action: 'SUBJECT_CREATED', actorCode: ActorCode.ACT_04 });

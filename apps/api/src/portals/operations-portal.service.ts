@@ -5,6 +5,9 @@ import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamService } from '../iam/iam.service.js';
+import { FileValidationService } from '../storage/file-validation.service.js';
+import { ClamavScannerService } from '../storage/clamav-scanner.service.js';
+import { PrivateStorageAdapter } from '../storage/private-storage.adapter.js';
 import type { SmisSession } from '../auth/session.service.js';
 
 @Injectable()
@@ -13,6 +16,9 @@ export class OperationsPortalService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly iamService: IamService,
+    private readonly fileValidation: FileValidationService,
+    private readonly clamav: ClamavScannerService,
+    private readonly storage: PrivateStorageAdapter,
   ) {}
 
   private async ensureCurrentAcademicYearAndTerm() {
@@ -86,22 +92,38 @@ export class OperationsPortalService {
 
   async listHrCandidates() {
     const [vacancies, candidates, applications, departments] = await Promise.all([
-      this.prisma.vacancy.findMany({ orderBy: { createdAt: 'desc' } }),
+      this.prisma.vacancy.findMany({
+        orderBy: { createdAt: 'desc' },
+        include: { _count: { select: { recruitmentApplications: true } } },
+      }),
       this.prisma.candidate.findMany({ orderBy: { createdAt: 'desc' }, include: { person: true } }),
       this.prisma.recruitmentApplication.findMany({
         orderBy: { submittedAt: 'desc' },
         include: {
           vacancy: true,
           candidate: { include: { person: true } },
-          interviews: true,
-          hiringDecisions: true,
+          interviews: {
+            include: { evaluations: true },
+            orderBy: { scheduledAt: 'desc' },
+          },
+          hiringDecisions: {
+            orderBy: { decidedAt: 'desc' },
+          },
         },
       }),
       this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
     ]);
+
+    const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+
     return {
       success: true,
-      vacancies,
+      vacancies: vacancies.map((v) => ({
+        ...v,
+        vacancyCode: v.vacancyCode || `VAC-${v.id.slice(0, 8).toUpperCase()}`,
+        departmentName: deptMap.get(v.departmentId) || 'Academic Department',
+        applicantsCount: v._count.recruitmentApplications,
+      })),
       departments,
       candidates: candidates.map((c) => ({
         id: c.id,
@@ -111,7 +133,31 @@ export class OperationsPortalService {
         qualificationSummary: c.qualificationSummary,
         createdAt: c.createdAt,
       })),
-      applications,
+      applications: applications.map((app) => {
+        const evals = app.interviews.flatMap((i) => i.evaluations);
+        const interviewScore =
+          evals.length > 0
+            ? Math.round(evals.reduce((s, e) => s + Number(e.score), 0) / evals.length)
+            : undefined;
+        const latestDecision = app.hiringDecisions[0];
+        return {
+          ...app,
+          applicationCode: `APP-${app.id.slice(0, 8).toUpperCase()}`,
+          candidateName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+          vacancyCode:
+            app.vacancy.vacancyCode || `VAC-${app.vacancy.id.slice(0, 8).toUpperCase()}`,
+          vacancyTitle: app.vacancy.title,
+          email: app.candidate.person.primaryEmail || '',
+          phone: app.candidate.person.primaryPhone || '',
+          degree: app.candidate.qualificationSummary || 'Qualification on file',
+          interviewScore,
+          latestInterviewId: app.interviews[0]?.id ?? null,
+          directorApprovalStatus: latestDecision
+            ? latestDecision.decision.toUpperCase()
+            : 'PENDING',
+          decisionReason: latestDecision?.reason || null,
+        };
+      }),
     };
   }
 
@@ -122,8 +168,37 @@ export class OperationsPortalService {
       if (!fullName || !email.includes('@')) {
         throw Errors.validation('Candidate fullName and valid email are required.');
       }
+
+      let cvFileId = body.documentFileId ? String(body.documentFileId) : '';
+      let uploadedFilePayload:
+        | { buffer: Buffer; mimeType: string; originalName: string }
+        | undefined;
+
+      if (!cvFileId) {
+        const rawBase64 = body.cvContentBase64 ? String(body.cvContentBase64) : '';
+        const originalName = String(body.cvFilename || '');
+        const mimeType = String(body.cvMimeType || 'application/pdf');
+        if (!rawBase64 || !originalName) {
+          throw Errors.validation(
+            'A verified CV document upload (PDF/JPEG/PNG) or documentFileId is required for candidate registration.',
+          );
+        }
+        const cleanBase64 = rawBase64.includes(',') ? rawBase64.split(',').pop() || '' : rawBase64;
+        const buffer = Buffer.from(cleanBase64, 'base64');
+        const validated = this.fileValidation.validate(buffer, mimeType, originalName);
+        await this.clamav.scan(validated.buffer);
+        uploadedFilePayload = validated;
+      } else {
+        const existingDoc = await this.prisma.documentFile.findUnique({ where: { id: cvFileId } });
+        if (!existingDoc) {
+          throw Errors.notFound(`Uploaded CV document ${cvFileId} not found.`);
+        }
+      }
+
       const parts = fullName.split(/\s+/);
-      const docHash = createHash('sha256').update(`${email}:${Date.now()}`).digest('hex');
+      const savedUpload = uploadedFilePayload
+        ? await this.storage.save(uploadedFilePayload.buffer, uploadedFilePayload.originalName)
+        : null;
 
       const result = await this.prisma.$transaction(async (tx) => {
         const person = await tx.person.create({
@@ -136,21 +211,24 @@ export class OperationsPortalService {
             primaryEmail: email,
           },
         });
-        const cvFile = await tx.documentFile.create({
-          data: {
-            storageKey: `hr/cv/${docHash.slice(0, 16)}.pdf`,
-            originalFilename: String(body.cvFilename || 'candidate_cv.pdf'),
-            mimeType: 'application/pdf',
-            byteSize: BigInt(1024),
-            sha256Hex: docHash,
-            scanStatus: 'Clean',
-            uploadedByUserId: caller.userId,
-          },
-        });
+        if (!cvFileId && savedUpload && uploadedFilePayload) {
+          const cvFile = await tx.documentFile.create({
+            data: {
+              storageKey: savedUpload.storageKey,
+              originalFilename: uploadedFilePayload.originalName,
+              mimeType: uploadedFilePayload.mimeType,
+              byteSize: BigInt(savedUpload.sizeBytes),
+              sha256Hex: savedUpload.sha256Checksum,
+              scanStatus: 'Clean',
+              uploadedByUserId: caller.userId,
+            },
+          });
+          cvFileId = cvFile.id;
+        }
         const candidate = await tx.candidate.create({
           data: {
             personId: person.id,
-            cvFileId: cvFile.id,
+            cvFileId,
             qualificationSummary: body.qualifications ? String(body.qualifications) : null,
           },
         });
@@ -187,12 +265,17 @@ export class OperationsPortalService {
       deptId = firstDept.id;
     }
 
+    const existingCount = await this.prisma.vacancy.count();
+    const vacancyCode = `VAC-${new Date().getFullYear()}-${String(existingCount + 1).padStart(3, '0')}`;
+
     const vacancy = await this.prisma.vacancy.create({
       data: {
+        vacancyCode,
         departmentId: deptId,
         subjectId: body.subjectId || null,
         title: String(body.title).trim(),
         openingsCount: Number(body.openingsCount || 1),
+        qualificationRequired: body.qualificationRequired ? String(body.qualificationRequired).trim() : null,
         status: 'Open',
         closesAt: new Date(body.closesAt || Date.now() + 30 * 86400000),
       },
@@ -209,36 +292,82 @@ export class OperationsPortalService {
   }
 
   async listHrLeaves() {
-    const [leaves, employees] = await Promise.all([
+    const [leaves, employees, departments] = await Promise.all([
       this.prisma.leaveRequest.findMany({
         orderBy: { createdAt: 'desc' },
         include: { employee: { include: { person: true } } },
       }),
       this.prisma.employee.findMany({ include: { person: true } }),
+      this.prisma.department.findMany({ select: { id: true, name: true } }),
     ]);
+
+    const empMap = new Map(
+      employees.map((e) => [e.id, `${e.person.firstName} ${e.person.lastName}`.trim()]),
+    );
+    const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+
     return {
       success: true,
-      leaves: leaves.map((l) => ({
-        id: l.id,
-        employeeId: l.employeeId,
-        employeeCode: l.employee.employeeCode,
-        employeeName: `${l.employee.person.firstName} ${l.employee.person.lastName}`.trim(),
-        leaveType: l.leaveType,
-        startDate: l.startDate,
-        endDate: l.endDate,
-        reason: l.reason,
-        status: l.status,
+      leaves: leaves.map((l) => {
+        const start = new Date(l.startDate);
+        const end = new Date(l.endDate);
+        const daysCount = Math.max(
+          1,
+          Math.round((end.getTime() - start.getTime()) / 86400000) + 1,
+        );
+        return {
+          id: l.id,
+          leaveRef: `LV-${l.id.slice(0, 8).toUpperCase()}`,
+          employeeId: l.employeeId,
+          employeeCode: l.employee.employeeCode,
+          employeeName: `${l.employee.person.firstName} ${l.employee.person.lastName}`.trim(),
+          department: l.employee.departmentId
+            ? deptMap.get(l.employee.departmentId) || 'Academic Department'
+            : 'Institutional Staff',
+          leaveType: l.leaveType,
+          startDate: start.toISOString().split('T')[0],
+          endDate: end.toISOString().split('T')[0],
+          daysCount,
+          reason: l.reason,
+          substituteEmployeeId: l.substituteEmployeeId,
+          substituteTeacher: l.substituteEmployeeId
+            ? empMap.get(l.substituteEmployeeId) || null
+            : null,
+          decisionReason: l.decisionReason,
+          reviewedAt: l.reviewedAt ? l.reviewedAt.toISOString().split('T')[0] : null,
+          status: l.status,
+        };
+      }),
+      employees: employees.map((e) => ({
+        id: e.id,
+        employeeCode: e.employeeCode,
+        fullName: `${e.person.firstName} ${e.person.lastName}`.trim(),
+        jobTitle: e.jobTitle,
       })),
-      employees,
     };
   }
 
   async handleHrLeave(body: any, caller: { userId: string; actorCode: string }) {
     if (body.leaveId && body.decision) {
-      const nextStatus = body.decision === 'Approve' ? 'Approved' : 'Rejected';
+      const leave = await this.prisma.leaveRequest.findUnique({ where: { id: body.leaveId } });
+      if (!leave) throw Errors.notFound(`Leave request ${body.leaveId} not found.`);
+      if (!['Submitted', 'Pending'].includes(leave.status)) {
+        throw Errors.conflict(`Leave request is already finalized (${leave.status}).`);
+      }
+      const nextStatus =
+        body.decision === 'Approve' || body.decision === 'Approved' ? 'Approved' : 'Rejected';
+      if (nextStatus === 'Rejected' && body.reason && String(body.reason).trim().length < 5) {
+        throw Errors.validation('Denial reason must be at least 5 characters.');
+      }
       const updated = await this.prisma.leaveRequest.update({
         where: { id: body.leaveId },
-        data: { status: nextStatus, reviewedByUserId: caller.userId },
+        data: {
+          status: nextStatus,
+          reviewedByUserId: caller.userId,
+          reviewedAt: new Date(),
+          substituteEmployeeId: body.substituteEmployeeId || leave.substituteEmployeeId,
+          decisionReason: body.reason ? String(body.reason).trim() : null,
+        },
       });
       await this.audit.log({
         entityType: 'LeaveRequest',
@@ -251,14 +380,21 @@ export class OperationsPortalService {
       return { success: true, data: updated };
     }
 
+    const startDate = new Date(body.startDate);
+    const endDate = new Date(body.endDate);
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime()) || endDate < startDate) {
+      throw Errors.validation('Leave start and end dates must be valid with endDate >= startDate.');
+    }
+
     const created = await this.prisma.leaveRequest.create({
       data: {
         employeeId: String(body.employeeId),
         leaveType: String(body.leaveType || 'Annual'),
-        startDate: new Date(body.startDate),
-        endDate: new Date(body.endDate),
+        startDate,
+        endDate,
         reason: String(body.reason || ''),
-        status: 'Pending',
+        substituteEmployeeId: body.substituteEmployeeId ? String(body.substituteEmployeeId) : null,
+        status: 'Submitted',
       },
     });
     return { success: true, data: created };

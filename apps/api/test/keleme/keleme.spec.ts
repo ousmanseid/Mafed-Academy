@@ -6,6 +6,8 @@ import { RagRetrieverService } from '../../src/keleme/rag-retriever.service.js';
 import { LlmAdapterService } from '../../src/keleme/llm-adapter.service.js';
 import { PiiOutputGuardService } from '../../src/keleme/pii-output-guard.service.js';
 import { KelemeController } from '../../src/keleme/keleme.controller.js';
+import { KelemeRbacGuard } from '../../src/keleme/keleme-rbac.guard.js';
+import { REQUIRED_ACTORS_KEY } from '../../src/auth/decorators/auth.decorators.js';
 import { ActorCode } from '@mafed/shared';
 import { HttpException, HttpStatus } from '@nestjs/common';
 
@@ -200,6 +202,107 @@ describe('MOD-14 Grounded Read-Only Keleme AI Engine & Security Pipeline', () =>
       await expect(
         controller.handleQuery({ prompt: 'Where is Bole campus?' }, req)
       ).rejects.toThrow('AI query rate limit exceeded');
+    });
+  });
+
+  describe('Stage 5 Security & Governance Hardening (SC-25..SC-27)', () => {
+    it('enforces ACT-01 / ACT-03 governance guards on Keleme document management endpoints', () => {
+      for (const methodName of [
+        'listAllDocumentsForGovernance',
+        'createDocument',
+        'approveDocument',
+        'retireDocument',
+      ]) {
+        const method = (KelemeController.prototype as any)[methodName];
+        const roles = Reflect.getMetadata(REQUIRED_ACTORS_KEY, method);
+        expect(roles).toEqual(expect.arrayContaining([ActorCode.ACT_01, ActorCode.ACT_03]));
+        expect(roles).not.toContain(ActorCode.ACT_08);
+        expect(roles).not.toContain(ActorCode.ACT_11);
+      }
+    });
+
+    it('resolves session via cookie in KelemeRbacGuard and blocks unauthenticated staff/personal queries', async () => {
+      const mockSessionService: any = {
+        getSession: async (token: string) => {
+          if (token === 'valid-hr-token') {
+            return {
+              userId: '11111111-1111-1111-1111-111111111111',
+              personId: 'person-hr-1',
+              actorCode: ActorCode.ACT_06,
+              roles: [ActorCode.ACT_06],
+            };
+          }
+          if (token === 'valid-parent-token') {
+            return {
+              userId: '22222222-2222-2222-2222-222222222222',
+              personId: 'person-parent-1',
+              actorCode: ActorCode.ACT_12,
+              roles: [ActorCode.ACT_12],
+            };
+          }
+          throw new Error('Unauthorized');
+        },
+      };
+      const dbWithLinks: any = {
+        guardian: {
+          findUnique: async () => ({
+            id: 'g-1',
+            parentStudentLinks: [{ studentId: 'std-child-1' }],
+          }),
+        },
+      };
+
+      const guard = new KelemeRbacGuard(classifier, mockSessionService, dbWithLinks);
+
+      // Anonymous visitor asking payroll/moderation question must be rejected
+      const anonReq: any = {
+        method: 'POST',
+        cookies: {},
+        body: { prompt: 'Show staff payroll budget allocation', actorCode: ActorCode.ACT_03 },
+      };
+      await expect(
+        guard.canActivate({ switchToHttp: () => ({ getRequest: () => anonReq }) } as any),
+      ).rejects.toThrow();
+
+      // Authenticated HR cookie resolves ACT-06 Staff scope (ignoring body spoofing)
+      const hrReq: any = {
+        method: 'POST',
+        cookies: { mafed_session: 'valid-hr-token' },
+        body: { prompt: 'Show faculty leave and payroll policy' },
+      };
+      const hrOk = await guard.canActivate({ switchToHttp: () => ({ getRequest: () => hrReq }) } as any);
+      expect(hrOk).toBe(true);
+      expect(hrReq.kelemeContext.actorCode).toBe(ActorCode.ACT_06);
+      expect(hrReq.kelemeContext.allowedScopes).toContain('Staff');
+
+      // Authenticated Parent hydrates linkedChildIds from PostgreSQL
+      const parentReq: any = {
+        method: 'POST',
+        cookies: { mafed_session: 'valid-parent-token' },
+        body: { prompt: 'Check my child attendance summary' },
+      };
+      const parentOk = await guard.canActivate({ switchToHttp: () => ({ getRequest: () => parentReq }) } as any);
+      expect(parentOk).toBe(true);
+      expect(parentReq.kelemeContext.allowedScopes).toContain('Parent');
+      expect(parentReq.kelemeContext.linkedChildIds).toEqual(['std-child-1']);
+    });
+
+    it('returns unified answerText & answer fields compatible with KelemeDrawer and Role consoles', async () => {
+      const req: any = {
+        kelemeContext: {
+          actorCode: ActorCode.ACT_03,
+          userId: '33333333-3333-3333-3333-333333333333',
+          allowedScopes: ['Public', 'All', 'Staff'],
+          isAnonymous: false,
+        },
+        kelemeClassification: { classification: 'Public' },
+        ip: '127.0.0.1',
+      };
+
+      const resp = await controller.handleQuery({ prompt: 'What is BR-021?' }, req);
+      expect(resp.answerText).toBe(resp.answer);
+      expect(resp.isEscalatedToOffice).toBe(resp.isEscalated);
+      expect(resp.citedDocumentIds).toEqual(resp.citations);
     });
   });
 });

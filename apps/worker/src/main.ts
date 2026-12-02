@@ -3,25 +3,100 @@
  */
 
 import { QueueService } from './queue/queue.service.js';
+import { createWorkerPrisma } from './db/prisma.js';
+import { OutboxPollerWorker } from './workers/outbox-poller.worker.js';
+import { NotificationDispatcherWorker } from './workers/notification-dispatcher.worker.js';
+import { AppointmentExpirySweeperWorker } from './workers/appointment-expiry-sweeper.worker.js';
+import { OfferExpirySweeperWorker } from './workers/offer-expiry-sweeper.worker.js';
 
 export async function bootstrapWorker() {
   console.log('[MAFED Worker] Initializing SMIS Background Worker...');
+  const prisma = await createWorkerPrisma();
   const queueService = new QueueService();
 
+  const notificationDispatcher = new NotificationDispatcherWorker(queueService, prisma);
+  const outboxPoller = new OutboxPollerWorker(queueService, prisma);
+  const appointmentSweeper = new AppointmentExpirySweeperWorker(queueService, prisma);
+  const offerSweeper = new OfferExpirySweeperWorker(queueService, prisma);
+
   await queueService.start();
-  console.log('[MAFED Worker] BullMQ / Redis Queue Engine started successfully.');
+  console.log(
+    `[MAFED Worker] Queue Engine started (${prisma ? 'PostgreSQL connected' : 'no DATABASE_URL configured — queue-only mode'}).`,
+  );
+
+  // Guard overlapping interval runs cleanly
+  let pollingBusy = false;
+  let sweepBusy = false;
+
+  const outboxIntervalMs = Number(process.env.OUTBOX_POLL_INTERVAL_MS || '10000');
+  const sweepIntervalMs = Number(process.env.SWEEP_INTERVAL_MS || '300000');
+
+  const runOutboxTick = async () => {
+    if (!prisma || pollingBusy) return;
+    pollingBusy = true;
+    try {
+      const res = await outboxPoller.pollAndProcess();
+      if (res.processedCount > 0) {
+        console.log(
+          `[MAFED Worker] Outbox batch processed=${res.processedCount} ok=${res.successCount} failed=${res.failureCount} dlq=${res.deadLetterCount}`,
+        );
+      }
+    } catch (err) {
+      console.error('[MAFED Worker] Outbox poll tick failed:', err);
+    } finally {
+      pollingBusy = false;
+    }
+  };
+
+  const runSweeps = async () => {
+    if (!prisma || sweepBusy) return;
+    sweepBusy = true;
+    try {
+      const appts = await appointmentSweeper.sweepExpiredAppointments();
+      const offers = await offerSweeper.sweepExpiredOffers();
+      if (appts.expiredCount > 0 || offers.expiredCount > 0) {
+        console.log(
+          `[MAFED Worker] Sweeps completed: expiredAppointments=${appts.expiredCount} expiredOffers=${offers.expiredCount} seatsReleased=${offers.seatsReleased}`,
+        );
+      }
+    } catch (err) {
+      console.error('[MAFED Worker] Expiry sweep tick failed:', err);
+    } finally {
+      sweepBusy = false;
+    }
+  };
+
+  void runOutboxTick();
+  void runSweeps();
+
+  const outboxTimer = setInterval(runOutboxTick, outboxIntervalMs);
+  const sweepTimer = setInterval(runSweeps, sweepIntervalMs);
+  outboxTimer.unref();
+  sweepTimer.unref();
 
   const shutdown = async (signal: string) => {
     console.log(`[MAFED Worker] Received ${signal}. Shutting down background workers gracefully...`);
+    clearInterval(outboxTimer);
+    clearInterval(sweepTimer);
     await queueService.stop();
+    if (prisma?.$disconnect) {
+      await prisma.$disconnect();
+    }
     console.log('[MAFED Worker] Shutdown complete.');
     process.exit(0);
   };
 
-  process.on('SIGINT', () => shutdown('SIGINT'));
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
-  return queueService;
+  return {
+    queueService,
+    prisma,
+    notificationDispatcher,
+    outboxPoller,
+    appointmentSweeper,
+    offerSweeper,
+  };
 }
 
 if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {

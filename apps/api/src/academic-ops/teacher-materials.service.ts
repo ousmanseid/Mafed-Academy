@@ -1,0 +1,1506 @@
+import { Injectable, Optional } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { ActorCode, CorrectAttendanceSchema, Errors } from '@mafed/shared';
+import { PrismaService } from '../database/prisma.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { FileValidationService } from '../storage/file-validation.service.js';
+import { ClamavScannerService } from '../storage/clamav-scanner.service.js';
+import { PrivateStorageAdapter } from '../storage/private-storage.adapter.js';
+import { FileDownloadService } from '../storage/file-download.service.js';
+import { AttendanceCorrectionService } from '../attendance/attendance-correction.service.js';
+import type { MafedAttendanceStatus } from '../attendance/daily-attendance.service.js';
+import { MarksAuditAdjustmentService } from '../examinations/marks-audit-adjustment.service.js';
+import type { SmisSession } from '../auth/session.service.js';
+import { parseStringList } from '../staff/recruitment-helpers.js';
+import { TeacherOpsService } from './teacher-ops.service.js';
+
+const ASN_PREFIX_REGEX = /^\[ASN:([0-9a-f-]+)\]\s*/i;
+
+function formatTimeHm(value: Date | string | null | undefined): string {
+  if (!value) return '00:00';
+  if (typeof value === 'string') {
+    const hm = value.match(/(\d{2}:\d{2})/);
+    return hm ? hm[1]! : value;
+  }
+  return value.toISOString().slice(11, 16);
+}
+
+function getIsoWeekday(date: Date): number {
+  const day = date.getDay();
+  return day === 0 ? 7 : day;
+}
+
+@Injectable()
+export class TeacherMaterialsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditLogService,
+    private readonly fileValidation: FileValidationService,
+    private readonly clamav: ClamavScannerService,
+    private readonly storage: PrivateStorageAdapter,
+    private readonly fileDownload: FileDownloadService,
+    private readonly teacherOps: TeacherOpsService,
+    @Optional() private readonly attendanceCorrection?: AttendanceCorrectionService,
+    @Optional() private readonly marksAdjustment?: MarksAuditAdjustmentService,
+  ) {}
+
+  private buildSignedDownloadUrl(documentFileId: string): string {
+    const signed = this.fileDownload.generateSignedToken(documentFileId);
+    return `/api/v1/files/${documentFileId}/download?token=${signed.token}&expires=${signed.expiresAt}`;
+  }
+
+  private async getEmployeeOrThrow(personId: string) {
+    const employee = await this.prisma.employee.findUnique({
+      where: { personId },
+      include: { person: true },
+    });
+    if (!employee) {
+      throw Errors.forbidden(
+        'No active employee profile found for authenticated user.',
+        'TEACHER_EMPLOYEE_NOT_FOUND',
+      );
+    }
+    return employee;
+  }
+
+  private async getActiveAssignmentsEnriched(employeeId: string) {
+    const assignments = await this.prisma.teacherAssignment.findMany({
+      where: { employeeId, isActive: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (assignments.length === 0) return [];
+
+    const sectionIds = [...new Set(assignments.map((a) => a.sectionId))];
+    const subjectIds = [...new Set(assignments.map((a) => a.subjectId))];
+    const yearIds = [...new Set(assignments.map((a) => a.academicYearId))];
+
+    const [sections, subjects, years, timetableSlots, enrollments] = await Promise.all([
+      this.prisma.section.findMany({
+        where: { id: { in: sectionIds } },
+        include: { grade: true, stream: true, classroom: true },
+      }),
+      this.prisma.subject.findMany({ where: { id: { in: subjectIds } } }),
+      this.prisma.academicYear.findMany({ where: { id: { in: yearIds } } }),
+      this.prisma.timetableSlot.findMany({
+        where: { teacherEmployeeId: employeeId },
+        include: { classroom: true },
+      }),
+      this.prisma.studentEnrollment.findMany({
+        where: { sectionId: { in: sectionIds }, status: { in: ['Active', 'Repeating'] } },
+        select: { sectionId: true, academicYearId: true },
+      }),
+    ]);
+
+    const deptIds = [...new Set(subjects.map((s) => s.departmentId))];
+    const depts =
+      deptIds.length > 0
+        ? await this.prisma.department.findMany({ where: { id: { in: deptIds } } })
+        : [];
+
+    const sectionMap = new Map(sections.map((s) => [s.id, s]));
+    const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+    const yearMap = new Map(years.map((y) => [y.id, y]));
+    const deptMap = new Map(depts.map((d) => [d.id, d]));
+
+    return assignments.map((a) => {
+      const sec = sectionMap.get(a.sectionId);
+      const sub = subjectMap.get(a.subjectId);
+      const yr = yearMap.get(a.academicYearId);
+      const dept = sub ? deptMap.get(sub.departmentId) : undefined;
+      const slotsForAssignment = timetableSlots.filter(
+        (sl) => sl.sectionId === a.sectionId && sl.subjectId === a.subjectId,
+      );
+      const primaryRoom = slotsForAssignment[0]?.classroom || sec?.classroom || null;
+      const enrolledCount = enrollments.filter(
+        (e) => e.sectionId === a.sectionId && e.academicYearId === a.academicYearId,
+      ).length;
+
+      return {
+        id: a.id,
+        employeeId: a.employeeId,
+        academicYearId: a.academicYearId,
+        academicYearName: yr?.name || yr?.code || a.academicYearId,
+        sectionId: a.sectionId,
+        sectionName: sec ? `${sec.grade.name}-${sec.name}` : a.sectionId,
+        gradeId: sec?.gradeId || null,
+        gradeName: sec?.grade.name || null,
+        streamName: sec?.stream?.name || null,
+        subjectId: a.subjectId,
+        subjectCode: sub?.code || '',
+        subjectName: sub?.name || a.subjectId,
+        departmentId: sub?.departmentId || null,
+        departmentName: dept?.name || null,
+        assignmentRole: a.assignmentRole,
+        enrolledStudentsCount: enrolledCount,
+        classroom: primaryRoom
+          ? `${primaryRoom.roomCode} (${primaryRoom.building})`
+          : null,
+        weeklyPeriodsCount: slotsForAssignment.length,
+      };
+    });
+  }
+
+  private async saveValidatedDocument(
+    dto: { originalFilename: string; mimeType: string; contentBase64: string },
+    userId: string,
+    tx: Prisma.TransactionClient,
+  ) {
+    if (!dto?.contentBase64 || !dto?.originalFilename || !dto?.mimeType) {
+      throw Errors.validation('Document file name, MIME type, and file content are required.');
+    }
+
+    const base64Clean = dto.contentBase64.includes(',')
+      ? dto.contentBase64.split(',').pop() || ''
+      : dto.contentBase64;
+    const buffer = Buffer.from(base64Clean, 'base64');
+
+    const validated = this.fileValidation.validate(buffer, dto.mimeType, dto.originalFilename);
+    await this.clamav.scan(validated.buffer);
+    const stored = await this.storage.save(validated.buffer, validated.originalName);
+
+    const doc = await tx.documentFile.create({
+      data: {
+        storageKey: stored.storageKey,
+        originalFilename: validated.originalName,
+        mimeType: validated.mimeType,
+        byteSize: BigInt(stored.sizeBytes),
+        sha256Hex: stored.sha256Checksum,
+        scanStatus: 'Clean',
+        uploadedByUserId: userId,
+      },
+    });
+
+    return { doc, sizeBytes: stored.sizeBytes };
+  }
+
+  // =========================================================================
+  // TEACHING MATERIALS (REQ F)
+  // =========================================================================
+
+  async listMaterials(session: SmisSession) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
+    if (assignments.length === 0) return [];
+
+    const taMap = new Map(assignments.map((a) => [a.id, a]));
+    const materials = await this.prisma.teachingMaterial.findMany({
+      where: { teacherAssignmentId: { in: assignments.map((a) => a.id) } },
+      orderBy: { publishedAt: 'desc' },
+    });
+
+    const docIds = [...new Set(materials.map((m) => m.documentFileId))];
+    const docs =
+      docIds.length > 0
+        ? await this.prisma.documentFile.findMany({ where: { id: { in: docIds } } })
+        : [];
+    const docMap = new Map(docs.map((d) => [d.id, d]));
+
+    return materials.map((m) => {
+      const ta = taMap.get(m.teacherAssignmentId);
+      const doc = docMap.get(m.documentFileId);
+      const asnMatch = m.description?.match(ASN_PREFIX_REGEX);
+      return {
+        id: m.id,
+        teacherAssignmentId: m.teacherAssignmentId,
+        assignmentRefId: asnMatch ? asnMatch[1]! : null,
+        title: m.title,
+        description: m.description ? m.description.replace(ASN_PREFIX_REGEX, '') : '',
+        publishedAt: m.publishedAt.toISOString(),
+        subjectId: ta?.subjectId || '',
+        subjectCode: ta?.subjectCode || '',
+        subjectName: ta?.subjectName || '',
+        gradeId: ta?.gradeId || null,
+        gradeName: ta?.gradeName || '',
+        sectionId: ta?.sectionId || '',
+        sectionName: ta?.sectionName || '',
+        academicYearName: ta?.academicYearName || '',
+        documentFileId: m.documentFileId,
+        originalFilename: doc?.originalFilename || 'document.pdf',
+        mimeType: doc?.mimeType || 'application/pdf',
+        byteSize: doc ? Number(doc.byteSize) : 0,
+        downloadUrl: doc ? this.buildSignedDownloadUrl(doc.id) : null,
+      };
+    });
+  }
+
+  async uploadMaterial(
+    dto: {
+      teacherAssignmentId: string;
+      title: string;
+      description?: string;
+      originalFilename: string;
+      mimeType: string;
+      contentBase64: string;
+    },
+    session: SmisSession,
+  ) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    if (!dto.title?.trim() || dto.title.trim().length < 2) {
+      throw Errors.validation('Material title must be at least 2 characters.');
+    }
+
+    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
+    const targetAssignment = assignments.find((a) => a.id === dto.teacherAssignmentId);
+    if (!targetAssignment) {
+      throw Errors.forbidden(
+        'Selected teaching assignment is not actively assigned to you (BR-017).',
+      );
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const { doc, sizeBytes } = await this.saveValidatedDocument(dto, session.userId, tx);
+
+      const material = await tx.teachingMaterial.create({
+        data: {
+          teacherAssignmentId: targetAssignment.id,
+          title: dto.title.trim(),
+          description: dto.description?.trim() || null,
+          documentFileId: doc.id,
+          publishedAt: new Date(),
+        },
+      });
+
+      await this.audit.log(
+        {
+          entityType: 'TeachingMaterial',
+          entityId: material.id,
+          eventCategory: 'Academics',
+          action: 'TEACHING_MATERIAL_PUBLISHED',
+          actorUserId: session.userId,
+          actorCode: session.actorCode,
+          afterState: {
+            title: material.title,
+            subjectId: targetAssignment.subjectId,
+            sectionId: targetAssignment.sectionId,
+            documentFileId: doc.id,
+          },
+        },
+        tx,
+      );
+
+      return { material, doc, sizeBytes };
+    });
+
+    return {
+      id: result.material.id,
+      teacherAssignmentId: result.material.teacherAssignmentId,
+      title: result.material.title,
+      description: result.material.description || '',
+      publishedAt: result.material.publishedAt.toISOString(),
+      subjectId: targetAssignment.subjectId,
+      subjectCode: targetAssignment.subjectCode,
+      subjectName: targetAssignment.subjectName,
+      gradeId: targetAssignment.gradeId,
+      gradeName: targetAssignment.gradeName,
+      sectionId: targetAssignment.sectionId,
+      sectionName: targetAssignment.sectionName,
+      academicYearName: targetAssignment.academicYearName,
+      documentFileId: result.doc.id,
+      originalFilename: result.doc.originalFilename,
+      mimeType: result.doc.mimeType,
+      byteSize: result.sizeBytes,
+      downloadUrl: this.buildSignedDownloadUrl(result.doc.id),
+    };
+  }
+
+  async updateMaterial(
+    materialId: string,
+    dto: {
+      title?: string;
+      description?: string;
+      teacherAssignmentId?: string;
+      originalFilename?: string;
+      mimeType?: string;
+      contentBase64?: string;
+    },
+    session: SmisSession,
+  ) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const existing = await this.prisma.teachingMaterial.findUnique({
+      where: { id: materialId },
+      include: { teacherAssignment: true },
+    });
+    if (!existing) {
+      throw Errors.notFound(`Teaching material ${materialId} not found.`);
+    }
+    if (existing.teacherAssignment.employeeId !== employee.id) {
+      throw Errors.forbidden('You can only update teaching materials you published (BR-017).');
+    }
+
+    const targetTaId = dto.teacherAssignmentId?.trim() || existing.teacherAssignmentId;
+    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
+    const targetAssignment = assignments.find((a) => a.id === targetTaId);
+    if (!targetAssignment) {
+      throw Errors.forbidden('Target teaching assignment is not actively assigned to you (BR-017).');
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      let documentFileId = existing.documentFileId;
+      if (dto.contentBase64 && dto.originalFilename && dto.mimeType) {
+        const uploaded = await this.saveValidatedDocument(
+          {
+            originalFilename: dto.originalFilename,
+            mimeType: dto.mimeType,
+            contentBase64: dto.contentBase64,
+          },
+          session.userId,
+          tx,
+        );
+        documentFileId = uploaded.doc.id;
+      }
+
+      const updated = await tx.teachingMaterial.update({
+        where: { id: materialId },
+        data: {
+          teacherAssignmentId: targetAssignment.id,
+          title: dto.title?.trim() || existing.title,
+          description:
+            dto.description !== undefined ? dto.description.trim() || null : existing.description,
+          documentFileId,
+        },
+      });
+
+      await this.audit.log(
+        {
+          entityType: 'TeachingMaterial',
+          entityId: materialId,
+          eventCategory: 'Academics',
+          action: 'TEACHING_MATERIAL_UPDATED',
+          actorUserId: session.userId,
+          actorCode: session.actorCode,
+          afterState: {
+            title: updated.title,
+            teacherAssignmentId: updated.teacherAssignmentId,
+            documentFileId,
+          },
+        },
+        tx,
+      );
+
+      return updated;
+    });
+
+    const doc = await this.prisma.documentFile.findUnique({ where: { id: result.documentFileId } });
+    return {
+      id: result.id,
+      teacherAssignmentId: result.teacherAssignmentId,
+      title: result.title,
+      description: result.description ? result.description.replace(ASN_PREFIX_REGEX, '') : '',
+      publishedAt: result.publishedAt.toISOString(),
+      subjectId: targetAssignment.subjectId,
+      subjectCode: targetAssignment.subjectCode,
+      subjectName: targetAssignment.subjectName,
+      gradeId: targetAssignment.gradeId,
+      gradeName: targetAssignment.gradeName,
+      sectionId: targetAssignment.sectionId,
+      sectionName: targetAssignment.sectionName,
+      academicYearName: targetAssignment.academicYearName,
+      documentFileId: result.documentFileId,
+      originalFilename: doc?.originalFilename || 'document.pdf',
+      mimeType: doc?.mimeType || 'application/pdf',
+      byteSize: doc ? Number(doc.byteSize) : 0,
+      downloadUrl: doc ? this.buildSignedDownloadUrl(doc.id) : null,
+    };
+  }
+
+  // =========================================================================
+  // COURSEWORK ASSIGNMENTS & SUBMISSION FILES (REQ E)
+  // =========================================================================
+
+  async attachSupportingFileToAssignment(
+    assignmentId: string,
+    dto: { title?: string; originalFilename: string; mimeType: string; contentBase64: string },
+    session: SmisSession,
+  ) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const assignment = await this.prisma.assignment.findUnique({
+      where: { id: assignmentId },
+      include: { teacherAssignment: true },
+    });
+    if (!assignment) {
+      throw Errors.notFound(`Assignment ${assignmentId} not found.`);
+    }
+    if (assignment.teacherAssignment.employeeId !== employee.id) {
+      throw Errors.forbidden('Cannot upload supporting material for an unassigned coursework item.');
+    }
+
+    return await this.uploadMaterial(
+      {
+        teacherAssignmentId: assignment.teacherAssignmentId,
+        title: dto.title?.trim() || `${assignment.title} — Supporting Material`,
+        description: `[ASN:${assignment.id}] Supporting resource for assignment ${assignment.title}`,
+        originalFilename: dto.originalFilename,
+        mimeType: dto.mimeType,
+        contentBase64: dto.contentBase64,
+      },
+      session,
+    );
+  }
+
+  async updateAssignmentStatus(
+    assignmentId: string,
+    status: 'Draft' | 'Published' | 'Closed',
+    session: SmisSession,
+  ) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const assignment = await this.prisma.assignment.findUnique({
+      where: { id: assignmentId },
+      include: { teacherAssignment: true },
+    });
+    if (!assignment) {
+      throw Errors.notFound(`Assignment ${assignmentId} not found.`);
+    }
+    if (assignment.teacherAssignment.employeeId !== employee.id) {
+      throw Errors.forbidden('You may only publish or close your own assignments.');
+    }
+    if (!['Draft', 'Published', 'Closed'].includes(status)) {
+      throw Errors.validation('Status must be Draft, Published, or Closed.');
+    }
+
+    const updated = await this.prisma.assignment.update({
+      where: { id: assignmentId },
+      data: { status },
+    });
+
+    await this.audit.log({
+      entityType: 'Assignment',
+      entityId: assignmentId,
+      eventCategory: 'Academics',
+      action: 'ASSIGNMENT_STATUS_UPDATED',
+      actorUserId: session.userId,
+      actorCode: session.actorCode,
+      afterState: { status },
+    });
+
+    return updated;
+  }
+
+  async listEnrichedAssignments(session: SmisSession) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
+    if (assignments.length === 0) return { teacherAssignments: [], coursework: [] };
+
+    const taMap = new Map(assignments.map((a) => [a.id, a]));
+    const taIds = assignments.map((a) => a.id);
+
+    const [coursework, materials] = await Promise.all([
+      this.prisma.assignment.findMany({
+        where: { teacherAssignmentId: { in: taIds } },
+        include: {
+          assignmentSubmissions: {
+            include: { feedbacks: true },
+          },
+        },
+        orderBy: { dueAt: 'desc' },
+      }),
+      this.prisma.teachingMaterial.findMany({
+        where: { teacherAssignmentId: { in: taIds } },
+        orderBy: { publishedAt: 'desc' },
+      }),
+    ]);
+
+    const termIds = [...new Set(coursework.map((a) => a.termId))];
+    const terms =
+      termIds.length > 0
+        ? await this.prisma.term.findMany({ where: { id: { in: termIds } } })
+        : [];
+    const termMap = new Map(terms.map((t) => [t.id, t.name]));
+
+    const docIds = [...new Set(materials.map((m) => m.documentFileId))];
+    const docs =
+      docIds.length > 0
+        ? await this.prisma.documentFile.findMany({ where: { id: { in: docIds } } })
+        : [];
+    const docMap = new Map(docs.map((d) => [d.id, d]));
+
+    return {
+      teacherAssignments: assignments,
+      coursework: coursework.map((a) => {
+        const ta = taMap.get(a.teacherAssignmentId);
+        const totalSubs = a.assignmentSubmissions.length;
+        const lateSubs = a.assignmentSubmissions.filter((s) => s.isLate).length;
+        const gradedSubs = a.assignmentSubmissions.filter((s) => s.feedbacks.length > 0).length;
+        const attachedMaterials = materials
+          .filter((m) => m.description?.includes(`[ASN:${a.id}]`))
+          .map((m) => {
+            const doc = docMap.get(m.documentFileId);
+            return {
+              id: m.id,
+              title: m.title,
+              documentFileId: m.documentFileId,
+              originalFilename: doc?.originalFilename || 'attachment.pdf',
+              downloadUrl: doc ? this.buildSignedDownloadUrl(doc.id) : null,
+            };
+          });
+
+        return {
+          id: a.id,
+          teacherAssignmentId: a.teacherAssignmentId,
+          academicYearId: ta?.academicYearId || '',
+          academicYearName: ta?.academicYearName || '',
+          termId: a.termId,
+          termName: termMap.get(a.termId) || '',
+          subjectId: ta?.subjectId || '',
+          subjectName: ta?.subjectName || '',
+          gradeName: ta?.gradeName || '',
+          sectionId: ta?.sectionId || '',
+          sectionName: ta?.sectionName || '',
+          title: a.title,
+          instructions: a.instructions,
+          maxScore: Number(a.maxScore),
+          dueAt: a.dueAt.toISOString(),
+          allowLate: a.allowLate,
+          status: a.status,
+          submissionsCount: totalSubs,
+          lateSubmissionsCount: lateSubs,
+          gradedCount: gradedSubs,
+          pendingCount: totalSubs - gradedSubs,
+          supportingMaterials: attachedMaterials,
+        };
+      }),
+    };
+  }
+
+  async listEnrichedSubmissions(session: SmisSession, assignmentId?: string) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const assignments = await this.getActiveAssignmentsEnriched(employee.id);
+    if (assignments.length === 0) return [];
+
+    const taMap = new Map(assignments.map((a) => [a.id, a]));
+    const rows = await this.prisma.assignmentSubmission.findMany({
+      where: {
+        assignment: {
+          teacherAssignmentId: { in: assignments.map((a) => a.id) },
+          ...(assignmentId ? { id: assignmentId } : {}),
+        },
+      },
+      include: {
+        assignment: true,
+        studentEnrollment: { include: { student: { include: { person: true } } } },
+        submissionFiles: true,
+        feedbacks: { orderBy: { createdAt: 'desc' } },
+      },
+      orderBy: [{ submittedAt: 'desc' }, { versionNo: 'desc' }],
+    });
+
+    const docIds = [
+      ...new Set(rows.flatMap((r) => r.submissionFiles.map((f) => f.documentFileId))),
+    ];
+    const docs =
+      docIds.length > 0
+        ? await this.prisma.documentFile.findMany({ where: { id: { in: docIds } } })
+        : [];
+    const docMap = new Map(docs.map((d) => [d.id, d]));
+
+    return rows.map((sub) => {
+      const ta = taMap.get(sub.assignment.teacherAssignmentId);
+      const latestFb = sub.feedbacks[0] || null;
+      const stu = sub.studentEnrollment.student;
+      return {
+        id: sub.id,
+        assignmentId: sub.assignmentId,
+        assignmentTitle: sub.assignment.title,
+        maxScore: Number(sub.assignment.maxScore),
+        sectionName: ta?.sectionName || '',
+        subjectName: ta?.subjectName || '',
+        academicYearName: ta?.academicYearName || '',
+        studentCode: stu.studentCode,
+        studentName: [stu.person.firstName, stu.person.lastName].filter(Boolean).join(' '),
+        versionNo: sub.versionNo,
+        submittedAt: sub.submittedAt.toISOString(),
+        isLate: sub.isLate,
+        notes: sub.notes || null,
+        status: latestFb ? 'Graded' : 'Pending Review',
+        score: latestFb?.score != null ? Number(latestFb.score) : null,
+        comment: latestFb?.comment || null,
+        gradedAt: latestFb?.createdAt?.toISOString() || null,
+        files: sub.submissionFiles.map((sf) => {
+          const doc = docMap.get(sf.documentFileId);
+          return {
+            id: sf.id,
+            documentFileId: sf.documentFileId,
+            originalFilename: doc?.originalFilename || 'submission-file',
+            mimeType: doc?.mimeType || 'application/octet-stream',
+            byteSize: doc ? Number(doc.byteSize) : 0,
+            downloadUrl: doc ? this.buildSignedDownloadUrl(doc.id) : null,
+          };
+        }),
+      };
+    });
+  }
+
+  // =========================================================================
+  // ATTENDANCE RECORDS, CORRECTIONS & ABSENCE EXPLANATIONS (REQ D)
+  // =========================================================================
+
+  private async verifyAttendanceScope(
+    session: SmisSession,
+    sectionId: string,
+    subjectId?: string | null,
+  ) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const activeAssignments = await this.prisma.teacherAssignment.findMany({
+      where: {
+        employeeId: employee.id,
+        sectionId,
+        isActive: true,
+        ...(subjectId ? { subjectId } : {}),
+      },
+    });
+    if (activeAssignments.length > 0) return employee;
+
+    const section = await this.prisma.section.findUnique({
+      where: { id: sectionId },
+      select: { gradeId: true },
+    });
+    if (section) {
+      const now = new Date();
+      const activeGradeApt = await this.prisma.appointment.findFirst({
+        where: {
+          employeeId: employee.id,
+          appointmentType: 'HeadOfGrade',
+          gradeId: section.gradeId,
+          status: 'Active',
+          startDate: { lte: now },
+          endDate: { gte: now },
+        },
+      });
+      if (activeGradeApt) return employee;
+    }
+
+    throw Errors.forbidden(
+      'You are not assigned to this section/subject or appointed as its Head of Grade (BR-017).',
+      'UNASSIGNED_TEACHER_ATTENDANCE_SCOPE',
+    );
+  }
+
+  async getTeacherAttendanceRecords(
+    query: { sectionId: string; subjectId?: string; date?: string; periodNo?: number },
+    session: SmisSession,
+  ) {
+    if (!query.sectionId) {
+      throw Errors.validation('sectionId is required.');
+    }
+    await this.verifyAttendanceScope(session, query.sectionId, query.subjectId || undefined);
+
+    const where: Prisma.AttendanceRecordWhereInput = {
+      sectionId: query.sectionId,
+    };
+    if (query.subjectId) where.subjectId = query.subjectId;
+    if (query.periodNo) where.periodNo = Number(query.periodNo);
+    if (query.date) where.attendanceDate = new Date(query.date);
+
+    const records = await this.prisma.attendanceRecord.findMany({
+      where,
+      include: {
+        studentEnrollment: {
+          include: {
+            student: { include: { person: true } },
+          },
+        },
+        attendanceCorrections: {
+          orderBy: { createdAt: 'desc' },
+        },
+        absenceExplanations: {
+          orderBy: { createdAt: 'desc' },
+        },
+      },
+      orderBy: [{ attendanceDate: 'desc' }, { periodNo: 'asc' }, { createdAt: 'desc' }],
+      take: 150,
+    });
+
+    const userIds = [
+      ...new Set([
+        ...records.flatMap((r) => r.attendanceCorrections.map((c) => c.approvedByUserId)),
+        ...records.flatMap((r) =>
+          r.absenceExplanations
+            .map((e) => e.reviewedByUserId)
+            .filter((x): x is string => Boolean(x)),
+        ),
+      ]),
+    ];
+    const users =
+      userIds.length > 0
+        ? await this.prisma.userAccount.findMany({
+            where: { id: { in: userIds } },
+            include: { person: true },
+          })
+        : [];
+    const userMap = new Map(
+      users.map((u) => [
+        u.id,
+        [u.person.firstName, u.person.lastName].filter(Boolean).join(' ') || u.username,
+      ]),
+    );
+
+    const subjectIds = [
+      ...new Set(records.map((r) => r.subjectId).filter((s): s is string => Boolean(s))),
+    ];
+    const subjects =
+      subjectIds.length > 0
+        ? await this.prisma.subject.findMany({ where: { id: { in: subjectIds } } })
+        : [];
+    const subjectMap = new Map(subjects.map((s) => [s.id, s.name]));
+
+    return records.map((r) => {
+      const stu = r.studentEnrollment.student;
+      return {
+        id: r.id,
+        studentEnrollmentId: r.studentEnrollmentId,
+        studentCode: stu.studentCode,
+        studentName: [stu.person.firstName, stu.person.lastName].filter(Boolean).join(' '),
+        sectionId: r.sectionId,
+        subjectId: r.subjectId,
+        subjectName: r.subjectId ? subjectMap.get(r.subjectId) || r.subjectId : 'Daily Homeroom',
+        attendanceDate: r.attendanceDate.toISOString().split('T')[0],
+        periodNo: r.periodNo,
+        status: r.status,
+        corrections: r.attendanceCorrections.map((c) => ({
+          id: c.id,
+          previousStatus: c.previousStatus,
+          correctedStatus: c.correctedStatus,
+          reason: c.reason,
+          approvedByName: userMap.get(c.approvedByUserId) || 'Authorized Staff',
+          createdAt: c.createdAt.toISOString(),
+        })),
+        explanations: r.absenceExplanations.map((e) => ({
+          id: e.id,
+          explanationText: e.explanationText,
+          status: e.status,
+          evidenceFileId: e.evidenceFileId,
+          evidenceDownloadUrl: e.evidenceFileId ? this.buildSignedDownloadUrl(e.evidenceFileId) : null,
+          reviewedByName: e.reviewedByUserId ? userMap.get(e.reviewedByUserId) || 'Reviewer' : null,
+          createdAt: e.createdAt.toISOString(),
+        })),
+      };
+    });
+  }
+
+  async listTeacherAbsenceExplanations(session: SmisSession) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const now = new Date();
+    const [assignments, gradeHeadApts] = await Promise.all([
+      this.prisma.teacherAssignment.findMany({
+        where: { employeeId: employee.id, isActive: true },
+        select: { sectionId: true, subjectId: true },
+      }),
+      this.prisma.appointment.findMany({
+        where: {
+          employeeId: employee.id,
+          appointmentType: 'HeadOfGrade',
+          status: 'Active',
+          startDate: { lte: now },
+          endDate: { gte: now },
+        },
+        select: { gradeId: true },
+      }),
+    ]);
+
+    const gradeIds = gradeHeadApts.map((a) => a.gradeId).filter((id): id is string => Boolean(id));
+    const gradeSections =
+      gradeIds.length > 0
+        ? await this.prisma.section.findMany({
+            where: { gradeId: { in: gradeIds } },
+            select: { id: true },
+          })
+        : [];
+
+    const allowedSectionIds = [
+      ...new Set([
+        ...assignments.map((a) => a.sectionId),
+        ...gradeSections.map((s) => s.id),
+      ]),
+    ];
+    if (allowedSectionIds.length === 0) return [];
+
+    const explanations = await this.prisma.absenceExplanation.findMany({
+      where: {
+        attendanceRecord: {
+          sectionId: { in: allowedSectionIds },
+        },
+      },
+      include: {
+        attendanceRecord: {
+          include: {
+            studentEnrollment: {
+              include: {
+                student: { include: { person: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
+      take: 100,
+    });
+
+    const filtered = explanations.filter((e) => {
+      const rec = e.attendanceRecord;
+      if (gradeSections.some((gs) => gs.id === rec.sectionId)) return true;
+      return assignments.some(
+        (a) => a.sectionId === rec.sectionId && (!rec.subjectId || a.subjectId === rec.subjectId),
+      );
+    });
+
+    const sections = await this.prisma.section.findMany({
+      where: { id: { in: allowedSectionIds } },
+      include: { grade: true },
+    });
+    const sectionMap = new Map(sections.map((s) => [s.id, `${s.grade.name}-${s.name}`]));
+
+    return filtered.map((e) => {
+      const rec = e.attendanceRecord;
+      const stu = rec.studentEnrollment.student;
+      return {
+        id: e.id,
+        attendanceRecordId: e.attendanceRecordId,
+        studentCode: stu.studentCode,
+        studentName: [stu.person.firstName, stu.person.lastName].filter(Boolean).join(' '),
+        sectionName: sectionMap.get(rec.sectionId) || rec.sectionId,
+        attendanceDate: rec.attendanceDate.toISOString().split('T')[0],
+        periodNo: rec.periodNo,
+        currentStatus: rec.status,
+        explanationText: e.explanationText,
+        status: e.status,
+        evidenceDownloadUrl: e.evidenceFileId ? this.buildSignedDownloadUrl(e.evidenceFileId) : null,
+        createdAt: e.createdAt.toISOString(),
+      };
+    });
+  }
+
+  async correctTeacherAttendance(
+    dto: {
+      attendanceRecordId: string;
+      correctedStatus: MafedAttendanceStatus;
+      reason: string;
+    },
+    session: SmisSession,
+  ) {
+    const parsed = CorrectAttendanceSchema.safeParse(dto);
+    if (!parsed.success) {
+      throw Errors.validation(
+        parsed.error.issues[0]?.message || 'Valid status and mandatory correction reason (min 10 characters) are required.',
+      );
+    }
+
+    const record = await this.prisma.attendanceRecord.findUnique({
+      where: { id: dto.attendanceRecordId },
+    });
+    if (!record) {
+      throw Errors.notFound(`Attendance record ${dto.attendanceRecordId} not found.`);
+    }
+
+    await this.verifyAttendanceScope(session, record.sectionId, record.subjectId);
+
+    if (!this.attendanceCorrection) {
+      throw Errors.conflict('Attendance correction service unavailable.');
+    }
+
+    return await this.attendanceCorrection.correctAttendanceStatus(
+      {
+        attendanceRecordId: parsed.data.attendanceRecordId,
+        correctedStatus: parsed.data.correctedStatus,
+        reason: parsed.data.reason,
+      },
+      session.userId,
+    );
+  }
+
+  async reviewTeacherAbsenceExplanation(
+    explanationId: string,
+    dto: { status: 'Approved' | 'Rejected'; reviewReason?: string },
+    session: SmisSession,
+  ) {
+    const explanation = await this.prisma.absenceExplanation.findUnique({
+      where: { id: explanationId },
+      include: { attendanceRecord: true },
+    });
+    if (!explanation) {
+      throw Errors.notFound(`Absence explanation ${explanationId} not found.`);
+    }
+
+    await this.verifyAttendanceScope(
+      session,
+      explanation.attendanceRecord.sectionId,
+      explanation.attendanceRecord.subjectId,
+    );
+
+    if (!this.attendanceCorrection) {
+      throw Errors.conflict('Attendance explanation review service unavailable.');
+    }
+
+    return await this.attendanceCorrection.reviewAbsenceExplanation(
+      {
+        explanationId,
+        status: dto.status,
+        reviewReason: dto.reviewReason,
+      },
+      session.userId,
+    );
+  }
+
+  // =========================================================================
+  // TIMETABLE WITH CONFLICT DETECTION (REQ C)
+  // =========================================================================
+
+  async getTimetableWithConflicts(session: SmisSession) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const slots = await this.prisma.timetableSlot.findMany({
+      where: {
+        teacherEmployeeId: employee.id,
+        timetable: { status: { in: ['Published', 'Active'] } },
+      },
+      include: {
+        subject: true,
+        section: { include: { grade: true } },
+        classroom: true,
+        timetable: { include: { term: true, academicYear: true } },
+      },
+      orderBy: [{ dayOfWeek: 'asc' }, { periodNo: 'asc' }],
+    });
+
+    const formattedSlots = slots.map((s) => ({
+      id: s.id,
+      timetableId: s.timetableId,
+      dayOfWeek: s.dayOfWeek,
+      periodNo: s.periodNo,
+      startTime: formatTimeHm(s.startTime),
+      endTime: formatTimeHm(s.endTime),
+      subjectId: s.subjectId,
+      subjectCode: s.subject.code,
+      subjectName: s.subject.name,
+      sectionId: s.sectionId,
+      sectionName: `${s.section.grade.name}-${s.section.name}`,
+      gradeName: s.section.grade.name,
+      classroomId: s.classroomId,
+      roomCode: s.classroom.roomCode,
+      building: s.classroom.building,
+      termName: s.timetable.term.name,
+      academicYearName: s.timetable.academicYear.name,
+      readOnly: true,
+    }));
+
+    const conflicts: {
+      type: 'TeacherDoubleBooking' | 'TimeOverlap' | 'ClassroomDoubleBooking';
+      dayOfWeek: number;
+      periodNo: number;
+      slotIds: string[];
+      description: string;
+    }[] = [];
+
+    for (let i = 0; i < formattedSlots.length; i++) {
+      for (let j = i + 1; j < formattedSlots.length; j++) {
+        const a = formattedSlots[i]!;
+        const b = formattedSlots[j]!;
+        if (a.dayOfWeek !== b.dayOfWeek) continue;
+        const overlapsTime = a.startTime < b.endTime && b.startTime < a.endTime;
+        if (a.periodNo === b.periodNo || overlapsTime) {
+          conflicts.push({
+            type: a.periodNo === b.periodNo ? 'TeacherDoubleBooking' : 'TimeOverlap',
+            dayOfWeek: a.dayOfWeek,
+            periodNo: a.periodNo,
+            slotIds: [a.id, b.id],
+            description: `${a.subjectName} (${a.sectionName}, ${a.startTime}-${a.endTime}) overlaps with ${b.subjectName} (${b.sectionName}, ${b.startTime}-${b.endTime})`,
+          });
+        }
+      }
+    }
+
+    if (formattedSlots.length > 0) {
+      const timetableIds = [...new Set(formattedSlots.map((s) => s.timetableId))];
+      const roomPeerSlots = await this.prisma.timetableSlot.findMany({
+        where: {
+          timetableId: { in: timetableIds },
+          classroomId: { in: [...new Set(formattedSlots.map((s) => s.classroomId))] },
+          teacherEmployeeId: { not: employee.id },
+        },
+        include: { subject: true, section: { include: { grade: true } }, classroom: true },
+      });
+
+      for (const mySlot of formattedSlots) {
+        for (const peer of roomPeerSlots) {
+          if (
+            peer.dayOfWeek === mySlot.dayOfWeek &&
+            peer.classroomId === mySlot.classroomId &&
+            (peer.periodNo === mySlot.periodNo ||
+              (formatTimeHm(peer.startTime) < mySlot.endTime &&
+                mySlot.startTime < formatTimeHm(peer.endTime)))
+          ) {
+            conflicts.push({
+              type: 'ClassroomDoubleBooking',
+              dayOfWeek: mySlot.dayOfWeek,
+              periodNo: mySlot.periodNo,
+              slotIds: [mySlot.id, peer.id],
+              description: `Classroom ${mySlot.roomCode} conflict with ${peer.subject.name} (${peer.section.grade.name}-${peer.section.name})`,
+            });
+          }
+        }
+      }
+    }
+
+    return {
+      slots: formattedSlots,
+      conflicts,
+    };
+  }
+
+  // =========================================================================
+  // GRADEBOOK DETAILS, VERSIONS & POST-PUBLICATION CORRECTIONS (REQ G)
+  // =========================================================================
+
+  async getGradebookDetails(
+    query: { examinationId?: string; sectionId?: string; subjectId?: string },
+    session: SmisSession,
+  ) {
+    const base = await this.teacherOps.getGradebookWorkbench(session, query);
+    const activeSectionId = base.activeAssignment?.sectionId;
+    const activeSubjectId = base.activeAssignment?.subjectId;
+    const activeExamId = base.activeExaminationId;
+
+    if (!activeExamId || !activeSectionId || !activeSubjectId) {
+      return {
+        ...base,
+        submissions: [],
+        isLocked: false,
+        latestStatus: 'Draft',
+        publication: null,
+        correctionRequests: [],
+      };
+    }
+
+    const submissions = await this.prisma.markSubmission.findMany({
+      where: {
+        examinationId: activeExamId,
+        sectionId: activeSectionId,
+        subjectId: activeSubjectId,
+      },
+      include: {
+        markApprovals: { orderBy: { createdAt: 'asc' } },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    const userIds = [
+      ...new Set([
+        ...submissions.map((s) => s.submittedByUserId),
+        ...submissions.flatMap((s) => s.markApprovals.map((a) => a.approverUserId)),
+      ]),
+    ];
+    const users =
+      userIds.length > 0
+        ? await this.prisma.userAccount.findMany({
+            where: { id: { in: userIds } },
+            include: { person: true },
+          })
+        : [];
+    const userMap = new Map(
+      users.map((u) => [
+        u.id,
+        [u.person.firstName, u.person.lastName].filter(Boolean).join(' ') || u.username,
+      ]),
+    );
+
+    const versionedSubmissions = submissions
+      .map((s, idx) => ({
+        id: s.id,
+        versionNo: idx + 1,
+        status: s.status,
+        submittedByUserId: s.submittedByUserId,
+        submittedByName: userMap.get(s.submittedByUserId) || 'Teacher',
+        submittedAt: s.submittedAt?.toISOString() || s.createdAt.toISOString(),
+        approvals: [...s.markApprovals]
+          .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+          .map((a) => ({
+            id: a.id,
+            approvalStage: a.approvalStage,
+            decision: a.decision,
+            comments: a.comments,
+            approverName: userMap.get(a.approverUserId) || 'Reviewer',
+            createdAt: a.createdAt.toISOString(),
+          })),
+      }))
+      .reverse();
+
+    const latestStatus = versionedSubmissions[0]?.status || 'Draft';
+    const isLocked = ['Submitted', 'SubjectApproved', 'GradeApproved', 'Published'].includes(
+      latestStatus,
+    );
+
+    const section = await this.prisma.section.findUnique({
+      where: { id: activeSectionId },
+      select: { gradeId: true },
+    });
+
+    const currentPublication = section
+      ? await this.prisma.resultPublication.findFirst({
+          where: {
+            examinationId: activeExamId,
+            gradeId: section.gradeId,
+            isCurrent: true,
+            OR: [{ sectionId: activeSectionId }, { sectionId: null }],
+          },
+          orderBy: { versionNo: 'desc' },
+          include: {
+            publishedResults: {
+              where: {
+                subjectId: activeSubjectId,
+                studentEnrollmentId: { in: base.roster.map((r) => r.studentEnrollmentId) },
+              },
+            },
+            correctionRequests: {
+              where: { subjectId: activeSubjectId },
+              orderBy: { createdAt: 'desc' },
+            },
+          },
+        })
+      : null;
+
+    return {
+      ...base,
+      submissions: versionedSubmissions,
+      latestStatus,
+      isLocked,
+      publication: currentPublication
+        ? {
+            id: currentPublication.id,
+            versionNo: currentPublication.versionNo,
+            publishedAt: currentPublication.publishedAt.toISOString(),
+            resultsByEnrollment: Object.fromEntries(
+              currentPublication.publishedResults.map((pr) => [
+                pr.studentEnrollmentId,
+                {
+                  finalScore: Number(pr.finalScore),
+                  letterGrade: pr.letterGrade,
+                },
+              ]),
+            ),
+          }
+        : null,
+      correctionRequests: currentPublication
+        ? currentPublication.correctionRequests.map((cr) => ({
+            id: cr.id,
+            studentEnrollmentId: cr.studentEnrollmentId,
+            proposedScore: Number(cr.proposedScore),
+            reason: cr.reason,
+            status: cr.status,
+            createdAt: cr.createdAt.toISOString(),
+          }))
+        : [],
+    };
+  }
+
+  async saveDraftMarksSafe(
+    dto: {
+      examinationId: string;
+      sectionId: string;
+      subjectId: string;
+      assessmentComponentId: string;
+      scores: { studentEnrollmentId: string; rawScore: number }[];
+    },
+    session: SmisSession,
+  ) {
+    const latest = await this.prisma.markSubmission.findFirst({
+      where: {
+        examinationId: dto.examinationId,
+        sectionId: dto.sectionId,
+        subjectId: dto.subjectId,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (latest && !['Draft', 'ReturnedToTeacher'].includes(latest.status)) {
+      throw Errors.conflict(
+        `Cannot edit marks while submission status is '${latest.status}'. Locked until returned or requested via post-publication correction.`,
+      );
+    }
+    return await this.teacherOps.saveDraftMarksForTeacher(dto, session);
+  }
+
+  async requestPostPublicationCorrection(
+    dto: {
+      resultPublicationId: string;
+      studentEnrollmentId: string;
+      subjectId: string;
+      proposedScore: number;
+      reason: string;
+    },
+    session: SmisSession,
+  ) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const enrollment = await this.prisma.studentEnrollment.findUnique({
+      where: { id: dto.studentEnrollmentId },
+      select: { sectionId: true, academicYearId: true },
+    });
+    if (!enrollment) {
+      throw Errors.notFound(`Student enrollment ${dto.studentEnrollmentId} not found.`);
+    }
+    if (!enrollment.sectionId) {
+      throw Errors.validation('Student enrollment has no assigned section.');
+    }
+
+    const assigned = await this.prisma.teacherAssignment.findFirst({
+      where: {
+        employeeId: employee.id,
+        sectionId: enrollment.sectionId,
+        subjectId: dto.subjectId,
+        isActive: true,
+      },
+    });
+    if (!assigned) {
+      throw Errors.forbidden(
+        'Only the assigned subject teacher can request a post-publication mark correction (BR-017).',
+      );
+    }
+
+    if (!this.marksAdjustment) {
+      throw Errors.conflict('Post-publication marks correction service unavailable.');
+    }
+
+    return await this.marksAdjustment.requestCorrection(dto, session.userId);
+  }
+
+  // =========================================================================
+  // PROFILE & DASHBOARD METRICS (REQ A, B, K)
+  // =========================================================================
+
+  async getProfileDetails(session: SmisSession) {
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const now = new Date();
+    const [assignments, department, activeAppointments, userAccount] = await Promise.all([
+      this.getActiveAssignmentsEnriched(employee.id),
+      employee.departmentId
+        ? this.prisma.department.findUnique({ where: { id: employee.departmentId } })
+        : Promise.resolve(null),
+      this.prisma.appointment.findMany({
+        where: {
+          employeeId: employee.id,
+          status: 'Active',
+          startDate: { lte: now },
+          endDate: { gte: now },
+        },
+        orderBy: { startDate: 'desc' },
+      }),
+      this.prisma.userAccount.findUnique({
+        where: { id: session.userId },
+        select: { username: true, email: true, phone: true },
+      }),
+    ]);
+
+    const qualifiedIds = parseStringList((employee as any).qualifiedSubjectIdsJson);
+    const aptDeptIds = activeAppointments
+      .map((a) => a.departmentId)
+      .filter((x): x is string => Boolean(x));
+    const aptGradeIds = activeAppointments
+      .map((a) => a.gradeId)
+      .filter((x): x is string => Boolean(x));
+
+    const [qualifiedSubjects, aptDepts, aptGrades] = await Promise.all([
+      qualifiedIds.length > 0
+        ? this.prisma.subject.findMany({ where: { id: { in: qualifiedIds } } })
+        : Promise.resolve([]),
+      aptDeptIds.length > 0
+        ? this.prisma.department.findMany({ where: { id: { in: aptDeptIds } } })
+        : Promise.resolve([]),
+      aptGradeIds.length > 0
+        ? this.prisma.grade.findMany({ where: { id: { in: aptGradeIds } } })
+        : Promise.resolve([]),
+    ]);
+
+    const deptMap = new Map(aptDepts.map((d) => [d.id, d.name]));
+    const gradeMap = new Map(aptGrades.map((g) => [g.id, g.name]));
+
+    return {
+      employeeId: employee.id,
+      employeeCode: employee.employeeCode,
+      username: userAccount?.username || session.username,
+      fullName: [employee.person.firstName, employee.person.middleName, employee.person.lastName]
+        .filter(Boolean)
+        .join(' '),
+      email: userAccount?.email || employee.person.primaryEmail || session.email || '',
+      phone: userAccount?.phone || employee.person.primaryPhone || '',
+      hireDate: employee.hireDate.toISOString().split('T')[0],
+      employmentStatus: employee.employmentStatus,
+      departmentName: department?.name || null,
+      teachingMajor: (employee as any).teachingMajor || null,
+      qualifiedSubjects: qualifiedSubjects.map((s) => `${s.name} (${s.code})`),
+      roles: session.roles,
+      assignments,
+      appointments: activeAppointments.map((apt) => ({
+        id: apt.id,
+        appointmentType: apt.appointmentType,
+        departmentId: apt.departmentId,
+        departmentName: apt.departmentId ? deptMap.get(apt.departmentId) || null : null,
+        gradeId: apt.gradeId,
+        gradeName: apt.gradeId ? gradeMap.get(apt.gradeId) || null : null,
+        startDate: apt.startDate.toISOString().split('T')[0],
+        endDate: apt.endDate.toISOString().split('T')[0],
+        status: apt.status,
+      })),
+    };
+  }
+
+  async getDashboardOverview(session: SmisSession) {
+    const [baseOverview, profileDetails, timetableData] = await Promise.all([
+      this.teacherOps.getOverview(session),
+      this.getProfileDetails(session),
+      this.getTimetableWithConflicts(session),
+    ]);
+
+    const employeeId = profileDetails.employeeId;
+    const assignments = profileDetails.assignments;
+    const now = new Date();
+    const todayEthIso = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Addis_Ababa',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+    const todayDate = new Date(todayEthIso);
+    const todayWeekday = getIsoWeekday(todayDate);
+
+    const todaysSlots = timetableData.slots.filter((s) => s.dayOfWeek === todayWeekday);
+
+    // 1. Attendance not recorded today for scheduled periods (or active assignments if no slots scheduled)
+    const targetSessionsForToday =
+      todaysSlots.length > 0
+        ? todaysSlots.map((s) => ({
+            sectionId: s.sectionId,
+            subjectId: s.subjectId,
+            periodNo: s.periodNo,
+          }))
+        : assignments.map((a) => ({
+            sectionId: a.sectionId,
+            subjectId: a.subjectId,
+            periodNo: undefined,
+          }));
+
+    const todaysRecorded =
+      assignments.length > 0
+        ? await this.prisma.attendanceRecord.findMany({
+            where: {
+              attendanceDate: todayDate,
+              sectionId: { in: [...new Set(assignments.map((a) => a.sectionId))] },
+            },
+            select: { sectionId: true, subjectId: true, periodNo: true },
+          })
+        : [];
+
+    const attendanceNotRecorded = targetSessionsForToday.filter(
+      (target) =>
+        !todaysRecorded.some(
+          (r) =>
+            r.sectionId === target.sectionId &&
+            r.subjectId === target.subjectId &&
+            (target.periodNo === undefined || r.periodNo === target.periodNo),
+        ),
+    ).length;
+
+    // 2. Marks outstanding & returned submissions across assigned classes and active exams
+    const activeExams = await this.prisma.examination.findMany({
+      where: {
+        status: { not: 'Closed' },
+        gradeId: { in: [...new Set(assignments.map((a) => a.gradeId).filter((g): g is string => Boolean(g)))] },
+      },
+      include: { assessmentComponents: { select: { subjectId: true } } },
+    });
+
+    const allAssignedSubmissions =
+      assignments.length > 0
+        ? await this.prisma.markSubmission.findMany({
+            where: {
+              OR: assignments.map((a) => ({
+                sectionId: a.sectionId,
+                subjectId: a.subjectId,
+              })),
+            },
+            orderBy: { createdAt: 'desc' },
+          })
+        : [];
+
+    const latestByCombo = new Map<string, string>();
+    for (const sub of allAssignedSubmissions) {
+      const key = `${sub.examinationId}::${sub.sectionId}::${sub.subjectId}`;
+      if (!latestByCombo.has(key)) {
+        latestByCombo.set(key, sub.status);
+      }
+    }
+
+    let marksOutstanding = 0;
+    let returnedMarkSubmissions = 0;
+    for (const asg of assignments) {
+      for (const exam of activeExams) {
+        if (exam.gradeId !== asg.gradeId) continue;
+        const hasComponents = exam.assessmentComponents.some((c) => c.subjectId === asg.subjectId);
+        if (!hasComponents) continue;
+        const latestStatus = latestByCombo.get(`${exam.id}::${asg.sectionId}::${asg.subjectId}`);
+        if (!latestStatus || latestStatus === 'Draft' || latestStatus === 'ReturnedToTeacher') {
+          marksOutstanding += 1;
+        }
+        if (latestStatus === 'ReturnedToTeacher') {
+          returnedMarkSubmissions += 1;
+        }
+      }
+    }
+
+    // 3. Leadership statistics strictly gated by active non-expired appointments
+    let teachingAssignmentCoverage: number | null = null;
+    const deptHeadApt = profileDetails.appointments.find((a) => a.appointmentType === 'DepartmentHead');
+    if (deptHeadApt?.departmentId) {
+      const [deptSubjects, activeSections] = await Promise.all([
+        this.prisma.subject.findMany({
+          where: { departmentId: deptHeadApt.departmentId, isActive: true },
+          select: { id: true },
+        }),
+        this.prisma.section.findMany({
+          where: { academicYear: { isCurrent: true } },
+          select: { id: true },
+        }),
+      ]);
+      const deptSubjectIds = deptSubjects.map((s) => s.id);
+      const totalExpectedPairs = deptSubjectIds.length * activeSections.length;
+      if (totalExpectedPairs > 0 && deptSubjectIds.length > 0) {
+        const coveredAssignments = await this.prisma.teacherAssignment.findMany({
+          where: {
+            subjectId: { in: deptSubjectIds },
+            sectionId: { in: activeSections.map((s) => s.id) },
+            isActive: true,
+          },
+          select: { subjectId: true, sectionId: true },
+        });
+        const uniqueCovered = new Set(
+          coveredAssignments.map((ca) => `${ca.sectionId}::${ca.subjectId}`),
+        ).size;
+        teachingAssignmentCoverage = Math.min(
+          100,
+          Math.round((uniqueCovered / totalExpectedPairs) * 100),
+        );
+      } else {
+        teachingAssignmentCoverage = 100;
+      }
+    }
+
+    const gradeHeadApt = profileDetails.appointments.find((a) => a.appointmentType === 'HeadOfGrade');
+
+    return {
+      ...baseOverview,
+      assignments,
+      todaysSchedule:
+        todaysSlots.length > 0
+          ? todaysSlots
+          : baseOverview.todaysSchedule,
+      timetableConflictsCount: timetableData.conflicts.length,
+      metrics: {
+        ...baseOverview.metrics,
+        classesToday: todaysSlots.length,
+        attendanceNotRecorded,
+        assignmentsAwaitingGrading: baseOverview.metrics.pendingGradingCount,
+        marksOutstanding,
+        returnedMarkSubmissions,
+        pendingDepartmentalApprovals: baseOverview.departmentLeadership?.pendingMarkSubmissions ?? null,
+        pendingGradeApprovals: gradeHeadApt
+          ? baseOverview.gradeLeadership?.pendingGradeMarkReviews ?? 0
+          : null,
+        teachingAssignmentCoverage,
+      },
+    };
+  }
+}

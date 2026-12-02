@@ -1,23 +1,19 @@
-/**
- * ZERO-MOCK: leadership appointments are proxied from the authoritative NestJS
- * staff service. No fixture data is served from this route.
- */
 import { proxyApiResponse } from '@/lib/server/api-proxy';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const q = searchParams.toString();
-  return proxyApiResponse(`/staff/appointments${q ? `?${q}` : ''}`);
+  return proxyApiResponse('/director/appointments', {}, request);
 }
 
 export async function POST(request: Request) {
-  const { searchParams } = new URL(request.url);
-  const q = searchParams.toString();
-  return proxyApiResponse(`/staff/appointments${q ? `?${q}` : ''}`, {
-    method: 'POST',
-    headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
-    body: await request.text(),
-  });
+  return proxyApiResponse(
+    '/director/appointments',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: await request.text(),
+    },
+    request,
+  );
 }

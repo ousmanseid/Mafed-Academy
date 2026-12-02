@@ -34,6 +34,7 @@ interface DocumentAttachmentRecord {
   originalFilename?: string;
   fileName?: string;
   mimeType: string;
+  scanStatus?: string;
   uploadedByUserId?: string;
 }
 
@@ -363,6 +364,9 @@ export class FileController {
     const fileRecord = await this.findFileRecord(fileId);
     if (!fileRecord) {
       throw Errors.notFound('Document file not found.');
+    }
+    if (fileRecord.scanStatus && fileRecord.scanStatus !== 'Clean') {
+      throw Errors.forbidden('File is quarantined or failed security screening.', 'FILE_QUARANTINED');
     }
 
     if (token && expiresAt) {

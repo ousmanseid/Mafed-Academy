@@ -34,10 +34,13 @@ export class BackupGeneratorWorker {
 
   constructor(queueService: QueueService, encryptionKey?: Buffer) {
     this.queueService = queueService;
-    // Derive or generate 32-byte AES-256 key
-    this.defaultKey = encryptionKey || Buffer.from(
-      (process.env.BACKUP_ENCRYPTION_KEY || 'mafed_academy_master_backup_key_2026_aes256_sec!').padEnd(32, '0').slice(0, 32)
-    );
+    const configuredKey = process.env.BACKUP_ENCRYPTION_KEY;
+    if (!encryptionKey && !configuredKey && process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+      throw new Error('BACKUP_ENCRYPTION_KEY environment variable is required outside test mode (SC-32).');
+    }
+    this.defaultKey =
+      encryptionKey ||
+      Buffer.from((configuredKey || 'test_ephemeral_aes256_backup_key_00').padEnd(32, '0').slice(0, 32));
     this.registerWorker();
   }
 
@@ -89,7 +92,8 @@ export class BackupGeneratorWorker {
     // Enqueue audit notification for Super Admin (SC-32)
     await this.queueService.add('notification-queue', 'send-backup-audit', {
       type: 'BACKUP_CREATED',
-      recipientEmail: 'superadmin@mafed.edu.et',
+      recipientEmail:
+        process.env.SUPER_ADMIN_ALERT_EMAIL?.trim() || 'mafedacademysupport@gmail.com',
       message: `SC-32 Encrypted Backup Generated: ${filename} (${record.byteSize} bytes, SHA-256: ${record.encryptedSha256})`,
     });
 

@@ -184,5 +184,37 @@ describe('SessionService (SC-09, SC-11, SR-01)', () => {
       const revokedCount = await service.revokeAllUserSessions('u_shared');
       expect(revokedCount).toBe(2);
     });
+
+    it('hydrates active DepartmentHead and HeadOfGrade appointments onto ACT-08 Teacher sessions and routes to /teacher', async () => {
+      (mockPrisma as any).appointment = {
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'apt-dh-1',
+            employeeId: 'emp-1',
+            appointmentType: 'DepartmentHead',
+            departmentId: 'dept-math',
+            gradeId: null,
+            sectionId: null,
+            startDate: new Date(Date.now() - 86400000),
+            endDate: new Date(Date.now() + 86400000),
+            status: 'Active',
+          },
+        ]),
+      };
+
+      const created = await service.createSession({
+        userId: 'u_teacher_apt',
+        personId: 'p_teacher_apt',
+        actorCode: ActorCode.ACT_08,
+        roles: [ActorCode.ACT_08],
+        permissions: ['teaching.attendance.record'],
+      });
+
+      const resolved = await service.getSession(created.id);
+      expect(resolved.dashboardUrl).toBe('/teacher');
+      expect(resolved.roles).toContain(ActorCode.ACT_09);
+      expect(resolved.appointments).toHaveLength(1);
+      expect(resolved.appointments?.[0]?.departmentId).toBe('dept-math');
+    });
   });
 });

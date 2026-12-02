@@ -19,7 +19,29 @@ export class PiiOutputGuardService {
    * Scan and sanitize AI output for PII leakage (SC-28)
    */
   sanitizeOutput(responseText: string, callerContext: KelemeCallerContext): PiiSanitizationResult {
-    let sanitized = responseText;
+    return this.sanitizeInternal(responseText, {
+      redactStudentCodes: Boolean(callerContext.isAnonymous || callerContext.actorCode === 'ACT-PUBLIC'),
+      redactEmails: false,
+      contextLabel: 'SC-28 Output',
+    });
+  }
+
+  /**
+   * Sanitize conversation prompts, stored responses, and feedback comments before persisting in PostgreSQL.
+   */
+  sanitizeForStorage(text: string): PiiSanitizationResult {
+    return this.sanitizeInternal(text, {
+      redactStudentCodes: false,
+      redactEmails: true,
+      contextLabel: 'SC-28 Storage',
+    });
+  }
+
+  private sanitizeInternal(
+    inputText: string,
+    opts: { redactStudentCodes: boolean; redactEmails: boolean; contextLabel: string },
+  ): PiiSanitizationResult {
+    let sanitized = String(inputText || '');
     const redactedCategories: string[] = [];
     let piiDetected = false;
 
@@ -35,7 +57,7 @@ export class PiiOutputGuardService {
     const phoneRegex = /(\+?251[-\s]?[79](?:[-\s]?[0-9]){8}|0[79](?:[-\s]?[0-9]){8})/g;
     sanitized = sanitized.replace(phoneRegex, (match) => {
       if (this.whitelistPhones.some((p) => p.replace(/\s+/g, '') === match.replace(/\s+/g, ''))) {
-        return match; // Safe school hotline
+        return match;
       }
       redactedCategories.push('PHONE_NUMBER');
       piiDetected = true;
@@ -43,7 +65,7 @@ export class PiiOutputGuardService {
     });
 
     // 3. Redact Unauthorized Student Identifiers (STD-YYYY-NNNN) for public or cross-party callers
-    if (callerContext.isAnonymous || callerContext.actorCode === 'ACT-PUBLIC') {
+    if (opts.redactStudentCodes) {
       const studentIdRegex = /\bSTD-[0-9]{4}-[0-9]{4,6}\b/gi;
       if (studentIdRegex.test(sanitized)) {
         sanitized = sanitized.replace(studentIdRegex, '[REDACTED STUDENT ID]');
@@ -55,20 +77,39 @@ export class PiiOutputGuardService {
     // 4. Redact Personal Bank Account Numbers (e.g. 1000... with >10 digits)
     const bankAccountRegex = /\b1000[0-9]{9,13}\b/g;
     sanitized = sanitized.replace(bankAccountRegex, () => {
-      // ZERO-MOCK: no hard-coded "official" account is exempt. Verified payment
-      // details must come from the configured fee version, never from AI output.
       redactedCategories.push('BANK_ACCOUNT');
       piiDetected = true;
       return '[REDACTED ACCOUNT]';
     });
 
-    // 5. Generate concise audit summary
+    // 5. Redact API keys, bearer tokens, or inline password values
+    const secretRegex = /\b(AIza[0-9A-Za-z\-_]{25,}|sk-[0-9A-Za-z\-_]{20,}|Bearer\s+[0-9A-Za-z\-_.]{16,})\b/g;
+    if (secretRegex.test(sanitized)) {
+      sanitized = sanitized.replace(secretRegex, '[REDACTED_CREDENTIAL]');
+      redactedCategories.push('CREDENTIAL');
+      piiDetected = true;
+    }
+
+    // 6. Redact personal email addresses in conversation storage (preserving institutional domain @mafed.edu.et and official support address)
+    if (opts.redactEmails) {
+      const emailRegex = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
+      sanitized = sanitized.replace(emailRegex, (email) => {
+        const lower = email.toLowerCase();
+        if (lower === 'mafedacademysupport@gmail.com' || lower.endsWith('@mafed.edu.et')) {
+          return email;
+        }
+        redactedCategories.push('EMAIL');
+        piiDetected = true;
+        return '[REDACTED_EMAIL]';
+      });
+    }
+
     const auditSummary = piiDetected
-      ? `PII Leakage Intercepted & Sanitized (SC-28): ${redactedCategories.join(', ')}`
+      ? `PII Leakage Intercepted & Sanitized (${opts.contextLabel}): ${Array.from(new Set(redactedCategories)).join(', ')}`
       : 'Output Clean: Zero PII detected in generated answer';
 
     if (piiDetected) {
-      this.logger.warn(`SC-28 PII Output Guard redacted: ${redactedCategories.join(', ')}`);
+      this.logger.warn(`${opts.contextLabel} PII Guard redacted: ${Array.from(new Set(redactedCategories)).join(', ')}`);
     }
 
     return {

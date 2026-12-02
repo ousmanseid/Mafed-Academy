@@ -1,32 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
-import {
-  Sparkles,
-  Send,
-  Bot,
-  User,
-  ArrowLeft,
-  DollarSign,
-  HelpCircle,
-  FileSpreadsheet,
-  Building2,
-  ShieldAlert,
-} from 'lucide-react';
+import { Sparkles, Send, Bot, ArrowLeft } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { useFinanceStore } from '@/lib/use-finance-store';
-
-interface ChatMessage {
-  id: string;
-  sender: 'user' | 'keleme';
-  text: string;
-  timestamp: string;
-}
-
-// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
-const INITIAL_MESSAGES: ChatMessage[] = [];
+import { useKelemeChat } from '@/lib/use-keleme-chat';
+import { KelemeConversationToolbar, KelemeMessageExtras } from '@/components/keleme/keleme-chat-controls';
 
 const PRESET_QUERIES = [
   'What are the mandatory approval rules for changing tuition fee tariffs under BR-023?',
@@ -36,53 +16,20 @@ const PRESET_QUERIES = [
 ];
 
 export default function KelemeFinanceAdvisorPage() {
-  const { profile } = useFinanceStore();
-  const [messages, setMessages] = useState<ChatMessage[]>(INITIAL_MESSAGES);
-  const [inputQuery, setInputQuery] = useState('');
-  const [loading, setLoading] = useState(false);
-
-  const handleSend = async (text: string) => {
-    if (!text.trim()) return;
-
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      sender: 'user',
-      text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInputQuery('');
-    setLoading(true);
-
-    try {
-      const res = await fetch('/api/v1/keleme/query', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ prompt: text }),
-      });
-      const data = await res.json();
-
-      const kelemeMsg: ChatMessage = {
-        id: `k-${Date.now()}`,
-        sender: 'keleme',
-        text: data.answerText || data.answer || 'Assistant unavailable',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-
-      setMessages((prev) => [...prev, kelemeMsg]);
-    } catch {
-      const errorMsg: ChatMessage = {
-        id: `k-${Date.now()}`,
-        sender: 'keleme',
-        text: 'Assistant unavailable',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-      setMessages((prev) => [...prev, errorMsg]);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const {
+    messages,
+    conversations,
+    activeConversationId,
+    inputText,
+    setInputText,
+    isLoading,
+    historyLoading,
+    sendMessage,
+    selectConversation,
+    startNewConversation,
+    removeConversation,
+    rateMessage,
+  } = useKelemeChat({ persistentConversations: true });
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto p-4 md:p-6 pb-16">
@@ -94,7 +41,7 @@ export default function KelemeFinanceAdvisorPage() {
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Keleme Finance & Bursar Advisor
+              Keleme Finance &amp; Bursar Advisor
             </h1>
             <Badge variant="neutral" className="bg-purple-50 text-purple-900 border-purple-200 text-xs">
               <Sparkles className="w-3 h-3 mr-1 text-purple-600" />
@@ -112,8 +59,9 @@ export default function KelemeFinanceAdvisorPage() {
         {PRESET_QUERIES.map((q, idx) => (
           <button
             key={idx}
-            onClick={() => handleSend(q)}
-            className="text-xs px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-stitch-gold text-slate-700 transition-colors text-left"
+            type="button"
+            onClick={() => void sendMessage(q)}
+            className="text-xs px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-stitch-gold text-slate-700 transition-colors text-left cursor-pointer"
           >
             {q}
           </button>
@@ -121,8 +69,19 @@ export default function KelemeFinanceAdvisorPage() {
       </div>
 
       {/* Chat Container */}
-      <Card className="h-[480px] flex flex-col border-slate-200 bg-white">
-        <div className="flex-1 p-4 overflow-y-auto space-y-4">
+      <Card className="h-[520px] flex flex-col border-slate-200 bg-white">
+        <div className="px-4 pt-3">
+          <KelemeConversationToolbar
+            conversations={conversations}
+            activeConversationId={activeConversationId}
+            historyLoading={historyLoading}
+            onSelectConversation={(id) => void selectConversation(id)}
+            onNewConversation={startNewConversation}
+            onDeleteConversation={(id) => void removeConversation(id)}
+          />
+        </div>
+
+        <div className="flex-1 px-4 pb-3 overflow-y-auto space-y-4">
           {messages.map((m) => (
             <div
               key={m.id}
@@ -137,13 +96,20 @@ export default function KelemeFinanceAdvisorPage() {
               )}
 
               <div
-                className={`max-w-[80%] p-3.5 rounded-xl ${
+                className={`max-w-[82%] p-3.5 rounded-xl ${
                   m.sender === 'user'
                     ? 'bg-stitch-primary text-white'
                     : 'bg-slate-50 border border-slate-200 text-slate-800'
                 }`}
               >
-                <div>{m.text}</div>
+                <div className="whitespace-pre-wrap">{m.text}</div>
+                {m.sender === 'keleme' && (
+                  <KelemeMessageExtras
+                    message={m}
+                    onRetry={(prompt) => void sendMessage(prompt)}
+                    onRate={rateMessage}
+                  />
+                )}
                 <div
                   className={`text-[9px] mt-1.5 ${
                     m.sender === 'user' ? 'text-stitch-primary-200 text-right' : 'text-slate-400'
@@ -161,7 +127,7 @@ export default function KelemeFinanceAdvisorPage() {
             </div>
           ))}
 
-          {loading && (
+          {isLoading && (
             <div className="flex items-center gap-2 text-xs text-slate-400 italic">
               <Bot className="w-4 h-4 text-purple-500 animate-spin" />
               <span>Keleme is formulating regulatory advice...</span>
@@ -174,15 +140,16 @@ export default function KelemeFinanceAdvisorPage() {
           <input
             type="text"
             placeholder="Ask Keleme regarding fee tariffs, deposit slip validation, or refund approvals..."
-            value={inputQuery}
-            onChange={(e) => setInputQuery(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && handleSend(inputQuery)}
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && void sendMessage()}
             className="flex-1 text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-stitch-primary"
           />
           <button
-            onClick={() => handleSend(inputQuery)}
-            disabled={!inputQuery.trim() || loading}
-            className="p-2.5 bg-stitch-gold text-slate-950 rounded-lg hover:bg-[#c98d20] disabled:opacity-50 transition-colors"
+            type="button"
+            onClick={() => void sendMessage()}
+            disabled={!inputText.trim() || isLoading}
+            className="p-2.5 bg-stitch-gold text-slate-950 rounded-lg hover:bg-[#c98d20] disabled:opacity-50 transition-colors cursor-pointer"
           >
             <Send className="w-4 h-4" />
           </button>
