@@ -1,96 +1,123 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Search,
-  CheckCircle2,
-  Clock,
-  Calendar,
-  ShieldCheck,
-  ArrowRight,
-  User,
   AlertCircle,
-  FileText,
   Send,
+  Upload,
+  CheckCircle2,
+  ArrowLeft,
+  ShieldCheck,
 } from 'lucide-react';
 import { Heading, Text } from '@/components/ui/typography';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import {
+  ApplicationProgressTracker,
+  getHumanStatusLabel,
+} from '@/components/admission/application-progress-tracker';
 
-interface ApplicationRecordView {
+interface TrackedApplicationRecord {
   id: string;
   applicationNumber: string;
-  pathway: 'NEW' | 'TRANSFER' | 'RETURNING';
-  studentFullName: string;
-  gender: string;
-  residentialAddress?: string;
-  targetGrade: string;
-  streamPreference: string;
-  guardianFullName: string;
-  guardianPhone: string;
+  pathway: string;
+  studentName?: string;
+  studentFullName?: string;
+  gradeLevel?: string;
+  targetGrade?: string;
   submittedAt: string;
   status: string;
   admissionNotes?: string;
-  correctionRequestedNotes?: string;
-  paymentRequiredEtb: number;
-  paymentMethod?: string;
-  paymentReference?: string;
-  receiptNumber?: string;
-  officialStudentId?: string;
-  assignedSection?: string;
-  accountUsername?: string;
-  accountTemporaryPassword?: string;
+  correctionReason?: string;
+  rejectionReason?: string;
+  financeStatus?: string;
+  financeNotes?: string;
+  paymentRequiredEtb?: number;
+  enrolledStudentId?: string;
+  documents?: any[];
+  statusHistory?: Array<{ id: string; toStatus: string; reason?: string; createdAt: string }>;
 }
 
 export default function AdmissionStatusPage() {
   const [searchCode, setSearchCode] = useState('');
-  const [result, setResult] = useState<ApplicationRecordView | null>(null);
+  const [result, setResult] = useState<TrackedApplicationRecord | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Correction Resubmission State
   const [showCorrectionForm, setShowCorrectionForm] = useState(false);
-  const [correctionText, setCorrectionText] = useState('');
+  const [correctionNotes, setCorrectionNotes] = useState('');
+  const [replacementFile, setReplacementFile] = useState<{
+    fileName: string;
+    mimeType: string;
+    fileDataUrl: string;
+  } | null>(null);
   const [isSubmittingCorrection, setIsSubmittingCorrection] = useState(false);
   const [correctionSuccess, setCorrectionSuccess] = useState<string | null>(null);
 
-  const fetchStatus = async (code: string) => {
-    if (!code.trim()) return;
+  const fetchStatus = useCallback(async (code: string) => {
+    const clean = code.trim();
+    if (!clean) return;
     setIsLoading(true);
     setErrorMessage(null);
 
     try {
-      const res = await fetch(`/api/v1/admissions/applications?search=${encodeURIComponent(code.trim())}`);
-      const data = await res.json();
+      const res = await fetch(
+        `/api/v1/admissions/applications?code=${encodeURIComponent(clean)}`,
+        { cache: 'no-store' },
+      );
+      const json = await res.json();
 
-      if (data.success && data.data && data.data.length > 0) {
-        const found = data.data.find(
-          (a: any) => a.applicationNumber.toUpperCase() === code.trim().toUpperCase()
-        ) || data.data[0];
-        setResult(found);
+      if (res.ok && json.success && json.data) {
+        const record = Array.isArray(json.data) ? json.data[0] : json.data;
+        setResult(record || null);
       } else {
         setResult(null);
+        if (!res.ok) {
+          setErrorMessage(json.message || json.error || 'No matching application found.');
+        }
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to retrieve application status');
+      setErrorMessage(err?.message || 'Failed to retrieve application status.');
       setResult(null);
     } finally {
       setIsLoading(false);
       setHasSearched(true);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchStatus(searchCode);
-  }, []);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const codeParam = params.get('code') || params.get('ref') || params.get('applicationNumber');
+    if (codeParam) {
+      setSearchCode(codeParam);
+      fetchStatus(codeParam);
+    }
+  }, [fetchStatus]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     fetchStatus(searchCode);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setReplacementFile({
+          fileName: file.name,
+          mimeType: file.type || 'application/pdf',
+          fileDataUrl: reader.result,
+        });
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleResubmitCorrection = async (e: React.FormEvent) => {
@@ -98,350 +125,219 @@ export default function AdmissionStatusPage() {
     if (!result) return;
     setIsSubmittingCorrection(true);
     setCorrectionSuccess(null);
+    setErrorMessage(null);
 
     try {
-      const res = await fetch('/api/v1/admissions/applications', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          applicationNumber: result.applicationNumber,
-          action: 'RESUBMIT',
-          updatedData: {
-            residentialAddress: correctionText || result.residentialAddress,
-          },
-        }),
-      });
+      const res = await fetch(
+        `/api/v1/admissions/applications/${encodeURIComponent(result.applicationNumber)}/status`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'RESUBMIT',
+            notes: correctionNotes || 'Updated documents uploaded by applicant.',
+            updatedData: {
+              documents: replacementFile
+                ? [
+                  {
+                    docRequirementCode: 'CORRECTED_DOCUMENT',
+                    fileName: replacementFile.fileName,
+                    mimeType: replacementFile.mimeType,
+                    fileDataUrl: replacementFile.fileDataUrl,
+                  },
+                ]
+                : [],
+            },
+          }),
+        },
+      );
       const data = await res.json();
-      if (data.success) {
-        setCorrectionSuccess('Corrections successfully resubmitted to Admission Officer!');
+      if (res.ok && data.success) {
+        setCorrectionSuccess('Corrections resubmitted successfully! Your application is back under verification.');
         setShowCorrectionForm(false);
-        fetchStatus(result.applicationNumber);
+        setReplacementFile(null);
+        setCorrectionNotes('');
+        await fetchStatus(result.applicationNumber);
       } else {
-        setErrorMessage(data.error || 'Failed to submit correction');
+        setErrorMessage(data.message || data.error || 'Failed to resubmit correction.');
       }
     } catch (err: any) {
-      setErrorMessage(err.message || 'Network error');
+      setErrorMessage(err?.message || 'Error submitting corrections.');
     } finally {
       setIsSubmittingCorrection(false);
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    if (status.includes('Registered') || status.includes('Enrolled')) {
-      return <Badge variant="active" size="md">Registered & Enrolled</Badge>;
-    }
-    if (status.includes('Finance Approved')) {
-      return <Badge variant="neutral" className="bg-sky-50 text-sky-800 border-sky-300" size="md">Finance Approved · Awaiting Registration</Badge>;
-    }
-    if (status.includes('Approved by Admission')) {
-      return <Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-300" size="md">Admission Approved · Awaiting Finance</Badge>;
-    }
-    if (status.includes('Correction')) {
-      return <Badge variant="neutral" className="bg-amber-50 text-amber-800 border-amber-300" size="md">Correction Requested</Badge>;
-    }
-    if (status.includes('Rejected')) {
-      return <Badge variant="error" size="md">Rejected</Badge>;
-    }
-    return <Badge variant="neutral" size="md">{status}</Badge>;
-  };
-
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
-      {/* Header */}
-      <div className="text-center space-y-2">
-        <Badge variant="gold" size="sm">
-          Admissions Docket Tracking (WF-01)
-        </Badge>
-        <Heading level="h2">Track Application Status</Heading>
-        <Text variant="muted" className="max-w-xl mx-auto">
-          Enter your official admissions tracking code (ADM-YYYY-NNNNNN) to view real-time screening
-          status and administrative workflow milestones.
-        </Text>
-      </div>
-
-      {/* Search Input Box */}
-      <Card className="p-4 sm:p-6 shadow-stitch-card">
-        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-3">
-          <div className="flex-1">
-            <Input
-              placeholder="Enter reference e.g. ADM-YYYY-NNNNNN"
-              value={searchCode}
-              onChange={(e) => setSearchCode(e.target.value)}
-              leftIcon={<Search className="w-4 h-4" />}
-            />
+    <div className="min-h-screen bg-[#FDFBF7] py-10 px-4 sm:px-6 lg:px-8">
+      <div className="max-w-4xl mx-auto space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <Link
+              href="/admissions/apply"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0C3B2E] hover:underline mb-2"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> Back to Application Portal
+            </Link>
+            <Heading level="h1" className="text-2xl sm:text-3xl font-bold text-[#0C3B2E]">
+              Track Admission Application
+            </Heading>
+            <Text className="text-sm text-slate-600 mt-1">
+              Enter your Application Number (e.g., <code className="font-mono">APP-2026-0001</code>) or log in to inspect full documents.
+            </Text>
           </div>
-          <Button type="submit" variant="primary" size="md" disabled={isLoading}>
-            {isLoading ? 'Checking...' : 'Check Status'}
-          </Button>
-        </form>
-      </Card>
-
-      {correctionSuccess && (
-        <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-800 text-sm flex items-center gap-2">
-          <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-          <span>{correctionSuccess}</span>
+          <Link href="/login">
+            <Button variant="outline" className="border-[#0C3B2E] text-[#0C3B2E]">
+              <ShieldCheck className="h-4 w-4 mr-1.5" /> Applicant Login
+            </Button>
+          </Link>
         </div>
-      )}
 
-      {errorMessage && (
-        <div className="p-4 bg-rose-50 border border-rose-300 rounded-xl text-rose-800 text-sm flex items-center gap-2">
-          <AlertCircle className="w-5 h-5 text-rose-600" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
-
-      {/* Result View */}
-      {result ? (
-        <div className="space-y-6 animate-fadeIn">
-          {/* Main Status Banner Card */}
-          <Card className="border-t-4 border-t-[#D99B26]">
-            <CardHeader action={getStatusBadge(result.status)}>
-              <div className="space-y-1">
-                <span className="text-xs font-mono font-bold text-[#0C3B2E]">
-                  {result.applicationNumber}
-                </span>
-                <CardTitle>{result.studentFullName}</CardTitle>
-                <CardDescription>
-                  {result.targetGrade} • {result.streamPreference} • {result.pathway} Student
-                </CardDescription>
+        <Card className="border-slate-200 shadow-sm bg-white">
+          <CardContent className="p-5">
+            <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-3">
+              <div className="relative flex-1">
+                <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Input
+                  value={searchCode}
+                  onChange={(e) => setSearchCode(e.target.value)}
+                  placeholder="Enter Application Number (e.g., APP-2026-0001)..."
+                  className="pl-9 border-slate-300"
+                />
               </div>
-            </CardHeader>
+              <Button
+                type="submit"
+                disabled={isLoading || !searchCode.trim()}
+                className="bg-[#0C3B2E] hover:bg-[#144D3D] text-white"
+              >
+                {isLoading ? 'Checking...' : 'Track Status'}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
 
-            <CardContent className="space-y-6">
-              {/* Stepper Display */}
-              <div className="space-y-4">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 font-heading">
-                  Integrated Workflow Progress
-                </h4>
+        {correctionSuccess && (
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-sm font-medium flex items-center gap-2">
+            <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+            {correctionSuccess}
+          </div>
+        )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  {/* Step 1: Submission */}
-                  <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 text-xs space-y-1">
-                    <div className="flex items-center gap-1.5 font-bold text-emerald-800">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>1. Submitted</span>
-                    </div>
-                    <p className="text-[11px] text-emerald-700">{result.submittedAt.split('T')[0]}</p>
-                  </div>
+        {errorMessage && (
+          <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-sm flex items-center gap-2">
+            <AlertCircle className="h-5 w-5 shrink-0" />
+            {errorMessage}
+          </div>
+        )}
 
-                  {/* Step 2: Admission Officer */}
-                  <div
-                    className={`p-3 rounded-xl border text-xs space-y-1 ${
-                      result.status.includes('Approved by Admission') ||
-                      result.status.includes('Finance Approved') ||
-                      result.status.includes('Registered') ||
-                      result.status.includes('Enrolled')
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : result.status.includes('Correction')
-                        ? 'bg-amber-50 border-amber-300 text-amber-900 ring-2 ring-amber-400/50'
-                        : 'bg-slate-50 border-slate-200 text-slate-600'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 font-bold">
-                      {result.status.includes('Approved by Admission') ||
-                      result.status.includes('Finance Approved') ||
-                      result.status.includes('Registered') ||
-                      result.status.includes('Enrolled') ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      ) : (
-                        <Clock className="w-4 h-4 text-amber-600" />
-                      )}
-                      <span>2. Admissions</span>
-                    </div>
-                    <p className="text-[11px]">
-                      {result.status.includes('Correction')
-                        ? 'Corrections Required'
-                        : result.status.includes('Approved') || result.status.includes('Registered')
-                        ? 'Reviewed & Approved'
-                        : 'Under Review'}
-                    </p>
-                  </div>
-
-                  {/* Step 3: Finance Officer */}
-                  <div
-                    className={`p-3 rounded-xl border text-xs space-y-1 ${
-                      result.status.includes('Finance Approved') ||
-                      result.status.includes('Registered') ||
-                      result.status.includes('Enrolled')
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : result.status.includes('Approved by Admission')
-                        ? 'bg-amber-50 border-amber-300 text-amber-900 ring-2 ring-amber-400/50'
-                        : 'bg-slate-50 border-slate-200 text-slate-500'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 font-bold">
-                      {result.receiptNumber ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      ) : (
-                        <Clock className="w-4 h-4 text-slate-400" />
-                      )}
-                      <span>3. Finance</span>
-                    </div>
-                    <p className="text-[11px]">
-                      {result.receiptNumber
-                        ? `Paid (${result.receiptNumber})`
-                        : result.status.includes('Approved by Admission')
-                        ? 'Pending Verification'
-                        : 'Awaiting Step 2'}
-                    </p>
-                  </div>
-
-                  {/* Step 4: Registrar */}
-                  <div
-                    className={`p-3 rounded-xl border text-xs space-y-1 ${
-                      result.status.includes('Registered') || result.status.includes('Enrolled')
-                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                        : result.status.includes('Finance Approved')
-                        ? 'bg-amber-50 border-amber-300 text-amber-900 ring-2 ring-amber-400/50'
-                        : 'bg-slate-50 border-slate-200 text-slate-500'
-                    }`}
-                  >
-                    <div className="flex items-center gap-1.5 font-bold">
-                      {result.officialStudentId ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      ) : (
-                        <Clock className="w-4 h-4 text-slate-400" />
-                      )}
-                      <span>4. Registrar</span>
-                    </div>
-                    <p className="text-[11px]">
-                      {result.officialStudentId
-                        ? `ID: ${result.officialStudentId}`
-                        : result.status.includes('Finance Approved')
-                        ? 'Ready for ID Issuance'
-                        : 'Awaiting Step 3'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Correction Required Banner */}
-              {result.status.includes('Correction') && (
-                <div className="p-4 bg-amber-50 border border-amber-300 rounded-xl space-y-3">
-                  <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
-                    <AlertCircle className="w-5 h-5 text-amber-600" />
-                    <span>Admission Officer Requested Corrections</span>
-                  </div>
-                  <p className="text-xs text-amber-800">
-                    <strong>Note:</strong> {result.correctionRequestedNotes || 'Please update missing documents or contact admissions.'}
-                  </p>
-                  {!showCorrectionForm ? (
-                    <Button
-                      size="sm"
-                      className="bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
-                      onClick={() => setShowCorrectionForm(true)}
-                    >
-                      Update &amp; Resubmit Application
-                    </Button>
-                  ) : (
-                    <form onSubmit={handleResubmitCorrection} className="space-y-3 pt-2">
-                      <Input
-                        placeholder="Provide updated information or clarification..."
-                        value={correctionText}
-                        onChange={(e) => setCorrectionText(e.target.value)}
-                        className="bg-white text-xs"
-                      />
-                      <div className="flex items-center gap-2">
-                        <Button
-                          type="submit"
-                          size="sm"
-                          disabled={isSubmittingCorrection}
-                          className="bg-emerald-700 text-white text-xs"
-                        >
-                          {isSubmittingCorrection ? 'Resubmitting...' : 'Send to Admission Officer'}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setShowCorrectionForm(false)}
-                          className="text-xs"
-                        >
-                          Cancel
-                        </Button>
-                      </div>
-                    </form>
-                  )}
-                </div>
-              )}
-
-              {/* Enrolled Success Card with Login Credentials */}
-              {result.officialStudentId && (
-                <div className="p-5 rounded-xl bg-emerald-50 border border-emerald-300 space-y-3">
-                  <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
-                    <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                    <span>Official Registration Complete · Student Account Activated</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                    <div className="bg-white p-2.5 rounded-lg border border-emerald-100">
-                      <span className="text-slate-500 block">Official Student ID:</span>
-                      <span className="font-mono font-bold text-emerald-900 text-sm mt-0.5 block">
-                        {result.officialStudentId}
-                      </span>
-                    </div>
-                    <div className="bg-white p-2.5 rounded-lg border border-emerald-100">
-                      <span className="text-slate-500 block">Assigned Section:</span>
-                      <span className="font-bold text-slate-800 text-sm mt-0.5 block">
-                        {result.assignedSection || 'Section A'}
-                      </span>
-                    </div>
-                    <div className="bg-white p-2.5 rounded-lg border border-emerald-100">
-                      <span className="text-slate-500 block">Portal Username:</span>
-                      <span className="font-mono font-bold text-slate-800 text-sm mt-0.5 block">
-                        {result.accountUsername || 'student'}
-                      </span>
-                    </div>
-                  </div>
-                  <div className="pt-2 flex items-center justify-between">
-                    <p className="text-[11px] text-emerald-700">
-                      You can now activate your account via email and log in to the Student Portal using your username.
-                    </p>
-                    <Link
-                      href="/login"
-                      className="px-3.5 py-1.5 rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 text-xs font-semibold transition-colors"
-                    >
-                      Go to Login
-                    </Link>
-                  </div>
-                </div>
-              )}
-
-              {/* Candidate Info Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs pt-2 border-t border-slate-100">
-                <div>
-                  <span className="text-slate-500">Registered Guardian:</span>
-                  <span className="font-semibold text-slate-800 block mt-0.5">
-                    {result.guardianFullName} ({result.guardianPhone})
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Admission Fee Requirement:</span>
-                  <div className="mt-0.5 flex items-center gap-2">
-                    <span className="font-semibold text-slate-900">
-                      {result.paymentRequiredEtb.toLocaleString()} ETB
-                    </span>
-                    {result.receiptNumber ? (
-                      <Badge variant="active" size="sm">
-                        Verified ({result.receiptNumber})
-                      </Badge>
-                    ) : (
-                      <Badge variant="neutral" size="sm">
-                        Awaiting Payment
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-              </div>
+        {hasSearched && !result && !isLoading && !errorMessage && (
+          <Card className="border-slate-200 bg-white">
+            <CardContent className="p-8 text-center text-slate-600 text-sm">
+              No application was found for <strong>{searchCode}</strong>. Verify your Application Number and try again.
             </CardContent>
           </Card>
-        </div>
-      ) : hasSearched ? (
-        <Card
-          state="empty"
-          emptyTitle="No Application Record Found"
-          emptyDescription="Please verify that your tracking code matches format ADM-2026-XXXXXX."
-        />
-      ) : null}
+        )}
+
+        {result && (
+          <div className="space-y-6">
+            <ApplicationProgressTracker
+              applicationNumber={result.applicationNumber}
+              studentFullName={result.studentName || result.studentFullName || 'Applicant'}
+              targetGrade={result.gradeLevel || result.targetGrade || ''}
+              pathway={result.pathway || 'New'}
+              submittedAt={result.submittedAt}
+              status={result.status}
+              admissionNotes={result.admissionNotes}
+              correctionRequestedNotes={result.correctionReason}
+              rejectionReason={result.rejectionReason}
+              financeStatus={result.financeStatus}
+              financeNotes={result.financeNotes}
+              paymentRequiredEtb={result.paymentRequiredEtb}
+              officialStudentId={result.enrolledStudentId ? 'Assigned (Check Email)' : undefined}
+              onActionRequiredClick={() => setShowCorrectionForm(true)}
+            />
+
+            {result.status === 'NeedsCorrection' && (
+              <Card className="border-amber-300 bg-amber-50/50 shadow-sm">
+                <CardHeader>
+                  <CardTitle className="text-base text-amber-950">
+                    Submit Requested Corrections &amp; Replacement Document
+                  </CardTitle>
+                  <CardDescription className="text-amber-900">
+                    {result.correctionReason || 'Upload clearer official documentation or updated details.'}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleResubmitCorrection} className="space-y-4">
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 uppercase block mb-1">
+                        Updated Note / Explanation
+                      </label>
+                      <Input
+                        value={correctionNotes}
+                        onChange={(e) => setCorrectionNotes(e.target.value)}
+                        placeholder="Describe your correction or updated information..."
+                        className="bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 uppercase block mb-1">
+                        Upload Replacement Supporting Document (PDF / JPG / PNG)
+                      </label>
+                      <label className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-dashed border-amber-400 bg-white cursor-pointer text-xs font-semibold text-slate-700 hover:bg-amber-50">
+                        <Upload className="h-4 w-4 text-amber-700" />
+                        <span>{replacementFile ? replacementFile.fileName : 'Select file to upload...'}</span>
+                        <input
+                          type="file"
+                          accept=".pdf,image/jpeg,image/png"
+                          className="hidden"
+                          onChange={handleFileChange}
+                        />
+                      </label>
+                    </div>
+                    <Button
+                      type="submit"
+                      disabled={isSubmittingCorrection}
+                      className="bg-[#0C3B2E] hover:bg-[#144D3D] text-white"
+                    >
+                      <Send className="h-4 w-4 mr-1.5" />
+                      {isSubmittingCorrection ? 'Resubmitting...' : 'Resubmit to Admission Office'}
+                    </Button>
+                  </form>
+                </CardContent>
+              </Card>
+            )}
+
+            {Array.isArray(result.statusHistory) && result.statusHistory.length > 0 && (
+              <Card className="border-slate-200 bg-white">
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-sm font-bold text-slate-800">
+                    Official Status Audit Timeline
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2.5">
+                  {result.statusHistory.map((h) => (
+                    <div
+                      key={h.id}
+                      className="flex flex-wrap items-center justify-between gap-2 text-xs p-2.5 rounded-lg bg-slate-50 border border-slate-100"
+                    >
+                      <div>
+                        <span className="font-bold text-[#0C3B2E]">
+                          {getHumanStatusLabel(h.toStatus)}
+                        </span>
+                        {h.reason && <p className="text-slate-600 mt-0.5">{h.reason}</p>}
+                      </div>
+                      <span className="text-slate-400 font-mono">
+                        {new Date(h.createdAt).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

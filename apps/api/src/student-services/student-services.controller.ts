@@ -39,6 +39,31 @@ export class StudentServicesController {
   // DIGITAL ID CARDS (FR-023, TC-064, TC-065)
   // ==========================================
 
+  @Get('id-cards')
+  @RequireActor(
+    ActorCode.ACT_04,
+    ActorCode.ACT_01,
+    ActorCode.ACT_02,
+    ActorCode.ACT_03,
+  )
+  async listDigitalCards(
+    @Query('q') q?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeId') gradeId?: string,
+    @Query('sectionId') sectionId?: string,
+    @Query('registrationStatus') registrationStatus?: string,
+    @Query('cardStatus') cardStatus?: string,
+  ) {
+    return await this.idCardService.listCardsForRegistrar({
+      q,
+      academicYearId,
+      gradeId,
+      sectionId,
+      registrationStatus,
+      cardStatus,
+    });
+  }
+
   @Post('id-cards/issue')
   @RequireActor(
     ActorCode.ACT_04,
@@ -52,6 +77,25 @@ export class StudentServicesController {
   ) {
     return await this.idCardService.issueDigitalCard(
       studentEnrollmentId,
+      session.userId,
+    );
+  }
+
+  @Post('id-cards/reissue')
+  @RequireActor(
+    ActorCode.ACT_04,
+    ActorCode.ACT_01,
+    ActorCode.ACT_02,
+    ActorCode.ACT_03,
+  )
+  async reissueDigitalCard(
+    @Body('studentEnrollmentId', ParseUUIDPipe) studentEnrollmentId: string,
+    @Body('reason') reason: string | undefined,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.idCardService.reissueDigitalCard(
+      studentEnrollmentId,
+      reason,
       session.userId,
     );
   }

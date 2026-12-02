@@ -9,8 +9,9 @@ export interface SubjectReportEntry {
   subjectName: string;
   subjectCode: string;
   finalScore: number;
-  letterGrade: string;
-  gpaPoint: number;
+  maxScore: number;
+  percentage: number;
+  performanceLabel: string;
   isPassing: boolean;
 }
 
@@ -62,8 +63,10 @@ export interface StudentReportCard {
     totalSubjects: number;
     passedSubjects: number;
     failedSubjects: number;
-    termGpa: number;
+    totalScore: number;
+    maxTotalScore: number;
     averageScore: number;
+    averagePercentage: number;
     sectionRank: number;
     totalStudentsInSection: number;
     isPromotedEligible: boolean;
@@ -94,7 +97,7 @@ export class StudentReportCardService {
     private readonly prisma: PrismaService,
     private readonly gradeScale: GradeScaleService,
     private readonly thresholdService: AttendanceAbsenceThresholdService,
-  ) {}
+  ) { }
 
   /**
    * Generate official academic report card for a student enrollment and examination (UC-33, TC-036)
@@ -124,13 +127,13 @@ export class StudentReportCardService {
     const [exam, academicYear, grade, section] = await Promise.all([
       this.prisma.examination.findUnique({ where: { id: examinationId } }),
       legacySection?.academicYear ??
-        this.prisma.academicYear?.findUnique({ where: { id: enrollment.academicYearId } }),
+      this.prisma.academicYear?.findUnique({ where: { id: enrollment.academicYearId } }),
       legacySection?.grade ??
-        this.prisma.grade?.findUnique({ where: { id: enrollment.gradeId } }),
+      this.prisma.grade?.findUnique({ where: { id: enrollment.gradeId } }),
       legacySection ??
-        (enrollment.sectionId
-          ? this.prisma.section?.findUnique({ where: { id: enrollment.sectionId } })
-          : Promise.resolve(null)),
+      (enrollment.sectionId
+        ? this.prisma.section?.findUnique({ where: { id: enrollment.sectionId } })
+        : Promise.resolve(null)),
     ]);
 
     if (!exam) {
@@ -152,8 +155,8 @@ export class StudentReportCardService {
     const subjects =
       subjectRepository && typeof subjectRepository.findMany === 'function'
         ? await subjectRepository.findMany({
-            select: { id: true, name: true, code: true },
-          })
+          select: { id: true, name: true, code: true },
+        })
         : [];
     const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
 
@@ -176,8 +179,9 @@ export class StudentReportCardService {
         subjectName: subject?.name ?? 'Unknown Subject',
         subjectCode: subject?.code ?? '',
         finalScore: score,
-        letterGrade: evalResult.letterGrade,
-        gpaPoint: evalResult.gpaPoint,
+        maxScore: evalResult.maxScore,
+        percentage: evalResult.percentage,
+        performanceLabel: evalResult.performanceLabel,
         isPassing: evalResult.isPassing,
       });
 
@@ -187,14 +191,14 @@ export class StudentReportCardService {
       });
     }
 
-    // Calculate term GPA and promotion status
-    const gpaResult = this.gradeScale.calculateTermGpa(scoreInputs);
+    // Calculate numerical totals, percentage average, and promotion status
+    const summaryResult = this.gradeScale.calculateNumericalSummary(scoreInputs);
 
     // Calculate Section Rank
     const sectionRank = await this.calculateSectionRank(
       enrollment.sectionId ?? undefined,
       examinationId,
-      gpaResult.averageScore,
+      summaryResult.averageScore,
     );
 
     // Fetch Attendance Summary
@@ -230,14 +234,16 @@ export class StudentReportCardService {
       },
       subjects: subjectEntries,
       summary: {
-        totalSubjects: gpaResult.totalSubjects,
-        passedSubjects: gpaResult.passedSubjects,
-        failedSubjects: gpaResult.failedSubjects,
-        termGpa: gpaResult.gpa,
-        averageScore: gpaResult.averageScore,
+        totalSubjects: summaryResult.totalSubjects,
+        passedSubjects: summaryResult.passedSubjects,
+        failedSubjects: summaryResult.failedSubjects,
+        totalScore: summaryResult.totalScore,
+        maxTotalScore: summaryResult.maxTotalScore,
+        averageScore: summaryResult.averageScore,
+        averagePercentage: summaryResult.averagePercentage,
         sectionRank: sectionRank.rank,
         totalStudentsInSection: sectionRank.totalStudents,
-        isPromotedEligible: gpaResult.isPromotedEligible,
+        isPromotedEligible: summaryResult.isPromotedEligible,
       },
       attendance: {
         totalSessions: attendanceMetrics.totalSessions,

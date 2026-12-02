@@ -1,35 +1,36 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { ActorCode, Errors } from '@mafed/shared';
 
 export interface CreateAcademicYearDto {
-  code: string; // e.g., '2026-2027'
+  code: string;
   name: string;
   startDate: string | Date;
   endDate: string | Date;
   isCurrent?: boolean;
+  status?: string;
+  autoCreateSemesters?: boolean;
+}
+
+export interface UpdateAcademicYearDto {
+  code?: string;
+  name?: string;
+  startDate?: string | Date;
+  endDate?: string | Date;
+  isCurrent?: boolean;
+  status?: 'Planned' | 'Active' | 'Closed' | string;
 }
 
 export interface CreateTermDto {
   academicYearId: string;
-  name: string; // e.g. 'Semester 1'
+  name: string;
   sequenceNo: number;
   startDate: string | Date;
   endDate: string | Date;
 }
 
-/**
- * Enterprise Academic Year & Term Management Service
- * Source Authority: MOD-04, BR-015, TC-020
- *
- * Rules:
- * - BR-015: Single active/current academic year constraint (isCurrent = true is mutually exclusive)
- * - Start date must strictly precede end date
- * - Terms must lie within their parent academic year date boundaries
- * - Unique sequence numbers for terms within the same academic year
- * - Full audit trail recorded (SC-21)
- */
 @Injectable()
 export class AcademicYearService {
   private readonly logger = new Logger(AcademicYearService.name);
@@ -37,32 +38,43 @@ export class AcademicYearService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
-  /**
-   * Create a new academic year (MOD-04, BR-015, TC-020)
-   */
+  async listAcademicYears() {
+    return await this.prisma.academicYear.findMany({
+      include: {
+        terms: { orderBy: { sequenceNo: 'asc' } },
+        _count: { select: { sections: true, curricula: true } },
+      },
+      orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
+    });
+  }
+
   async createAcademicYear(dto: CreateAcademicYearDto, actorUserId: string) {
     const startDate = new Date(dto.startDate);
     const endDate = new Date(dto.endDate);
 
-    if (startDate >= endDate) {
-      throw Errors.validation('Academic year start date must precede end date.');
+    if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+      throw Errors.validation('Academic year start and end dates must be valid dates.');
     }
 
-    const existingCode = await this.prisma.academicYear.findUnique({
-      where: { code: dto.code },
+    if (startDate >= endDate) {
+      throw Errors.validation('Academic year start date must strictly precede end date.');
+    }
+
+    const existing = await this.prisma.academicYear.findUnique({
+      where: { code: dto.code.trim() },
     });
 
-    if (existingCode) {
+    if (existing) {
       throw Errors.conflict(
         `Academic year with code '${dto.code}' already exists.`,
-        'DUPLICATE_ACADEMIC_YEAR_CODE',
+        'DUPLICATE_ACADEMIC_YEAR',
       );
     }
 
-    return await this.prisma.$transaction(async (tx) => {
-      // If marking as current, reset any previous current year (BR-015)
+    const created = await this.prisma.$transaction(async (tx) => {
       if (dto.isCurrent) {
         await tx.academicYear.updateMany({
           where: { isCurrent: true },
@@ -70,52 +82,138 @@ export class AcademicYearService {
         });
       }
 
-      const academicYear = await tx.academicYear.create({
+      const ay = await tx.academicYear.create({
         data: {
-          code: dto.code,
-          name: dto.name,
+          code: dto.code.trim(),
+          name: dto.name.trim(),
           startDate,
           endDate,
           isCurrent: dto.isCurrent ?? false,
-          status: 'Active',
+          status: dto.status || 'Active',
         },
       });
 
-      // Audit Log (SC-21)
+      if (dto.autoCreateSemesters && (tx as any).term?.create) {
+        const midpointMs = startDate.getTime() + Math.floor((endDate.getTime() - startDate.getTime()) / 2);
+        const sem1End = new Date(midpointMs);
+        const sem2Start = new Date(midpointMs + 24 * 60 * 60 * 1000);
+        await tx.term.create({
+          data: {
+            academicYearId: ay.id,
+            name: 'Semester 1',
+            sequenceNo: 1,
+            startDate,
+            endDate: sem1End > startDate ? sem1End : endDate,
+          },
+        });
+        await tx.term.create({
+          data: {
+            academicYearId: ay.id,
+            name: 'Semester 2',
+            sequenceNo: 2,
+            startDate: sem2Start < endDate ? sem2Start : sem1End,
+            endDate,
+          },
+        });
+      }
+
       await this.audit.log(
         {
           entityType: 'AcademicYear',
-          entityId: academicYear.id,
+          entityId: ay.id,
           action: 'CREATE',
+          actorCode: ActorCode.ACT_04,
           actorUserId,
           afterState: {
-            code: dto.code,
-            name: dto.name,
-            isCurrent: academicYear.isCurrent,
+            code: ay.code,
+            name: ay.name,
+            isCurrent: ay.isCurrent,
+            status: ay.status,
           },
         },
         tx,
       );
 
-      this.logger.log(`Created academic year '${academicYear.code}' (${academicYear.id})`);
-      return academicYear;
+      return ay;
     });
+
+    this.realtime?.publish({ domain: 'academics', action: 'ACADEMIC_YEAR_CREATED', actorCode: ActorCode.ACT_04 });
+    return created;
   }
 
-  /**
-   * Set an academic year as current (BR-015, TC-020)
-   */
+  async updateAcademicYear(id: string, dto: UpdateAcademicYearDto, actorUserId: string) {
+    const existing = await this.prisma.academicYear.findUnique({ where: { id } });
+    if (!existing) {
+      throw Errors.notFound(`Academic year ${id} not found.`);
+    }
+
+    const startDate = dto.startDate ? new Date(dto.startDate) : existing.startDate;
+    const endDate = dto.endDate ? new Date(dto.endDate) : existing.endDate;
+    if (startDate >= endDate) {
+      throw Errors.validation('Academic year start date must strictly precede end date.');
+    }
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (dto.isCurrent === true) {
+        await tx.academicYear.updateMany({
+          where: { isCurrent: true, id: { not: id } },
+          data: { isCurrent: false },
+        });
+      }
+
+      const saved = await tx.academicYear.update({
+        where: { id },
+        data: {
+          ...(dto.code ? { code: dto.code.trim() } : {}),
+          ...(dto.name ? { name: dto.name.trim() } : {}),
+          startDate,
+          endDate,
+          ...(dto.isCurrent !== undefined ? { isCurrent: dto.isCurrent } : {}),
+          ...(dto.status ? { status: dto.status } : {}),
+        },
+        include: { terms: { orderBy: { sequenceNo: 'asc' } } },
+      });
+
+      await this.audit.log(
+        {
+          entityType: 'AcademicYear',
+          entityId: id,
+          action: 'UPDATE',
+          actorCode: ActorCode.ACT_04,
+          actorUserId,
+          beforeState: {
+            code: existing.code,
+            name: existing.name,
+            status: existing.status,
+            isCurrent: existing.isCurrent,
+          },
+          afterState: {
+            code: saved.code,
+            name: saved.name,
+            status: saved.status,
+            isCurrent: saved.isCurrent,
+          },
+        },
+        tx,
+      );
+
+      return saved;
+    });
+
+    this.realtime?.publish({ domain: 'academics', action: 'ACADEMIC_YEAR_UPDATED', actorCode: ActorCode.ACT_04 });
+    return updated;
+  }
+
   async setCurrentAcademicYear(academicYearId: string, actorUserId: string) {
-    const year = await this.prisma.academicYear.findUnique({
+    const target = await this.prisma.academicYear.findUnique({
       where: { id: academicYearId },
     });
 
-    if (!year) {
+    if (!target) {
       throw Errors.notFound(`Academic year ${academicYearId} not found.`);
     }
 
-    return await this.prisma.$transaction(async (tx) => {
-      // Clear previous current flags
+    const result = await this.prisma.$transaction(async (tx) => {
       await tx.academicYear.updateMany({
         where: { isCurrent: true },
         data: { isCurrent: false },
@@ -131,36 +229,54 @@ export class AcademicYearService {
           entityType: 'AcademicYear',
           entityId: academicYearId,
           action: 'UPDATE',
+          actorCode: ActorCode.ACT_04,
           actorUserId,
-          afterState: { isCurrent: true, code: year.code },
+          beforeState: { isCurrent: target.isCurrent },
+          afterState: { isCurrent: true, code: updated.code },
         },
         tx,
       );
 
-      this.logger.log(`Set academic year '${year.code}' as current.`);
       return updated;
     });
+
+    this.realtime?.publish({ domain: 'academics', action: 'ACADEMIC_YEAR_SET_CURRENT', actorCode: ActorCode.ACT_04 });
+    return result;
   }
 
-  /**
-   * Get current active academic year
-   */
+  async activateAcademicYear(academicYearId: string, makeCurrent: boolean, actorUserId: string) {
+    return await this.updateAcademicYear(
+      academicYearId,
+      { status: 'Active', ...(makeCurrent ? { isCurrent: true } : {}) },
+      actorUserId,
+    );
+  }
+
+  async closeAcademicYear(academicYearId: string, actorUserId: string) {
+    return await this.updateAcademicYear(
+      academicYearId,
+      { status: 'Closed', isCurrent: false },
+      actorUserId,
+    );
+  }
+
   async getCurrentAcademicYear() {
     const current = await this.prisma.academicYear.findFirst({
       where: { isCurrent: true },
-      include: { terms: { orderBy: { sequenceNo: 'asc' } } },
+      include: {
+        terms: {
+          orderBy: { sequenceNo: 'asc' },
+        },
+      },
     });
 
     if (!current) {
-      throw Errors.notFound('No current active academic year configured.');
+      throw Errors.notFound('No current active academic year is configured.');
     }
 
     return current;
   }
 
-  /**
-   * Create a term/semester within an academic year (MOD-04)
-   */
   async createTerm(dto: CreateTermDto, actorUserId: string) {
     const academicYear = await this.prisma.academicYear.findUnique({
       where: { id: dto.academicYearId },
@@ -177,14 +293,13 @@ export class AcademicYearService {
       throw Errors.validation('Term start date must precede end date.');
     }
 
-    // Term must fall inside academic year dates
-    if (startDate < academicYear.startDate || endDate > academicYear.endDate) {
-      throw Errors.validation(
-        `Term dates (${startDate.toISOString().split('T')[0]} to ${endDate.toISOString().split('T')[0]}) must be within academic year dates (${academicYear.startDate.toISOString().split('T')[0]} to ${academicYear.endDate.toISOString().split('T')[0]}).`,
-      );
+    const ayStart = new Date(academicYear.startDate);
+    const ayEnd = new Date(academicYear.endDate);
+
+    if (startDate < ayStart || endDate > ayEnd) {
+      throw Errors.validation('Term dates must fall within the academic year boundaries.');
     }
 
-    // Check unique sequence number in this academic year
     const existingSeq = await this.prisma.term.findUnique({
       where: {
         academicYearId_sequenceNo: {
@@ -196,15 +311,14 @@ export class AcademicYearService {
 
     if (existingSeq) {
       throw Errors.conflict(
-        `Term with sequence number ${dto.sequenceNo} already exists in academic year '${academicYear.code}'.`,
-        'DUPLICATE_TERM_SEQUENCE',
+        `Term sequence ${dto.sequenceNo} already exists for academic year ${academicYear.code}.`,
       );
     }
 
     const term = await this.prisma.term.create({
       data: {
         academicYearId: dto.academicYearId,
-        name: dto.name,
+        name: dto.name.trim(),
         sequenceNo: dto.sequenceNo,
         startDate,
         endDate,
@@ -215,15 +329,17 @@ export class AcademicYearService {
       entityType: 'Term',
       entityId: term.id,
       action: 'CREATE',
+      actorCode: ActorCode.ACT_04,
       actorUserId,
       afterState: {
         academicYearId: dto.academicYearId,
-        name: dto.name,
-        sequenceNo: dto.sequenceNo,
+        name: term.name,
+        sequenceNo: term.sequenceNo,
+        academicYear: academicYear.code,
       },
     });
 
-    this.logger.log(`Created term '${term.name}' for academic year ${academicYear.code}`);
+    this.realtime?.publish({ domain: 'academics', action: 'TERM_CREATED', actorCode: ActorCode.ACT_04 });
     return term;
   }
 }

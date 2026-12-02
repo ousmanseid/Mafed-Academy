@@ -3,6 +3,7 @@ import { DatabaseModule } from '../database/database.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { EventsModule } from '../events/events.module.js';
 import { ConfigModule } from '../config/config.module.js';
+import { StorageModule } from '../storage/storage.module.js';
 import { PortalsModule } from '../portals/portals.module.js';
 import { AdmissionCampaignService } from './admission-campaign.service.js';
 import { SeatCapacityService } from './seat-capacity.service.js';
@@ -17,7 +18,14 @@ import { OfferAcceptanceService } from './offer-acceptance.service.js';
 import { AdmissionsController } from './admissions.controller.js';
 
 @Module({
-  imports: [DatabaseModule, AuditModule, EventsModule, ConfigModule, forwardRef(() => PortalsModule)],
+  imports: [
+    DatabaseModule,
+    AuditModule,
+    EventsModule,
+    ConfigModule,
+    StorageModule,
+    forwardRef(() => PortalsModule),
+  ],
   controllers: [AdmissionsController],
   providers: [
     AdmissionCampaignService,

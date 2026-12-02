@@ -39,7 +39,7 @@ export class MarksAuditAdjustmentService {
     private readonly audit: AuditLogService,
     private readonly outbox: OutboxService,
     private readonly gradeScale: GradeScaleService,
-  ) {}
+  ) { }
 
   /**
    * Submit a post-publication correction petition (WF-16, BR-020)
@@ -232,7 +232,7 @@ export class MarksAuditAdjustmentService {
             studentEnrollmentId: res.studentEnrollmentId,
             subjectId: res.subjectId,
             finalScore: new Prisma.Decimal(finalScore),
-            letterGrade: evaluation.letterGrade,
+            letterGrade: null,
             componentSnapshotJson: res.componentSnapshotJson as any,
           },
         });

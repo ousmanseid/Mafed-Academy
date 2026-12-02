@@ -20,8 +20,10 @@ const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
   { pathPrefix: '/admin/facilities', allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03], title: 'Facilities Scheduling' },
   { pathPrefix: '/admin', allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03], title: 'Administrator Operations Console' },
   { pathPrefix: '/director', allowedActors: [ActorCode.ACT_03], title: 'School Director Executive Console' },
-  { pathPrefix: '/registrar', allowedActors: [ActorCode.ACT_04, ActorCode.ACT_03], title: 'Registrar Official Docket' },
-  { pathPrefix: '/admissions/portal', allowedActors: [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03], title: 'Admission Officer Portal' },
+  { pathPrefix: '/registrar', allowedActors: [ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01], title: 'Registrar Official Docket' },
+  { pathPrefix: '/admissions/applications', allowedActors: [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_07, ActorCode.ACT_03], title: 'Application Dossier & Verification' },
+  { pathPrefix: '/admissions/portal', allowedActors: [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_03], title: 'Admission Officer Portal' },
+  { pathPrefix: '/admissions', allowedActors: [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_03], title: 'Admission Office Console' },
   { pathPrefix: '/hr', allowedActors: [ActorCode.ACT_06, ActorCode.ACT_03], title: 'Human Resources Console' },
   { pathPrefix: '/finance', allowedActors: [ActorCode.ACT_07, ActorCode.ACT_03], title: 'Finance & Bursar Console' },
   { pathPrefix: '/teacher/department', allowedActors: [ActorCode.ACT_09], title: 'Department Head Desk (Teacher Portal)' },
@@ -131,7 +133,7 @@ export default function AuthenticatedGroupLayout({
   const handleSignOutAndSwitch = async () => {
     try {
       await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
-    } catch {}
+    } catch { }
     localStorage.removeItem('mafed_user_session');
     router.replace('/login');
   };

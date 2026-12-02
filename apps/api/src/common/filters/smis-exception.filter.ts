@@ -82,6 +82,20 @@ export class SmisExceptionFilter implements ExceptionFilter {
         const match = prismaErr.message.match(/IC-\d{2}: [^"\n\r]+/);
         message = match ? match[0] : 'Database integrity constraint violation.';
         subCode = 'INTEGRITY_CONSTRAINT_VIOLATION';
+      } else if (
+        prismaErr.code === 'P1001' ||
+        prismaErr.code === 'P1002' ||
+        prismaErr.code === 'P1008' ||
+        prismaErr.code === 'P1017' ||
+        prismaErr.code === 'P2024' ||
+        (typeof (exception as { name?: string }).name === 'string' &&
+          (exception as { name?: string }).name === 'PrismaClientInitializationError')
+      ) {
+        this.logger.warn(`Database connectivity/pool pressure [${requestId}]: ${prismaErr.message}`);
+        status = HttpStatus.SERVICE_UNAVAILABLE;
+        code = ApiErrorCode.ERR_15;
+        subCode = 'DATABASE_UNAVAILABLE';
+        message = 'Database connection temporarily unavailable or busy. Please check network connectivity and retry.';
       } else {
         // SC-13: Log raw database error on server, never return SQL to client
         this.logger.error(`Database error [${requestId}]: ${prismaErr.message}`);

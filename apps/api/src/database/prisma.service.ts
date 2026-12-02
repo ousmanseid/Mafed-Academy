@@ -5,6 +5,73 @@ import { PrismaClient } from '@prisma/client';
 const TRANSIENT_PRISMA_CODES = new Set(['P1001', 'P1002', 'P1017', 'P2024']);
 
 /**
+ * Executes async query thunks with a bounded worker pool so high-fanout
+ * read endpoints never exhaust PostgreSQL / PgBouncer connection limits.
+ */
+export async function runWithConcurrency<
+  const T extends readonly (() => Promise<unknown>)[]
+>(
+  tasks: T,
+  concurrency = 3,
+): Promise<{ [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
+  const results = new Array<unknown>(tasks.length);
+  const workerCount = Math.max(1, Math.min(concurrency, tasks.length));
+  let nextIndex = 0;
+
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextIndex < tasks.length) {
+      const idx = nextIndex++;
+      const task = tasks[idx];
+      if (task) {
+        results[idx] = await task();
+      }
+    }
+  });
+
+  await Promise.all(workers);
+  return results as { [K in keyof T]: Awaited<ReturnType<T[K]>> };
+}
+
+/**
+ * Normalizes PostgreSQL connection URLs for Neon / PgBouncer resilience:
+ * - Adds `pgbouncer=true` automatically on `-pooler.` hosts so Prisma disables
+ *   stateful prepared statements across transaction-pooled sockets.
+ * - Caps `connect_timeout` so unreachable sockets fail quickly without stalling
+ *   the entire pool, and guarantees a healthy minimum `connection_limit`.
+ */
+export function buildPooledDatabaseUrl(rawUrl?: string): string | undefined {
+  const trimmed = rawUrl?.trim();
+  if (!trimmed) return undefined;
+
+  try {
+    const parsed = new URL(trimmed);
+    const isPoolerHost = parsed.hostname.includes('-pooler.');
+    if (isPoolerHost && !parsed.searchParams.has('pgbouncer')) {
+      parsed.searchParams.set('pgbouncer', 'true');
+    }
+
+    const currentLimit = Number(parsed.searchParams.get('connection_limit'));
+    if (!Number.isFinite(currentLimit) || (isPoolerHost && currentLimit < 20)) {
+      parsed.searchParams.set('connection_limit', isPoolerHost ? '20' : String(currentLimit || 15));
+    }
+
+    const currentConnectTimeout = Number(parsed.searchParams.get('connect_timeout'));
+    if (!Number.isFinite(currentConnectTimeout) || currentConnectTimeout > 12) {
+      parsed.searchParams.set('connect_timeout', '10');
+    }
+
+    const currentPoolTimeout = Number(parsed.searchParams.get('pool_timeout'));
+    if (!Number.isFinite(currentPoolTimeout) || currentPoolTimeout > 25) {
+      parsed.searchParams.set('pool_timeout', '20');
+    }
+
+    return parsed.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
  * Enterprise Prisma Service
  * Manages connection pooling, Neon cold-wake recovery, lifecycle hooks, and sanitized logging.
  */
@@ -14,15 +81,20 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
 
   constructor(config: ConfigService) {
     const isProduction = config.get<string>('NODE_ENV') === 'production';
+    const rawUrl = config.get<string>('DATABASE_URL');
+    const resolvedUrl = buildPooledDatabaseUrl(rawUrl);
+    const logQueries = config.get<string>('PRISMA_LOG_QUERIES') === 'true';
 
     super({
+      ...(resolvedUrl ? { datasources: { db: { url: resolvedUrl } } } : {}),
       transactionOptions: {
         maxWait: 15000,
         timeout: 30000,
       },
-      log: isProduction
-        ? [{ emit: 'event', level: 'error' }, { emit: 'event', level: 'warn' }]
-        : [{ emit: 'event', level: 'query' }, { emit: 'event', level: 'error' }, { emit: 'event', level: 'warn' }],
+      log:
+        !isProduction && logQueries
+          ? [{ emit: 'event', level: 'query' }, { emit: 'event', level: 'error' }, { emit: 'event', level: 'warn' }]
+          : [{ emit: 'event', level: 'error' }, { emit: 'event', level: 'warn' }],
     });
   }
 
@@ -80,6 +152,17 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           throw error;
         }
       }
+    }
+  }
+
+  async reconnect(): Promise<boolean> {
+    try {
+      await this.$disconnect().catch(() => {});
+      await this.$connect();
+      return true;
+    } catch (error) {
+      this.logger.warn(`Prisma reconnect attempt failed: ${(error as Error).message}`);
+      return false;
     }
   }
 

@@ -61,6 +61,18 @@ export class TelebirrAdapter {
    * Verify Telebirr inbound callback signature and freshness (SC-14, SC-15, TC-044)
    */
   verifyCallback(payload: TelebirrCallbackPayload, secret: string = this.secretKey): TelebirrVerificationResult {
+    if (!secret || secret.trim().length === 0) {
+      return {
+        isValid: false,
+        paymentId: payload?.outTradeNo || '',
+        providerReference: payload?.tradeNo || '',
+        amountEtb: Number(payload?.totalAmount) || 0,
+        tradeStatus: payload?.tradeStatus || 'Failed',
+        isSuccessful: false,
+        failureReason: 'GATEWAY_SECRET_NOT_CONFIGURED',
+      };
+    }
+
     if (!payload.outTradeNo || !payload.tradeNo || !payload.sign) {
       return {
         isValid: false,

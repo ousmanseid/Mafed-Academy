@@ -27,7 +27,7 @@ export interface ChildContext {
  */
 @Injectable()
 export class ChildContextGuard implements CanActivate {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -85,8 +85,8 @@ export class ChildContextGuard implements CanActivate {
       },
     });
 
-    // Enforce SC-08 & TC-085: link must exist and be 'Verified'
-    if (!link || link.verificationStatus !== 'Verified') {
+    // Enforce SC-08 & TC-085: link must exist, be active, and be 'Verified'
+    if (!link || link.isActive === false || link.verificationStatus !== 'Verified') {
       throw Errors.notFound('Requested resource not found.');
     }
 

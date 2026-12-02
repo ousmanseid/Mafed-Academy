@@ -13,7 +13,7 @@ import { GET as getPublicVacancies } from '../src/app/api/v1/public/vacancies/ro
 import { GET as getPublicTracker } from '../src/app/api/v1/public/vacancies/track/route';
 import { POST as postPublicLookup } from '../src/app/api/v1/public/vacancies/track/lookup/route';
 import { POST as assignDeptTeacher } from '../src/app/api/v1/depthead/assignments/route';
-import { GET as downloadSignedFile } from '../src/app/api/v1/files/[id]/download/route';
+import { GET as downloadSignedFile } from '../src/app/api/v1/files/[fileId]/download/route';
 
 import HrDashboardPage from '../src/app/(authenticated)/hr/page';
 import HrEmployeesPage from '../src/app/(authenticated)/hr/employees/page';
@@ -137,7 +137,7 @@ describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
     }
   });
 
-  it('streams binary PDF/image bytes across /api/v1/files/[id]/download BFF route', async () => {
+  it('streams binary PDF/image bytes across /api/v1/files/[fileId]/download BFF route', async () => {
     const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]);
     const fetchMock = vi.fn(async () =>
       new Response(pdfBytes, {
@@ -152,7 +152,7 @@ describe('Stage 1 HR Workflows BFF & SSR Verification', () => {
 
     const res = await downloadSignedFile(
       makeReq('http://localhost:3000/api/v1/files/file_1/download?token=abc&expires=9999999'),
-      { params: Promise.resolve({ id: 'file_1' }) },
+      { params: { fileId: 'file_1' } },
     );
 
     expect(res.status).toBe(200);

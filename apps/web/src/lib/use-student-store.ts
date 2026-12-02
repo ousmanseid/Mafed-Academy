@@ -92,9 +92,14 @@ export function useStudentStore() {
   const [priorAcademicTranscripts, setPriorAcademicTranscriptsState] = useState<any[]>(() =>
     getStored('prior_academic_transcripts', [])
   );
+  const [academicHistory, setAcademicHistory] = useState<any[]>([]);
+  const [enrollments, setEnrollments] = useState<any[]>([]);
+  const [guardians, setGuardians] = useState<any[]>([]);
   const [enrolledSubjects, setEnrolledSubjectsState] = useState<any[]>(() =>
     getStored('enrolled_subjects', [])
   );
+  const [digitalIdCard, setDigitalIdCard] = useState<any | null>(null);
+  const [mustChangePassword, setMustChangePassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
@@ -113,24 +118,46 @@ export function useStudentStore() {
         .then((res) => (res.ok ? res.json() : null))
         .then((json) => {
           if (!active || !json?.success) return;
-          const profilePayload = json.profile || json.data?.profile;
+          const payload = json.data || json;
+          const profilePayload = json.profile || payload.profile || json.student;
           if (profilePayload) {
-            setProfileState((prev) => ({ ...prev, ...profilePayload }));
+            setProfileState((prev) => ({
+              ...prev,
+              ...profilePayload,
+              studentIdNumber: profilePayload.studentCode || profilePayload.studentIdNumber || prev.studentIdNumber,
+              cardSerial: profilePayload.cardSerial || payload.digitalIdCard?.cardSerial || prev.cardSerial,
+              accountManagementMode: profilePayload.accountManagementMode || prev.accountManagementMode || 'Guardian',
+            }));
+            setMustChangePassword(Boolean(profilePayload.mustChangePassword));
           }
-          const attendanceList = json.attendance || json.data?.attendance;
+          const attendanceList = json.attendance || payload.attendance;
           if (Array.isArray(attendanceList)) setAttendanceState(attendanceList);
 
-          const resultsList = json.results || json.data?.publishedResults;
+          const resultsList = json.results || payload.results || payload.publishedResults;
           if (Array.isArray(resultsList)) setResultsState(resultsList);
 
-          const transcripts = json.priorAcademicTranscripts || json.data?.academicRecords;
+          const subjectsList = json.enrolledSubjects || payload.enrolledSubjects;
+          if (Array.isArray(subjectsList)) setEnrolledSubjectsState(subjectsList);
+
+          const enrollmentList = json.enrollments || payload.enrollments;
+          if (Array.isArray(enrollmentList)) setEnrollments(enrollmentList);
+
+          const guardianList = json.guardians || payload.guardians;
+          if (Array.isArray(guardianList)) setGuardians(guardianList);
+
+          const historyList = json.academicHistory || payload.academicHistory;
+          if (Array.isArray(historyList)) setAcademicHistory(historyList);
+
+          const transcripts = json.priorAcademicTranscripts || payload.academicRecords;
           if (Array.isArray(transcripts)) setPriorAcademicTranscriptsState(transcripts);
 
-          const obligations = json.feeObligations || json.data?.finance?.invoices;
+          if (payload.digitalIdCard !== undefined) setDigitalIdCard(payload.digitalIdCard);
+
+          const obligations = json.feeObligations || payload.finance?.invoices;
           if (Array.isArray(obligations)) setFeeObligationsState(obligations);
 
-          const payments = json.payments || json.data?.finance?.payments;
-          if (Array.isArray(payments)) setPaymentsState(payments);
+          const payList = json.payments || payload.finance?.payments;
+          if (Array.isArray(payList)) setPaymentsState(payList);
 
           setIsLoaded(true);
         })
@@ -140,7 +167,11 @@ export function useStudentStore() {
       if (active) setIsLoading(false);
     });
 
-    const syncInterval = window.setInterval(fetchMyStudentProfile, 15000);
+    const syncInterval = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void fetchMyStudentProfile();
+      }
+    }, 60000);
     return () => {
       active = false;
       window.clearInterval(syncInterval);
@@ -492,9 +523,18 @@ export function useStudentStore() {
   const outstandingBalanceEtb = totalInvoicedEtb - totalPaidEtb;
 
   const latestPublishedResult = results[0];
-  const totalCredits = results.reduce((sum, r) => sum + r.credits, 0);
-  const totalWeightedPoints = results.reduce((sum, r) => sum + r.gpaPoint * r.credits, 0);
-  const termGpa = totalCredits > 0 ? (totalWeightedPoints / totalCredits).toFixed(2) : '0.00';
+  const latestHistoryGroup = academicHistory[0];
+  const overallAveragePct =
+    latestHistoryGroup?.annual?.average ??
+    latestHistoryGroup?.semester2?.average ??
+    latestHistoryGroup?.semester1?.average ??
+    (results.length > 0
+      ? Math.round(
+          (results.reduce((sum, r: any) => sum + Number(r.percentage ?? r.finalScore ?? r.totalScore ?? 0), 0) /
+            results.length) *
+            10,
+        ) / 10
+      : 0);
 
   const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length;
 
@@ -513,7 +553,12 @@ export function useStudentStore() {
     notifications,
     requests,
     priorAcademicTranscripts,
+    academicHistory,
+    enrollments,
+    guardians,
     enrolledSubjects,
+    digitalIdCard,
+    mustChangePassword,
     // Actions
     updateContactInfo,
     submitAbsenceExplanation,
@@ -534,7 +579,7 @@ export function useStudentStore() {
     totalPaidEtb,
     totalInvoicedEtb,
     latestPublishedResult,
-    termGpa,
+    overallAveragePct,
     unreadNotificationsCount,
   };
 }

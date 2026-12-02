@@ -1,40 +1,45 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   FileText,
-  Clock,
   CheckCircle2,
   AlertCircle,
   UploadCloud,
-  Calendar,
   CreditCard,
-  Building,
   User,
-  GraduationCap,
   Download,
   Eye,
-  ShieldCheck,
-  Send,
   RefreshCw,
-  Trash2,
-  ZoomIn,
-  ZoomOut,
-  RotateCcw,
-  X,
-  FileCode,
   ShieldAlert,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
+import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+
+interface RealApplicationDoc {
+  id: string;
+  documentFileId?: string;
+  name?: string;
+  fileName?: string;
+  mimeType?: string;
+  documentType?: string;
+  docRequirementCode?: string;
+  fileUrl?: string;
+  viewUrl?: string;
+  downloadUrl?: string;
+  uploadedAt?: string;
+  verified?: boolean;
+  verificationStatus?: string;
+}
 
 interface RealApplicationRecord {
   id: string;
   applicationNumber: string;
-  pathway: 'NEW' | 'TRANSFER' | 'RETURNING';
+  pathway: string;
   studentFullName: string;
   gender: string;
   dateOfBirth: string;
@@ -46,19 +51,16 @@ interface RealApplicationRecord {
   streamPreference: string;
   academicYear: string;
   previousSchoolName?: string;
-  documents: {
-    id: string;
-    name: string;
-    documentType: string;
-    fileUrl: string;
-    uploadedAt: string;
-    verified: boolean;
-  }[];
+  documents: RealApplicationDoc[];
   status: string;
   submittedAt: string;
-  paymentRequiredEtb: number;
+  paymentRequiredEtb?: number;
+  feeAmountEtb?: number;
+  paymentStatus?: string;
+  paymentReference?: string;
   admissionNotes?: string;
   correctionRequestedNotes?: string;
+  rejectionReason?: string;
   paymentVerifiedAt?: string;
   enrolledAt?: string;
   officialStudentId?: string;
@@ -66,35 +68,28 @@ interface RealApplicationRecord {
 }
 
 export default function ApplicantDashboardPage() {
-  const [selectedTab, setSelectedTab] = useState<'overview' | 'documents' | 'history'>('overview');
+  const [selectedTab, setSelectedTab] = useState<'overview' | 'documents'>('overview');
   const [application, setApplication] = useState<RealApplicationRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
-  // Correction Replacement Upload State
-  const [replacementDocType, setReplacementDocType] = useState<string>('Grade 8 Ministry Result');
+  const [replacementDocType, setReplacementDocType] = useState<string>('GRADE_8_MINISTRY_RESULT');
   const [replacementFile, setReplacementFile] = useState<File | null>(null);
   const [isSubmittingReplacement, setIsSubmittingReplacement] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Document Preview Modal State
-  const [previewDoc, setPreviewDoc] = useState<{
-    name: string;
-    type: string;
-    url: string;
-  } | null>(null);
-  const [previewZoom, setPreviewZoom] = useState(1);
+  const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
-  const fetchApplicationData = async () => {
-    setIsLoading(true);
+  const fetchApplicationData = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
     setErrorMessage(null);
 
     try {
       let queryRef = '';
       if (typeof window !== 'undefined') {
         const urlParams = new URLSearchParams(window.location.search);
-        queryRef = urlParams.get('ref') || urlParams.get('id') || '';
+        queryRef = urlParams.get('code') || urlParams.get('ref') || urlParams.get('id') || '';
 
         if (!queryRef) {
           const savedStr = localStorage.getItem('mafed_submitted_application');
@@ -109,33 +104,52 @@ export default function ApplicantDashboardPage() {
         }
       }
 
-      const res = await fetch(
-        queryRef
-          ? `/api/v1/admissions/applications?search=${encodeURIComponent(queryRef)}`
-          : '/api/v1/admissions/applications'
-      );
-      const data = await res.json();
+      const endpoint = queryRef
+        ? `/api/v1/admissions/applications?code=${encodeURIComponent(queryRef)}`
+        : '/api/v1/admissions/applications';
 
-      if (data.success && data.data && data.data.length > 0) {
-        const target = queryRef
-          ? data.data.find(
-              (a: any) => a.applicationNumber.toUpperCase() === queryRef.toUpperCase()
-            ) || data.data[0]
-          : data.data[0];
-        setApplication(target);
-      } else {
-        setErrorMessage('No active application dossier found. Please verify your reference number.');
+      const res = await fetch(endpoint, { credentials: 'include' });
+      const json = await res.json().catch(() => null);
+
+      if (res.ok && json?.success !== false) {
+        const payload = json?.data ?? json;
+        const target = Array.isArray(payload)
+          ? (queryRef
+              ? payload.find(
+                  (a: any) => a.applicationNumber?.toUpperCase() === queryRef.toUpperCase()
+                ) || payload[0]
+              : payload[0])
+          : payload;
+
+        if (target && target.applicationNumber) {
+          setApplication({
+            ...target,
+            documents: Array.isArray(target.documents) ? target.documents : [],
+          });
+          setIsLoading(false);
+          return;
+        }
       }
+
+      setErrorMessage(
+        json?.error?.message ||
+          json?.error ||
+          'No active application dossier found. Please verify your tracking code or sign in with your applicant credentials.'
+      );
     } catch (err: any) {
-      setErrorMessage(err.message || 'Failed to load application');
+      setErrorMessage(err?.message || 'Failed to load application');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    fetchApplicationData();
-  }, []);
+    void fetchApplicationData();
+  }, [fetchApplicationData]);
+
+  useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
+    void fetchApplicationData(true);
+  });
 
   const handleReplacementUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,51 +159,67 @@ export default function ApplicantDashboardPage() {
     setFeedbackNotice(null);
 
     try {
-      // Read file to data URL
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const fileDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      const fileDataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.readAsDataURL(replacementFile);
+      });
 
-        const updatedDocuments = [
-          ...application.documents.filter((d) => d.documentType !== replacementDocType),
-          {
-            id: `doc-replace-${Date.now()}`,
-            name: replacementFile.name,
-            documentType: replacementDocType,
-            fileUrl: fileDataUrl || `/uploads/${encodeURIComponent(replacementFile.name)}`,
-            uploadedAt: new Date().toISOString(),
-            verified: false,
-          },
-        ];
+      let documentFileId: string | undefined;
+      const uploadRes = await fetch('/api/v1/files/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileName: replacementFile.name,
+          fileDataUrl,
+          mimeType: replacementFile.type || 'application/pdf',
+          category: replacementDocType,
+        }),
+      });
+      if (uploadRes.ok) {
+        const uploadJson = await uploadRes.json();
+        documentFileId = uploadJson.id || uploadJson.data?.id;
+      }
 
-        const res = await fetch('/api/v1/admissions/applications', {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            applicationNumber: application.applicationNumber,
-            action: 'RESUBMIT',
-            updatedData: {
-              documents: updatedDocuments,
+      const patchPayload = {
+        applicationNumber: application.applicationNumber,
+        action: 'RESUBMIT',
+        updatedData: {
+          documents: [
+            {
+              documentFileId,
+              docRequirementCode: replacementDocType,
+              documentType: replacementDocType,
+              fileName: replacementFile.name,
+              mimeType: replacementFile.type || 'application/pdf',
+              fileDataUrl: documentFileId ? undefined : fileDataUrl,
             },
-          }),
-        });
-
-        const data = await res.json();
-        if (res.ok && data.success) {
-          setFeedbackNotice(
-            `Replacement document "${replacementFile.name}" successfully resubmitted to the Admission Committee!`
-          );
-          setReplacementFile(null);
-          await fetchApplicationData();
-        } else {
-          setFeedbackNotice(`Error: ${data.error || 'Failed to submit updated document.'}`);
-        }
-        setIsSubmittingReplacement(false);
+          ],
+        },
       };
 
-      reader.readAsDataURL(replacementFile);
+      const res = await fetch('/api/v1/admissions/applications', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patchPayload),
+      });
+
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success !== false) {
+        setFeedbackNotice(
+          `Replacement document "${replacementFile.name}" was securely uploaded and resubmitted to the Admission Committee.`
+        );
+        setReplacementFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        await fetchApplicationData(true);
+      } else {
+        setFeedbackNotice(
+          `Error: ${data?.error?.message || data?.error || 'Failed to submit updated document.'}`
+        );
+      }
     } catch (err: any) {
-      setFeedbackNotice(`Upload error: ${err.message}`);
+      setFeedbackNotice(`Upload error: ${err?.message || 'Unexpected error'}`);
+    } finally {
       setIsSubmittingReplacement(false);
     }
   };
@@ -234,11 +264,13 @@ export default function ApplicantDashboardPage() {
     );
   }
 
-  const isCorrectionRequested = application.status === 'Correction Requested';
+  const normalizedStatus = (application.status || '').toLowerCase();
+  const isCorrectionRequested =
+    normalizedStatus === 'correction requested' || normalizedStatus === 'correctionrequested';
+  const feeAmount = Number(application.paymentRequiredEtb ?? application.feeAmountEtb ?? 0);
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
-      {/* Feedback Banner */}
       {feedbackNotice && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs sm:text-sm font-semibold flex items-center gap-3">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -253,7 +285,7 @@ export default function ApplicantDashboardPage() {
             <div className="flex items-center gap-2 mb-2">
               <span className="px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                Admission Docket · 2026/2027 Cycle
+                Admission Docket · {application.academicYear || '2026/2027'}
               </span>
               <span className="text-xs font-mono font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-md">
                 REF: {application.applicationNumber}
@@ -272,8 +304,11 @@ export default function ApplicantDashboardPage() {
                 className={`font-bold ${
                   isCorrectionRequested
                     ? 'text-amber-700'
-                    : application.status.includes('Approved') ||
-                      application.status.includes('Registered')
+                    : normalizedStatus.includes('rejected')
+                    ? 'text-rose-700'
+                    : normalizedStatus.includes('approved') ||
+                      normalizedStatus.includes('completed') ||
+                      normalizedStatus.includes('registered')
                     ? 'text-emerald-700'
                     : 'text-slate-800'
                 }`}
@@ -285,7 +320,7 @@ export default function ApplicantDashboardPage() {
 
           <div className="flex flex-wrap gap-2.5 sm:gap-3 shrink-0">
             <Link
-              href={`/admissions/status?id=${application.applicationNumber}`}
+              href={`/admissions/status?code=${encodeURIComponent(application.applicationNumber)}`}
               className="px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <Eye className="w-4 h-4 text-slate-500" />
@@ -295,7 +330,7 @@ export default function ApplicantDashboardPage() {
         </div>
       </div>
 
-      {/* CORRECTION REQUEST NOTICE & REPLACEMENT FORM (ONLY when status is 'Correction Requested') */}
+      {/* CORRECTION REQUEST NOTICE & REPLACEMENT FORM */}
       {isCorrectionRequested && (
         <div className="bg-amber-50 rounded-2xl border-2 border-amber-300 p-6 space-y-4 shadow-sm animate-in fade-in">
           <div className="flex items-start gap-3.5">
@@ -312,12 +347,12 @@ export default function ApplicantDashboardPage() {
               <p className="text-xs text-amber-900 leading-relaxed mt-1 font-medium bg-white/70 p-3 rounded-lg border border-amber-200">
                 <strong>Admission Officer Notes:</strong>{' '}
                 {application.correctionRequestedNotes ||
+                  application.admissionNotes ||
                   'Please provide a clearer scan or certified copy of the required academic credentials.'}
               </p>
             </div>
           </div>
 
-          {/* Replacement Uploader */}
           <form
             onSubmit={handleReplacementUploadSubmit}
             className="pt-3 border-t border-amber-200/80 flex flex-col sm:flex-row items-center gap-3"
@@ -331,13 +366,13 @@ export default function ApplicantDashboardPage() {
                 onChange={(e) => setReplacementDocType(e.target.value)}
                 className="w-full sm:w-auto text-xs p-2.5 rounded-lg border border-amber-300 bg-white font-medium"
               >
-                <option value="Grade 8 Ministry Result">Grade 8 Ministry Result</option>
-                <option value="Grade 9 Academic Transcript">Grade 9 Academic Transcript</option>
-                <option value="Grade 10 Academic Transcript">Grade 10 Academic Transcript</option>
-                <option value="Grade 11 Academic Transcript">Grade 11 Academic Transcript</option>
-                <option value="Academic Transcript">Academic Transcript</option>
-                <option value="Transfer Clearance">Transfer Clearance</option>
-                <option value="Birth Certificate">Birth Certificate</option>
+                <option value="GRADE_8_MINISTRY_RESULT">Grade 8 Ministry Result</option>
+                <option value="GRADE_9_TRANSCRIPT">Grade 9 Academic Transcript</option>
+                <option value="GRADE_10_TRANSCRIPT">Grade 10 Academic Transcript</option>
+                <option value="GRADE_11_TRANSCRIPT">Grade 11 Academic Transcript</option>
+                <option value="ACADEMIC_TRANSCRIPT">Academic Transcript</option>
+                <option value="TRANSFER_LETTER">Transfer Clearance</option>
+                <option value="BIRTH_CERTIFICATE">Birth Certificate</option>
               </select>
             </div>
 
@@ -370,14 +405,15 @@ export default function ApplicantDashboardPage() {
         </div>
       )}
 
-      {/* Live 7-Stage Progress Tracker */}
+      {/* Live Progress Tracker */}
       <ApplicationProgressTracker
         applicationNumber={application.applicationNumber}
         studentFullName={application.studentFullName}
         targetGrade={application.targetGrade}
+        pathway={application.pathway || 'New'}
         submittedAt={application.submittedAt}
         status={application.status}
-        admissionNotes={application.admissionNotes}
+        admissionNotes={application.rejectionReason || application.admissionNotes}
         correctionRequestedNotes={application.correctionRequestedNotes}
         paymentVerifiedAt={application.paymentVerifiedAt}
         enrolledAt={application.enrolledAt}
@@ -472,12 +508,12 @@ export default function ApplicantDashboardPage() {
               Fee Clearance Docket
             </h3>
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <span className="text-slate-500 text-xs block">Required Admission Payment:</span>
+              <span className="text-slate-500 text-xs block">Required Admission Fee:</span>
               <span className="text-2xl font-black text-slate-900">
-                {application.paymentRequiredEtb.toLocaleString()} ETB
+                {feeAmount > 0 ? `${feeAmount.toLocaleString()} ETB` : 'Configured in Finance'}
               </span>
               <span className="text-[11px] text-slate-500 block">
-                Includes registration processing and Month 1 tuition deposit.
+                Fee settlement is audited and verified by the Finance Office.
               </span>
             </div>
 
@@ -485,12 +521,22 @@ export default function ApplicantDashboardPage() {
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-500">Finance Status:</span>
                 <span className="font-bold text-slate-900">
-                  {application.status.includes('Finance Approved') ||
-                  application.status.includes('Registered')
+                  {application.paymentVerifiedAt ||
+                  application.paymentStatus === 'Receipted' ||
+                  normalizedStatus.includes('paymentverified') ||
+                  normalizedStatus.includes('registrationcompleted')
                     ? 'Verified & Paid'
-                    : 'Pending Clearance'}
+                    : application.paymentStatus || 'Pending Finance Verification'}
                 </span>
               </div>
+              {application.paymentReference && (
+                <div className="flex justify-between py-1 border-b border-slate-100">
+                  <span className="text-slate-500">Transaction Ref:</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {application.paymentReference}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-500">Academic Year:</span>
                 <span className="font-bold text-slate-900">{application.academicYear}</span>
@@ -503,204 +549,103 @@ export default function ApplicantDashboardPage() {
       {/* Tab 2: Submitted Documents */}
       {selectedTab === 'documents' && (
         <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
-                <FileText className="w-4 h-4 text-[#D99B26]" />
-                Attached Academic Credentials
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {isCorrectionRequested
-                  ? 'Correction is requested on one or more credentials below. Use the form above to replace requested files.'
-                  : 'Document modifications are locked while your application is under review by the Admissions Committee.'}
-              </p>
-            </div>
+          <div>
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
+              <FileText className="w-4 h-4 text-[#D99B26]" />
+              Attached Academic Credentials
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {isCorrectionRequested
+                ? 'Correction is requested on your submitted credentials. Use the replacement form above to upload clearer scans.'
+                : 'Click Preview to inspect any document at full original resolution.'}
+            </p>
           </div>
 
           <div className="space-y-3">
             {application.documents.length === 0 ? (
               <p className="text-xs text-slate-400 italic">No files attached to this dossier.</p>
             ) : (
-              application.documents.map((doc) => (
-                <div
-                  key={doc.id}
-                  className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-lg bg-[#0C3B2E]/10 text-[#0C3B2E] flex items-center justify-center shrink-0">
-                      <FileCheck2 className="w-5 h-5" />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="font-bold text-slate-900 truncate block text-sm">
-                        {doc.name}
-                      </span>
-                      <div className="flex items-center gap-2 text-slate-500 text-[11px] mt-0.5">
-                        <span className="font-semibold text-slate-700">{doc.documentType}</span>
-                        <span>·</span>
-                        <span>Uploaded {new Date(doc.uploadedAt).toLocaleDateString()}</span>
+              application.documents.map((doc) => {
+                const displayName = doc.fileName || doc.name || 'Document';
+                const displayType = doc.docRequirementCode || doc.documentType || 'Credential';
+                const viewUrl =
+                  doc.viewUrl ||
+                  (doc.documentFileId ? `/api/v1/files/${doc.documentFileId}/view` : doc.fileUrl);
+                const downloadUrl =
+                  doc.downloadUrl ||
+                  (doc.documentFileId ? `/api/v1/files/${doc.documentFileId}/download` : doc.fileUrl);
+
+                return (
+                  <div
+                    key={doc.id || doc.documentFileId || displayName}
+                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-lg bg-[#0C3B2E]/10 text-[#0C3B2E] flex items-center justify-center shrink-0">
+                        <FileCheck2 className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-bold text-slate-900 truncate block text-sm">
+                          {displayName}
+                        </span>
+                        <div className="flex items-center gap-2 text-slate-500 text-[11px] mt-0.5">
+                          <span className="font-semibold text-slate-700">{displayType}</span>
+                          {doc.uploadedAt && (
+                            <>
+                              <span>·</span>
+                              <span>Uploaded {new Date(doc.uploadedAt).toLocaleDateString()}</span>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPreviewDoc({
-                          name: doc.name,
-                          type: doc.documentType,
-                          url: doc.fileUrl,
-                        });
-                        setPreviewZoom(1);
-                      }}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 font-bold flex items-center gap-1 cursor-pointer text-xs"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-slate-500" />
-                      Preview
-                    </button>
-
-                    {doc.fileUrl && (
-                      <a
-                        href={doc.fileUrl}
-                        download={doc.name}
-                        className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] font-bold flex items-center gap-1 cursor-pointer text-xs"
+                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setViewerDoc({
+                            id: doc.id,
+                            documentFileId: doc.documentFileId || doc.id,
+                            fileName: displayName,
+                            mimeType: doc.mimeType || 'application/pdf',
+                            docRequirementCode: displayType,
+                            verificationStatus: doc.verificationStatus,
+                            viewUrl,
+                            downloadUrl,
+                          })
+                        }
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-white text-slate-700 font-bold flex items-center gap-1 cursor-pointer text-xs"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        Download
-                      </a>
-                    )}
+                        <Eye className="w-3.5 h-3.5 text-slate-500" />
+                        Preview
+                      </button>
+
+                      {downloadUrl && (
+                        <a
+                          href={downloadUrl}
+                          download={displayName}
+                          className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] font-bold flex items-center gap-1 cursor-pointer text-xs"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Download
+                        </a>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </Card>
       )}
 
-      {/* DOCUMENT PREVIEW MODAL */}
-      {previewDoc && (
-        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
-              <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-[#0C3B2E]" />
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900 truncate max-w-md">
-                    {previewDoc.name}
-                  </h4>
-                  <span className="text-[10px] text-slate-500 font-mono">{previewDoc.type}</span>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPreviewZoom((z) => Math.max(0.5, z - 0.2))}
-                  className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                  title="Zoom Out"
-                >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-                <span className="text-xs font-mono font-semibold text-slate-600 px-1">
-                  {Math.round(previewZoom * 100)}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPreviewZoom((z) => Math.min(2.5, z + 0.2))}
-                  className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                  title="Zoom In"
-                >
-                  <ZoomIn className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewZoom(1)}
-                  className="p-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 text-slate-700 cursor-pointer"
-                  title="Reset Zoom"
-                >
-                  <RotateCcw className="w-4 h-4" />
-                </button>
-
-                {previewDoc.url && (
-                  <a
-                    href={previewDoc.url}
-                    download={previewDoc.name}
-                    className="p-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] flex items-center gap-1 text-xs font-bold px-2.5"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Download
-                  </a>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => setPreviewDoc(null)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer ml-2"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 p-6 overflow-auto bg-slate-100 flex items-center justify-center min-h-[380px]">
-              {/\.(jpg|jpeg|png)$/i.test(previewDoc.name) ? (
-                <div
-                  style={{ transform: `scale(${previewZoom})`, transition: 'transform 0.15s ease' }}
-                  className="origin-center max-w-full"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={previewDoc.url}
-                    alt={previewDoc.name}
-                    className="max-h-[500px] object-contain rounded-lg shadow-md border bg-white"
-                  />
-                </div>
-              ) : /\.pdf$/i.test(previewDoc.name) ? (
-                <div
-                  style={{
-                    transform: `scale(${previewZoom})`,
-                    width: '100%',
-                    height: '520px',
-                    transition: 'transform 0.15s ease',
-                  }}
-                  className="origin-top"
-                >
-                  <iframe
-                    src={previewDoc.url}
-                    title={previewDoc.name}
-                    className="w-full h-full rounded-lg border bg-white shadow-md"
-                  />
-                </div>
-              ) : (
-                <div className="p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-4 max-w-md shadow-lg">
-                  <div className="w-16 h-16 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center mx-auto border border-blue-200">
-                    <FileCode className="w-8 h-8" />
-                  </div>
-                  <div>
-                    <h5 className="font-bold text-slate-900 text-base">{previewDoc.name}</h5>
-                    <p className="text-xs text-slate-500 mt-1 font-mono">
-                      Microsoft Word Document (.doc / .docx)
-                    </p>
-                  </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Word document preview is supported via direct download for local Microsoft
-                    Word or Office inspection.
-                  </p>
-                  {previewDoc.url && (
-                    <a
-                      href={previewDoc.url}
-                      download={previewDoc.name}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold shadow-xs hover:bg-[#07241C]"
-                    >
-                      <Download className="w-4 h-4" />
-                      Download Word Document
-                    </a>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
+      {viewerDoc && (
+        <DocumentViewer
+          document={viewerDoc}
+          title={viewerDoc.docRequirementCode || 'Applicant Document Preview'}
+          onClose={() => setViewerDoc(null)}
+        />
       )}
     </div>
   );

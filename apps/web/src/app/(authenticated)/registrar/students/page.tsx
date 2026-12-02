@@ -1,73 +1,146 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Users,
   Search,
-  Filter,
   CheckCircle,
-  AlertTriangle,
-  QrCode,
   ArrowRightLeft,
-  UserCheck,
   UserX,
   FileText,
-  GraduationCap,
-  Sparkles,
+  Mail,
+  RefreshCw,
+  CalendarPlus,
+  Edit3,
+  Eye,
+  ShieldCheck,
+  QrCode,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-import { useRegistrarStore } from '@/lib/use-registrar-store';
-import { RegistrarStudent } from '@/lib/registrar-data';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import {
+  AcademicYearDto,
+  GradeDto,
+  SectionDto,
+  StreamDto,
+  CurriculumItemDto,
+  RegistrarStudentRow,
+  extractApiError,
+} from '@/components/registrar/types';
+import { StudentRecordsModal } from '@/components/registrar/student-records-modal';
+import {
+  AddAcademicYearModal,
+  EditStudentModal,
+  StudentProfileModal,
+} from '@/components/registrar/student-management-modals';
 
 export default function RegistrarStudentsPage() {
-  const { students, activateEnrollment, transferOutStudent, withdrawStudent, issueDigitalId } =
-    useRegistrarStore();
+  const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
+  const [years, setYears] = useState<AcademicYearDto[]>([]);
+  const [grades, setGrades] = useState<GradeDto[]>([]);
+  const [sections, setSections] = useState<SectionDto[]>([]);
+  const [streams, setStreams] = useState<StreamDto[]>([]);
+  const [curricula, setCurricula] = useState<CurriculumItemDto[]>([]);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [yearFilter, setYearFilter] = useState('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
+  const [sectionFilter, setSectionFilter] = useState('ALL');
+  const [semesterFilter, setSemesterFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [selectedStudent, setSelectedStudent] = useState<RegistrarStudent | null>(null);
+  const [pathwayFilter, setPathwayFilter] = useState('ALL');
+  const [modeFilter, setModeFilter] = useState('ALL');
+
+  const [isLoading, setIsLoading] = useState(true);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
-  const filteredStudents = students.filter((s) => {
-    const matchesSearch =
-      s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.studentCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.section.toLowerCase().includes(searchQuery.toLowerCase());
+  const [recordsStudentId, setRecordsStudentId] = useState<string | null>(null);
+  const [addYearStudent, setAddYearStudent] = useState<RegistrarStudentRow | null>(null);
+  const [editStudent, setEditStudent] = useState<RegistrarStudentRow | null>(null);
+  const [profileStudent, setProfileStudent] = useState<RegistrarStudentRow | null>(null);
 
-    const matchesGrade = gradeFilter === 'ALL' || s.grade === gradeFilter;
-    const matchesStatus = statusFilter === 'ALL' || s.enrollmentStatus === statusFilter;
+  const loadRoster = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (searchQuery.trim()) qs.set('q', searchQuery.trim());
+      if (yearFilter !== 'ALL') qs.set('academicYearId', yearFilter);
+      if (gradeFilter !== 'ALL') qs.set('gradeId', gradeFilter);
+      if (sectionFilter !== 'ALL') qs.set('sectionId', sectionFilter);
+      if (semesterFilter !== 'ALL') qs.set('semester', semesterFilter);
+      if (statusFilter !== 'ALL') qs.set('registrationStatus', statusFilter);
+      if (pathwayFilter !== 'ALL') qs.set('pathway', pathwayFilter);
+      if (modeFilter !== 'ALL') qs.set('accountManagementMode', modeFilter);
 
-    return matchesSearch && matchesGrade && matchesStatus;
-  });
+      const res = await fetch(`/api/v1/registrar/students?${qs.toString()}`, {
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        setStudents(json.students || []);
+        setYears(json.academicYears || []);
+        setGrades(json.grades || []);
+        setSections(json.sections || []);
+        setStreams(json.streams || []);
+        setCurricula(json.curricula || []);
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [searchQuery, yearFilter, gradeFilter, sectionFilter, semesterFilter, statusFilter, pathwayFilter, modeFilter]);
 
-  const handleActivate = (studentCode: string) => {
-    activateEnrollment(studentCode);
-    setFeedbackNotice(`Student ${studentCode} enrollment recorded locally as active (not connected to a live service).`);
+  useEffect(() => {
+    void loadRoster();
+  }, [loadRoster]);
+
+  useRealtimeSync(['registrar', 'students', 'parents'], () => void loadRoster(true));
+
+  const handleWithdraw = async (student: RegistrarStudentRow) => {
+    const reason = window.prompt(`Enter mandatory withdrawal reason for ${student.fullName}:`);
+    if (!reason || reason.trim().length < 3) return;
+    const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(student.id)}/withdraw`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ withdrawalDate: new Date().toISOString().slice(0, 10), reason: reason.trim() }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success !== false) {
+      setFeedbackNotice(`Student ${student.studentCode} marked Withdrawn with full history preserved.`);
+      await loadRoster(true);
+    } else {
+      setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to withdraw student')}`);
+    }
   };
 
-  const handleTransferOut = (studentCode: string) => {
-    transferOutStudent(studentCode);
-    setFeedbackNotice(`Student ${studentCode} recorded as Transferred Out (WF-18).`);
-  };
-
-  const handleWithdraw = (studentCode: string) => {
-    withdrawStudent(studentCode);
-    setFeedbackNotice(`Student ${studentCode} officially withdrawn from academic registry.`);
-  };
-
-  const handleIssueId = (studentCode: string) => {
-    issueDigitalId(studentCode);
-    setFeedbackNotice(`Digital ID Card generated for ${studentCode} (MOD-14).`);
+  const handleResendEmail = async (student: RegistrarStudentRow) => {
+    const res = await fetch('/api/v1/registrar/resend-credentials', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ identifier: student.studentCode }),
+    });
+    const json = await res.json().catch(() => null);
+    if (res.ok && json?.success !== false) {
+      const sent = Boolean(json.emailSent ?? json.data?.emailSent);
+      setFeedbackNotice(
+        sent
+          ? `Portal credentials email dispatched for ${student.studentCode}.`
+          : `Email dispatch status for ${student.studentCode}: ${json.emailStatus || json.emailError || 'CHECK_SMTP'}.`,
+      );
+      await loadRoster(true);
+    } else {
+      setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to resend email')}`);
+    }
   };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
@@ -75,18 +148,33 @@ export default function RegistrarStudentsPage() {
             <span>Master Student Information Registry · MOD-04</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Student Roster & Enrollment Governance
+            Student Roster &amp; Enrollment Governance
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Permanent Student ID records (IC-01), enrollment lifecycle state machine (UC-13, WF-18), and guardian verification
+            Combined multi-year student filtering, permanent Student ID enrollment across academic years, guardian management, and academic history
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void loadRoster(false)} className="text-xs">
+            <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
+          </Button>
           <Link href="/registrar/sections">
             <Button variant="outline" className="text-xs border-stitch-border">
               <ArrowRightLeft className="w-4 h-4 mr-1 text-slate-600" />
-              Manage Section Allocations
+              Sections
+            </Button>
+          </Link>
+          <Link href="/registrar/guardians">
+            <Button variant="outline" className="text-xs border-stitch-border">
+              <ShieldCheck className="w-4 h-4 mr-1 text-[#0C3B2E]" />
+              Guardians
+            </Button>
+          </Link>
+          <Link href="/registrar/id-cards">
+            <Button variant="outline" className="text-xs border-stitch-border">
+              <QrCode className="w-4 h-4 mr-1 text-[#0C3B2E]" />
+              Digital IDs
             </Button>
           </Link>
         </div>
@@ -94,254 +182,286 @@ export default function RegistrarStudentsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Student status transitions and record verification. Permanent student IDs cannot be modified once generated (IC-01)."
+        customNotice="Registrar Authority: Student lifecycle transitions, multi-year enrollments preserving permanent Student IDs (IC-01), and guardian bindings."
       />
 
       {feedbackNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between shadow-xs">
+        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
           <span className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
-            {feedbackNotice}
+            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" /> {feedbackNotice}
           </span>
-          <button onClick={() => setFeedbackNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
+          <button onClick={() => setFeedbackNotice(null)} className="font-bold">Dismiss</button>
         </div>
       )}
 
-      {/* Main Roster Card */}
-      <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4">
-        {/* Filter Toolbar */}
-        <div className="flex flex-col md:flex-row items-center justify-between gap-3 pb-4 border-b border-slate-100">
-          <div className="relative w-full md:w-80">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      <Card className="p-5 bg-white border-stitch-border space-y-4 text-xs">
+        {/* Combined Backend Filters */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search by permanent ID, name, section..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs focus:ring-1 focus:ring-stitch-primary focus:outline-none"
+              placeholder="Search Name, Student ID, Email, Phone..."
+              className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-            <select
-              value={gradeFilter}
-              onChange={(e) => setGradeFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white text-slate-700 focus:outline-none"
-            >
-              <option value="ALL">All Grades</option>
-              <option value="Grade 8">Grade 8</option>
-              <option value="Grade 9">Grade 9</option>
-              <option value="Grade 10">Grade 10</option>
-              <option value="Grade 11">Grade 11</option>
-              <option value="Grade 12">Grade 12</option>
-            </select>
+          <select
+            value={yearFilter}
+            onChange={(e) => setYearFilter(e.target.value)}
+            className="p-2 rounded-lg border border-slate-300 bg-white"
+          >
+            <option value="ALL">All Academic Years</option>
+            {years.map((y) => (
+              <option key={y.id} value={y.id}>{y.name}</option>
+            ))}
+          </select>
 
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white text-slate-700 focus:outline-none"
-            >
-              <option value="ALL">All Lifecycle Statuses</option>
-              <option value="Active">Active</option>
-              <option value="Pending">Pending Activation (UC-13)</option>
-              <option value="Repeating">Repeating</option>
-              <option value="TransferredOut">Transferred Out (WF-18)</option>
-              <option value="Withdrawn">Withdrawn</option>
-            </select>
-          </div>
+          <select
+            value={gradeFilter}
+            onChange={(e) => {
+              setGradeFilter(e.target.value);
+              setSectionFilter('ALL');
+            }}
+            className="p-2 rounded-lg border border-slate-300 bg-white"
+          >
+            <option value="ALL">All Grades</option>
+            {grades.map((g) => (
+              <option key={g.id} value={g.id}>{g.name}</option>
+            ))}
+          </select>
+
+          <select
+            value={sectionFilter}
+            onChange={(e) => setSectionFilter(e.target.value)}
+            className="p-2 rounded-lg border border-slate-300 bg-white"
+          >
+            <option value="ALL">All Sections</option>
+            {sections
+              .filter((s) => gradeFilter === 'ALL' || s.gradeId === gradeFilter)
+              .map((s) => (
+                <option key={s.id} value={s.id}>{s.name} ({s.grade?.name || ''})</option>
+              ))}
+          </select>
+
+          <select
+            value={semesterFilter}
+            onChange={(e) => setSemesterFilter(e.target.value)}
+            className="p-2 rounded-lg border border-slate-300 bg-white"
+          >
+            <option value="ALL">All Semesters</option>
+            <option value="Semester 1">Semester 1</option>
+            <option value="Semester 2">Semester 2</option>
+          </select>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="p-2 rounded-lg border border-slate-300 bg-white"
+          >
+            <option value="ALL">All Registration Statuses</option>
+            <option value="Active">Active</option>
+            <option value="Withdrawn">Withdrawn</option>
+            <option value="Repeating">Repeating</option>
+            <option value="Completed">Completed</option>
+            <option value="TransferredOut">Transferred Out</option>
+          </select>
+
+          <select
+            value={pathwayFilter}
+            onChange={(e) => setPathwayFilter(e.target.value)}
+            className="p-2 rounded-lg border border-slate-300 bg-white"
+          >
+            <option value="ALL">All Student Types</option>
+            <option value="New">New Student</option>
+            <option value="Transfer">Transfer</option>
+            <option value="Returning">Returning / Promoted</option>
+            <option value="Direct">Direct Registration</option>
+          </select>
+
+          <select
+            value={modeFilter}
+            onChange={(e) => setModeFilter(e.target.value)}
+            className="p-2 rounded-lg border border-slate-300 bg-white"
+          >
+            <option value="ALL">Self &amp; Guardian Modes</option>
+            <option value="Self">Self Account</option>
+            <option value="Guardian">Guardian Account</option>
+          </select>
         </div>
 
-        {/* Table */}
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+          <table className="w-full text-left">
+            <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
+              <tr>
                 <th className="py-2.5 px-3">Permanent ID</th>
-                <th className="py-2.5 px-3">Scholar Legal Name</th>
-                <th className="py-2.5 px-3">Grade & Section</th>
-                <th className="py-2.5 px-3">Academic Stream</th>
-                <th className="py-2.5 px-3">Enrollment Status</th>
-                <th className="py-2.5 px-3">Digital ID</th>
-                <th className="py-2.5 px-3">Guardian Link</th>
-                <th className="py-2.5 px-3 text-right">Lifecycle Actions</th>
+                <th className="py-2.5 px-3">Student &amp; Mode</th>
+                <th className="py-2.5 px-3">Latest Year / Grade / Section</th>
+                <th className="py-2.5 px-3">Guardians &amp; ID</th>
+                <th className="py-2.5 px-3">Status</th>
+                <th className="py-2.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredStudents.map((std) => (
-                <tr key={std.id} className="hover:bg-slate-50/50 transition-colors">
-                  <td className="py-3 px-3 font-mono font-bold text-stitch-primary">
-                    {std.studentCode}
-                  </td>
-                  <td className="py-3 px-3">
-                    <button
-                      onClick={() => setSelectedStudent(std)}
-                      className="font-semibold text-slate-900 hover:text-stitch-primary text-left"
-                    >
-                      {std.fullName}
-                    </button>
-                    <div className="text-[10px] text-slate-400">DOB: {std.dateOfBirth}</div>
-                  </td>
-                  <td className="py-3 px-3">
-                    <span className="font-semibold text-slate-800">{std.grade}</span>
-                    <span className="text-slate-400 font-mono ml-1">({std.section})</span>
-                  </td>
-                  <td className="py-3 px-3 text-slate-600">{std.stream}</td>
-                  <td className="py-3 px-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        std.enrollmentStatus === 'Active'
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : std.enrollmentStatus === 'Pending'
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200 animate-pulse'
-                          : std.enrollmentStatus === 'Repeating'
-                          ? 'bg-purple-50 text-purple-700 border border-purple-200'
-                          : 'bg-rose-50 text-rose-700 border border-rose-200'
-                      }`}
-                    >
-                      {std.enrollmentStatus}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3">
-                    {std.digitalIdIssued ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        Issued
-                      </span>
-                    ) : (
-                      <button
-                        onClick={() => handleIssueId(std.studentCode)}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-stitch-gold-700 hover:underline"
-                      >
-                        <QrCode className="w-3.5 h-3.5" />
-                        Generate ID
-                      </button>
-                    )}
-                  </td>
-                  <td className="py-3 px-3">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                        std.guardianLinkStatus === 'Verified'
-                          ? 'bg-emerald-50 text-emerald-700'
-                          : 'bg-amber-50 text-amber-700'
-                      }`}
-                    >
-                      {std.guardianLinkStatus}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-right space-x-1.5 whitespace-nowrap">
-                    {std.enrollmentStatus === 'Pending' && (
-                      <button
-                        onClick={() => handleActivate(std.studentCode)}
-                        className="px-2.5 py-1 bg-stitch-primary text-white text-[10px] font-bold rounded-lg hover:bg-stitch-primary-800"
-                        title="Activate Student (UC-13)"
-                      >
-                        Activate
-                      </button>
-                    )}
-                    {std.enrollmentStatus === 'Active' && (
-                      <>
-                        <button
-                          onClick={() => handleTransferOut(std.studentCode)}
-                          className="px-2 py-1 bg-slate-100 text-slate-700 text-[10px] font-bold rounded-lg hover:bg-slate-200"
-                          title="Transfer Out (WF-18)"
-                        >
-                          Transfer Out
-                        </button>
-                        <button
-                          onClick={() => handleWithdraw(std.studentCode)}
-                          className="px-2 py-1 bg-rose-50 text-rose-700 text-[10px] font-bold rounded-lg hover:bg-rose-100"
-                          title="Formal Withdrawal"
-                        >
-                          Withdraw
-                        </button>
-                      </>
-                    )}
-                    <button
-                      onClick={() => setSelectedStudent(std)}
-                      className="px-2.5 py-1 border border-slate-200 text-slate-600 text-[10px] font-semibold rounded-lg hover:bg-slate-50"
-                    >
-                      View
-                    </button>
+              {students.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                    {isLoading ? 'Querying PostgreSQL student registry...' : 'No students match the selected filter criteria.'}
                   </td>
                 </tr>
-              ))}
+              ) : (
+                students.map((st) => (
+                  <tr key={st.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-3 font-mono font-bold text-[#0C3B2E]">
+                      <div>{st.studentCode}</div>
+                      <div className="text-[10px] text-slate-500 font-normal">
+                        {(st.enrollments?.length || 0)} Year(s)
+                      </div>
+                    </td>
+                    <td className="py-3 px-3">
+                      <span className="font-bold text-slate-900 block">{st.fullName}</span>
+                      <span className="text-[11px] font-mono text-slate-500 block">
+                        @{st.username} · {st.email}
+                      </span>
+                      <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-slate-100 text-[10px] font-semibold text-slate-700">
+                        Mode: {st.accountManagementMode || 'Self'}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3">
+                      <span className="font-semibold text-slate-800 block">
+                        {st.latestEnrollment?.gradeName || 'N/A'} ({st.latestEnrollment?.academicYearName || st.latestEnrollment?.academicYear || ''})
+                      </span>
+                      <span className="text-slate-500 block">
+                        {st.latestEnrollment?.sectionName || 'No section'} · {st.latestEnrollment?.pathway || ''}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="text-[11px]">
+                        Guardians: <strong>{st.guardians?.length || 0}</strong>
+                      </div>
+                      <div className="text-[10px] font-mono text-slate-500">
+                        ID: {st.activeIdCard?.cardSerial || 'Pending'}
+                      </div>
+                    </td>
+                    <td className="py-3 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          st.lifecycleStatus === 'Withdrawn'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {st.lifecycleStatus}
+                      </span>
+                    </td>
+                    <td className="py-3 px-3 text-right">
+                      <div className="flex flex-wrap items-center justify-end gap-1">
+                        <Button size="sm" variant="outline" onClick={() => setProfileStudent(st)}>
+                          <Eye className="w-3 h-3 mr-1" /> Profile
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setEditStudent(st)}>
+                          <Edit3 className="w-3 h-3 mr-1" /> Edit
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setAddYearStudent(st)}>
+                          <CalendarPlus className="w-3 h-3 mr-1" /> + Year
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setRecordsStudentId(st.id)}>
+                          <FileText className="w-3 h-3 mr-1" /> Records
+                        </Button>
+                        <Link href={`/registrar/guardians?q=${encodeURIComponent(st.studentCode)}`}>
+                          <Button size="sm" variant="outline">
+                            <ShieldCheck className="w-3 h-3 mr-1" /> Guardians
+                          </Button>
+                        </Link>
+                        <Link href={`/registrar/id-cards`}>
+                          <Button size="sm" variant="outline">
+                            <QrCode className="w-3 h-3 mr-1" /> ID
+                          </Button>
+                        </Link>
+                        <Button size="sm" variant="outline" onClick={() => void handleResendEmail(st)}>
+                          <Mail className="w-3 h-3 mr-1" /> Email
+                        </Button>
+                        {st.lifecycleStatus !== 'Withdrawn' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void handleWithdraw(st)}
+                            className="text-rose-700 border-rose-200 hover:bg-rose-50"
+                          >
+                            <UserX className="w-3 h-3 mr-1" /> Withdraw
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
       </Card>
 
-      {/* Detailed Student Dossier Modal */}
-      {selectedStudent && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-2xl border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-xl bg-stitch-primary text-white flex items-center justify-center font-bold text-xl">
-                  {selectedStudent.firstName[0]}
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-base">{selectedStudent.fullName}</h3>
-                  <div className="text-xs text-slate-500 font-mono">
-                    Permanent Code: <strong className="text-stitch-primary">{selectedStudent.studentCode}</strong>
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedStudent(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
-              >
-                ✕
-              </button>
-            </div>
+      {profileStudent && (
+        <StudentProfileModal
+          student={profileStudent}
+          onClose={() => setProfileStudent(null)}
+          onOpenEdit={() => {
+            const target = profileStudent;
+            setProfileStudent(null);
+            setEditStudent(target);
+          }}
+          onOpenRecords={() => {
+            const targetId = profileStudent.id;
+            setProfileStudent(null);
+            setRecordsStudentId(targetId);
+          }}
+          onOpenAddYear={() => {
+            const target = profileStudent;
+            setProfileStudent(null);
+            setAddYearStudent(target);
+          }}
+        />
+      )}
 
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Grade & Section</span>
-                <span className="font-semibold text-slate-800">{selectedStudent.grade} • {selectedStudent.section}</span>
-              </div>
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Academic Stream</span>
-                <span className="font-semibold text-slate-800">{selectedStudent.stream}</span>
-              </div>
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Cumulative GPA</span>
-                <span className="font-bold text-emerald-700">{selectedStudent.cumulativeGpa}</span>
-              </div>
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Attendance Rate</span>
-                <span className="font-bold text-slate-800">{selectedStudent.attendanceRatePct}%</span>
-              </div>
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 col-span-2">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Guardian Information</span>
-                <span className="font-semibold text-slate-800">
-                  {selectedStudent.guardianName} ({selectedStudent.guardianRelationship}) • {selectedStudent.guardianPhone}
-                </span>
-                <div className="text-[10px] text-slate-500 mt-1">
-                  Portal Link Status: <strong className="text-stitch-primary">{selectedStudent.guardianLinkStatus}</strong>
-                </div>
-              </div>
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-100 col-span-2">
-                <span className="text-slate-400 block text-[10px] uppercase font-bold">Digital ID & Cryptographic QR Token</span>
-                <span className="font-mono text-slate-700 text-[11px] block truncate">
-                  Serial: {selectedStudent.digitalIdCardSerial || 'Not Generated'} • Hash: {selectedStudent.digitalIdQrHash || 'None'}
-                </span>
-              </div>
-            </div>
+      {editStudent && (
+        <EditStudentModal
+          student={editStudent}
+          onClose={() => setEditStudent(null)}
+          onSuccess={(msg) => {
+            setEditStudent(null);
+            setFeedbackNotice(msg);
+            void loadRoster(true);
+          }}
+        />
+      )}
 
-            <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
-              <Button variant="outline" onClick={() => setSelectedStudent(null)} className="text-xs">
-                Close
-              </Button>
-              <Link href="/registrar/transcripts">
-                <Button className="bg-stitch-primary text-white text-xs">
-                  Official Transcript
-                </Button>
-              </Link>
-            </div>
-          </div>
-        </div>
+      {addYearStudent && (
+        <AddAcademicYearModal
+          student={addYearStudent}
+          years={years}
+          grades={grades}
+          sections={sections}
+          streams={streams}
+          curricula={curricula}
+          onClose={() => setAddYearStudent(null)}
+          onSuccess={(msg) => {
+            setAddYearStudent(null);
+            setFeedbackNotice(msg);
+            void loadRoster(true);
+          }}
+        />
+      )}
+
+      {recordsStudentId && (
+        <StudentRecordsModal
+          studentIdOrCode={recordsStudentId}
+          years={years}
+          grades={grades}
+          onClose={() => setRecordsStudentId(null)}
+          onSaved={() => loadRoster(true)}
+        />
       )}
     </div>
   );

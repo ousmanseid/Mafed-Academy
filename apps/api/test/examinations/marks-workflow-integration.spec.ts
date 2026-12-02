@@ -408,8 +408,9 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
       const card = await reportCardService.generateReportCard(studentEnrollmentId, examId);
 
       expect(card.student.fullName).toBe('Solomon Desta');
-      expect(card.subjects[0].letterGrade).toBe('A');
-      expect(card.summary.termGpa).toBe(4.0);
+      expect(card.subjects[0].finalScore).toBe(88);
+      expect(card.subjects[0].performanceLabel).toBe('Very Good');
+      expect(card.summary.averagePercentage).toBe(88);
       expect(card.summary.sectionRank).toBe(1);
       expect(card.summary.isPromotedEligible).toBe(true);
     });

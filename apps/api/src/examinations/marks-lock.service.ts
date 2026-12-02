@@ -126,7 +126,7 @@ export class MarksLockService {
               studentEnrollmentId: line.studentEnrollmentId,
               subjectId: submission.subjectId,
               finalScore: new Prisma.Decimal(finalScore),
-              letterGrade: evaluation.letterGrade,
+              letterGrade: null,
               componentSnapshotJson: line.componentBreakdown as any,
             },
           });

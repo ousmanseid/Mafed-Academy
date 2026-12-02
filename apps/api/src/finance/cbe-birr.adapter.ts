@@ -61,6 +61,17 @@ export class CbeBirrAdapter {
    * Verify CBE Birr incoming callback (SC-16, TC-047)
    */
   verifyCallback(payload: CbeBirrCallbackPayload, secret: string = this.secretKey): CbeBirrVerificationResult {
+    if (!secret || secret.trim().length === 0) {
+      return {
+        isValid: false,
+        paymentId: payload?.merchantTransactionId || '',
+        providerReference: payload?.cbeTransactionId || '',
+        amountEtb: Number(payload?.amount) || 0,
+        isSuccessful: false,
+        failureReason: 'GATEWAY_SECRET_NOT_CONFIGURED',
+      };
+    }
+
     if (
       !payload.merchantTransactionId ||
       !payload.cbeTransactionId ||

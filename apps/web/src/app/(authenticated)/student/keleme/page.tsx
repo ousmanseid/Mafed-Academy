@@ -17,6 +17,7 @@ import { KelemeConversationToolbar, KelemeMessageExtras } from '@/components/kel
 
 const PRESET_QUESTIONS = [
   'Show my current enrollment status and section assignment',
+  'How are my Semester 1, Semester 2, and Annual Averages & Ranks calculated?',
   'What is the attendance threshold for final exam eligibility?',
   'What is the policy for late assignment submissions?',
   'How do I submit a service request or check my timetable?',

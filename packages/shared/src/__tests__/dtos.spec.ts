@@ -53,10 +53,10 @@ describe('Shared Zod DTO Contracts (SC-20, PKG-1)', () => {
   });
 
   describe('Grade bounds (TC-024)', () => {
-    it('only accepts grades between 9 and 12', () => {
-      expect(CreateGradeSchema.safeParse({ gradeNumber: 9, name: 'Grade 9', requiresStream: false }).success).toBe(true);
+    it('only accepts grades between 1 and 12', () => {
+      expect(CreateGradeSchema.safeParse({ gradeNumber: 1, name: 'Grade 1', requiresStream: false }).success).toBe(true);
       expect(CreateGradeSchema.safeParse({ gradeNumber: 12, name: 'Grade 12', requiresStream: true }).success).toBe(true);
-      expect(CreateGradeSchema.safeParse({ gradeNumber: 8, name: 'Grade 8', requiresStream: false }).success).toBe(false);
+      expect(CreateGradeSchema.safeParse({ gradeNumber: 0, name: 'Grade 0', requiresStream: false }).success).toBe(false);
       expect(CreateGradeSchema.safeParse({ gradeNumber: 13, name: 'Grade 13', requiresStream: true }).success).toBe(false);
     });
   });

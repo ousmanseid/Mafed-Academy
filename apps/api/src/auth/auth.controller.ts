@@ -76,7 +76,7 @@ export class AuthController {
     private readonly rateLimiter: RateLimiterService,
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
-  ) {}
+  ) { }
 
   private async recordLoginAttempt(params: {
     userId?: string | null;
@@ -488,9 +488,9 @@ export class AuthController {
             failedLoginCount: nextFailures,
             ...(shouldLock
               ? {
-                  status: 'Locked',
-                  lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS),
-                }
+                status: 'Locked',
+                lockedUntil: new Date(Date.now() + LOCKOUT_DURATION_MS),
+              }
               : {}),
           },
         });

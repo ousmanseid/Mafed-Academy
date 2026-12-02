@@ -36,18 +36,28 @@ export class SmisAuthzGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context
+      .switchToHttp()
+      .getRequest<Request & { userSession?: SmisSession; activeAppointment?: unknown }>();
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
 
     if (isPublic) {
+      try {
+        const sessionId = this.extractSessionId(request);
+        if (sessionId) {
+          const session = await this.sessionService.getSession(sessionId);
+          if (session) {
+            request.userSession = session;
+          }
+        }
+      } catch {
+        // Optional session hydration on public routes must not block anonymous requests
+      }
       return true;
     }
-
-    const request = context.switchToHttp().getRequest<
-      Request & { userSession?: SmisSession; activeAppointment?: unknown }
-    >();
 
     // =========================================================================
     // LAYER 1: Authentication & Session Verification (SC-04)

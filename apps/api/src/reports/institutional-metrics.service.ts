@@ -28,6 +28,46 @@ export interface ExecutiveOverviewMetrics {
     code?: string;
     name?: string;
   };
+  academicYears?: Array<{
+    id: string;
+    code: string;
+    name: string;
+    status: string;
+    isCurrent: boolean;
+    terms: Array<{ id: string; name: string; sequenceNo: number }>;
+  }>;
+  grades?: Array<{
+    id: string;
+    gradeNumber: number;
+    name: string;
+    requiresStream: boolean;
+    isActive: boolean;
+    enrolledCount: number;
+  }>;
+  sections?: Array<{
+    id: string;
+    name: string;
+    gradeId: string;
+    gradeName: string;
+    academicYearId: string;
+    streamName?: string | null;
+    capacity: number;
+    occupied: number;
+    isActive: boolean;
+  }>;
+  subjects?: Array<{
+    id: string;
+    code: string;
+    name: string;
+    departmentName: string;
+    isActive: boolean;
+  }>;
+  resultsSummary?: {
+    totalEvaluations: number;
+    averageNumericalPercentage: number;
+    passRatePercent: number;
+  };
+  sectionDistribution?: Array<{ sectionName: string; gradeName: string; occupied: number; capacity: number }>;
 }
 
 /**
@@ -76,7 +116,10 @@ export class InstitutionalMetricsService {
     });
 
     const grades =
-      (await this.prisma.grade?.findMany({ select: { id: true, name: true } })) ?? [];
+      (await this.prisma.grade?.findMany({
+        select: { id: true, gradeNumber: true, name: true, requiresStream: true, isActive: true },
+        orderBy: { gradeNumber: 'asc' },
+      })) ?? [];
     const gradeNameById = new Map(grades.map((grade) => [grade.id, grade.name]));
 
     let activeStudents = 0;
@@ -84,10 +127,14 @@ export class InstitutionalMetricsService {
     let femaleCount = 0;
     let unspecifiedGender = 0;
     const gradeMap = new Map<string, number>();
+    const activeBySection = new Map<string, number>();
 
     for (const enr of enrollments) {
       if (enr.status === 'Active') {
         activeStudents++;
+        if (enr.sectionId) {
+          activeBySection.set(enr.sectionId, (activeBySection.get(enr.sectionId) ?? 0) + 1);
+        }
       }
 
       const gender = enr.student?.person?.gender?.toLowerCase();
@@ -126,7 +173,8 @@ export class InstitutionalMetricsService {
     const teachersCount = await this.prisma.userRole.count({
       where: {
         role: { code: 'ACT-08' },
-        userAccount: { status: 'Active' },
+        revokedAt: null,
+        user: { status: 'Active' },
       },
     });
 
@@ -180,6 +228,58 @@ export class InstitutionalMetricsService {
         ? Math.round((totalCollectedEtb / totalInvoicedEtb) * 1000) / 10
         : 0;
 
+    const prismaAny = this.prisma as any;
+    const allYears: any[] = (await prismaAny.academicYear?.findMany?.({
+      include: { terms: { orderBy: { sequenceNo: 'asc' } } },
+      orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
+    })) ?? [];
+
+    const allSections: any[] = (await prismaAny.section?.findMany?.({
+      where: yearId ? { academicYearId: yearId } : undefined,
+      include: {
+        grade: true,
+        stream: true,
+      },
+      orderBy: [{ grade: { gradeNumber: 'asc' } }, { name: 'asc' }],
+    })) ?? [];
+
+    const allSubjects: any[] = (await prismaAny.subject?.findMany?.({
+      include: { department: true },
+      orderBy: { name: 'asc' },
+    })) ?? [];
+
+    const publishedResults: any[] = (await prismaAny.publishedResult?.findMany?.({
+      take: 500,
+    })) ?? [];
+    const historicalRecords: any[] = (await prismaAny.studentAcademicRecord?.findMany?.({
+      where: yearId ? { academicYearId: yearId } : undefined,
+      take: 500,
+    })) ?? [];
+
+    const evalScores: number[] = [];
+    let passedCount = 0;
+    for (const r of publishedResults) {
+      const val = Number(r.finalScore ?? r.totalScore ?? 0);
+      if (Number.isFinite(val)) {
+        evalScores.push(val);
+        if (val >= 50) passedCount++;
+      }
+    }
+    for (const hr of historicalRecords) {
+      const avg = Number(hr.average ?? 0);
+      if (Number.isFinite(avg) && avg > 0) {
+        evalScores.push(avg);
+        if (avg >= 50) passedCount++;
+      }
+    }
+
+    const avgNumericalPct =
+      evalScores.length > 0
+        ? Math.round((evalScores.reduce((s, n) => s + n, 0) / evalScores.length) * 100) / 100
+        : 0;
+    const passRatePct =
+      evalScores.length > 0 ? Math.round((passedCount / evalScores.length) * 1000) / 10 : 0;
+
     return {
       students: {
         totalEnrolled: enrollments.length,
@@ -210,6 +310,55 @@ export class InstitutionalMetricsService {
         id: targetYear?.id,
         code: targetYear?.code,
         name: targetYear?.name,
+      },
+      academicYears: allYears.map((ay) => ({
+        id: ay.id,
+        code: ay.code,
+        name: ay.name,
+        status: ay.status,
+        isCurrent: ay.isCurrent,
+        terms: (ay.terms ?? []).map((t: any) => ({
+          id: t.id,
+          name: t.name,
+          sequenceNo: t.sequenceNo,
+        })),
+      })),
+      grades: grades.map((g: any) => ({
+        id: g.id,
+        gradeNumber: g.gradeNumber,
+        name: g.name,
+        requiresStream: Boolean(g.requiresStream),
+        isActive: g.isActive !== false,
+        enrolledCount: enrollments.filter((e) => e.gradeId === g.id).length,
+      })),
+      sections: allSections.map((s) => ({
+        id: s.id,
+        name: s.name,
+        gradeId: s.gradeId,
+        gradeName: s.grade?.name || '',
+        academicYearId: s.academicYearId,
+        streamName: s.stream?.name || null,
+        capacity: s.capacity,
+        occupied: activeBySection.get(s.id) ?? 0,
+        isActive: s.isActive !== false,
+      })),
+      subjects: allSubjects.map((sub) => ({
+        id: sub.id,
+        code: sub.code,
+        name: sub.name,
+        departmentName: sub.department?.name || 'General',
+        isActive: sub.isActive !== false,
+      })),
+      sectionDistribution: allSections.map((s) => ({
+        sectionName: s.name,
+        gradeName: s.grade?.name || '',
+        occupied: activeBySection.get(s.id) ?? 0,
+        capacity: s.capacity,
+      })),
+      resultsSummary: {
+        totalEvaluations: evalScores.length,
+        averageNumericalPercentage: avgNumericalPct,
+        passRatePercent: passRatePct,
       },
     };
   }

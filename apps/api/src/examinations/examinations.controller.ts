@@ -3,13 +3,15 @@ import {
   Controller,
   Delete,
   Get,
+  Optional,
   Param,
   Post,
   Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
+import { PrismaService } from '../database/prisma.service.js';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
   CurrentSession,
@@ -53,7 +55,44 @@ export class ExaminationsController {
     private readonly marksLock: MarksLockService,
     private readonly marksAdjustment: MarksAuditAdjustmentService,
     private readonly reportCardService: StudentReportCardService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {}
+
+  private async assertEnrollmentAccess(enrollmentId: string, session?: SmisSession) {
+    if (!session || !this.prisma) return;
+    if (session.actorCode === ActorCode.ACT_11) {
+      const enrollment = await this.prisma.studentEnrollment.findUnique({
+        where: { id: enrollmentId },
+        include: {
+          student: {
+            include: { person: { include: { userAccount: { select: { id: true } } } } },
+          },
+        },
+      });
+      if (!enrollment || enrollment.student.person.userAccount?.id !== session.userId) {
+        throw Errors.forbidden('Students may only access their own academic results.');
+      }
+    } else if (session.actorCode === ActorCode.ACT_12) {
+      const enrollment = await this.prisma.studentEnrollment.findUnique({
+        where: { id: enrollmentId },
+        select: { studentId: true },
+      });
+      if (!enrollment) {
+        throw Errors.notFound('Enrollment not found.');
+      }
+      const link = await this.prisma.parentStudentLink.findFirst({
+        where: {
+          studentId: enrollment.studentId,
+          verificationStatus: 'Verified',
+          academicAccess: true,
+          guardian: { person: { userAccount: { id: session.userId } } },
+        },
+      });
+      if (!link) {
+        throw Errors.forbidden('Parents may only view academic results for verified linked students.');
+      }
+    }
+  }
 
   /**
    * Retrieve active institutional grade scale boundaries
@@ -67,7 +106,7 @@ export class ExaminationsController {
    * Create an assessment component (MOD-08, BR-004)
    */
   @Post('components')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_09)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_09)
   async createComponent(
     @Body() dto: CreateAssessmentComponentDto,
     @CurrentSession() session: SmisSession,
@@ -90,7 +129,7 @@ export class ExaminationsController {
    * Delete an assessment component
    */
   @Delete('components/:id')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
   async deleteComponent(
     @Param('id') id: string,
     @CurrentSession() session: SmisSession,
@@ -126,7 +165,7 @@ export class ExaminationsController {
    * Tier 1: Department Head review of subject marks (BR-018, IC-05, TC-037)
    */
   @Post('marks/review/department')
-  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_02)
   async reviewDepartmentMarks(
     @Body() dto: ReviewSubjectMarksDto,
     @CurrentSession() session: SmisSession,
@@ -138,7 +177,7 @@ export class ExaminationsController {
    * Tier 2: Head of Grade review of grade marks (BR-018, IC-05, TC-033)
    */
   @Post('marks/review/grade')
-  @RequireActor(ActorCode.ACT_10, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_10, ActorCode.ACT_02)
   async reviewGradeMarks(
     @Body() dto: ReviewGradeMarksDto,
     @CurrentSession() session: SmisSession,
@@ -158,7 +197,7 @@ export class ExaminationsController {
    * Officially publish approved results (BR-019, IC-06, EV-06)
    */
   @Post('results/publish')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
   async publishResults(
     @Body() dto: PublishExaminationResultsDto,
     @CurrentSession() session: SmisSession,
@@ -180,7 +219,9 @@ export class ExaminationsController {
   async getStudentPublishedResults(
     @Param('enrollmentId') enrollmentId: string,
     @Query('examinationId') examinationId?: string,
+    @CurrentSession() session?: SmisSession,
   ) {
+    await this.assertEnrollmentAccess(enrollmentId, session);
     return await this.marksLock.getStudentPublishedResults(enrollmentId, examinationId);
   }
 
@@ -188,7 +229,7 @@ export class ExaminationsController {
    * Submit post-publication correction request (WF-16, BR-020)
    */
   @Post('corrections/request')
-  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_04, ActorCode.ACT_02)
   async requestCorrection(
     @Body() dto: CreateCorrectionRequestDto,
     @CurrentSession() session: SmisSession,
@@ -200,7 +241,7 @@ export class ExaminationsController {
    * Review post-publication correction petition (WF-16)
    */
   @Put('corrections/:id/review')
-  @RequireActor(ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_01)
   async reviewCorrection(
     @Param('id') id: string,
     @Body() body: { decision: 'Approved' | 'Rejected'; reviewReason?: string },
@@ -220,7 +261,7 @@ export class ExaminationsController {
    * Publish revised results version N+1 following approved correction (PR-05, IC-06, EV-06)
    */
   @Post('corrections/:id/publish')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
   async publishRevision(
     @Param('id') id: string,
     @CurrentSession() session: SmisSession,
@@ -243,7 +284,9 @@ export class ExaminationsController {
   async getReportCard(
     @Param('enrollmentId') enrollmentId: string,
     @Param('examinationId') examinationId: string,
+    @CurrentSession() session?: SmisSession,
   ) {
+    await this.assertEnrollmentAccess(enrollmentId, session);
     return await this.reportCardService.generateReportCard(enrollmentId, examinationId);
   }
 }

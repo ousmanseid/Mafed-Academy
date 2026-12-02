@@ -10,11 +10,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
+import { PublicRoute, RequireActor } from '../auth/decorators/auth.decorators.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { TelebirrAdapter, type TelebirrCallbackPayload } from './telebirr.adapter.js';
 import { CbeBirrAdapter, type CbeBirrCallbackPayload } from './cbe-birr.adapter.js';
-import { Errors } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 
 /**
@@ -29,6 +31,7 @@ import { Prisma } from '@prisma/client';
  * - Successful callbacks transition Payment to Verified with providerReference (IC-07)
  */
 @Controller('finance/webhooks')
+@UseGuards(SmisAuthzGuard)
 export class PaymentWebhookController {
   private readonly logger = new Logger(PaymentWebhookController.name);
 
@@ -37,12 +40,13 @@ export class PaymentWebhookController {
     private readonly audit: AuditLogService,
     private readonly telebirrAdapter: TelebirrAdapter,
     private readonly cbeBirrAdapter: CbeBirrAdapter,
-  ) {}
+  ) { }
 
   /**
    * Telebirr Payment Webhook Callback Endpoint (INT-04, SC-14, TC-044)
    */
   @Post('telebirr')
+  @PublicRoute()
   @HttpCode(HttpStatus.OK)
   async handleTelebirrWebhook(@Body() payload: TelebirrCallbackPayload) {
     this.logger.log(`Received Telebirr callback for payment: ${payload?.outTradeNo}`);
@@ -131,6 +135,48 @@ export class PaymentWebhookController {
         throw Errors.conflict('Duplicate payment provider reference detected (IC-07).');
       }
 
+      // Check tradeStatus outcome: only Completed/Success marks Payment as Verified
+      if (!verification.isSuccessful) {
+        const failedPayment = await tx.payment.update({
+          where: { id: payment.id },
+          data: {
+            providerReference: verification.providerReference,
+            status: 'Failed',
+          },
+        });
+
+        await tx.paymentEvent.create({
+          data: {
+            paymentId: payment.id,
+            fromStatus: payment.status,
+            toStatus: 'Failed',
+            actorUserId: null,
+            metadataJson: {
+              provider: 'telebirr',
+              tradeNo: verification.providerReference,
+              tradeStatus: verification.tradeStatus,
+              amount: verification.amountEtb,
+            },
+          },
+        });
+
+        await this.audit.log(
+          {
+            actorUserId: 'TELEBIRR_GATEWAY',
+            action: 'TELEBIRR_PAYMENT_FAILED',
+            entityType: 'Payment',
+            entityId: payment.id,
+            details: {
+              providerReference: verification.providerReference,
+              tradeStatus: verification.tradeStatus,
+            },
+          },
+          tx,
+        );
+
+        return { code: 0, message: 'failed', paymentId: failedPayment.id };
+      }
+
       // Update payment to Verified
       const updatedPayment = await tx.payment.update({
         where: { id: payment.id },
@@ -177,6 +223,7 @@ export class PaymentWebhookController {
    * CBE Birr Payment Webhook Callback Endpoint (INT-05, SC-16, TC-047)
    */
   @Post('cbe-birr')
+  @PublicRoute()
   @HttpCode(HttpStatus.OK)
   async handleCbeBirrWebhook(@Body() payload: CbeBirrCallbackPayload) {
     this.logger.log(`Received CBE Birr callback for payment: ${payload?.merchantTransactionId}`);
@@ -304,6 +351,7 @@ export class PaymentWebhookController {
    * Retrieve quarantined callbacks for reconciliation (SC-18)
    */
   @Get('quarantined')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_16)
   async getQuarantinedRecords() {
     return await this.prisma.reconciliationRecord.findMany({
       where: { status: 'Quarantined' },

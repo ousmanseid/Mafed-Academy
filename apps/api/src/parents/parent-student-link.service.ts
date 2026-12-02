@@ -12,18 +12,23 @@ import {
 export interface RequestLinkParams {
   guardianId: string;
   studentCode: string;
-  relationshipType: 'Father' | 'Mother' | 'LegalGuardian' | 'Sponsor' | string;
+  relationshipType: 'Father' | 'Mother' | 'LegalGuardian' | 'Other' | 'Sponsor' | string;
   verificationDocumentFileId?: string;
+  legalDocumentFileId?: string;
+  isPrimary?: boolean;
+  remarks?: string;
 }
 
 export interface VerifyLinkParams {
   linkId: string;
-  decision: 'Verified' | 'Rejected';
+  decision: 'Verified' | 'Rejected' | 'MoreDocumentsRequested' | string;
   verifiedByUserId: string;
   academicAccess?: boolean;
   financialAccess?: boolean;
   notificationAccess?: boolean;
+  isPrimary?: boolean;
   rejectionReason?: string;
+  remarks?: string;
 }
 
 /**
@@ -80,6 +85,26 @@ export class ParentStudentLinkService {
     });
 
     if (existingLink) {
+      if (existingLink.verificationStatus === 'MoreDocumentsRequested' || existingLink.verificationStatus === 'Rejected') {
+        const updated = await this.prisma.parentStudentLink.update({
+          where: { id: existingLink.id },
+          data: {
+            relationshipType,
+            verificationStatus: 'Pending',
+            isActive: true,
+            academicAccess: false,
+            financialAccess: false,
+            notificationAccess: false,
+            legalDocumentFileId:
+              params.legalDocumentFileId ||
+              params.verificationDocumentFileId ||
+              existingLink.legalDocumentFileId,
+            remarks: params.remarks ?? existingLink.remarks,
+            rejectionReason: null,
+          },
+        });
+        return updated;
+      }
       throw Errors.conflict(
         `A linking relationship already exists between this guardian and student (status: ${existingLink.verificationStatus}) (IC-03).`,
         'PARENT_LINK_ALREADY_EXISTS',
@@ -96,6 +121,10 @@ export class ParentStudentLinkService {
         academicAccess: false,
         financialAccess: false,
         notificationAccess: false,
+        isPrimary: Boolean(params.isPrimary),
+        isActive: true,
+        legalDocumentFileId: params.legalDocumentFileId || params.verificationDocumentFileId || null,
+        remarks: params.remarks || null,
       },
     });
 
@@ -139,23 +168,29 @@ export class ParentStudentLinkService {
       throw Errors.notFound(`Parent-student link ${linkId} not found.`);
     }
 
-    if (link.verificationStatus !== 'Pending') {
+    if (
+      link.verificationStatus !== 'Pending' &&
+      link.verificationStatus !== 'MoreDocumentsRequested' &&
+      params.decision !== 'MoreDocumentsRequested'
+    ) {
       throw Errors.illegalState(
         `Link cannot be verified: currently in '${link.verificationStatus}' status (WF-08).`,
         'INVALID_LINK_STATUS',
       );
     }
 
-    if (decision === 'Rejected') {
-      if (!rejectionReason || rejectionReason.trim().length < 10) {
+    if (decision === 'Rejected' || decision === 'MoreDocumentsRequested') {
+      const reasonText = (rejectionReason || params.remarks || '').trim();
+      if (reasonText.length < 10) {
         throw Errors.validation(
-          'A documented institutional reason (minimum 10 characters) is required when rejecting a parent link (UAT-01).',
+          'A documented institutional reason (minimum 10 characters) is required when rejecting or requesting additional documents (UAT-01).',
         );
       }
     }
 
     return await this.prisma.$transaction(async (tx) => {
       const isVerified = decision === 'Verified';
+      const reasonText = (rejectionReason || params.remarks || '').trim() || undefined;
 
       const updated = await tx.parentStudentLink.update({
         where: { id: linkId },
@@ -166,6 +201,11 @@ export class ParentStudentLinkService {
           notificationAccess: isVerified ? notificationAccess ?? true : false,
           verifiedByUserId,
           verifiedAt: new Date(),
+          ...(params.isPrimary !== undefined ? { isPrimary: params.isPrimary } : {}),
+          ...(params.remarks !== undefined ? { remarks: params.remarks } : {}),
+          ...(decision === 'Rejected' || decision === 'MoreDocumentsRequested'
+            ? { rejectionReason: reasonText }
+            : { rejectionReason: null }),
         },
       });
 
@@ -178,7 +218,7 @@ export class ParentStudentLinkService {
         guardianId: link.guardianId,
         studentId: link.studentId,
         previousStatus: link.verificationStatus,
-        newStatus: decision,
+        newStatus: decision as ParentLinkStatusChangedPayload['newStatus'],
         academicAccess: updated.academicAccess,
         financialAccess: updated.financialAccess,
         notificationAccess: updated.notificationAccess,

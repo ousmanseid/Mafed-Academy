@@ -29,6 +29,7 @@ interface ActiveSubmittedApp {
   applicationNumber: string;
   studentFullName: string;
   targetGrade: string;
+  pathway?: string;
   submittedAt: string;
   status: string;
   admissionNotes?: string;
@@ -54,20 +55,21 @@ export default function ApplyPage() {
         const parsed = JSON.parse(savedStr);
         if (parsed?.applicationNumber) {
           setSubmittedApp(parsed);
-          // Fetch live backend status
-          fetch(`/api/v1/admissions/applications?search=${encodeURIComponent(parsed.applicationNumber)}`)
-            .then((r) => r.json())
+          // Fetch live backend status via public ?code= lookup
+          fetch(`/api/v1/admissions/applications?code=${encodeURIComponent(parsed.applicationNumber)}`)
+            .then((r) => (r.ok ? r.json() : null))
             .then((res) => {
-              if (res.success && res.data && res.data.length > 0) {
-                const liveApp = res.data.find(
-                  (a: any) => a.applicationNumber === parsed.applicationNumber
-                ) || res.data[0];
+              const liveApp = Array.isArray(res?.data)
+                ? res.data.find((a: any) => a.applicationNumber === parsed.applicationNumber) || res.data[0]
+                : res?.data;
+              if (res?.success && liveApp?.applicationNumber) {
                 const updated: ActiveSubmittedApp = {
                   applicationNumber: liveApp.applicationNumber,
-                  studentFullName: liveApp.studentFullName,
-                  targetGrade: liveApp.targetGrade,
-                  submittedAt: liveApp.submittedAt,
-                  status: liveApp.status,
+                  studentFullName: liveApp.studentFullName || parsed.studentFullName,
+                  targetGrade: liveApp.targetGrade || parsed.targetGrade,
+                  pathway: liveApp.pathway || parsed.pathway || 'New',
+                  submittedAt: liveApp.submittedAt || parsed.submittedAt,
+                  status: liveApp.status || parsed.status,
                   admissionNotes: liveApp.admissionNotes,
                   correctionRequestedNotes: liveApp.correctionRequestedNotes,
                   paymentVerifiedAt: liveApp.paymentVerifiedAt,
@@ -172,89 +174,112 @@ export default function ApplyPage() {
   // Final submission to actual backend API & Workflow Engine
   const handleFinalSubmit = async (payload: CompleteApplicationData) => {
     const isTransfer =
+      payload.step1.pathway === 'Transfer' ||
       payload.step1.targetGrade === 'GRADE_10' ||
       payload.step1.targetGrade === 'GRADE_11' ||
       payload.step1.targetGrade === 'GRADE_12';
 
     const targetGradeLabel = payload.step1.targetGrade.replace('GRADE_', 'Grade ');
+    const contactEmail =
+      payload.step1.studentEmail?.trim() || payload.step2.guardianEmail?.trim() || '';
+
+    const docsPayload: Array<Record<string, any>> = (payload.step4.documents || []).map((doc) => ({
+      documentFileId: doc.documentFileId,
+      docRequirementCode: doc.docType,
+      documentType: doc.docType,
+      fileName: doc.fileName,
+      mimeType: doc.mimeType || 'application/pdf',
+      fileDataUrl: doc.documentFileId ? undefined : doc.fileDataUrl,
+      uploadedAt: doc.uploadedAt || new Date().toISOString(),
+    }));
+
+    if (payload.bankSlipDoc) {
+      docsPayload.push({
+        documentFileId: payload.bankSlipDoc.documentFileId,
+        docRequirementCode: 'PAYMENT_SLIP',
+        documentType: 'PAYMENT_SLIP',
+        fileName: payload.bankSlipDoc.fileName,
+        mimeType: payload.bankSlipDoc.mimeType,
+        fileDataUrl: payload.bankSlipDoc.documentFileId ? undefined : payload.bankSlipDoc.fileDataUrl,
+        uploadedAt: new Date().toISOString(),
+      });
+    }
 
     const res = await fetch('/api/v1/admissions/applications', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        pathway: isTransfer ? 'TRANSFER' : 'NEW',
+        pathway: isTransfer ? 'Transfer' : 'New',
         studentFullName: payload.step1.studentFullName,
+        studentFullNameAmharic: payload.step1.studentFullNameAmharic || undefined,
         gender: payload.step1.gender,
         dateOfBirth: payload.step1.dateOfBirth,
-        birthCertificateNumber: payload.step1.birthCertificateNumber || 'BC-VERIFIED',
+        birthCertificateNumber: payload.step1.birthCertificateNumber || undefined,
+        studentPhone: payload.step1.studentPhone || undefined,
+        studentEmail: payload.step1.studentEmail || undefined,
+        email: contactEmail,
         residentialAddress: payload.step2.residentialAddress,
         guardianFullName: payload.step2.guardianFullName,
         guardianRelationship: payload.step2.guardianRelationship,
         guardianPhone: payload.step2.guardianPhone,
         guardianEmail: payload.step2.guardianEmail,
         guardianNationalId: payload.step2.guardianNationalId,
-        academicYear: payload.step1.academicYear || '2017 E.C. (2026/2027)',
+        academicYear: payload.step1.academicYear || '2026/2027',
         targetGrade: targetGradeLabel,
-        streamPreference: payload.step3.streamPreference || 'Foundation Secondary',
+        streamPreference: payload.step3.streamPreference || 'GENERAL',
         previousSchoolName: payload.step3.previousSchoolName,
         previousSchoolRegion: payload.step3.previousSchoolRegion,
-        previousGradeAverage: payload.step3.previousGradeAverage,
         lastGradeCompleted: payload.step3.previousGradeCompleted,
         transferReason: payload.step3.transferReason,
-        subjectMarks: (payload.step3.ministryMarks || []).map((m) => ({
-          subjectName: m.subjectName,
-          marks: parseFloat(String(m.score)) || 0,
-          maxMarks: 100,
-          semester: 'Semester 1',
-        })),
         paymentMethod: payload.paymentMethod || 'CBE_BIRR',
-        paymentReference: payload.paymentReference || 'PENDING_OFFICE_VERIFICATION',
-        documents: (payload.step4.documents || []).map((doc, idx) => ({
-          id: `doc-${idx + 1}`,
-          name: doc.fileName,
-          documentType:
-            doc.docType === 'GRADE_8_MINISTRY_RESULT'
-              ? 'Grade 8 Ministry Result'
-              : doc.docType === 'GRADE_9_TRANSCRIPT'
-              ? 'Grade 9 Academic Transcript'
-              : doc.docType === 'GRADE_10_TRANSCRIPT'
-              ? 'Grade 10 Academic Transcript'
-              : doc.docType === 'GRADE_11_TRANSCRIPT'
-              ? 'Grade 11 Academic Transcript'
-              : doc.docType === 'TRANSFER_LETTER'
-              ? 'Transfer Clearance'
-              : doc.docType === 'BIRTH_CERTIFICATE'
-              ? 'Birth Certificate'
-              : 'Academic Transcript',
-          fileUrl: doc.fileDataUrl || `/uploads/${encodeURIComponent(doc.fileName)}`,
-          uploadedAt: doc.uploadedAt || new Date().toISOString(),
-          verified: false,
-        })),
-        paymentRequiredEtb: isTransfer ? 6250 : 5750,
+        paymentReference: payload.paymentReference || undefined,
+        bankSlipFile: payload.bankSlipDoc
+          ? {
+              documentFileId: payload.bankSlipDoc.documentFileId,
+              fileName: payload.bankSlipDoc.fileName,
+              mimeType: payload.bankSlipDoc.mimeType,
+              fileDataUrl: payload.bankSlipDoc.documentFileId ? undefined : payload.bankSlipDoc.fileDataUrl,
+            }
+          : undefined,
+        payment: {
+          method: payload.paymentMethod || 'CBE_BIRR',
+          providerReference: payload.paymentReference || undefined,
+        },
+        declarationAgreed: payload.declarationAgreed,
+        guardianSignature: payload.guardianSignature,
+        idempotencyKey: payload.idempotencyKey,
+        documents: docsPayload,
       }),
     });
 
     const data = await res.json();
-    if (!res.ok || !data.success) {
-      throw new Error(data.error || 'Failed to submit application');
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error?.message || data.error || data.message || 'Failed to submit application');
     }
 
-    const appNumber = data.data.applicationNumber;
+    const record = data.data || data;
+    const appNumber = record.applicationNumber;
     const submittedRecord: ActiveSubmittedApp = {
       applicationNumber: appNumber,
       studentFullName: payload.step1.studentFullName,
       targetGrade: targetGradeLabel,
-      submittedAt: data.data.submittedAt || new Date().toISOString(),
-      status: data.data.status || 'Submitted',
+      pathway: isTransfer ? 'Transfer' : 'New',
+      submittedAt: record.submittedAt || new Date().toISOString(),
+      status: record.status || 'Submitted',
+      accountUsername: record.portalUsername,
     };
 
-    // Prevent duplicates: save state to localStorage so refresh or re-visit shows tracking
+    // Save non-sensitive application pointer to prevent duplicate submissions in browser
     localStorage.setItem('mafed_submitted_application', JSON.stringify(submittedRecord));
     setSubmittedApp(submittedRecord);
 
     return {
       success: true,
       trackingCode: appNumber,
+      portalUsername: record.portalUsername,
+      applicantPasscode: record.applicantPasscode,
+      feeAmountEtb: record.feeAmountEtb ?? record.paymentRequiredEtb,
+      paymentStatus: record.paymentStatus || 'Pending Finance Verification',
     };
   };
 
@@ -305,6 +330,7 @@ export default function ApplyPage() {
           applicationNumber={submittedApp.applicationNumber}
           studentFullName={submittedApp.studentFullName}
           targetGrade={submittedApp.targetGrade}
+          pathway={submittedApp.pathway || 'New'}
           submittedAt={submittedApp.submittedAt}
           status={submittedApp.status}
           admissionNotes={submittedApp.admissionNotes}
@@ -327,7 +353,7 @@ export default function ApplyPage() {
 
           <div className="flex items-center gap-3">
             <Link
-              href="/admissions/status"
+              href={`/admissions/status?code=${encodeURIComponent(submittedApp.applicationNumber)}`}
               className="font-bold text-[#0C3B2E] hover:underline flex items-center gap-1"
             >
               Public Tracker <ExternalLink className="w-3 h-3" />

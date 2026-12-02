@@ -120,4 +120,23 @@ describe('SmisExceptionFilter (SC-08, SC-13, ERR-01..15)', () => {
       }),
     );
   });
+
+  it('maps transient Prisma connectivity and pool timeouts (P1001, P2024) cleanly to 503 without host leakage', () => {
+    const filter = new SmisExceptionFilter();
+    const { host, statusMock, jsonMock } = createMockHost();
+
+    filter.catch(
+      {
+        name: 'PrismaClientKnownRequestError',
+        code: 'P2024',
+        message: 'Timed out fetching a new connection from the connection pool (connection limit: 15)',
+      },
+      host,
+    );
+
+    expect(statusMock).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
+    const sent = jsonMock.mock.calls[0][0];
+    expect(sent.error.subCode).toBe('DATABASE_UNAVAILABLE');
+    expect(JSON.stringify(sent)).not.toContain('connection_limit');
+  });
 });

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   GraduationCap,
@@ -26,13 +26,28 @@ import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
 
 export default function StudentProfilePage() {
-  const { profile, updateContactInfo, createServiceRequest } = useStudentStore();
+  const {
+    profile,
+    enrollments,
+    guardians,
+    digitalIdCard,
+    updateContactInfo,
+    createServiceRequest,
+  } = useStudentStore();
 
   // Contact info edit state
   const [phone, setPhone] = useState(profile.phone);
   const [addressSubcity, setAddressSubcity] = useState(profile.addressSubcity);
   const [addressCity, setAddressCity] = useState(profile.addressCity);
   const [contactSaved, setContactSaved] = useState(false);
+
+  useEffect(() => {
+    setPhone(profile.phone || '');
+    setAddressSubcity(profile.addressSubcity || '');
+    setAddressCity(profile.addressCity || '');
+  }, [profile.addressCity, profile.addressSubcity, profile.phone]);
+
+  const activeCardSerial = profile.cardSerial || digitalIdCard?.cardSerial || '';
 
   // Correction request modal state
   const [correctionModalOpen, setCorrectionModalOpen] = useState(false);
@@ -73,7 +88,9 @@ export default function StudentProfilePage() {
     }, 2000);
   };
 
-  const handlePasswordSubmit = (e: React.FormEvent) => {
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError('');
     if (newPassword.length < 8) {
@@ -84,14 +101,32 @@ export default function StudentProfilePage() {
       setPasswordError('Passwords do not match.');
       return;
     }
-    setPasswordSuccess(true);
-    setTimeout(() => {
-      setPasswordSuccess(false);
-      setPasswordModalOpen(false);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-    }, 2000);
+    setIsUpdatingPassword(true);
+    try {
+      const res = await fetch('/api/v1/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setPasswordError(json?.error?.message || json?.error || json?.message || 'Unable to change password.');
+        return;
+      }
+      setPasswordSuccess(true);
+      setTimeout(() => {
+        setPasswordSuccess(false);
+        setPasswordModalOpen(false);
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+      }, 2000);
+    } catch (err: any) {
+      setPasswordError(err?.message || 'Network error updating password.');
+    } finally {
+      setIsUpdatingPassword(false);
+    }
   };
 
   return (
@@ -118,14 +153,21 @@ export default function StudentProfilePage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/verify/id-card/MAF-2026-0042"
-            target="_blank"
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
-          >
-            <QrCode className="w-4 h-4 text-stitch-gold-700" />
-            <span>Digital ID Card</span>
-          </Link>
+          {activeCardSerial ? (
+            <Link
+              href={`/verify/id-card/${activeCardSerial}`}
+              target="_blank"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
+            >
+              <QrCode className="w-4 h-4 text-stitch-gold-700" />
+              <span>Digital ID Card</span>
+            </Link>
+          ) : (
+            <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-500 text-xs font-semibold">
+              <QrCode className="w-4 h-4 text-slate-400" />
+              <span>ID Card Pending Issuance</span>
+            </span>
+          )}
 
           <Button
             onClick={() => setPasswordModalOpen(true)}
@@ -166,7 +208,7 @@ export default function StudentProfilePage() {
               </div>
               <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
                 <CheckCircle className="w-3.5 h-3.5" />
-                Active Enrolled
+                {profile.enrollmentStatus || 'Active'}
               </span>
             </div>
 
@@ -176,7 +218,7 @@ export default function StudentProfilePage() {
                   Permanent Student ID (IC-01)
                 </span>
                 <span className="text-sm font-mono font-bold text-slate-900 mt-1 block">
-                  {profile.studentIdNumber}
+                  {profile.studentIdNumber || '—'}
                 </span>
                 <span className="text-[10px] text-slate-400 mt-0.5 block">Never reassigned or reused</span>
               </div>
@@ -186,51 +228,85 @@ export default function StudentProfilePage() {
                   Digital Card Serial
                 </span>
                 <span className="text-sm font-mono font-bold text-slate-900 mt-1 block">
-                  {profile.cardSerial}
+                  {activeCardSerial || 'Pending Issuance'}
                 </span>
                 <span className="text-[10px] text-slate-400 mt-0.5 block">HMAC-SHA256 authenticated QR</span>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Academic Level & Section
+                  Academic Level &amp; Section
                 </span>
                 <span className="text-sm font-bold text-slate-900 mt-1 block">
-                  Grade {profile.grade} · Section {profile.section}
+                  {profile.grade || 'Enrolled'} · {profile.section || 'Pending Placement'}
                 </span>
-                <span className="text-[10px] text-slate-400 mt-0.5 block">Class Size: 38 scholars</span>
+                <span className="text-[10px] text-slate-400 mt-0.5 block">Official section placement</span>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Academic Stream
+                  Academic Stream &amp; Account Mode
                 </span>
                 <span className="text-sm font-bold text-stitch-primary mt-1 block">
-                  {profile.stream}
+                  {profile.stream || 'General Curriculum'}
                 </span>
-                <span className="text-[10px] text-slate-400 mt-0.5 block">Curriculum: MoE + STEM Advanced</span>
+                <span className="text-[10px] text-slate-500 mt-0.5 block">
+                  Account Mode: <strong className="text-slate-800">{profile.accountManagementMode || 'Guardian'}</strong>
+                </span>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Campus & Cohort
+                  Campus &amp; Cohort
                 </span>
                 <span className="text-sm font-bold text-slate-900 mt-1 block">
-                  {profile.campus}
+                  {profile.campus || 'MAFED Academy Main Campus'}
                 </span>
-                <span className="text-[10px] text-slate-400 mt-0.5 block">Year: {profile.academicYear} ({profile.term})</span>
+                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                  Academic Year: {profile.academicYear || 'Current'}
+                </span>
               </div>
 
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Homeroom Teacher
+                  Academic Advisement
                 </span>
                 <span className="text-sm font-bold text-slate-900 mt-1 block">
-                  {profile.homeroomTeacher}
+                  {profile.homeroomTeacher || 'Assigned via Registrar Roster'}
                 </span>
-                <span className="text-[10px] text-slate-400 mt-0.5 block">{profile.homeroomTeacherEmail}</span>
+                <span className="text-[10px] text-slate-400 mt-0.5 block">
+                  {profile.homeroomTeacherEmail || profile.email || ''}
+                </span>
               </div>
             </div>
+
+            {enrollments.length > 0 && (
+              <div className="mt-5 pt-4 border-t border-slate-100">
+                <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2.5">
+                  Academic Year Enrollment History ({enrollments.length})
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                  {enrollments.map((enr: any) => (
+                    <div
+                      key={enr.id}
+                      className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2"
+                    >
+                      <div>
+                        <p className="font-bold text-slate-900">
+                          {enr.academicYearName || enr.academicYear} · {enr.gradeName}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {enr.sectionName ? `Section ${enr.sectionName}` : 'Pending Placement'} · {enr.pathway || 'Standard'}
+                        </p>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        {enr.status}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </Card>
 
           {/* Editable Contact Information */}
@@ -328,46 +404,53 @@ export default function StudentProfilePage() {
         <div className="space-y-6">
           {/* Guardian / Parent Information */}
           <Card className="p-6 bg-white border-stitch-border">
-            <div className="flex items-center gap-2 pb-3 border-b border-slate-100">
-              <Building className="w-4 h-4 text-stitch-gold-700" />
-              <h3 className="text-sm font-bold text-slate-900">Registered Guardian</h3>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <Building className="w-4 h-4 text-stitch-gold-700" />
+                <h3 className="text-sm font-bold text-slate-900">Account &amp; Guardianship</h3>
+              </div>
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
+                {profile.accountManagementMode || 'Guardian'}
+              </span>
             </div>
 
-            <div className="mt-4 space-y-3 text-xs">
-              <div>
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Guardian Full Name
-                </span>
-                <span className="text-sm font-bold text-slate-900 mt-0.5 block">
-                  {profile.guardianName}
-                </span>
-                <span className="text-[11px] text-slate-500">{profile.guardianRelation}</span>
+            {guardians.length === 0 ? (
+              <div className="mt-4 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                {profile.accountManagementMode === 'Self'
+                  ? 'Self-Managed Student Account (ACT-11). No guardian portal account is currently linked.'
+                  : 'No active guardian link is attached yet. Contact the Registrar Office to link or verify a guardian.'}
               </div>
+            ) : (
+              <div className="mt-4 space-y-3 text-xs">
+                {guardians.map((g: any) => (
+                  <div key={g.linkId} className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-slate-900">{g.fullName}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          g.verificationStatus === 'Verified'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        {g.verificationStatus}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600">
+                      {g.relationshipType} {g.isPrimary ? '· Primary Guardian' : ''}
+                    </p>
+                    {g.phone && <p className="text-[11px] font-mono text-slate-700">{g.phone}</p>}
+                    {g.email && <p className="text-[11px] text-slate-600">{g.email}</p>}
+                  </div>
+                ))}
 
-              <div className="pt-2 border-t border-slate-100">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Emergency Phone Number
-                </span>
-                <span className="text-xs font-mono font-bold text-slate-800 mt-0.5 block">
-                  {profile.guardianPhone}
-                </span>
+                <div className="mt-2 p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+                  <p>
+                    To change or verify linked guardian details, supporting documentation must be reviewed by the Registrar Office.
+                  </p>
+                </div>
               </div>
-
-              <div className="pt-2 border-t border-slate-100">
-                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Guardian Email
-                </span>
-                <span className="text-xs text-slate-700 mt-0.5 block">
-                  {profile.guardianEmail}
-                </span>
-              </div>
-
-              <div className="mt-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
-                <p>
-                  To change registered guardian details, legal documentation must be presented in person at the Bole Campus Registrar Office.
-                </p>
-              </div>
-            </div>
+            )}
           </Card>
 
           {/* Digital ID Preview Card */}
@@ -396,25 +479,35 @@ export default function StudentProfilePage() {
 
               <div className="grid grid-cols-2 gap-2 text-[11px] pt-2 border-t border-white/20">
                 <div>
-                  <span className="text-white/60 block text-[9px] uppercase">Grade & Stream</span>
-                  <span className="font-semibold">{profile.grade}-{profile.section} · STEM</span>
+                  <span className="text-white/60 block text-[9px] uppercase">Grade &amp; Stream</span>
+                  <span className="font-semibold">
+                    {profile.grade} {profile.section} · {profile.stream || 'General'}
+                  </span>
                 </div>
                 <div>
                   <span className="text-white/60 block text-[9px] uppercase">Campus</span>
-                  <span className="font-semibold">{profile.campus}</span>
+                  <span className="font-semibold">{profile.campus || 'MAFED Main'}</span>
                 </div>
               </div>
 
               <div className="pt-2 flex items-center justify-between">
-                <span className="text-[10px] text-white/70 font-mono">Serial: {profile.cardSerial}</span>
-                <Link
-                  href={`/verify/id-card/${profile.cardSerial || profile.studentIdNumber}`}
-                  target="_blank"
-                  className="px-2.5 py-1 rounded bg-white text-slate-900 text-[10px] font-bold hover:bg-slate-100 transition-colors flex items-center gap-1"
-                >
-                  <QrCode className="w-3 h-3 text-stitch-primary" />
-                  <span>Verify</span>
-                </Link>
+                <span className="text-[10px] text-white/70 font-mono">
+                  Serial: {activeCardSerial || 'Not Issued'}
+                </span>
+                {activeCardSerial ? (
+                  <Link
+                    href={`/verify/id-card/${activeCardSerial}`}
+                    target="_blank"
+                    className="px-2.5 py-1 rounded bg-white text-slate-900 text-[10px] font-bold hover:bg-slate-100 transition-colors flex items-center gap-1"
+                  >
+                    <QrCode className="w-3 h-3 text-stitch-primary" />
+                    <span>Verify</span>
+                  </Link>
+                ) : (
+                  <span className="px-2.5 py-1 rounded bg-white/10 text-white/70 text-[10px] font-semibold">
+                    Pending
+                  </span>
+                )}
               </div>
             </div>
           </Card>

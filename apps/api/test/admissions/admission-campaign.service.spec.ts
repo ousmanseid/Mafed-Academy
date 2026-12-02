@@ -124,4 +124,98 @@ describe('AdmissionCampaignService (BR-001, C-23, UC-05)', () => {
       data: expect.objectContaining({ status: 'Closed' }),
     });
   });
+
+  it('re-activates a Closed campaign back to Active (Closed -> Active)', async () => {
+    vi.spyOn(mockPrisma.admissionCampaign, 'findUnique').mockResolvedValue({
+      id: 'camp_101',
+      name: 'Regular Admissions',
+      academicYearId: 'ay_1',
+      status: 'Closed',
+      opensAt: new Date(Date.now() - 86400000),
+      closesAt: new Date(Date.now() + 30 * 86400000),
+    } as never);
+
+    vi.spyOn(mockPrisma.admissionCampaign, 'findFirst').mockResolvedValue(null);
+
+    await service.activateCampaign('camp_101', 'user_admission_officer');
+
+    expect(mockPrisma.admissionCampaign.update).toHaveBeenCalledWith({
+      where: { id: 'camp_101' },
+      data: expect.objectContaining({ status: 'Active' }),
+    });
+  });
+
+  it('rejects activating an Archived campaign', async () => {
+    vi.spyOn(mockPrisma.admissionCampaign, 'findUnique').mockResolvedValue({
+      id: 'camp_arch',
+      name: 'Archived Cycle',
+      academicYearId: 'ay_old',
+      status: 'Archived',
+    } as never);
+
+    await expect(service.activateCampaign('camp_arch', 'user_admission_officer')).rejects.toThrow(
+      SmisDomainError,
+    );
+  });
+
+  it('supports one-click toggleAdmissionsState OFF then ON', async () => {
+    vi.spyOn(mockPrisma.admissionCampaign, 'findFirst')
+      .mockResolvedValueOnce({
+        id: 'camp_101',
+        name: '2026 Intake',
+        academicYearId: 'ay_1',
+        status: 'Active',
+        opensAt: new Date(Date.now() - 86400000),
+        closesAt: new Date(Date.now() + 86400000),
+      } as never)
+      .mockResolvedValueOnce({
+        id: 'camp_101',
+        name: '2026 Intake',
+        academicYearId: 'ay_1',
+        status: 'Closed',
+        opensAt: new Date(Date.now() - 86400000),
+        closesAt: new Date(Date.now() + 86400000),
+      } as never)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'camp_101',
+        name: '2026 Intake',
+        academicYearId: 'ay_1',
+        status: 'Active',
+        opensAt: new Date(Date.now() - 86400000),
+        closesAt: new Date(Date.now() + 86400000),
+      } as never);
+
+    vi.spyOn(mockPrisma.admissionCampaign, 'findUnique')
+      .mockResolvedValueOnce({
+        id: 'camp_101',
+        name: '2026 Intake',
+        status: 'Active',
+      } as never)
+      .mockResolvedValueOnce({
+        id: 'camp_101',
+        name: '2026 Intake',
+        status: 'Closed',
+      } as never)
+      .mockResolvedValueOnce({
+        id: 'camp_101',
+        name: '2026 Intake',
+        academicYearId: 'ay_1',
+        status: 'Closed',
+        opensAt: new Date(Date.now() - 86400000),
+        closesAt: new Date(Date.now() + 86400000),
+      } as never);
+
+    const closedRes = await service.toggleAdmissionsState({
+      open: false,
+      userId: 'user_admission_officer',
+    });
+    expect(closedRes.isOpen).toBe(false);
+
+    const reopenedRes = await service.toggleAdmissionsState({
+      open: true,
+      userId: 'user_admission_officer',
+    });
+    expect(reopenedRes.isOpen).toBe(true);
+  });
 });

@@ -39,9 +39,24 @@ export interface CompleteApplicationData {
   step4: Step4Data;
   paymentMethod?: 'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH';
   paymentReference?: string;
+  bankSlipDoc?: {
+    documentFileId?: string;
+    fileName: string;
+    mimeType: string;
+    fileDataUrl?: string;
+  };
   declarationAgreed: boolean;
   guardianSignature: string;
   idempotencyKey: string;
+}
+
+export interface Step5SubmissionResult {
+  success: boolean;
+  trackingCode: string;
+  portalUsername?: string;
+  applicantPasscode?: string;
+  feeAmountEtb?: number;
+  paymentStatus?: string;
 }
 
 export interface Step5ReviewSubmitProps {
@@ -51,13 +66,15 @@ export interface Step5ReviewSubmitProps {
     step3: Step3AcademicData;
     step4: Step4Data;
   };
+  applicationFeeEtb?: number;
   onBack: () => void;
   onEditStep?: (step: number) => void;
-  onSubmit: (data: CompleteApplicationData) => Promise<{ success: boolean; trackingCode: string }>;
+  onSubmit: (data: CompleteApplicationData) => Promise<Step5SubmissionResult>;
 }
 
 export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   formData,
+  applicationFeeEtb,
   onBack,
   onEditStep,
   onSubmit,
@@ -68,13 +85,87 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   );
   const [paymentMethod, setPaymentMethod] = useState<'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH'>('CBE_BIRR');
   const [paymentReference, setPaymentReference] = useState('');
+  const [liveFeeEtb, setLiveFeeEtb] = useState<number>(
+    applicationFeeEtb ?? ((formData as any).step4?.totalAmountEtb || 500)
+  );
+  const [feeSource, setFeeSource] = useState<string>('Configured Institutional Application Fee');
+  const [bankSlipDoc, setBankSlipDoc] = useState<CompleteApplicationData['bankSlipDoc']>();
+  const [isUploadingSlip, setIsUploadingSlip] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<{
     trackingCode: string;
     submittedAt: string;
+    portalUsername?: string;
+    applicantPasscode?: string;
+    feeAmountEtb?: number;
+    paymentStatus?: string;
   } | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  React.useEffect(() => {
+    if (applicationFeeEtb && applicationFeeEtb > 0) {
+      setLiveFeeEtb(applicationFeeEtb);
+      return;
+    }
+    let active = true;
+    fetch('/api/v1/finance/application-fee')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (!active || !res) return;
+        const amt = Number(res.amountEtb ?? res.data?.amountEtb);
+        if (Number.isFinite(amt) && amt > 0) {
+          setLiveFeeEtb(amt);
+          if (res.source || res.data?.source) {
+            setFeeSource(res.source || res.data?.source);
+          }
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [applicationFeeEtb]);
+
+  const handleBankSlipChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsUploadingSlip(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.readAsDataURL(file);
+      });
+      let documentFileId: string | undefined;
+      try {
+        const upRes = await fetch('/api/v1/files/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            fileName: file.name,
+            fileDataUrl: dataUrl,
+            mimeType: file.type || 'application/pdf',
+            category: 'PAYMENT_SLIP',
+          }),
+        });
+        if (upRes.ok) {
+          const upJson = await upRes.json();
+          documentFileId = upJson.id || upJson.data?.id;
+        }
+      } catch {
+        // Fallback sends dataUrl with application payload
+      }
+      setBankSlipDoc({
+        documentFileId,
+        fileName: file.name,
+        mimeType: file.type || 'application/pdf',
+        fileDataUrl: dataUrl,
+      });
+    } finally {
+      setIsUploadingSlip(false);
+    }
+  };
 
   const allDocuments = formData.step4?.documents || (formData as any).step3?.documents || [];
 
@@ -122,6 +213,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         step4: formData.step4,
         paymentMethod,
         paymentReference: paymentReference.trim() || undefined,
+        bankSlipDoc,
         declarationAgreed: agreed,
         guardianSignature: signature,
         idempotencyKey,
@@ -131,6 +223,10 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         setSubmissionResult({
           trackingCode: result.trackingCode,
           submittedAt: new Date().toISOString(),
+          portalUsername: result.portalUsername,
+          applicantPasscode: result.applicantPasscode,
+          feeAmountEtb: result.feeAmountEtb ?? liveFeeEtb,
+          paymentStatus: result.paymentStatus || 'Pending Finance Verification',
         });
       } else {
         setSubmitError('Application submission failed. Please verify your connection and try again.');
@@ -207,15 +303,27 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             </p>
           </div>
 
-          {/* Email Notice Card */}
+          {/* Email & Portal Credentials Notice */}
           <div className="p-4 rounded-xl bg-emerald-50/80 border border-emerald-200 flex items-start gap-3.5 text-emerald-900 text-xs sm:text-sm">
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <span className="font-bold block">Confirmation Email Dispatched</span>
+            <div className="space-y-1.5 flex-1">
+              <span className="font-bold block">Application Submitted — Pending Document &amp; Finance Review</span>
               <span className="text-slate-600 leading-relaxed block">
-                A formal email confirmation containing your reference number and tracking instructions has been sent to{' '}
-                <strong className="text-slate-900 font-semibold">{formData.step2?.guardianEmail}</strong>.
+                Confirmation and tracking details were prepared for{' '}
+                <strong className="text-slate-900 font-semibold">{formData.step2?.guardianEmail}</strong>. Payment verification remains{' '}
+                <strong>{submissionResult.paymentStatus || 'Pending Finance Verification'}</strong> until Finance confirms settlement.
               </span>
+              {submissionResult.portalUsername && (
+                <div className="mt-2 p-3 rounded-lg bg-white border border-emerald-200/80 text-xs space-y-1">
+                  <span className="font-bold text-[#0C3B2E] block">Applicant Tracking Credentials (Save Now)</span>
+                  <div className="flex flex-wrap gap-4 font-mono text-slate-800">
+                    <span>Username: <strong>{submissionResult.portalUsername}</strong></span>
+                    {submissionResult.applicantPasscode && (
+                      <span>Passcode: <strong>{submissionResult.applicantPasscode}</strong></span>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -558,12 +666,12 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 <span>5. Admission &amp; Registration Fee Payment</span>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold font-mono border border-emerald-200">
-                Fee: {formData.step1?.targetGrade?.includes('10') || formData.step1?.targetGrade?.includes('11') || formData.step1?.targetGrade?.includes('12') ? '6,250 ETB' : '5,750 ETB'}
+                Fee: {liveFeeEtb.toLocaleString()} ETB
               </span>
             </div>
 
             <p className="text-xs text-slate-500">
-              Select your payment method and provide the transaction reference number or bank deposit slip code. Finance will audit this against bank records.
+              Source: <strong className="text-slate-700">{feeSource}</strong>. Select your payment method and enter your transaction reference or deposit slip code. Submitting payment keeps the transaction <strong>Pending</strong> until verified by the Finance Office or confirmed by the payment gateway.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -595,7 +703,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-3">
                 <Input
                   label="Transaction Reference / Deposit Slip Number"
                   placeholder="e.g. CBE-TXN-982144 or TB-88219941"
@@ -604,6 +712,25 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                   leftIcon={<CreditCard className="w-4 h-4 text-slate-400" />}
                   helperText="MAFED CBE Account: 1000289192411 • Telebirr Pay: 8812"
                 />
+                {(paymentMethod === 'BANK_TRANSFER' || paymentMethod === 'CBE_BIRR') && (
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Upload Payment Receipt / Bank Deposit Slip (Optional)
+                    </label>
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png"
+                      onChange={handleBankSlipChange}
+                      disabled={isUploadingSlip}
+                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-slate-50 cursor-pointer"
+                    />
+                    {bankSlipDoc && (
+                      <span className="text-[11px] text-emerald-700 font-semibold block mt-1">
+                        Attached receipt: {bankSlipDoc.fileName}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>

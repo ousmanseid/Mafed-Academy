@@ -2,9 +2,11 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Post,
   Put,
+  Query,
   UseGuards,
   Req,
 } from '@nestjs/common';
@@ -22,6 +24,7 @@ import type { SmisSession } from '../auth/session.service.js';
 import { GuardianProfileService } from './guardian-profile.service.js';
 import { ParentStudentLinkService } from './parent-student-link.service.js';
 import { PrimaryContactService } from './primary-contact.service.js';
+import { GuardianManagementService } from './guardian-management.service.js';
 import { ChildContextGuard, type ChildContext } from './guards/child-context.guard.js';
 
 @Controller('parents')
@@ -31,7 +34,40 @@ export class ParentPortalController {
     private readonly profileService: GuardianProfileService,
     private readonly linkService: ParentStudentLinkService,
     private readonly primaryContactService: PrimaryContactService,
+    @Optional() private readonly guardianMgmt?: GuardianManagementService,
   ) {}
+
+  /**
+   * Full live Guardian Portal overview, wards, courses, numerical results, attendance, and finance (ACT-12, IC-04)
+   */
+  @Get('portal')
+  @RequireActor(ActorCode.ACT_12)
+  async getPortalOverview(
+    @CurrentSession() session: SmisSession,
+    @Query('studentId') studentId?: string,
+  ) {
+    if (!this.guardianMgmt) {
+      return await this.profileService.getGuardianChildren(
+        (await this.profileService.getOrCreateGuardianForPerson(session.personId)).id,
+      );
+    }
+    return await this.guardianMgmt.getGuardianPortalPayload(session, studentId);
+  }
+
+  /**
+   * Persist Guardian Portal actions (absence explanation notes, teacher inquiries, tuition deposit slips)
+   */
+  @Post('portal-actions')
+  @RequireActor(ActorCode.ACT_12)
+  async submitPortalAction(
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.guardianMgmt) {
+      throw new Error('GuardianManagementService unavailable');
+    }
+    return await this.guardianMgmt.submitGuardianPortalAction(session, body);
+  }
 
   /**
    * Get logged-in guardian profile (MOD-05)
@@ -81,6 +117,9 @@ export class ParentPortalController {
       studentCode: validated.studentCode,
       relationshipType: validated.relationshipType,
       verificationDocumentFileId: validated.verificationDocumentFileId,
+      legalDocumentFileId: validated.legalDocumentFileId || validated.verificationDocumentFileId,
+      isPrimary: validated.isPrimary,
+      remarks: validated.remarks,
     });
   }
 

@@ -47,6 +47,7 @@ export default function ParentNotificationsPage() {
         return <DollarSign className="w-4 h-4 text-amber-600" />;
       case 'MEETING':
         return <MessageSquare className="w-4 h-4 text-stitch-primary" />;
+      case 'GUARDIANSHIP':
       case 'LINK':
         return <ShieldCheck className="w-4 h-4 text-indigo-600" />;
       default:
@@ -91,7 +92,7 @@ export default function ParentNotificationsPage() {
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {['ALL', 'MEETING', 'FINANCE', 'ACADEMIC', 'ATTENDANCE', 'LINK'].map((cat) => (
+        {['ALL', 'GUARDIANSHIP', 'MEETING', 'FINANCE', 'ACADEMIC', 'ATTENDANCE'].map((cat) => (
           <button
             key={cat}
             onClick={() => setCategoryFilter(cat)}

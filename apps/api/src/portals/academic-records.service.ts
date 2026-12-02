@@ -1,0 +1,1389 @@
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import * as crypto from 'node:crypto';
+import * as argon2 from 'argon2';
+import ExcelJS from 'exceljs';
+import { Prisma } from '@prisma/client';
+import { ActorCode, Errors } from '@mafed/shared';
+import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
+import type { SmisSession } from '../auth/session.service.js';
+
+export interface NumericalSubjectScoreInput {
+  subjectId?: string;
+  subjectCode?: string;
+  subjectName: string;
+  score: number;
+  maxMarks?: number;
+  passingMark?: number;
+  rank?: number | null;
+  remarks?: string;
+}
+
+export interface SaveAcademicRecordDto {
+  studentId: string;
+  academicYear?: string;
+  academicYearId?: string;
+  gradeLevel?: string;
+  gradeId?: string;
+  sectionId?: string;
+  sectionName?: string;
+  schoolName?: string;
+  sourceType?: 'MAFED' | 'TransferHistorical' | 'Transfer' | 'DirectEntry' | 'ExcelImport' | string;
+  termName: 'Semester 1' | 'Semester 2' | string;
+  promotionStatus?: string;
+  remarks?: string;
+  subjects: NumericalSubjectScoreInput[];
+}
+
+export interface ParsedImportRow {
+  rowNumber: number;
+  fullName: string;
+  email: string;
+  phone: string;
+  gender: string;
+  dateOfBirth: string;
+  academicYear: string;
+  gradeLevel: string;
+  sectionName?: string;
+  streamCode?: string;
+  schoolName?: string;
+  sourceType?: string;
+  semester?: string;
+  guardianName?: string;
+  guardianPhone?: string;
+  guardianEmail?: string;
+  subjects: NumericalSubjectScoreInput[];
+  errors: string[];
+  isDuplicate: boolean;
+}
+
+function generateTemporaryPassword(): string {
+  const random = crypto.randomBytes(6).toString('base64url');
+  return `Mafed#${random}9`;
+}
+
+function sanitizeUsernameBase(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '.')
+      .replace(/^\.+|\.+$/g, '')
+      .slice(0, 22) || 'student'
+  );
+}
+
+@Injectable()
+export class AcademicRecordsService {
+  private readonly logger = new Logger(AcademicRecordsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditLogService,
+    private readonly mailer: IamMailerService,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
+
+  private formatPersonName(person: { firstName: string; middleName: string; lastName: string }): string {
+    return [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ');
+  }
+
+  private normalizeTermName(term: string): 'Semester 1' | 'Semester 2' | string {
+    const clean = (term || '').trim().toLowerCase();
+    if (clean === '1' || clean === 'sem1' || clean === 'sem 1' || clean === 'semester 1') {
+      return 'Semester 1';
+    }
+    if (clean === '2' || clean === 'sem2' || clean === 'sem 2' || clean === 'semester 2') {
+      return 'Semester 2';
+    }
+    return term?.trim() || 'Semester 1';
+  }
+
+  private normalizeSubjects(inputs: NumericalSubjectScoreInput[]) {
+    if (!Array.isArray(inputs) || inputs.length === 0) {
+      throw Errors.validation('At least one subject numerical score is required.');
+    }
+
+    let totalMarks = 0;
+    let maxTotalMarks = 0;
+
+    const normalized = inputs.map((item) => {
+      const name = String(item.subjectName || item.subjectCode || '').trim();
+      if (!name) {
+        throw Errors.validation('Each subject record must include a subject name.');
+      }
+      const maxMarks = Number(item.maxMarks ?? 100);
+      if (!Number.isFinite(maxMarks) || maxMarks <= 0 || maxMarks > 1000) {
+        throw Errors.validation(`Invalid maximum marks (${maxMarks}) for subject '${name}'.`);
+      }
+      const score = Number(item.score);
+      if (!Number.isFinite(score) || score < 0 || score > maxMarks) {
+        throw Errors.validation(
+          `Numerical score (${item.score}) for '${name}' must be between 0 and ${maxMarks}.`,
+        );
+      }
+
+      const passingMark =
+        item.passingMark !== undefined ? Number(item.passingMark) : Math.round((maxMarks * 50) / 100);
+      const roundedScore = Math.round(score * 100) / 100;
+      totalMarks += roundedScore;
+      maxTotalMarks += maxMarks;
+
+      return {
+        subjectId: item.subjectId || null,
+        subjectCode: item.subjectCode ? String(item.subjectCode).trim().toUpperCase() : null,
+        subjectName: name,
+        score: roundedScore,
+        maxMarks,
+        passingMark,
+        percentage: Math.round((roundedScore / maxMarks) * 10000) / 100,
+        isPassing: roundedScore >= passingMark,
+        rank: item.rank ?? null,
+        remarks: item.remarks?.trim() || null,
+      };
+    });
+
+    const roundedTotal = Math.round(totalMarks * 100) / 100;
+    const roundedMax = Math.round(maxTotalMarks * 100) / 100;
+    const average = roundedMax > 0 ? Math.round((roundedTotal / roundedMax) * 10000) / 100 : 0;
+
+    return {
+      subjects: normalized,
+      totalMarks: roundedTotal,
+      maxTotalMarks: roundedMax,
+      average,
+    };
+  }
+
+  /**
+   * Creates or updates an authoritative numerical Semester 1 / Semester 2 record for a student,
+   * then automatically recomputes cohort subject ranks, semester ranks, and annual summaries.
+   */
+  async saveStudentAcademicRecord(
+    dto: SaveAcademicRecordDto,
+    caller: { userId: string; actorCode: string },
+  ) {
+    const student = await this.prisma.student.findFirst({
+      where: { OR: [{ id: dto.studentId }, { studentCode: dto.studentId }] },
+      include: {
+        person: true,
+        enrollments: { orderBy: { enrolledAt: 'desc' }, take: 3 },
+      },
+    });
+    if (!student) {
+      throw Errors.notFound(`Student '${dto.studentId}' not found.`);
+    }
+
+    const latestEnrollment = student.enrollments[0] || null;
+
+    let ay: { id: string; code: string; name: string } | null = null;
+    if (dto.academicYearId) {
+      ay = await this.prisma.academicYear.findUnique({ where: { id: dto.academicYearId } });
+    } else if (dto.academicYear) {
+      ay = await this.prisma.academicYear.findFirst({
+        where: { OR: [{ code: dto.academicYear }, { name: dto.academicYear }] },
+      });
+    } else if (latestEnrollment) {
+      ay = await this.prisma.academicYear.findUnique({ where: { id: latestEnrollment.academicYearId } });
+    }
+    const ayLabel = dto.academicYear?.trim() || ay?.code || ay?.name || '2026-2027';
+
+    let grade: { id: string; name: string; gradeNumber: number } | null = null;
+    if (dto.gradeId) {
+      grade = await this.prisma.grade.findUnique({ where: { id: dto.gradeId } });
+    } else if (dto.gradeLevel) {
+      const numMatch = dto.gradeLevel.match(/\d+/);
+      const gradeNum = numMatch ? Number(numMatch[0]) : undefined;
+      if (gradeNum) {
+        grade = await this.prisma.grade.findFirst({ where: { gradeNumber: gradeNum } });
+      }
+    } else if (latestEnrollment) {
+      grade = await this.prisma.grade.findUnique({ where: { id: latestEnrollment.gradeId } });
+    }
+    const gradeLabel = dto.gradeLevel?.trim() || grade?.name || 'Grade 9';
+
+    let section: { id: string; name: string } | null = null;
+    if (dto.sectionId) {
+      section = await this.prisma.section.findUnique({ where: { id: dto.sectionId } });
+    } else if (latestEnrollment?.sectionId) {
+      section = await this.prisma.section.findUnique({ where: { id: latestEnrollment.sectionId } });
+    }
+    const sectionLabel = dto.sectionName?.trim() || section?.name || null;
+
+    const semesterName = this.normalizeTermName(dto.termName);
+    const { subjects, totalMarks, maxTotalMarks, average } = this.normalizeSubjects(dto.subjects);
+
+    const existing = await this.prisma.studentAcademicRecord.findUnique({
+      where: {
+        studentId_academicYear_grade_semester: {
+          studentId: student.id,
+          academicYear: ayLabel,
+          grade: gradeLabel,
+          semester: semesterName,
+        },
+      },
+    });
+
+    const record = existing
+      ? await this.prisma.studentAcademicRecord.update({
+          where: { id: existing.id },
+          data: {
+            academicYearId: ay?.id ?? existing.academicYearId,
+            gradeId: grade?.id ?? existing.gradeId,
+            sectionId: section?.id ?? existing.sectionId,
+            sectionName: sectionLabel,
+            schoolName: dto.schoolName?.trim() || existing.schoolName || 'MAFED Academy',
+            sourceType: dto.sourceType || existing.sourceType || 'MAFED',
+            subjectsJson: subjects as unknown as Prisma.InputJsonValue,
+            totalMarks: new Prisma.Decimal(totalMarks),
+            maxTotalMarks: new Prisma.Decimal(maxTotalMarks),
+            averageMarks: new Prisma.Decimal(average),
+            promotionStatus: dto.promotionStatus ?? existing.promotionStatus,
+            verified: true,
+            verifiedBy: caller.userId,
+          },
+        })
+      : await this.prisma.studentAcademicRecord.create({
+          data: {
+            studentId: student.id,
+            academicYearId: ay?.id ?? null,
+            academicYear: ayLabel,
+            gradeId: grade?.id ?? null,
+            grade: gradeLabel,
+            sectionId: section?.id ?? null,
+            sectionName: sectionLabel,
+            schoolName: dto.schoolName?.trim() || 'MAFED Academy',
+            sourceType: dto.sourceType || 'MAFED',
+            semester: semesterName,
+            subjectsJson: subjects as unknown as Prisma.InputJsonValue,
+            totalMarks: new Prisma.Decimal(totalMarks),
+            maxTotalMarks: new Prisma.Decimal(maxTotalMarks),
+            averageMarks: new Prisma.Decimal(average),
+            promotionStatus: dto.promotionStatus ?? null,
+            verified: true,
+            verifiedBy: caller.userId,
+          },
+        });
+
+    await this.recalculateCohortRanks(ayLabel, gradeLabel, semesterName);
+    await this.recalculateAnnualSummaryForStudent(student.id, ayLabel, gradeLabel);
+
+    await this.audit.log({
+      entityType: 'StudentAcademicRecord',
+      entityId: record.id,
+      action: existing ? 'UPDATE' : 'CREATE',
+      actorCode: caller.actorCode,
+      actorUserId: caller.userId,
+      afterState: {
+        studentCode: student.studentCode,
+        academicYear: ayLabel,
+        grade: gradeLabel,
+        semester: semesterName,
+        totalMarks,
+        maxTotalMarks,
+        average,
+      },
+    });
+
+    this.realtime?.publish({
+      domain: 'results',
+      action: 'ACADEMIC_RECORD_SAVED',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+
+    return await this.prisma.studentAcademicRecord.findUnique({ where: { id: record.id } });
+  }
+
+  /**
+   * Computes dense numerical rankings (total & per-subject) across a cohort
+   */
+  async recalculateCohortRanks(academicYear: string, grade: string, semester: string) {
+    const records = await this.prisma.studentAcademicRecord.findMany({
+      where: { academicYear, grade, semester },
+    });
+    if (records.length === 0) return;
+
+    const sortedOverall = [...records].sort(
+      (a, b) => Number(b.averageMarks ?? 0) - Number(a.averageMarks ?? 0),
+    );
+    const overallRankMap = new Map<string, number>();
+    let currentRank = 1;
+    sortedOverall.forEach((rec, idx) => {
+      const prev = idx > 0 ? sortedOverall[idx - 1] : undefined;
+      if (prev && Number(rec.averageMarks ?? 0) < Number(prev.averageMarks ?? 0)) {
+        currentRank = idx + 1;
+      }
+      overallRankMap.set(rec.id, currentRank);
+    });
+
+    const subjectScores = new Map<string, Array<{ recId: string; percentage: number }>>();
+    for (const rec of records) {
+      const list = Array.isArray(rec.subjectsJson) ? (rec.subjectsJson as any[]) : [];
+      for (const s of list) {
+        const key = String(s.subjectName || '').trim().toLowerCase();
+        if (!key) continue;
+        const maxM = Number(s.maxMarks || 100);
+        const pct = maxM > 0 ? (Number(s.score) / maxM) * 100 : 0;
+        const arr = subjectScores.get(key) || [];
+        arr.push({ recId: rec.id, percentage: pct });
+        subjectScores.set(key, arr);
+      }
+    }
+
+    const subjectRankLookup = new Map<string, Map<string, number>>();
+    for (const [subjKey, entries] of subjectScores.entries()) {
+      entries.sort((a, b) => b.percentage - a.percentage);
+      const map = new Map<string, number>();
+      let r = 1;
+      entries.forEach((entry, idx) => {
+        const prev = idx > 0 ? entries[idx - 1] : undefined;
+        if (prev && entry.percentage < prev.percentage) {
+          r = idx + 1;
+        }
+        map.set(entry.recId, r);
+      });
+      subjectRankLookup.set(subjKey, map);
+    }
+
+    for (const rec of records) {
+      const rankNum = overallRankMap.get(rec.id);
+      const list = Array.isArray(rec.subjectsJson) ? (rec.subjectsJson as any[]) : [];
+      const updatedSubjects = list.map((s) => {
+        const subjKey = String(s.subjectName || '').trim().toLowerCase();
+        const subjRank = subjectRankLookup.get(subjKey)?.get(rec.id) ?? s.rank ?? null;
+        return { ...s, rank: subjRank };
+      });
+      await this.prisma.studentAcademicRecord.update({
+        where: { id: rec.id },
+        data: {
+          semesterRank: rankNum ? `${rankNum} / ${records.length}` : null,
+          subjectsJson: updatedSubjects as unknown as Prisma.InputJsonValue,
+        },
+      });
+    }
+  }
+
+  private async recalculateAnnualSummaryForStudent(
+    studentId: string,
+    academicYear: string,
+    grade: string,
+  ) {
+    const semRecords = await this.prisma.studentAcademicRecord.findMany({
+      where: {
+        studentId,
+        academicYear,
+        grade,
+        semester: { in: ['Semester 1', 'Semester 2'] },
+      },
+    });
+    if (semRecords.length === 0) return;
+
+    const annualTotalMarks = semRecords.reduce((acc, r) => acc + Number(r.totalMarks ?? 0), 0);
+    const annualMaxTotal = semRecords.reduce(
+      (acc, r) =>
+        acc + Number(r.maxTotalMarks ?? (Array.isArray(r.subjectsJson) ? r.subjectsJson.length * 100 : 100)),
+      0,
+    );
+
+    const sem1 = semRecords.find((r) => r.semester === 'Semester 1');
+    const sem2 = semRecords.find((r) => r.semester === 'Semester 2');
+    const firstRec = semRecords[0];
+    const annualAvg =
+      sem1 && sem2
+        ? Math.round(((Number(sem1.averageMarks ?? 0) + Number(sem2.averageMarks ?? 0)) / 2) * 100) / 100
+        : Number(firstRec?.averageMarks ?? 0);
+
+    const promoStatus = sem1 && sem2 ? (annualAvg >= 50 ? 'Promoted' : 'Retained') : null;
+
+    await this.prisma.studentAcademicRecord.updateMany({
+      where: { studentId, academicYear, grade, semester: { in: ['Semester 1', 'Semester 2'] } },
+      data: {
+        annualTotalMarks: new Prisma.Decimal(Math.round(annualTotalMarks * 100) / 100),
+        annualMaxTotalMarks: new Prisma.Decimal(Math.round(annualMaxTotal * 100) / 100),
+        annualAverage: new Prisma.Decimal(annualAvg),
+        ...(promoStatus ? { promotionStatus: promoStatus } : {}),
+      },
+    });
+  }
+
+  /**
+   * Returns complete student academic history (Semester 1, Semester 2, Annual combined numerical summaries,
+   * published exam results, and ranks). Enforces ACT_11/ACT_12 self/linked-child authorization.
+   */
+  async getStudentAcademicHistory(studentIdentifier: string, session?: SmisSession) {
+    const student = await this.prisma.student.findFirst({
+      where: { OR: [{ id: studentIdentifier }, { studentCode: studentIdentifier }] },
+      include: {
+        person: { include: { userAccount: { select: { id: true, username: true } } } },
+        enrollments: { orderBy: { enrolledAt: 'desc' } },
+      },
+    });
+
+    if (!student) {
+      throw Errors.notFound(`Student '${studentIdentifier}' not found.`);
+    }
+
+    if (session?.actorCode === ActorCode.ACT_11 && student.person.userAccount?.id !== session.userId) {
+      throw Errors.forbidden('Students may only inspect their own academic history.');
+    }
+
+    if (session?.actorCode === ActorCode.ACT_12) {
+      const link = await this.prisma.parentStudentLink.findFirst({
+        where: {
+          studentId: student.id,
+          verificationStatus: 'Verified',
+          academicAccess: true,
+          guardian: { person: { userAccount: { id: session.userId } } },
+        },
+      });
+      if (!link) {
+        throw Errors.forbidden('Parents may only view academic history for verified linked children.');
+      }
+    }
+
+    const [rawRecords, years, grades, sections, streams] = await runWithConcurrency([
+      () => this.prisma.studentAcademicRecord.findMany({
+        where: { studentId: student.id },
+        orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
+      }),
+      () => this.prisma.academicYear.findMany(),
+      () => this.prisma.grade.findMany(),
+      () => this.prisma.section.findMany(),
+      () => this.prisma.stream.findMany(),
+    ], 3);
+
+    const yearMap = new Map(years.map((y) => [y.id, y]));
+    const gradeMap = new Map(grades.map((g) => [g.id, g]));
+    const sectionMap = new Map(sections.map((s) => [s.id, s]));
+    const streamMap = new Map(streams.map((st) => [st.id, st]));
+
+    const cohortCounts = new Map<string, number>();
+    for (const r of rawRecords) {
+      const key = `${r.academicYear}||${r.grade}||${r.semester}`;
+      if (!cohortCounts.has(key)) {
+        const count = await this.prisma.studentAcademicRecord.count({
+          where: { academicYear: r.academicYear, grade: r.grade, semester: r.semester },
+        });
+        cohortCounts.set(key, count);
+      }
+    }
+
+    const grouped = new Map<
+      string,
+      {
+        academicYear: string;
+        gradeLevel: string;
+        sectionName: string | null;
+        schoolName: string;
+        sourceType: string;
+        semester1: any | null;
+        semester2: any | null;
+        annual: any | null;
+      }
+    >();
+
+    for (const rec of rawRecords) {
+      const groupKey = `${rec.academicYear}||${rec.grade}`;
+      if (!grouped.has(groupKey)) {
+        grouped.set(groupKey, {
+          academicYear: rec.academicYear,
+          gradeLevel: rec.grade,
+          sectionName: rec.sectionName,
+          schoolName: rec.schoolName || 'MAFED Academy',
+          sourceType: rec.sourceType || 'MAFED',
+          semester1: null,
+          semester2: null,
+          annual: null,
+        });
+      }
+      const entry = grouped.get(groupKey)!;
+      const cohortTotal = cohortCounts.get(`${rec.academicYear}||${rec.grade}||${rec.semester}`) || 1;
+      const parsedRankNum = rec.semesterRank ? parseInt(String(rec.semesterRank), 10) : null;
+      const payload = {
+        id: rec.id,
+        termName: rec.semester,
+        schoolName: rec.schoolName || 'MAFED Academy',
+        sourceType: rec.sourceType || 'MAFED',
+        sectionName: rec.sectionName,
+        subjects: Array.isArray(rec.subjectsJson) ? rec.subjectsJson : [],
+        totalMarks: Number(rec.totalMarks ?? 0),
+        maxTotalMarks: Number(rec.maxTotalMarks ?? 0),
+        average: Number(rec.averageMarks ?? 0),
+        rank: Number.isFinite(parsedRankNum) ? parsedRankNum : null,
+        rankLabel: rec.semesterRank || null,
+        cohortSize: cohortTotal,
+        promotionStatus: rec.promotionStatus,
+        recordedAt: rec.createdAt,
+      };
+      if (rec.semester === 'Semester 1') entry.semester1 = payload;
+      else if (rec.semester === 'Semester 2') entry.semester2 = payload;
+    }
+
+    for (const [, entry] of grouped) {
+      const s1 = entry.semester1;
+      const s2 = entry.semester2;
+      if (s1 || s2) {
+        const subjectMap = new Map<
+          string,
+          { subjectName: string; semester1Score: number | null; semester2Score: number | null; maxMarks: number }
+        >();
+        for (const sub of s1?.subjects || []) {
+          subjectMap.set(String(sub.subjectName).toLowerCase(), {
+            subjectName: sub.subjectName,
+            semester1Score: Number(sub.score),
+            semester2Score: null,
+            maxMarks: Number(sub.maxMarks || 100),
+          });
+        }
+        for (const sub of s2?.subjects || []) {
+          const k = String(sub.subjectName).toLowerCase();
+          const cur = subjectMap.get(k);
+          if (cur) {
+            cur.semester2Score = Number(sub.score);
+          } else {
+            subjectMap.set(k, {
+              subjectName: sub.subjectName,
+              semester1Score: null,
+              semester2Score: Number(sub.score),
+              maxMarks: Number(sub.maxMarks || 100),
+            });
+          }
+        }
+
+        const subjectsAnnual = Array.from(subjectMap.values()).map((row) => {
+          const vals = [row.semester1Score, row.semester2Score].filter((v): v is number => v !== null);
+          const avg = vals.length > 0 ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : 0;
+          return {
+            subjectName: row.subjectName,
+            semester1Score: row.semester1Score,
+            semester2Score: row.semester2Score,
+            annualAverage: avg,
+            maxMarks: row.maxMarks,
+          };
+        });
+
+        const totalMarks = (s1?.totalMarks ?? 0) + (s2?.totalMarks ?? 0);
+        const maxTotalMarks = (s1?.maxTotalMarks ?? 0) + (s2?.maxTotalMarks ?? 0);
+        const avgs = [s1?.average, s2?.average].filter((v): v is number => typeof v === 'number');
+        const annualAverage =
+          avgs.length > 0 ? Math.round((avgs.reduce((a, b) => a + b, 0) / avgs.length) * 100) / 100 : 0;
+
+        const allCohortYear = await this.prisma.studentAcademicRecord.findMany({
+          where: {
+            academicYear: entry.academicYear,
+            grade: entry.gradeLevel,
+            semester: { in: ['Semester 1', 'Semester 2'] },
+          },
+          select: { studentId: true, averageMarks: true },
+        });
+        const studentAvgMap = new Map<string, number[]>();
+        for (const r of allCohortYear) {
+          const list = studentAvgMap.get(r.studentId) || [];
+          list.push(Number(r.averageMarks ?? 0));
+          studentAvgMap.set(r.studentId, list);
+        }
+        const cohortAnnualAverages = Array.from(studentAvgMap.entries())
+          .map(([sid, vals]) => ({
+            sid,
+            avg: vals.reduce((a, b) => a + b, 0) / vals.length,
+          }))
+          .sort((a, b) => b.avg - a.avg);
+        const rankIdx = cohortAnnualAverages.findIndex((c) => c.sid === student.id);
+
+        entry.annual = {
+          totalMarks: Math.round(totalMarks * 100) / 100,
+          maxTotalMarks: Math.round(maxTotalMarks * 100) / 100,
+          average: annualAverage,
+          annualRank: rankIdx >= 0 ? rankIdx + 1 : null,
+          cohortSize: cohortAnnualAverages.length,
+          promotionStatus:
+            s1?.promotionStatus || s2?.promotionStatus || (annualAverage >= 50 ? 'Promoted' : 'Needs Review'),
+          subjects: subjectsAnnual,
+        };
+      }
+    }
+
+    return {
+      student: {
+        id: student.id,
+        studentCode: student.studentCode,
+        fullName: this.formatPersonName(student.person),
+        currentLifecycleStatus: student.currentLifecycleStatus,
+        enrollments: student.enrollments.map((e) => ({
+          id: e.id,
+          academicYearId: e.academicYearId,
+          academicYear: yearMap.get(e.academicYearId)?.code || '',
+          gradeId: e.gradeId,
+          gradeName: gradeMap.get(e.gradeId)?.name || '',
+          sectionId: e.sectionId,
+          sectionName: e.sectionId ? sectionMap.get(e.sectionId)?.name || null : null,
+          streamName: e.streamId ? streamMap.get(e.streamId)?.name || null : null,
+          status: e.status,
+          pathway: e.pathway,
+        })),
+      },
+      records: rawRecords.map((r) => ({
+        id: r.id,
+        academicYear: r.academicYear,
+        gradeLevel: r.grade,
+        sectionName: r.sectionName,
+        schoolName: r.schoolName || 'MAFED Academy',
+        sourceType: r.sourceType || 'MAFED',
+        termName: r.semester,
+        subjects: Array.isArray(r.subjectsJson) ? r.subjectsJson : [],
+        totalMarks: Number(r.totalMarks ?? 0),
+        maxTotalMarks: Number(r.maxTotalMarks ?? 0),
+        average: Number(r.averageMarks ?? 0),
+        rank: r.semesterRank,
+        promotionStatus: r.promotionStatus,
+        recordedAt: r.createdAt,
+      })),
+      groupedYears: Array.from(grouped.values()),
+    };
+  }
+
+  /**
+   * Withdraws a student cleanly while preserving full academic, enrollment, and finance history.
+   */
+  async withdrawStudent(
+    studentIdOrCode: string,
+    dto: { withdrawalDate?: string; reason: string; remarks?: string },
+    caller: { userId: string; actorCode: string },
+  ) {
+    if (!dto.reason || dto.reason.trim().length < 5) {
+      throw Errors.validation('Withdrawal reason must be at least 5 characters.');
+    }
+
+    const student = await this.prisma.student.findFirst({
+      where: { OR: [{ id: studentIdOrCode }, { studentCode: studentIdOrCode }] },
+      include: { enrollments: { orderBy: { enrolledAt: 'desc' } }, person: true },
+    });
+    if (!student) {
+      throw Errors.notFound(`Student '${studentIdOrCode}' not found.`);
+    }
+
+    if (student.currentLifecycleStatus === 'Withdrawn') {
+      throw Errors.conflict(`Student ${student.studentCode} is already withdrawn.`);
+    }
+
+    const withdrawalDate = dto.withdrawalDate ? new Date(dto.withdrawalDate) : new Date();
+    const latestEnr = student.enrollments[0];
+
+    const withdrawal = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.studentWithdrawal.create({
+        data: {
+          studentId: student.id,
+          academicYearId: latestEnr?.academicYearId || null,
+          enrollmentId: latestEnr?.id || null,
+          withdrawalDate,
+          reason: dto.reason.trim(),
+          recordedByUserId: caller.userId,
+          reactivationNotes: dto.remarks?.trim() || null,
+        },
+      });
+
+      await tx.student.update({
+        where: { id: student.id },
+        data: {
+          currentLifecycleStatus: 'Withdrawn',
+          withdrawalDate,
+          withdrawalReason: dto.reason.trim(),
+          withdrawnByUserId: caller.userId,
+        },
+      });
+
+      await tx.studentEnrollment.updateMany({
+        where: { studentId: student.id, status: 'Active' },
+        data: { status: 'Withdrawn' },
+      });
+
+      await this.audit.log(
+        {
+          entityType: 'StudentWithdrawal',
+          entityId: created.id,
+          action: 'WITHDRAW',
+          actorCode: caller.actorCode,
+          actorUserId: caller.userId,
+          afterState: {
+            studentCode: student.studentCode,
+            withdrawalDate: withdrawalDate.toISOString(),
+            reason: dto.reason.trim(),
+          },
+        },
+        tx,
+      );
+
+      return created;
+    });
+
+    this.realtime?.publish({
+      domain: 'students',
+      action: 'STUDENT_WITHDRAWN',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+    this.realtime?.publish({
+      domain: 'registrar',
+      action: 'STUDENT_WITHDRAWN',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+
+    return {
+      success: true,
+      withdrawal,
+      studentCode: student.studentCode,
+      status: 'Withdrawn',
+    };
+  }
+
+  /**
+   * Searches withdrawn / previously enrolled returning students with full history & withdrawal details.
+   */
+  async searchWithdrawnAndPreviousStudents(query?: string) {
+    const clean = (query || '').trim();
+    const whereClause: Prisma.StudentWhereInput = clean
+      ? {
+          OR: [
+            { studentCode: { contains: clean, mode: 'insensitive' } },
+            { person: { firstName: { contains: clean, mode: 'insensitive' } } },
+            { person: { middleName: { contains: clean, mode: 'insensitive' } } },
+            { person: { lastName: { contains: clean, mode: 'insensitive' } } },
+            { person: { primaryEmail: { contains: clean, mode: 'insensitive' } } },
+            { person: { primaryPhone: { contains: clean, mode: 'insensitive' } } },
+          ],
+        }
+      : {
+          OR: [{ currentLifecycleStatus: 'Withdrawn' }, { withdrawals: { some: {} } }],
+        };
+
+    const [students, years, grades, sections] = await Promise.all([
+      this.prisma.student.findMany({
+        where: whereClause,
+        include: {
+          person: true,
+          enrollments: { orderBy: { enrolledAt: 'desc' } },
+          withdrawals: { orderBy: { createdAt: 'desc' } },
+          academicRecords: { orderBy: [{ academicYear: 'desc' }, { semester: 'asc' }] },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 80,
+      }),
+      this.prisma.academicYear.findMany(),
+      this.prisma.grade.findMany(),
+      this.prisma.section.findMany(),
+    ]);
+
+    const yearMap = new Map(years.map((y) => [y.id, y]));
+    const gradeMap = new Map(grades.map((g) => [g.id, g]));
+    const sectionMap = new Map(sections.map((s) => [s.id, s]));
+
+    return students.map((s) => {
+      const latestEnr = s.enrollments[0];
+      return {
+        id: s.id,
+        studentCode: s.studentCode,
+        fullName: this.formatPersonName(s.person),
+        email: s.person.primaryEmail,
+        phone: s.person.primaryPhone,
+        gender: s.person.gender,
+        currentLifecycleStatus: s.currentLifecycleStatus,
+        withdrawalDate: s.withdrawalDate,
+        withdrawalReason: s.withdrawalReason,
+        latestWithdrawal: s.withdrawals[0] || null,
+        lastEnrollment: latestEnr
+          ? {
+              academicYear: yearMap.get(latestEnr.academicYearId)?.code || '',
+              gradeName: gradeMap.get(latestEnr.gradeId)?.name || '',
+              sectionName: latestEnr.sectionId ? sectionMap.get(latestEnr.sectionId)?.name || null : null,
+              status: latestEnr.status,
+            }
+          : null,
+        academicRecordsCount: s.academicRecords.length,
+      };
+    });
+  }
+
+  /**
+   * Reactivates a withdrawn student for a target academic year/grade/section while preserving history.
+   */
+  async reactivateWithdrawnStudent(
+    dto: {
+      studentId: string;
+      targetAcademicYearId: string;
+      targetGradeId: string;
+      targetSectionId?: string;
+      targetStreamId?: string;
+      subjectIds?: string[];
+      remarks?: string;
+    },
+    caller: { userId: string; actorCode: string },
+  ) {
+    const student = await this.prisma.student.findFirst({
+      where: { OR: [{ id: dto.studentId }, { studentCode: dto.studentId }] },
+      include: {
+        person: { include: { userAccount: true } },
+        withdrawals: { where: { reactivatedAt: null }, orderBy: { createdAt: 'desc' } },
+      },
+    });
+    if (!student) {
+      throw Errors.notFound('Student not found for reactivation.');
+    }
+
+    const grade = await this.prisma.grade.findUnique({ where: { id: dto.targetGradeId } });
+    if (!grade) throw Errors.notFound('Target grade not found.');
+
+    if (dto.targetSectionId) {
+      const section = await this.prisma.section.findUnique({ where: { id: dto.targetSectionId } });
+      if (!section || !section.isActive) {
+        throw Errors.notFound('Target section not found or inactive.');
+      }
+      const occupied = await this.prisma.studentEnrollment.count({
+        where: { sectionId: section.id, status: 'Active' },
+      });
+      if (occupied >= section.capacity) {
+        throw Errors.conflict(`Section ${section.name} is at full capacity (${section.capacity}).`);
+      }
+    }
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      await tx.student.update({
+        where: { id: student.id },
+        data: { currentLifecycleStatus: 'Active' },
+      });
+
+      if (student.withdrawals[0]) {
+        await tx.studentWithdrawal.update({
+          where: { id: student.withdrawals[0].id },
+          data: {
+            reactivatedAt: new Date(),
+            reactivatedById: caller.userId,
+            reactivationNotes: dto.remarks?.trim() || student.withdrawals[0].reactivationNotes,
+          },
+        });
+      }
+
+      if (student.person.userAccount) {
+        await tx.userAccount.update({
+          where: { id: student.person.userAccount.id },
+          data: { status: 'Active' },
+        });
+      }
+
+      const enrollment = await tx.studentEnrollment.upsert({
+        where: {
+          ic_02_unique_student_year: {
+            studentId: student.id,
+            academicYearId: dto.targetAcademicYearId,
+          },
+        },
+        update: {
+          gradeId: dto.targetGradeId,
+          sectionId: dto.targetSectionId || null,
+          streamId: grade.requiresStream ? dto.targetStreamId || null : null,
+          pathway: 'Returning',
+          status: 'Active',
+        },
+        create: {
+          studentId: student.id,
+          academicYearId: dto.targetAcademicYearId,
+          gradeId: dto.targetGradeId,
+          sectionId: dto.targetSectionId || null,
+          streamId: grade.requiresStream ? dto.targetStreamId || null : null,
+          pathway: 'Returning',
+          status: 'Active',
+        },
+      });
+
+      let subIds = dto.subjectIds || [];
+      if (subIds.length === 0) {
+        const curr = await tx.curriculum.findMany({
+          where: {
+            academicYearId: dto.targetAcademicYearId,
+            gradeId: dto.targetGradeId,
+            streamId: grade.requiresStream ? dto.targetStreamId || null : null,
+          },
+          select: { subjectId: true },
+        });
+        subIds = Array.from(new Set(curr.map((c) => c.subjectId)));
+      }
+
+      for (const sid of subIds) {
+        for (const sem of ['Semester 1', 'Semester 2']) {
+          await tx.studentCourseRegistration.upsert({
+            where: {
+              studentEnrollmentId_subjectId_semester: {
+                studentEnrollmentId: enrollment.id,
+                subjectId: sid,
+                semester: sem,
+              },
+            },
+            update: { status: 'Registered' },
+            create: {
+              studentId: student.id,
+              studentEnrollmentId: enrollment.id,
+              academicYearId: dto.targetAcademicYearId,
+              gradeId: dto.targetGradeId,
+              sectionId: dto.targetSectionId || null,
+              subjectId: sid,
+              semester: sem,
+              status: 'Registered',
+              registeredByUserId: caller.userId,
+            },
+          });
+        }
+      }
+
+      await this.audit.log(
+        {
+          entityType: 'Student',
+          entityId: student.id,
+          action: 'REACTIVATE',
+          actorCode: caller.actorCode,
+          actorUserId: caller.userId,
+          afterState: {
+            studentCode: student.studentCode,
+            targetAcademicYearId: dto.targetAcademicYearId,
+            targetGrade: grade.name,
+            targetSectionId: dto.targetSectionId || null,
+          },
+        },
+        tx,
+      );
+
+      return enrollment;
+    });
+
+    this.realtime?.publish({
+      domain: 'students',
+      action: 'STUDENT_REACTIVATED',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+    this.realtime?.publish({
+      domain: 'registrar',
+      action: 'STUDENT_REACTIVATED',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+
+    return {
+      success: true,
+      studentCode: student.studentCode,
+      enrollment: result,
+      status: 'Active',
+    };
+  }
+
+  async generateImportTemplateBuffer(): Promise<Buffer> {
+    const workbook = new ExcelJS.Workbook();
+    workbook.creator = 'MAFED Academy Registrar Office';
+    workbook.created = new Date();
+
+    const sheet = workbook.addWorksheet('StudentsImport');
+    sheet.columns = [
+      { header: 'FullName', key: 'fullName', width: 28 },
+      { header: 'Email', key: 'email', width: 28 },
+      { header: 'Phone', key: 'phone', width: 16 },
+      { header: 'Gender', key: 'gender', width: 10 },
+      { header: 'DateOfBirth', key: 'dateOfBirth', width: 14 },
+      { header: 'AcademicYear', key: 'academicYear', width: 14 },
+      { header: 'GradeLevel', key: 'gradeLevel', width: 12 },
+      { header: 'SectionName', key: 'sectionName', width: 14 },
+      { header: 'StreamCode', key: 'streamCode', width: 18 },
+      { header: 'SchoolName', key: 'schoolName', width: 22 },
+      { header: 'SourceType', key: 'sourceType', width: 14 },
+      { header: 'Semester', key: 'semester', width: 14 },
+      { header: 'SubjectsAndMarks', key: 'subjectsAndMarks', width: 45 },
+      { header: 'GuardianName', key: 'guardianName', width: 24 },
+      { header: 'GuardianPhone', key: 'guardianPhone', width: 16 },
+      { header: 'GuardianEmail', key: 'guardianEmail', width: 26 },
+    ];
+
+    sheet.getRow(1).font = { bold: true };
+    sheet.addRow({
+      fullName: 'Example Student Name',
+      email: 'example.student@mafed.edu.et',
+      phone: '+251911000000',
+      gender: 'Female',
+      dateOfBirth: '2010-05-14',
+      academicYear: '2026-2027',
+      gradeLevel: 'Grade 9',
+      sectionName: 'Section A',
+      streamCode: '',
+      schoolName: 'MAFED Academy',
+      sourceType: 'ExcelImport',
+      semester: 'Semester 1',
+      subjectsAndMarks: 'Mathematics:88/100;English:84/100;Physics:91/100',
+      guardianName: 'Guardian Full Name',
+      guardianPhone: '+251911000001',
+      guardianEmail: 'guardian@example.com',
+    });
+
+    const instructions = workbook.addWorksheet('Instructions');
+    instructions.addRow(['MAFED Academy Bulk Student & Historical Marks Migration Instructions']);
+    instructions.addRow(['1. Delete the Example row on StudentsImport before uploading real records.']);
+    instructions.addRow(['2. SubjectsAndMarks uses SubjectName:Score/MaxMarks separated by semicolons (no letter grades).']);
+    instructions.addRow(['3. Semester must be Semester 1 or Semester 2 (if both exist for a student, add two rows).']);
+    instructions.addRow(['4. Email addresses must be valid to receive portal username and temporary password automatically.']);
+
+    const arrBuf = await workbook.xlsx.writeBuffer();
+    return Buffer.from(arrBuf);
+  }
+
+  private parseSubjectsString(raw: string): { subjects: NumericalSubjectScoreInput[]; errors: string[] } {
+    const errors: string[] = [];
+    const subjects: NumericalSubjectScoreInput[] = [];
+    if (!raw || !raw.trim()) return { subjects, errors };
+
+    const chunks = raw
+      .split(/[;,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    for (const chunk of chunks) {
+      const m = /^([^:=]+)\s*[:=]\s*([0-9]+(?:\.[0-9]+)?)(?:\s*\/\s*([0-9]+(?:\.[0-9]+)?))?$/.exec(
+        chunk,
+      );
+      if (!m) {
+        errors.push(`Invalid subject score format '${chunk}' (expected Subject:Score/MaxMarks).`);
+        continue;
+      }
+      const subjectName = m[1]!.trim();
+      const score = Number(m[2]);
+      const maxMarks = m[3] ? Number(m[3]) : 100;
+      if (score < 0 || score > maxMarks || maxMarks <= 0) {
+        errors.push(`Score ${score}/${maxMarks} out of bounds for '${subjectName}'.`);
+        continue;
+      }
+      subjects.push({ subjectName, score, maxMarks });
+    }
+    return { subjects, errors };
+  }
+
+  async previewExcelImport(base64Content: string) {
+    const parts = base64Content.includes(',') ? base64Content.split(',') : [base64Content];
+    const cleanBase64 = parts[1] ?? parts[0] ?? '';
+    const buffer = Buffer.from(cleanBase64, 'base64');
+    if (buffer.length === 0) {
+      throw Errors.validation('Uploaded Excel file is empty.');
+    }
+
+    const workbook = new ExcelJS.Workbook();
+    await workbook.xlsx.load(buffer as any);
+    const sheet = workbook.getWorksheet('StudentsImport') || workbook.worksheets[0];
+    if (!sheet) {
+      throw Errors.validation('Excel workbook contains no worksheets.');
+    }
+
+    const headerRow = sheet.getRow(1);
+    const colIndex = new Map<string, number>();
+    headerRow.eachCell((cell, colNumber) => {
+      const key = String(cell.value || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, '');
+      if (key) colIndex.set(key, colNumber);
+    });
+
+    const getCellText = (row: ExcelJS.Row, ...names: string[]) => {
+      for (const n of names) {
+        const idx = colIndex.get(n.toLowerCase());
+        if (idx) {
+          const val = row.getCell(idx).text ?? row.getCell(idx).value;
+          if (val !== null && val !== undefined) return String(val).trim();
+        }
+      }
+      return '';
+    };
+
+    const existingEmails = new Set(
+      (
+        await this.prisma.person.findMany({
+          where: { primaryEmail: { not: null } },
+          select: { primaryEmail: true },
+        })
+      ).map((p) => (p.primaryEmail || '').toLowerCase()),
+    );
+
+    const parsedRows: ParsedImportRow[] = [];
+    for (let r = 2; r <= sheet.rowCount; r++) {
+      const row = sheet.getRow(r);
+      const fullName = getCellText(row, 'fullname', 'studentname', 'name');
+      const email = getCellText(row, 'email', 'studentemail');
+      if (!fullName && !email) continue;
+      if (email === 'example.student@mafed.edu.et' || fullName === 'Example Student Name') continue;
+
+      const phone = getCellText(row, 'phone') || '+251900000000';
+      const gender = getCellText(row, 'gender') || 'Female';
+      const dateOfBirth = getCellText(row, 'dateofbirth', 'dob') || '2010-01-01';
+      const academicYear = getCellText(row, 'academicyear', 'year') || '2026-2027';
+      const gradeLevel = getCellText(row, 'gradelevel', 'grade') || 'Grade 9';
+      const sectionName = getCellText(row, 'sectionname', 'section') || undefined;
+      const streamCode = getCellText(row, 'streamcode', 'stream') || undefined;
+      const schoolName = getCellText(row, 'schoolname', 'school') || 'MAFED Academy';
+      const sourceType = getCellText(row, 'sourcetype') || 'ExcelImport';
+      const semester = this.normalizeTermName(getCellText(row, 'semester', 'term') || 'Semester 1');
+      const rawMarks = getCellText(row, 'subjectsandmarks', 'marks', 'subjects');
+      const guardianName = getCellText(row, 'guardianname') || undefined;
+      const guardianPhone = getCellText(row, 'guardianphone') || undefined;
+      const guardianEmail = getCellText(row, 'guardianemail') || undefined;
+
+      const errors: string[] = [];
+      if (!fullName || fullName.split(/\s+/).length < 2) {
+        errors.push('FullName must contain at least first and last name.');
+      }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        errors.push('Valid Email address is required.');
+      }
+      const { subjects, errors: markErrors } = this.parseSubjectsString(rawMarks);
+      errors.push(...markErrors);
+
+      const isDuplicate = Boolean(email && existingEmails.has(email.toLowerCase()));
+
+      parsedRows.push({
+        rowNumber: r,
+        fullName,
+        email,
+        phone,
+        gender,
+        dateOfBirth,
+        academicYear,
+        gradeLevel,
+        sectionName,
+        streamCode,
+        schoolName,
+        sourceType,
+        semester,
+        guardianName,
+        guardianPhone,
+        guardianEmail,
+        subjects,
+        errors,
+        isDuplicate,
+      });
+    }
+
+    return {
+      totalRows: parsedRows.length,
+      validCount: parsedRows.filter((r) => r.errors.length === 0 && !r.isDuplicate).length,
+      duplicateCount: parsedRows.filter((r) => r.isDuplicate).length,
+      errorCount: parsedRows.filter((r) => r.errors.length > 0).length,
+      rows: parsedRows,
+    };
+  }
+
+  async commitExcelImport(
+    rows: ParsedImportRow[],
+    caller: { userId: string; actorCode: string },
+  ) {
+    const cleanRows = (rows || []).filter((r) => !r.errors || r.errors.length === 0);
+    if (cleanRows.length === 0) {
+      throw Errors.validation('No valid rows provided to import.');
+    }
+
+    const studentRole = await this.prisma.role.findUnique({ where: { code: ActorCode.ACT_11 } });
+    if (!studentRole) {
+      throw Errors.notFound('ACT_11 Student role not found in database.');
+    }
+
+    const results: Array<{
+      rowNumber: number;
+      fullName: string;
+      email: string;
+      studentCode?: string;
+      username?: string;
+      emailStatus: string;
+      status: 'Created' | 'UpdatedRecord' | 'SkippedDuplicate' | 'Failed';
+      error?: string;
+    }> = [];
+
+    for (const row of cleanRows) {
+      try {
+        const emailLower = row.email.trim().toLowerCase();
+        let ay = await this.prisma.academicYear.findFirst({
+          where: { OR: [{ code: row.academicYear }, { name: row.academicYear }] },
+        });
+        if (!ay) {
+          ay = await this.prisma.academicYear.findFirst({ where: { isCurrent: true } });
+        }
+        if (!ay) throw Errors.notFound('No AcademicYear configured.');
+
+        const numMatch = row.gradeLevel.match(/\d+/);
+        const gradeNum = numMatch ? Number(numMatch[0]) : 9;
+        const grade = await this.prisma.grade.findFirst({ where: { gradeNumber: gradeNum } });
+        if (!grade) throw Errors.notFound(`Grade ${gradeNum} not found.`);
+
+        let section = row.sectionName
+          ? await this.prisma.section.findFirst({
+              where: {
+                academicYearId: ay.id,
+                gradeId: grade.id,
+                name: { equals: row.sectionName, mode: 'insensitive' },
+              },
+            })
+          : null;
+        if (!section && row.sectionName) {
+          section = await this.prisma.section.create({
+            data: { academicYearId: ay.id, gradeId: grade.id, name: row.sectionName, capacity: 45, isActive: true },
+          });
+        }
+
+        const existingPerson = await this.prisma.person.findFirst({
+          where: { primaryEmail: { equals: emailLower, mode: 'insensitive' } },
+          include: { student: true },
+        });
+
+        let student = existingPerson?.student ?? null;
+        let issuedUsername: string | undefined;
+        let emailStatus = 'AlreadyProvisioned';
+        let tempPasswordToEmail: string | null = null;
+
+        if (!student) {
+          const parts = row.fullName.trim().split(/\s+/);
+          const firstName = parts[0] || 'Student';
+          const middleName = parts[1] || 'MAFED';
+          const lastName = parts.slice(2).join(' ') || 'Scholar';
+
+          const existingCount = await this.prisma.student.count();
+          let seq = existingCount + 1;
+          let studentCode = `MAFED/${new Date().getFullYear()}/${String(seq).padStart(4, '0')}`;
+          while (await this.prisma.student.findUnique({ where: { studentCode } })) {
+            seq++;
+            studentCode = `MAFED/${new Date().getFullYear()}/${String(seq).padStart(4, '0')}`;
+          }
+
+          let username = `${sanitizeUsernameBase(row.fullName)}.${seq}`;
+          while (await this.prisma.userAccount.findUnique({ where: { username } })) {
+            username = `${sanitizeUsernameBase(row.fullName)}.${seq}.${crypto.randomInt(10, 99)}`;
+          }
+          issuedUsername = username;
+
+          const tempPassword = generateTemporaryPassword();
+          tempPasswordToEmail = tempPassword;
+          const passwordHash = await argon2.hash(tempPassword, { type: argon2.argon2id });
+
+          student = await this.prisma.$transaction(async (tx) => {
+            const person = await tx.person.create({
+              data: {
+                firstName,
+                middleName,
+                lastName,
+                primaryEmail: emailLower,
+                primaryPhone: row.phone,
+                gender: row.gender || 'Female',
+                dateOfBirth: new Date(row.dateOfBirth || '2010-01-01'),
+              },
+            });
+
+            const user = await tx.userAccount.create({
+              data: {
+                personId: person.id,
+                username,
+                email: emailLower,
+                phone: row.phone,
+                passwordHash,
+                status: 'Active',
+                mustChangePassword: true,
+                activatedAt: new Date(),
+              },
+            });
+
+            await tx.userRole.create({
+              data: {
+                userId: user.id,
+                roleId: studentRole.id,
+                assignedByUserId: caller.userId,
+              },
+            });
+
+            const createdStudent = await tx.student.create({
+              data: {
+                personId: person.id,
+                studentCode,
+                enrolledByUserId: caller.userId,
+                currentLifecycleStatus: 'Active',
+              },
+            });
+
+            await tx.studentEnrollment.create({
+              data: {
+                studentId: createdStudent.id,
+                academicYearId: ay!.id,
+                gradeId: grade!.id,
+                sectionId: section?.id || null,
+                pathway: row.sourceType === 'Transfer' ? 'Transfer' : 'New',
+                status: 'Active',
+              },
+            });
+
+            return createdStudent;
+          });
+
+          if (tempPasswordToEmail && issuedUsername) {
+            const mailRes = await this.mailer.sendStudentWelcomeCredentialsEmail({
+              toEmail: emailLower,
+              studentName: row.fullName,
+              studentCode: student.studentCode,
+              username: issuedUsername,
+              temporaryPassword: tempPasswordToEmail,
+              gradeName: grade.name,
+              sectionName: section?.name || null,
+              academicYearName: ay.name,
+            });
+            emailStatus = mailRes.sent ? 'Sent' : mailRes.error || 'QueuedOffline';
+          }
+        }
+
+        if (row.subjects.length > 0 && student) {
+          await this.saveStudentAcademicRecord(
+            {
+              studentId: student.id,
+              academicYearId: ay.id,
+              academicYear: ay.code,
+              gradeId: grade.id,
+              gradeLevel: grade.name,
+              sectionId: section?.id,
+              sectionName: section?.name,
+              schoolName: row.schoolName,
+              sourceType: row.sourceType || 'ExcelImport',
+              termName: row.semester || 'Semester 1',
+              subjects: row.subjects,
+            },
+            caller,
+          );
+        }
+
+        results.push({
+          rowNumber: row.rowNumber,
+          fullName: row.fullName,
+          email: emailLower,
+          studentCode: student?.studentCode,
+          username: issuedUsername,
+          emailStatus,
+          status: existingPerson ? 'UpdatedRecord' : 'Created',
+        });
+      } catch (err: any) {
+        results.push({
+          rowNumber: row.rowNumber,
+          fullName: row.fullName,
+          email: row.email,
+          emailStatus: 'Failed',
+          status: 'Failed',
+          error: err?.message || 'Row import failed.',
+        });
+      }
+    }
+
+    this.realtime?.publish({ domain: 'registrar', action: 'BULK_IMPORT_COMPLETED', actorCode: caller.actorCode });
+    this.realtime?.publish({ domain: 'students', action: 'BULK_IMPORT_COMPLETED', actorCode: caller.actorCode });
+
+    return {
+      importedCount: results.filter((r) => r.status === 'Created').length,
+      updatedCount: results.filter((r) => r.status === 'UpdatedRecord').length,
+      failedCount: results.filter((r) => r.status === 'Failed').length,
+      results,
+    };
+  }
+}

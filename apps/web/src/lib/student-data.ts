@@ -28,6 +28,8 @@ export interface StudentProfile {
   academicYear: string;
   term: string;
   enrollmentStatus: 'Active' | 'Pending' | 'Withdrawn';
+  accountManagementMode?: 'Self' | 'Guardian' | string;
+  mustChangePassword?: boolean;
   campus: string;
   homeroomTeacher: string;
   homeroomTeacherEmail: string;
@@ -236,6 +238,8 @@ export const EMPTY_STUDENT_PROFILE: StudentProfile = {
   academicYear: '',
   term: '',
   enrollmentStatus: 'Pending',
+  accountManagementMode: 'Guardian',
+  mustChangePassword: false,
   campus: '',
   homeroomTeacher: '',
   homeroomTeacherEmail: '',

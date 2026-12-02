@@ -1,6 +1,7 @@
 import {
   Controller,
   Get,
+  Optional,
   Post,
   Body,
   Param,
@@ -8,6 +9,8 @@ import {
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
   CurrentSession,
@@ -56,7 +59,81 @@ export class FinanceController {
     private readonly paymentAllocationService: PaymentAllocationService,
     private readonly receiptService: ReceiptService,
     private readonly refundAdjustmentService: RefundAdjustmentService,
+    @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
+
+  @Get('application-fee')
+  @PublicRoute()
+  async getApplicationFee(@Query('gradeId') gradeId?: string) {
+    let amountEtb = 500;
+    let source = 'Default Institutional Application Fee';
+    let feeItemId: string | null = null;
+
+    if (this.prisma) {
+      const activeVersion = await this.prisma.feeVersion.findFirst({
+        where: { status: { in: ['Approved', 'Active'] } },
+        orderBy: { versionNo: 'desc' },
+        include: { feeItems: true },
+      });
+
+      const matchedItem = activeVersion?.feeItems.find(
+        (fi) =>
+          fi.category.toLowerCase() === 'application' &&
+          (!gradeId || fi.gradeId === gradeId || !fi.gradeId),
+      );
+      if (matchedItem) {
+        amountEtb = Number(matchedItem.amountEtb);
+        feeItemId = matchedItem.id;
+        source = `FeeVersion v${activeVersion!.versionNo}: ${matchedItem.category}`;
+      } else {
+        const cfg = await this.prisma.systemConfig.findUnique({
+          where: { key: 'admissions.application_fee_etb' },
+        });
+        const configured = Number((cfg?.valueJson as any)?.amountEtb ?? cfg?.valueJson);
+        if (Number.isFinite(configured) && configured > 0) {
+          amountEtb = configured;
+          source = 'SystemConfig admissions.application_fee_etb';
+        }
+      }
+    }
+
+    return { amountEtb, currency: 'ETB', gradeId: gradeId || null, feeItemId, source };
+  }
+
+  @Get('fee-versions')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_01, ActorCode.ACT_02)
+  async listFeeVersions() {
+    if (!this.prisma) return [];
+    const [versions, grades] = await Promise.all([
+      this.prisma.feeVersion.findMany({
+        include: { feeItems: true },
+        orderBy: [{ versionNo: 'desc' }],
+      }),
+      this.prisma.grade.findMany({ select: { id: true, name: true } }),
+    ]);
+    const gradeMap = new Map(grades.map((g) => [g.id, g]));
+    return versions.map((v) => ({
+      ...v,
+      feeItems: v.feeItems.map((item) => ({
+        ...item,
+        amount: Number(item.amountEtb),
+        grade: item.gradeId ? gradeMap.get(item.gradeId) ?? null : null,
+      })),
+    }));
+  }
+
+  @Get('receipts')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_01, ActorCode.ACT_02)
+  async listReceipts(@Query('limit') limit?: string) {
+    if (!this.prisma) return [];
+    const take = Math.min(Math.max(Number(limit || 50), 1), 200);
+    return await this.prisma.receipt.findMany({
+      include: { payment: true },
+      orderBy: { issuedAt: 'desc' },
+      take,
+    });
+  }
 
   // ==========================================
   // FEE VERSIONS (WF-14, BR-023, PR-04, TC-040)
@@ -168,6 +245,19 @@ export class FinanceController {
   // PAYMENT INITIATION & VERIFICATION (P-6, BR-007, TC-043, TC-048)
   // ==========================================
 
+  @Get('payments')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
+  async listPayments(@Query('status') status?: string, @Query('limit') limit?: string) {
+    if (!this.prisma) return [];
+    const take = Math.min(Math.max(Number(limit || 100), 1), 250);
+    return await this.prisma.payment.findMany({
+      where: status ? { status } : undefined,
+      include: { receipt: true, paymentEvents: { orderBy: { createdAt: 'desc' }, take: 5 } },
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
+  }
+
   @Post('payments/initiate')
   @RequireActor(
     ActorCode.ACT_07,
@@ -184,8 +274,32 @@ export class FinanceController {
     return await this.paymentInitiationService.initiatePayment(dto, session.userId);
   }
 
+  @Post('payments/bank-slip')
+  @RequireActor(
+    ActorCode.ACT_07,
+    ActorCode.ACT_13,
+    ActorCode.ACT_12,
+    ActorCode.ACT_11,
+    ActorCode.ACT_01,
+  )
+  async submitBankSlip(
+    @Body()
+    body: {
+      paymentId: string;
+      bankName: string;
+      depositReference: string;
+      depositDate: string;
+      evidenceFileId: string;
+    },
+    @CurrentSession() session: SmisSession,
+  ) {
+    const res = await this.bankTransferAdapter.submitBankSlip(body, session.userId);
+    this.realtime?.publish({ domain: 'finance', action: 'BANK_SLIP_SUBMITTED', actorCode: session.actorCode });
+    return res;
+  }
+
   @Post('payments/:id/verify-bank-transfer')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_01)
   async verifyBankTransfer(
     @Param('id', ParseUUIDPipe) paymentId: string,
     @Body() body: { isVerified: boolean; notes?: string },

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { computeTrackerStages } from '@/components/admission/application-progress-tracker';
-import { DEFAULT_GRADE_8_MINISTRY_SUBJECTS } from '@/components/admission/step3-academic-info';
+import { Step3AcademicInfo } from '@/components/admission/step3-academic-info';
 import { POST as submitApplication } from '@/app/api/v1/admissions/applications/route';
 import { POST as verifyFinancePayment } from '@/app/api/v1/finance/applications/route';
 import { POST as confirmEnrollment } from '@/app/api/v1/registrar/enrollments/route';
@@ -13,17 +15,17 @@ describe('COMPLETE SYSTEM IMPLEMENTATION: Frontend Tracker & Backend Proxy E2E V
     vi.unstubAllGlobals();
   });
 
-  it('1. Verifies Grade 8 Ministry subject list requires manual entry without AI/OCR', () => {
-    expect(DEFAULT_GRADE_8_MINISTRY_SUBJECTS).toHaveLength(8);
-    const subjectNames = DEFAULT_GRADE_8_MINISTRY_SUBJECTS.map((s) => s.subjectName);
-    expect(subjectNames).toContain('English Language');
-    expect(subjectNames).toContain('Mathematics');
-    expect(subjectNames).toContain('General Science');
-    expect(subjectNames).toContain('Social Studies');
-    expect(subjectNames).toContain('Citizenship Education');
-    expect(subjectNames).toContain('Mother Tongue (Amharic / Afaan Oromo)');
-    expect(subjectNames).toContain('Career & Technical Education (CTE)');
-    expect(subjectNames).toContain('Information Technology (IT)');
+  it('1. Enforces document-only verification on Step 3 (applicants never manually type exam marks)', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(Step3AcademicInfo, {
+        targetGrade: 'GRADE_9',
+        onNext: () => undefined,
+        onBack: () => undefined,
+      }),
+    );
+    expect(html).toContain('not');
+    expect(html).toContain('manually type Ministry or school examination marks');
+    expect(html).not.toContain('placeholder="Score"');
   });
 
   it('2. Computes accurate progress tracker stages across all admission lifecycle milestones', () => {
@@ -31,8 +33,15 @@ describe('COMPLETE SYSTEM IMPLEMENTATION: Frontend Tracker & Backend Proxy E2E V
       status: 'Submitted',
       submittedAt: '2026-10-01T08:00:00Z',
     });
-    expect(submittedStages.find((s) => s.id === 'stage-1')?.status).toBe('Completed');
-    expect(submittedStages.find((s) => s.id === 'stage-2')?.status).toBe('In Progress');
+    expect(submittedStages.find((s) => s.id === 'submitted')?.status).toBe('Completed');
+    expect(submittedStages.find((s) => s.id === 'admission_review')?.status).toBe('In Progress');
+
+    const correctionStages = computeTrackerStages({
+      status: 'NeedsCorrection',
+      submittedAt: '2026-10-01T08:00:00Z',
+      correctionRequestedNotes: 'Please upload clearer scan',
+    });
+    expect(correctionStages.find((s) => s.id === 'admission_review')?.status).toBe('Action Required');
 
     const enrolledStages = computeTrackerStages({
       status: 'Registered / Enrolled',

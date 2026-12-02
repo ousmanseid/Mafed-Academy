@@ -9,88 +9,72 @@ describe('GradeScaleService (MOD-08, BR-004, TC-031)', () => {
     service = new GradeScaleService();
   });
 
-  describe('evaluateScore (TC-031)', () => {
-    it('should correctly evaluate boundary scores to letter grades and GPA points', () => {
-      const aPlus = service.evaluateScore(96);
-      expect(aPlus.letterGrade).toBe('A+');
-      expect(aPlus.gpaPoint).toBe(4.0);
-      expect(aPlus.isPassing).toBe(true);
+  describe('evaluateScore (Numerical Only - NO Letter Grades or 4.0 GPA)', () => {
+    it('should evaluate numerical scores into percentages, passing status, and performance labels with letterGrade null', () => {
+      const distinction = service.evaluateScore(96);
+      expect(distinction.score).toBe(96);
+      expect(distinction.percentage).toBe(96);
+      expect(distinction.letterGrade).toBeNull();
+      expect(distinction.performanceLabel).toBe('Distinction');
+      expect(distinction.isPassing).toBe(true);
 
-      const a = service.evaluateScore(88.5);
-      expect(a.letterGrade).toBe('A');
-      expect(a.gpaPoint).toBe(4.0);
-      expect(a.isPassing).toBe(true);
+      const veryGood = service.evaluateScore(88.5);
+      expect(veryGood.letterGrade).toBeNull();
+      expect(veryGood.performanceLabel).toBe('Very Good');
+      expect(veryGood.isPassing).toBe(true);
 
-      const bPlus = service.evaluateScore(82);
-      expect(bPlus.letterGrade).toBe('B+');
-      expect(bPlus.gpaPoint).toBe(3.5);
-      expect(bPlus.isPassing).toBe(true);
+      const pass = service.evaluateScore(52);
+      expect(pass.letterGrade).toBeNull();
+      expect(pass.performanceLabel).toBe('Pass');
+      expect(pass.isPassing).toBe(true);
 
-      const b = service.evaluateScore(77);
-      expect(b.letterGrade).toBe('B');
-      expect(b.gpaPoint).toBe(3.0);
-      expect(b.isPassing).toBe(true);
-
-      const cPlus = service.evaluateScore(72);
-      expect(cPlus.letterGrade).toBe('C+');
-      expect(cPlus.gpaPoint).toBe(2.5);
-      expect(cPlus.isPassing).toBe(true);
-
-      const c = service.evaluateScore(64);
-      expect(c.letterGrade).toBe('C');
-      expect(c.gpaPoint).toBe(2.0);
-      expect(c.isPassing).toBe(true);
-
-      const d = service.evaluateScore(52);
-      expect(d.letterGrade).toBe('D');
-      expect(d.gpaPoint).toBe(1.0);
-      expect(d.isPassing).toBe(true);
-
-      const f = service.evaluateScore(42);
-      expect(f.letterGrade).toBe('F');
-      expect(f.gpaPoint).toBe(0.0);
-      expect(f.isPassing).toBe(false);
+      const belowPass = service.evaluateScore(42);
+      expect(belowPass.letterGrade).toBeNull();
+      expect(belowPass.performanceLabel).toBe('Below Pass Threshold');
+      expect(belowPass.isPassing).toBe(false);
     });
 
-    it('should reject scores below 0 or above 100', () => {
+    it('should reject scores below 0 or above maxScore', () => {
       expect(() => service.evaluateScore(-5)).toThrow(SmisDomainError);
       expect(() => service.evaluateScore(105)).toThrow(SmisDomainError);
     });
   });
 
-  describe('calculateTermGpa', () => {
-    it('should compute weighted term GPA and promotion eligibility', () => {
+  describe('calculateNumericalSummary', () => {
+    it('should compute numerical totals, percentage average, and promotion eligibility', () => {
       const subjects = [
-        { subjectId: 'sub-1', score: 85 }, // A (4.0)
-        { subjectId: 'sub-2', score: 78 }, // B (3.0)
-        { subjectId: 'sub-3', score: 65 }, // C (2.0)
-        { subjectId: 'sub-4', score: 55 }, // D (1.0)
+        { subjectId: 'sub-1', score: 85 },
+        { subjectId: 'sub-2', score: 78 },
+        { subjectId: 'sub-3', score: 65 },
+        { subjectId: 'sub-4', score: 55 },
       ];
 
-      const result = service.calculateTermGpa(subjects);
+      const result = service.calculateNumericalSummary(subjects);
 
       expect(result.totalSubjects).toBe(4);
       expect(result.passedSubjects).toBe(4);
       expect(result.failedSubjects).toBe(0);
-      expect(result.gpa).toBe(2.5); // (4.0 + 3.0 + 2.0 + 1.0) / 4 = 2.5
+      expect(result.totalScore).toBe(283);
+      expect(result.maxTotalScore).toBe(400);
+      expect(result.averagePercentage).toBe(70.75);
       expect(result.isPromotedEligible).toBe(true);
     });
 
     it('should flag student as not eligible for promotion when multiple subjects fail', () => {
       const subjects = [
-        { subjectId: 'sub-1', score: 40 }, // F
-        { subjectId: 'sub-2', score: 45 }, // F
-        { subjectId: 'sub-3', score: 70 }, // C+
+        { subjectId: 'sub-1', score: 40 },
+        { subjectId: 'sub-2', score: 45 },
+        { subjectId: 'sub-3', score: 70 },
       ];
 
-      const result = service.calculateTermGpa(subjects);
+      const result = service.calculateNumericalSummary(subjects);
 
       expect(result.failedSubjects).toBe(2);
       expect(result.isPromotedEligible).toBe(false);
     });
 
     it('should reject empty subject list', () => {
-      expect(() => service.calculateTermGpa([])).toThrow(SmisDomainError);
+      expect(() => service.calculateNumericalSummary([])).toThrow(SmisDomainError);
     });
   });
 });

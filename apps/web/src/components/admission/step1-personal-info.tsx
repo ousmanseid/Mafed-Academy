@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   User,
   Calendar,
@@ -16,6 +16,7 @@ import { Input, Select } from '../ui/input';
 import { Button } from '../ui/button';
 
 export interface Step1Data {
+  pathway?: 'New' | 'Transfer';
   // Student core identity fields
   studentFullName: string;
   studentFullNameAmharic?: string;
@@ -41,11 +42,27 @@ export interface Step1PersonalInfoProps {
   onNext: (data: Step1Data) => void;
 }
 
+const DEFAULT_GRADE_OPTIONS = [
+  { value: 'GRADE_9', label: 'Grade 9 (Secondary Foundation)' },
+  { value: 'GRADE_10', label: 'Grade 10 (Secondary Foundation)' },
+  { value: 'GRADE_11', label: 'Grade 11 (Preparatory Secondary)' },
+  { value: 'GRADE_12', label: 'Grade 12 (Preparatory Secondary)' },
+];
+
+const DEFAULT_YEAR_OPTIONS = [
+  { value: '2026/2027', label: '2026/2027 (2019 E.C.) — Regular Admission' },
+];
+
 export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
   initialData,
   onNext,
 }) => {
   const [formData, setFormData] = useState<Step1Data>({
+    pathway:
+      initialData?.pathway ||
+      (initialData?.targetGrade && /GRADE_1[012]/i.test(initialData.targetGrade)
+        ? 'Transfer'
+        : 'New'),
     studentFullName: initialData?.studentFullName || '',
     studentFullNameAmharic: initialData?.studentFullNameAmharic || '',
     gender: initialData?.gender || 'MALE',
@@ -63,6 +80,60 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
     birthCertificateNumber: initialData?.birthCertificateNumber || '',
     residentialAddress: initialData?.residentialAddress || '',
   });
+
+  const [gradeOptions, setGradeOptions] = useState(DEFAULT_GRADE_OPTIONS);
+  const [yearOptions, setYearOptions] = useState(DEFAULT_YEAR_OPTIONS);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetch('/api/v1/academics/grades').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('/api/v1/academics/years').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]).then(([gradesRes, yearsRes]) => {
+      if (!active) return;
+      const gList = Array.isArray(gradesRes?.data)
+        ? gradesRes.data
+        : Array.isArray(gradesRes)
+        ? gradesRes
+        : [];
+      if (gList.length > 0) {
+        const mappedGrades = gList
+          .filter((g: any) => g.isActive !== false)
+          .sort((a: any, b: any) => Number(a.gradeNumber) - Number(b.gradeNumber))
+          .map((g: any) => ({
+            value: `GRADE_${g.gradeNumber}`,
+            label: `${g.name || `Grade ${g.gradeNumber}`}${g.level ? ` (${g.level})` : ''}`,
+          }));
+        if (mappedGrades.length > 0) {
+          setGradeOptions(mappedGrades);
+        }
+      }
+
+      const yList = Array.isArray(yearsRes?.data)
+        ? yearsRes.data
+        : Array.isArray(yearsRes)
+        ? yearsRes
+        : [];
+      if (yList.length > 0) {
+        const mappedYears = yList
+          .filter((y: any) => y.status !== 'Closed' && y.status !== 'Archived')
+          .map((y: any) => ({
+            value: y.name,
+            label: y.isCurrent ? `${y.name} — Current Active Year` : y.name,
+          }));
+        if (mappedYears.length > 0) {
+          setYearOptions(mappedYears);
+          const currentYear = yList.find((y: any) => y.isCurrent);
+          if (currentYear && !initialData?.academicYear) {
+            setFormData((prev) => ({ ...prev, academicYear: currentYear.name }));
+          }
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [initialData?.academicYear]);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
 
@@ -195,19 +266,85 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
             />
           </div>
 
+          {/* Application Pathway Selection */}
+          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                <GraduationCap className="w-4 h-4 text-[#0C3B2E]" />
+                Admission Pathway
+              </span>
+              <span className="text-[11px] text-slate-500">
+                Select whether candidate is new to MAFED or transferring in Grade 10+
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    pathway: 'New',
+                    targetGrade:
+                      prev.targetGrade === 'GRADE_10' ||
+                      prev.targetGrade === 'GRADE_11' ||
+                      prev.targetGrade === 'GRADE_12'
+                        ? 'GRADE_9'
+                        : prev.targetGrade,
+                  }))
+                }
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  formData.pathway !== 'Transfer'
+                    ? 'border-[#0C3B2E] bg-[#0C3B2E]/5 ring-1 ring-[#0C3B2E]'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <span className="text-xs font-bold text-[#0C3B2E] block">
+                  New Student Entrant
+                </span>
+                <span className="text-[11px] text-slate-500 block mt-0.5">
+                  Never studied at MAFED Academy (requires Ministry Grade 8 result)
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setFormData((prev) => ({
+                    ...prev,
+                    pathway: 'Transfer',
+                    targetGrade: prev.targetGrade === 'GRADE_9' ? 'GRADE_10' : prev.targetGrade,
+                  }))
+                }
+                className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                  formData.pathway === 'Transfer'
+                    ? 'border-[#0C3B2E] bg-[#0C3B2E]/5 ring-1 ring-[#0C3B2E]'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
+                }`}
+              >
+                <span className="text-xs font-bold text-[#0C3B2E] block">
+                  Transfer Student (Grade 10 &amp; Above)
+                </span>
+                <span className="text-[11px] text-slate-500 block mt-0.5">
+                  Requires Ministry Grade 8 result, previous school transcripts &amp; clearance
+                </span>
+              </button>
+            </div>
+          </div>
+
           {/* Target Grade and Academic Year */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2 border-t border-slate-100">
             <Select
               label="Requested Grade Level"
               required
               value={formData.targetGrade}
-              onChange={(e) => setFormData({ ...formData, targetGrade: e.target.value })}
-              options={[
-                { value: 'GRADE_9', label: 'Grade 9 (Secondary Foundation)' },
-                { value: 'GRADE_10', label: 'Grade 10 (Secondary Foundation)' },
-                { value: 'GRADE_11', label: 'Grade 11 (Preparatory Secondary)' },
-                { value: 'GRADE_12', label: 'Grade 12 (Preparatory Secondary)' },
-              ]}
+              onChange={(e) => {
+                const gradeVal = e.target.value;
+                setFormData({
+                  ...formData,
+                  targetGrade: gradeVal,
+                  pathway: /GRADE_1[012]/i.test(gradeVal) ? formData.pathway || 'Transfer' : formData.pathway,
+                });
+              }}
+              options={gradeOptions}
               helperText="All new Grade 9 entrants must present a Grade 8 Ministry Result."
             />
 
@@ -216,10 +353,7 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
               required
               value={formData.academicYear}
               onChange={(e) => setFormData({ ...formData, academicYear: e.target.value })}
-              options={[
-                { value: '2026/2027', label: '2026/2027 (2017 E.C.) — Regular Admission' },
-                { value: '2027/2028', label: '2027/2028 (2018 E.C.) — Advance Early Registry' },
-              ]}
+              options={yearOptions}
               helperText="Current active enrollment cohort."
             />
           </div>

@@ -47,6 +47,19 @@ export class AdmissionsController {
   ) {}
 
   /**
+   * List all admission campaigns for Admissions/Registrar/Admin/Director management
+   */
+  @Get('campaigns')
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04, ActorCode.ACT_03)
+  async listCampaigns() {
+    const campaigns = await this.campaignService.listCampaigns();
+    return {
+      success: true,
+      data: campaigns,
+    };
+  }
+
+  /**
    * Create admission campaign (UC-05, BR-001) - Admission Officer (ACT-05) / Super Admin (ACT-01)
    */
   @Post('campaigns')
@@ -59,16 +72,39 @@ export class AdmissionsController {
   }
 
   /**
+   * One-click toggle to turn admissions intake ON or OFF
+   */
+  @Post('campaigns/toggle')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04)
+  async toggleCampaign(
+    @Body() body: { open?: boolean; campaignId?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.campaignService.toggleAdmissionsState({
+      open: Boolean(body?.open),
+      userId: session.userId,
+      campaignId: body?.campaignId,
+    });
+  }
+
+  /**
    * Public admission status endpoint
    * Reflects whether admissions are currently open or closed dynamically
    */
   @Get('status')
   @PublicRoute()
   async getAdmissionStatus() {
-    const active = await this.campaignService.getActiveCampaign();
+    const [active, latestCampaign] = await Promise.all([
+      this.campaignService.getActiveCampaign(),
+      typeof (this.campaignService as any).getLatestCampaignSummary === 'function'
+        ? (this.campaignService as any).getLatestCampaignSummary()
+        : Promise.resolve(null),
+    ]);
     return {
       isOpen: !!active,
       campaign: active,
+      latestCampaign: active || latestCampaign || null,
       message: active
         ? `Admissions Open for ${active.name}`
         : 'Admissions are currently closed.',
@@ -76,29 +112,31 @@ export class AdmissionsController {
   }
 
   /**
-   * Activate admission campaign (Draft -> Active) - Admission Officer (ACT-05) / Super Admin (ACT-01)
+   * Activate / Re-open admission campaign (Draft/Closed -> Active)
    */
   @Post('campaigns/:id/activate')
+  @HttpCode(HttpStatus.OK)
   @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04)
   async activateCampaign(
     @Param('id') campaignId: string,
     @CurrentSession() session: SmisSession,
   ) {
     await this.campaignService.activateCampaign(campaignId, session.userId);
-    return { success: true, message: 'Admission campaign activated successfully.' };
+    return { success: true, isOpen: true, message: 'Admission campaign activated successfully.' };
   }
 
   /**
-   * Close active admission campaign (Active -> Closed) - Admission Officer (ACT-05) / Super Admin (ACT-01)
+   * Close active admission campaign (Active -> Closed)
    */
   @Post('campaigns/:id/close')
+  @HttpCode(HttpStatus.OK)
   @RequireActor(ActorCode.ACT_05, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_04)
   async closeCampaign(
     @Param('id') campaignId: string,
     @CurrentSession() session: SmisSession,
   ) {
     await this.campaignService.closeCampaign(campaignId, session.userId);
-    return { success: true, message: 'Admission campaign closed successfully.' };
+    return { success: true, isOpen: false, message: 'Admission campaign closed successfully.' };
   }
 
   /**
@@ -120,12 +158,7 @@ export class AdmissionsController {
     @CurrentSession() session?: SmisSession,
     @Req() req?: Request,
   ) {
-    if (
-      this.workflowService &&
-      !body?.applicantPersonId &&
-      !body?.campaignId &&
-      (body?.studentName || body?.applicantFullName)
-    ) {
+    if (this.workflowService && !body?.applicantPersonId) {
       return await this.workflowService.submitApplication(body, {
         userId: session?.userId,
         ipAddress: req?.ip,
@@ -140,52 +173,66 @@ export class AdmissionsController {
    * Verify uploaded applicant document (UC-06, BR-031, UAT-01)
    */
   @Post('documents/:id/verify')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async verifyDocument(
     @Param('id') documentId: string,
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await (this.docVerificationService as any).verifyDocument(
+    await this.docVerificationService.verifyDocument({
       documentId,
-      session.userId,
-      body.notes,
-      body.flagDismissalReason,
-    );
+      reviewerUserId: session.userId,
+      notes: body?.notes,
+      flagDismissalReason: body?.flagDismissalReason,
+    });
+    return {
+      success: true,
+      id: documentId,
+      verificationStatus: 'Verified',
+    };
   }
 
   /**
    * Reject uploaded applicant document with mandatory rejection reason (UAT-01)
    */
   @Post('documents/:id/reject')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async rejectDocument(
     @Param('id') documentId: string,
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await (this.docVerificationService as any).rejectDocument(
+    const reason = String(body?.rejectionReason || body?.reason || '').trim();
+    await this.docVerificationService.rejectDocument({
       documentId,
-      session.userId,
-      body.rejectionReason,
-    );
+      reviewerUserId: session.userId,
+      reason,
+    });
+    return {
+      success: true,
+      id: documentId,
+      verificationStatus: 'Rejected',
+      reason,
+    };
   }
 
   /**
    * Record committee admission decision (UC-08, BR-010, UAT-01)
    */
   @Post('decisions')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async recordDecision(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
     const validated = AdmissionDecisionSchema.parse(body);
-    return await (this.decisionService as any).recordDecision(
-      validated.applicationId,
-      validated.outcome,
+    return await this.decisionService.recordDecision(
+      {
+        applicationId: validated.applicationId,
+        outcome: validated.outcome,
+        reason: validated.reason,
+      },
       session.userId,
-      validated.reason,
     );
   }
 
@@ -193,16 +240,22 @@ export class AdmissionsController {
    * Issue admission offer & atomic seat reservation (UC-09, IC-10, TC-010)
    */
   @Post('offers')
-  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   async issueOffer(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
     const validated = IssueOfferSchema.parse(body);
-    return await (this.reservationService as any).issueOffer(
+    const validityDays = validated.expiresAt
+      ? Math.max(
+          1,
+          Math.ceil((new Date(validated.expiresAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000)),
+        )
+      : 7;
+    return await this.reservationService.issueOffer(
       validated.applicationId,
       session.userId,
-      new Date(validated.expiresAt),
+      validityDays,
     );
   }
 

@@ -64,12 +64,12 @@ describe('AdmissionsController (MOD-02, UC-05..UC-11)', () => {
     const fakeSession = { userId: 'officer_1', actorCode: 'ACT_04' } as any;
     const res = await controller.verifyDocument('doc_1', { notes: 'Verified valid stamp' }, fakeSession);
     expect(res.verificationStatus).toBe('Verified');
-    expect(mockDocVerification.verifyDocument).toHaveBeenCalledWith(
-      'doc_1',
-      'officer_1',
-      'Verified valid stamp',
-      undefined,
-    );
+    expect(mockDocVerification.verifyDocument).toHaveBeenCalledWith({
+      documentId: 'doc_1',
+      reviewerUserId: 'officer_1',
+      notes: 'Verified valid stamp',
+      flagDismissalReason: undefined,
+    });
   });
 
   it('records admission decision through AdmissionDecisionService (UC-08)', async () => {
@@ -81,12 +81,14 @@ describe('AdmissionsController (MOD-02, UC-05..UC-11)', () => {
       },
       fakeSession,
     );
-    expect(res.status).toBe('Accepted');
+    expect((res as any).status).toBe('Accepted');
     expect(mockDecision.recordDecision).toHaveBeenCalledWith(
-      '123e4567-e89b-12d3-a456-426614174000',
-      'Accepted',
+      {
+        applicationId: '123e4567-e89b-12d3-a456-426614174000',
+        outcome: 'Accepted',
+        reason: undefined,
+      },
       'officer_1',
-      undefined,
     );
   });
 

@@ -1,100 +1,117 @@
 'use client';
 
-import React, { useState } from 'react';
-import { useAdmissionsStore } from '@/lib/use-admissions-store';
+import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import {
-  Award,
   CheckCircle2,
-  XCircle,
   AlertTriangle,
-  Send,
-  Users,
-  Search,
-  Filter,
-  ShieldCheck,
-  Building,
+  FolderOpen,
+  RefreshCw,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import {
+  normalizeApplicationRecord,
+  NormalizedApplicationRecord,
+  getReadableAdmissionStatus,
+  getAdmissionStatusBadgeClass,
+} from '@/lib/admissions-normalize';
 
 export default function AdmissionsDecisionsPage() {
-  const { applicants, decideAdmissionOutcome, issueOffer } = useAdmissionsStore();
-  const [rejectingAppId, setRejectingAppId] = useState<string | null>(null);
+  const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [rejectingAppNumber, setRejectingAppNumber] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const handleAccept = (appId: string) => {
-    decideAdmissionOutcome(appId, 'Accepted', 'Academic eligibility, entrance score, and capacity confirmed.');
-    issueOffer(appId);
-    setFeedback(`Candidate ${appId}: this action is not connected to a live service. No offer was issued.`);
-    setTimeout(() => setFeedback(null), 3500);
-  };
-
-  const handleWaitlist = (appId: string) => {
-    decideAdmissionOutcome(appId, 'WaitingList', 'Candidate placed on official waiting list pending seat opening.');
-    setFeedback(`Candidate ${appId}: this action is not connected to a live service. No waitlist record was created.`);
-    setTimeout(() => setFeedback(null), 3500);
-  };
-
-  const handleRejectSubmit = (appId: string) => {
-    // Mandated Rejection Reason (UAT-01)
-    if (!rejectionReason.trim()) {
-      setErrorMsg('Mandatory Rule UAT-01: An official rejection reason must be recorded.');
-      return;
+  const loadApplications = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const res = await fetch('/api/v1/admissions/applications', { credentials: 'include' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.data) {
+        setApplicants((json.data as any[]).map(normalizeApplicationRecord));
+      }
+    } finally {
+      setIsLoading(false);
     }
+  }, []);
 
-    decideAdmissionOutcome(appId, 'Rejected', rejectionReason);
-    setFeedback(`Candidate ${appId}: this action is not connected to a live service. No rejection was recorded.`);
-    setRejectingAppId(null);
-    setRejectionReason('');
+  useEffect(() => {
+    void loadApplications();
+  }, [loadApplications]);
+
+  useRealtimeSync(['admissions', 'finance'], () => void loadApplications(true));
+
+  const submitDecision = async (appNumber: string, payload: Record<string, any>, successMsg: string) => {
     setErrorMsg(null);
-    setTimeout(() => setFeedback(null), 3500);
+    const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appNumber)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || json?.success === false) {
+      setErrorMsg(json?.error?.message || json?.error || 'Failed to record admission decision');
+      return false;
+    }
+    setFeedback(successMsg);
+    await loadApplications(true);
+    return true;
   };
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
-            Outcome Determinations · UC-08 / UAT-01 / IC-10
+            Outcome Determinations · Formal Workflow Dispatch
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Admission Decisions & Offer Issuance
+            Admission Decisions &amp; Offer Issuance
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Render formal admission determinations, extend offers with seat reservations, and audit decision rationales.
+            Approve eligible candidates (auto-forwarding to Finance), place candidates on waitlist, or record audited rejections.
           </p>
         </div>
+        <Button variant="outline" size="sm" onClick={() => void loadApplications(false)} className="text-xs self-start">
+          <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
+        </Button>
       </div>
 
       {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{feedback}</span>
+        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{feedback}</span>
+          </div>
+          <button onClick={() => setFeedback(null)} className="font-bold">✕</button>
         </div>
       )}
 
       {errorMsg && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center gap-3">
-          <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-          <span>{errorMsg}</span>
+        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+          <button onClick={() => setErrorMsg(null)} className="font-bold">✕</button>
         </div>
       )}
 
-      {/* Decision Modal / Prompt for Rejection */}
-      {rejectingAppId && (
+      {rejectingAppNumber && (
         <Card className="p-6 bg-white border border-red-200 rounded-3xl shadow-lg space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
             <h3 className="text-sm font-bold text-red-900 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-red-600" />
-              Mandatory Admission Rejection Reason (UAT-01 / UC-08)
+              Mandatory Admission Rejection Reason ({rejectingAppNumber})
             </h3>
             <button
               onClick={() => {
-                setRejectingAppId(null);
+                setRejectingAppNumber(null);
                 setErrorMsg(null);
               }}
               className="text-xs text-slate-400 hover:text-slate-600 font-bold"
@@ -102,34 +119,27 @@ export default function AdmissionsDecisionsPage() {
               Cancel
             </button>
           </div>
-
-          <p className="text-xs text-slate-600">
-            Per institutional requirement UAT-01, an admission rejection requires an authoritative,
-            audited rationale (e.g. entrance exam score below statutory cutoff, missing verified transcripts, or seat capacity exhausted).
-          </p>
-
           <textarea
+            rows={3}
             value={rejectionReason}
             onChange={(e) => setRejectionReason(e.target.value)}
-            rows={3}
-            placeholder="Specify official rationale for admission rejection..."
-            className="w-full p-3 rounded-xl border border-slate-200 text-xs font-mono text-slate-800 focus:outline-hidden"
+            placeholder="Record formal reason (minimum 5 characters)..."
+            className="w-full p-3 rounded-2xl border border-slate-200 text-xs"
           />
-
-          <div className="flex justify-end gap-3">
+          <div className="flex justify-end">
             <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setRejectingAppId(null);
-                setErrorMsg(null);
+              disabled={rejectionReason.trim().length < 5}
+              onClick={async () => {
+                const ok = await submitDecision(
+                  rejectingAppNumber,
+                  { action: 'REJECT', reason: rejectionReason.trim() },
+                  `Application ${rejectingAppNumber} formally rejected and applicant notified.`,
+                );
+                if (ok) {
+                  setRejectingAppNumber(null);
+                  setRejectionReason('');
+                }
               }}
-              className="text-xs rounded-xl"
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() => handleRejectSubmit(rejectingAppId)}
               className="bg-red-700 hover:bg-red-800 text-white rounded-xl text-xs font-bold"
             >
               Confirm Official Rejection
@@ -138,93 +148,97 @@ export default function AdmissionsDecisionsPage() {
         </Card>
       )}
 
-      {/* Candidate Decisions Table */}
       <Card className="bg-white border border-slate-200/80 rounded-3xl overflow-hidden shadow-xs">
-        <table className="w-full text-left text-xs">
-          <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold uppercase text-[10px]">
-            <tr>
-              <th className="py-3 px-6">Dossier Ref</th>
-              <th className="py-3 px-4">Candidate & Cohort</th>
-              <th className="py-3 px-4">Evaluation Scores</th>
-              <th className="py-3 px-4">Current Status</th>
-              <th className="py-3 px-6 text-right">Decision Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100 font-sans">
-            {applicants.map((app) => (
-              <tr key={app.id} className="hover:bg-slate-50/80">
-                <td className="py-4 px-6 font-mono font-bold text-slate-900">
-                  {app.applicationNumber}
-                </td>
-
-                <td className="py-4 px-4">
-                  <span className="font-bold text-slate-900 block">{app.fullName}</span>
-                  <span className="text-[11px] text-slate-500 block">
-                    {app.gradeTarget} · {app.streamTarget}
-                  </span>
-                </td>
-
-                <td className="py-4 px-4">
-                  <span className="block text-[11px] text-slate-700">
-                    Exam: <strong>{app.entranceExamScore !== undefined ? `${app.entranceExamScore}%` : 'N/A'}</strong>
-                  </span>
-                  <span className="block text-[11px] text-slate-500">
-                    Interview: <strong>{app.interviewScore !== undefined ? `${app.interviewScore}/50` : 'N/A'}</strong>
-                  </span>
-                </td>
-
-                <td className="py-4 px-4">
-                  <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      app.status === 'OfferExtended'
-                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : app.status === 'WaitingList'
-                        ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                        : app.status === 'Rejected'
-                        ? 'bg-red-50 text-red-800 border border-red-200'
-                        : 'bg-blue-50 text-blue-800 border border-blue-200'
-                    }`}
-                  >
-                    {app.status}
-                  </span>
-                  {app.decisionReason && (
-                    <span className="text-[10px] text-slate-500 block mt-1 italic max-w-xs truncate" title={app.decisionReason}>
-                      {app.decisionReason}
-                    </span>
-                  )}
-                </td>
-
-                <td className="py-4 px-6 text-right">
-                  {app.status !== 'OfferExtended' && app.status !== 'Rejected' ? (
-                    <div className="flex items-center justify-end gap-1.5">
-                      <Button
-                        onClick={() => handleAccept(app.id)}
-                        className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-[11px] font-bold rounded-lg px-2.5 py-1"
-                      >
-                        Accept & Offer
-                      </Button>
-                      <Button
-                        onClick={() => handleWaitlist(app.id)}
-                        className="bg-amber-600 text-white hover:bg-amber-700 text-[11px] font-bold rounded-lg px-2.5 py-1"
-                      >
-                        Waitlist
-                      </Button>
-                      <Button
-                        onClick={() => setRejectingAppId(app.id)}
-                        variant="outline"
-                        className="text-red-700 border-red-200 hover:bg-red-50 text-[11px] font-bold rounded-lg px-2.5 py-1"
-                      >
-                        Reject
-                      </Button>
-                    </div>
-                  ) : (
-                    <span className="text-[11px] text-slate-400 font-semibold">Decision Rendered</span>
-                  )}
-                </td>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 border-b border-slate-100 text-slate-500 font-bold uppercase text-[10px]">
+              <tr>
+                <th className="py-3 px-6">Dossier Ref</th>
+                <th className="py-3 px-4">Candidate &amp; Grade</th>
+                <th className="py-3 px-4">Documents</th>
+                <th className="py-3 px-4">Current Status</th>
+                <th className="py-3 px-6 text-right">Decision Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100 font-sans">
+              {applicants.map((app) => {
+                const canDecide = ['Submitted', 'UnderReview', 'WaitingList', 'NeedsCorrection'].includes(app.status);
+                return (
+                  <tr key={app.id} className="hover:bg-slate-50/80">
+                    <td className="py-4 px-6 font-mono font-bold text-slate-900">
+                      {app.applicationNumber}
+                    </td>
+                    <td className="py-4 px-4">
+                      <span className="font-bold text-slate-900 block">{app.studentFullName}</span>
+                      <span className="text-[11px] text-slate-500 block">
+                        {app.targetGrade} · {app.streamPreference} ({app.pathway})
+                      </span>
+                    </td>
+                    <td className="py-4 px-4 text-slate-600">
+                      {app.documents.filter((d) => d.verificationStatus === 'Verified').length} / {app.documents.length} Verified
+                    </td>
+                    <td className="py-4 px-4">
+                      <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${getAdmissionStatusBadgeClass(app.status)}`}>
+                        {getReadableAdmissionStatus(app.status)}
+                      </span>
+                    </td>
+                    <td className="py-4 px-6 text-right">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <Link
+                          href={`/admissions/applications/${encodeURIComponent(app.applicationNumber)}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-[11px]"
+                        >
+                          <FolderOpen className="w-3 h-3" /> Open
+                        </Link>
+                        {canDecide && (
+                          <>
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                void submitDecision(
+                                  app.applicationNumber,
+                                  { action: 'APPROVE', notes: 'Approved by Admission Officer and forwarded to Finance.' },
+                                  `Application ${app.applicationNumber} approved and forwarded to Finance.`,
+                                )
+                              }
+                              className="bg-[#0C3B2E] text-white hover:bg-[#07241C] text-[11px] font-bold rounded-lg px-2.5 py-1"
+                            >
+                              Approve
+                            </Button>
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                void submitDecision(
+                                  app.applicationNumber,
+                                  { action: 'WAITLIST', notes: 'Placed on Admissions Waitlist.' },
+                                  `Application ${app.applicationNumber} moved to Waitlist.`,
+                                )
+                              }
+                              className="bg-amber-600 text-white hover:bg-amber-700 text-[11px] font-bold rounded-lg px-2.5 py-1"
+                            >
+                              Waitlist
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setRejectingAppNumber(app.applicationNumber);
+                                setRejectionReason('');
+                              }}
+                              className="text-red-700 border-red-200 hover:bg-red-50 text-[11px] font-bold rounded-lg px-2.5 py-1"
+                            >
+                              Reject
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </Card>
     </div>
   );

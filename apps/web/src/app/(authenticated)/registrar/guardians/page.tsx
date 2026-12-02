@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   UserCheck,
@@ -8,266 +8,1197 @@ import {
   FileText,
   CheckCircle,
   XCircle,
-  AlertTriangle,
   Clock,
-  Eye,
   Search,
+  PlusCircle,
+  Mail,
+  Edit3,
+  Link2,
+  Unlink,
+  RefreshCw,
+  Upload,
+  AlertTriangle,
+  Star,
+  Eye,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-import { useRegistrarStore } from '@/lib/use-registrar-store';
-import { GuardianLinkVerificationItem } from '@/lib/registrar-data';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { DocumentViewer, type ViewableDocumentItem } from '@/components/documents/document-viewer';
+import {
+  GuardianDirectoryRow,
+  GuardianLinkRow,
+  RegistrarStudentRow,
+  extractApiError,
+} from '@/components/registrar/types';
 
 export default function RegistrarGuardiansPage() {
-  const { guardianRequests, verifyGuardianLink } = useRegistrarStore();
+  const [activeTab, setActiveTab] = useState<'VERIFICATION' | 'DIRECTORY' | 'LINK_BUILDER'>('VERIFICATION');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [stats, setStats] = useState({
+    totalGuardians: 0,
+    pendingCount: 0,
+    verifiedCount: 0,
+    rejectedCount: 0,
+    revokedCount: 0,
+  });
+  const [pendingLinks, setPendingLinks] = useState<GuardianLinkRow[]>([]);
+  const [historyLinks, setHistoryLinks] = useState<GuardianLinkRow[]>([]);
+  const [allLinks, setAllLinks] = useState<GuardianLinkRow[]>([]);
+  const [guardians, setGuardians] = useState<GuardianDirectoryRow[]>([]);
+  const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
 
-  const [selectedRequestForReview, setSelectedRequestForReview] = useState<GuardianLinkVerificationItem | null>(null);
-  const [rejectReason, setRejectReason] = useState('');
-  const [decisionNotice, setDecisionNotice] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const pendingRequests = guardianRequests.filter((r) => r.status === 'Pending');
-  const processedRequests = guardianRequests.filter((r) => r.status !== 'Pending');
+  // Inspection Modal state
+  const [selectedLink, setSelectedLink] = useState<GuardianLinkRow | null>(null);
+  const [decisionRemarks, setDecisionRemarks] = useState('');
+  const [grantAcademic, setGrantAcademic] = useState(true);
+  const [grantFinancial, setGrantFinancial] = useState(true);
+  const [grantNotifications, setGrantNotifications] = useState(true);
+  const [grantPrimary, setGrantPrimary] = useState(false);
+  const [previewDoc, setPreviewDoc] = useState<ViewableDocumentItem | null>(null);
 
-  const handleApprove = (reqId: string) => {
-    verifyGuardianLink(reqId, true, 'Original supporting legal certificate verified against municipal civil registry.');
-    setDecisionNotice(`Guardian link request approved. Portal IC-04 access unlocked for parent.`);
-    setSelectedRequestForReview(null);
+  // Create / Edit Guardian modal
+  const [createGuardianOpen, setCreateGuardianOpen] = useState(false);
+  const [editingGuardian, setEditingGuardian] = useState<GuardianDirectoryRow | null>(null);
+  const [gName, setGName] = useState('');
+  const [gEmail, setGEmail] = useState('');
+  const [gPhone, setGPhone] = useState('+2519');
+  const [gNationalId, setGNationalId] = useState('');
+  const [gAddress, setGAddress] = useState('');
+  const [gOccupation, setGOccupation] = useState('');
+  const [gChannel, setGChannel] = useState<'EMAIL' | 'SMS' | 'PORTAL'>('EMAIL');
+  const [gRelationship, setGRelationship] = useState('LegalGuardian');
+  const [gNotes, setGNotes] = useState('');
+  const [gInitialStudentId, setGInitialStudentId] = useState('');
+
+  // Link Builder form state
+  const [linkGuardianId, setLinkGuardianId] = useState('');
+  const [linkStudentSearch, setLinkStudentSearch] = useState('');
+  const [linkStudentId, setLinkStudentId] = useState('');
+  const [linkRelationship, setLinkRelationship] = useState('Father');
+  const [linkEffectiveDate, setLinkEffectiveDate] = useState(new Date().toISOString().slice(0, 10));
+  const [linkIsPrimary, setLinkIsPrimary] = useState(false);
+  const [linkVerifyNow, setLinkVerifyNow] = useState(false);
+  const [linkRemarks, setLinkRemarks] = useState('');
+  const [linkDocFileId, setLinkDocFileId] = useState('');
+  const [linkDocFileName, setLinkDocFileName] = useState('');
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setIsLoading(true);
+    try {
+      const qs = searchQuery.trim() ? `?q=${encodeURIComponent(searchQuery.trim())}` : '';
+      const [gRes, sRes] = await Promise.all([
+        fetch(`/api/v1/registrar/guardians${qs}`, { credentials: 'include', cache: 'no-store' }),
+        fetch('/api/v1/registrar/students', { credentials: 'include', cache: 'no-store' }),
+      ]);
+      const gJson = await gRes.json().catch(() => null);
+      const sJson = await sRes.json().catch(() => null);
+      if (gRes.ok && gJson?.success) {
+        setStats(gJson.stats || { totalGuardians: 0, pendingCount: 0, verifiedCount: 0, rejectedCount: 0, revokedCount: 0 });
+        setPendingLinks(gJson.pendingLinks || []);
+        setHistoryLinks(gJson.historyLinks || []);
+        setAllLinks(gJson.allLinks || []);
+        setGuardians(gJson.guardians || []);
+      }
+      if (sRes.ok && sJson?.success) {
+        setStudents(sJson.students || []);
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }, [searchQuery]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData]);
+
+  useRealtimeSync(['registrar', 'parents', 'students'], () => void loadData(true));
+
+  const openInspectionModal = (link: GuardianLinkRow) => {
+    setSelectedLink(link);
+    setDecisionRemarks(link.remarks || '');
+    setGrantAcademic(true);
+    setGrantFinancial(true);
+    setGrantNotifications(true);
+    setGrantPrimary(link.isPrimary);
   };
 
-  const handleReject = (reqId: string) => {
-    if (!rejectReason.trim()) return;
-    verifyGuardianLink(reqId, false, rejectReason.trim());
-    setDecisionNotice(`Guardian link request rejected with recorded justification.`);
-    setSelectedRequestForReview(null);
-    setRejectReason('');
+  const handleDecision = async (
+    linkId: string,
+    decision: 'Verified' | 'Rejected' | 'MoreDocumentsRequested',
+  ) => {
+    if ((decision === 'Rejected' || decision === 'MoreDocumentsRequested') && decisionRemarks.trim().length < 5) {
+      setNotice('Error: Please provide officer remarks/justification (minimum 5 characters).');
+      return;
+    }
+    setBusyKey(linkId);
+    try {
+      const res = await fetch(`/api/v1/registrar/guardians/links/${encodeURIComponent(linkId)}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          decision,
+          academicAccess: decision === 'Verified' ? grantAcademic : false,
+          financialAccess: decision === 'Verified' ? grantFinancial : false,
+          notificationAccess: decision === 'Verified' ? grantNotifications : false,
+          isPrimary: decision === 'Verified' ? grantPrimary : undefined,
+          remarks: decisionRemarks.trim() || undefined,
+          rejectionReason: decision !== 'Verified' ? decisionRemarks.trim() : undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setNotice(`Error: ${extractApiError(json, 'Could not record guardian verification decision.')}`);
+        return;
+      }
+      setNotice(
+        decision === 'Verified'
+          ? 'Guardian relationship verified in PostgreSQL. IC-04 Portal access unlocked according to permissions.'
+          : decision === 'MoreDocumentsRequested'
+          ? 'Requested additional supporting legal documents from guardian.'
+          : 'Guardian relationship request rejected with recorded audit reason.',
+      );
+      setSelectedLink(null);
+      await loadData(true);
+    } finally {
+      setBusyKey(null);
+    }
   };
+
+  const handleCreateOrEditGuardian = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusyKey('save-guardian');
+    try {
+      const isEdit = Boolean(editingGuardian);
+      const url = isEdit
+        ? `/api/v1/registrar/guardians/${encodeURIComponent(editingGuardian!.id)}`
+        : '/api/v1/registrar/guardians';
+      const res = await fetch(url, {
+        method: isEdit ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          fullName: gName.trim(),
+          email: gEmail.trim().toLowerCase(),
+          phone: gPhone.trim(),
+          nationalId: gNationalId.trim() || undefined,
+          address: gAddress.trim() || undefined,
+          occupation: gOccupation.trim() || undefined,
+          preferredChannel: gChannel,
+          relationshipType: gRelationship,
+          defaultRelationship: gRelationship,
+          notes: gNotes.trim() || undefined,
+          ...(isEdit || !gInitialStudentId ? {} : { studentId: gInitialStudentId }),
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setNotice(`Error: ${extractApiError(json, 'Failed to save guardian record.')}`);
+        return;
+      }
+      if (isEdit) {
+        setNotice(`Updated guardian profile for ${gName}.`);
+      } else {
+        setNotice(
+          json.emailSent
+            ? `Created guardian ${gName} and dispatched account activation email to ${gEmail}.`
+            : `Created guardian ${gName}, but activation email was NOT delivered (${json.emailStatus}: ${json.emailError || 'check SMTP configuration'}).`,
+        );
+      }
+      setCreateGuardianOpen(false);
+      setEditingGuardian(null);
+      await loadData(true);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleResendActivation = async (g: GuardianDirectoryRow) => {
+    setBusyKey(`email-${g.id}`);
+    try {
+      const res = await fetch(
+        `/api/v1/registrar/guardians/${encodeURIComponent(g.id)}/resend-activation`,
+        { method: 'POST', credentials: 'include' },
+      );
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setNotice(`Error: ${extractApiError(json, 'Failed to resend activation email.')}`);
+        return;
+      }
+      setNotice(
+        json.emailSent
+          ? `Activation email sent to ${json.toEmail} (username: ${json.username}).`
+          : `Activation email NOT delivered to ${json.toEmail} (${json.emailStatus}: ${json.emailError || 'SMTP failure'}).`,
+      );
+      await loadData(true);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleUploadLegalDoc = async (file: File) => {
+    setUploadingDoc(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('File read error'));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch('/api/v1/files/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          fileDataUrl: dataUrl,
+          mimeType: file.type || 'application/pdf',
+          originalName: file.name,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.id) {
+        setLinkDocFileId(json.id);
+        setLinkDocFileName(json.fileName || file.name);
+      } else {
+        setNotice(`Error: ${extractApiError(json, 'Failed to upload legal document')}`);
+      }
+    } finally {
+      setUploadingDoc(false);
+    }
+  };
+
+  const handleLinkGuardianToStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkGuardianId || !linkStudentId) {
+      setNotice('Error: Select both a guardian and a student.');
+      return;
+    }
+    setBusyKey('create-link');
+    try {
+      const res = await fetch('/api/v1/registrar/guardians/links', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          guardianId: linkGuardianId,
+          studentId: linkStudentId,
+          relationshipType: linkRelationship,
+          effectiveDate: linkEffectiveDate,
+          isPrimary: linkIsPrimary,
+          verifyImmediately: linkVerifyNow,
+          remarks: linkRemarks.trim() || undefined,
+          legalDocumentFileId: linkDocFileId || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setNotice(`Error: ${extractApiError(json, 'Could not link guardian to student.')}`);
+        return;
+      }
+      setNotice(
+        `Linked guardian (${json.guardian?.fullName || ''}) to student cleanly. Status: ${json.link?.verificationStatus || 'Pending'}.`,
+      );
+      setLinkDocFileId('');
+      setLinkDocFileName('');
+      setLinkRemarks('');
+      await loadData(true);
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleTogglePrimary = async (link: GuardianLinkRow) => {
+    setBusyKey(`primary-${link.id}`);
+    try {
+      const res = await fetch(
+        `/api/v1/registrar/guardians/links/${encodeURIComponent(link.id)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ isPrimary: !link.isPrimary }),
+        },
+      );
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        setNotice(`Updated primary guardian designation for ${link.studentName}.`);
+        await loadData(true);
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const handleDeactivateLink = async (link: GuardianLinkRow) => {
+    const reason = window.prompt(
+      `Enter reason for deactivating/unlinking ${link.guardianName} from ${link.studentName}:`,
+      'Guardianship link deactivated by Registrar',
+    );
+    if (!reason || reason.trim().length < 5) return;
+    setBusyKey(`deactivate-${link.id}`);
+    try {
+      const res = await fetch(
+        `/api/v1/registrar/guardians/links/${encodeURIComponent(link.id)}/deactivate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ reason: reason.trim() }),
+        },
+      );
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success) {
+        setNotice(`Guardian link revoked cleanly (${link.guardianName} ↔ ${link.studentCode}).`);
+        await loadData(true);
+      } else {
+        setNotice(`Error: ${extractApiError(json, 'Failed to deactivate link.')}`);
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const openNewGuardianModal = () => {
+    setEditingGuardian(null);
+    setGName('');
+    setGEmail('');
+    setGPhone('+2519');
+    setGNationalId('');
+    setGAddress('');
+    setGOccupation('');
+    setGChannel('EMAIL');
+    setGRelationship('LegalGuardian');
+    setGNotes('');
+    setGInitialStudentId('');
+    setCreateGuardianOpen(true);
+  };
+
+  const openEditGuardianModal = (g: GuardianDirectoryRow) => {
+    setEditingGuardian(g);
+    setGName(g.fullName);
+    setGEmail(g.email);
+    setGPhone(g.phone);
+    setGNationalId(g.nationalId || '');
+    setGAddress(g.address || '');
+    setGOccupation(g.occupation || '');
+    setGChannel((g.preferredChannel as any) || 'EMAIL');
+    setGRelationship(g.defaultRelationship || 'LegalGuardian');
+    setGNotes(g.notes || '');
+    setCreateGuardianOpen(true);
+  };
+
+  const filteredStudentsForLink = students.filter((s) => {
+    const q = linkStudentSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.fullName.toLowerCase().includes(q) ||
+      s.studentCode.toLowerCase().includes(q) ||
+      s.email.toLowerCase().includes(q) ||
+      (s.latestEnrollment?.gradeName || '').toLowerCase().includes(q) ||
+      (s.latestEnrollment?.sectionName || '').toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <UserCheck className="w-4 h-4" />
-            <span>Guardian Relationship Verification Gate · IC-03, IC-04</span>
+            <span>Guardian Registry, Linking &amp; Verification · IC-03, IC-04</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Guardian & Ward Linking Verification
+            Guardian &amp; Ward Linking Verification
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Auditing parental guardianship affidavits to authorize student academic records and financial access
+            Create guardian accounts, dispatch activation emails, link multiple students/guardians, and inspect legal verification documents
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-xs font-bold text-blue-800">
-            {pendingRequests.length} Pending Verifications
-          </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => void loadData(false)} className="text-xs">
+            <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
+          </Button>
+          <Button onClick={openNewGuardianModal} className="bg-[#0C3B2E] text-white text-xs font-bold">
+            <PlusCircle className="w-4 h-4 mr-1.5" /> Create Guardian
+          </Button>
         </div>
       </div>
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Statutory verification of legal guardian relationships (IC-03, IC-04). Unverified links cannot view private academic or financial data."
+        customNotice="Registrar Authority: Independent Guardian provisioning (ACT-12), activation emails, multi-student linking, primary contact designation, and IC-04 custody clearance."
       />
 
-      {decisionNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between shadow-xs">
-          <span className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-            {decisionNotice}
-          </span>
-          <button onClick={() => setDecisionNotice(null)} className="text-emerald-700 font-bold hover:underline">
+      {notice && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
+            notice.startsWith('Error:') || notice.includes('NOT delivered')
+              ? 'bg-amber-50 border-amber-300 text-amber-950'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          <span className="font-semibold">{notice}</span>
+          <button onClick={() => setNotice(null)} className="font-bold hover:underline ml-4">
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Pending Queue Card */}
-      <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Clock className="w-4 h-4 text-amber-600" />
-              <span>Pending Legal Custody Inquiries ({pendingRequests.length})</span>
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Review municipal kebele affidavits, birth certificates, or guardianship decrees
-            </p>
+      {/* Live Stats Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="p-4 bg-white border-stitch-border">
+          <span className="text-[11px] font-bold text-amber-700 uppercase">Pending Verifications</span>
+          <div className="text-2xl font-extrabold text-amber-700 mt-1">{stats.pendingCount}</div>
+        </Card>
+        <Card className="p-4 bg-white border-stitch-border">
+          <span className="text-[11px] font-bold text-emerald-700 uppercase">Verified Links</span>
+          <div className="text-2xl font-extrabold text-emerald-700 mt-1">{stats.verifiedCount}</div>
+        </Card>
+        <Card className="p-4 bg-white border-stitch-border">
+          <span className="text-[11px] font-bold text-slate-600 uppercase">Registered Guardians</span>
+          <div className="text-2xl font-extrabold text-slate-900 mt-1">{stats.totalGuardians}</div>
+        </Card>
+        <Card className="p-4 bg-white border-stitch-border">
+          <span className="text-[11px] font-bold text-rose-700 uppercase">Rejected / Revoked</span>
+          <div className="text-2xl font-extrabold text-rose-700 mt-1">
+            {stats.rejectedCount + stats.revokedCount}
           </div>
+        </Card>
+      </div>
+
+      {/* Search & Navigation Tabs */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          {[
+            { key: 'VERIFICATION', label: `Custody Verification (${pendingLinks.length} Pending)` },
+            { key: 'DIRECTORY', label: `Guardian Directory (${guardians.length})` },
+            { key: 'LINK_BUILDER', label: `Link Guardian & Student (${allLinks.length})` },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveTab(tab.key as any)}
+              className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+                activeTab === tab.key
+                  ? 'bg-[#0C3B2E] text-white'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
 
-        {pendingRequests.length === 0 ? (
-          <div className="py-8 text-center text-slate-400 text-xs">
-            No pending guardian relationship requests in queue.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {pendingRequests.map((req) => (
-              <div
-                key={req.id}
-                className="p-5 rounded-xl border border-amber-200 bg-amber-50/40 space-y-3"
-              >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <h4 className="font-bold text-slate-900 text-sm">{req.parentName}</h4>
-                    <div className="text-[11px] text-slate-500">
-                      National ID: <span className="font-mono text-slate-700">{req.parentNationalId}</span> • Relationship: <strong className="text-slate-800">{req.relationshipType}</strong>
+        <div className="relative w-full sm:w-80 text-xs">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search Guardian name, email, phone, National ID, or Student ID..."
+            className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-300 bg-white"
+          />
+        </div>
+      </div>
+
+      {/* TAB 1: VERIFICATION QUEUE & AUDIT HISTORY */}
+      {activeTab === 'VERIFICATION' && (
+        <div className="space-y-6">
+          <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+              <Clock className="w-4 h-4 text-amber-600" />
+              <span>Pending Legal Custody Inquiries ({pendingLinks.length})</span>
+            </h3>
+
+            {pendingLinks.length === 0 ? (
+              <div className="py-8 text-center text-slate-400 text-xs">
+                No pending guardian verification requests in PostgreSQL.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {pendingLinks.map((req) => (
+                  <div
+                    key={req.id}
+                    className="p-5 rounded-xl border border-amber-200 bg-amber-50/40 space-y-3 text-xs"
+                  >
+                    <div className="flex justify-between items-start gap-2">
+                      <div>
+                        <h4 className="font-bold text-slate-900 text-sm">{req.guardianName}</h4>
+                        <div className="text-[11px] text-slate-600">
+                          {req.guardianEmail} · {req.guardianPhone}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          National ID: <span className="font-mono">{req.guardianNationalId || 'Not supplied'}</span> ·{' '}
+                          <strong>{req.relationshipType}</strong>
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 shrink-0">
+                        {req.verificationStatus}
+                      </span>
+                    </div>
+
+                    <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Student Ward:</span>
+                        <strong className="text-slate-800">{req.studentName}</strong>
+                      </div>
+                      <div className="flex justify-between font-mono">
+                        <span className="text-slate-500">Permanent ID:</span>
+                        <strong className="text-[#0C3B2E]">{req.studentCode}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">Cohort:</span>
+                        <span>{req.grade} {req.section ? `(${req.section})` : ''}</span>
+                      </div>
+                      <div className="flex justify-between items-center pt-1 border-t border-slate-100">
+                        <span className="text-slate-500">Supporting Document:</span>
+                        {req.legalDocument ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewDoc(req.legalDocument!)}
+                            className="text-[#0C3B2E] font-bold hover:underline inline-flex items-center gap-1"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> {req.legalDocument.fileName}
+                          </button>
+                        ) : (
+                          <span className="text-slate-400 italic">No file attached</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        onClick={() => openInspectionModal(req)}
+                        className="bg-[#0C3B2E] text-white text-xs px-4 font-bold"
+                      >
+                        Inspect &amp; Decide
+                      </Button>
                     </div>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
-                    Awaiting Review
-                  </span>
-                </div>
+                ))}
+              </div>
+            )}
+          </Card>
 
-                <div className="bg-white p-3 rounded-lg border border-slate-200 space-y-1 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Requested Ward:</span>
-                    <strong className="text-slate-800">{req.studentName}</strong>
-                  </div>
-                  <div className="flex justify-between font-mono">
-                    <span className="text-slate-500">Permanent ID:</span>
-                    <strong className="text-stitch-primary">{req.studentCode}</strong>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Target Cohort:</span>
-                    <span className="text-slate-700">{req.grade}</span>
-                  </div>
-                  <div className="flex justify-between pt-1 border-t border-slate-100">
-                    <span className="text-slate-500">Supporting Affidavit:</span>
-                    <span className="text-stitch-gold-700 font-semibold truncate max-w-[200px]">{req.supportingDocumentName}</span>
-                  </div>
-                </div>
+          <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <span>Audited Custodianship Verification History ({historyLinks.length})</span>
+            </h3>
 
-                <div className="pt-2 flex justify-end gap-2">
-                  <Button
-                    size="sm"
-                    onClick={() => setSelectedRequestForReview(req)}
-                    className="bg-stitch-primary hover:bg-stitch-primary-800 text-white text-xs px-4"
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+                    <th className="py-2.5 px-3">Guardian</th>
+                    <th className="py-2.5 px-3">Student &amp; ID</th>
+                    <th className="py-2.5 px-3">Relationship</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3">Officer / Date</th>
+                    <th className="py-2.5 px-3">Document &amp; Remarks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {historyLinks.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-slate-400">
+                        No verification decisions logged yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    historyLinks.map((h) => (
+                      <tr key={h.id} className="hover:bg-slate-50/60">
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-slate-900">{h.guardianName}</div>
+                          <div className="text-[10px] text-slate-500">{h.guardianEmail}</div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="font-semibold text-slate-800">{h.studentName}</div>
+                          <div className="font-mono font-bold text-[#0C3B2E]">{h.studentCode}</div>
+                        </td>
+                        <td className="py-3 px-3">
+                          {h.relationshipType} {h.isPrimary ? '· Primary' : ''}
+                        </td>
+                        <td className="py-3 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              h.verificationStatus === 'Verified'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : h.verificationStatus === 'MoreDocumentsRequested'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200'
+                            }`}
+                          >
+                            {h.verificationStatus}
+                          </span>
+                        </td>
+                        <td className="py-3 px-3 text-slate-600">
+                          <div>{h.verifiedByName || 'Registrar'}</div>
+                          <div className="text-[10px] text-slate-400">
+                            {h.verifiedAt ? new Date(h.verifiedAt).toLocaleString() : '—'}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          {h.legalDocument && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewDoc(h.legalDocument!)}
+                              className="text-[#0C3B2E] font-semibold hover:underline block mb-0.5"
+                            >
+                              View {h.legalDocument.fileName}
+                            </button>
+                          )}
+                          <span className="text-slate-500">
+                            {h.rejectionReason || h.remarks || '—'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 2: GUARDIAN DIRECTORY & ACTIVATION EMAILS */}
+      {activeTab === 'DIRECTORY' && (
+        <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Guardian Account Registry (ACT-12)</h3>
+              <p className="text-slate-500">Independent guardian accounts synced with PostgreSQL &amp; Nodemailer SMTP</p>
+            </div>
+            <Button size="sm" onClick={openNewGuardianModal} className="bg-[#0C3B2E] text-white font-bold">
+              <PlusCircle className="w-3.5 h-3.5 mr-1" /> Add Guardian
+            </Button>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+                  <th className="py-2.5 px-3">Guardian &amp; Username</th>
+                  <th className="py-2.5 px-3">Contact &amp; National ID</th>
+                  <th className="py-2.5 px-3">Account &amp; Email Status</th>
+                  <th className="py-2.5 px-3">Linked Students</th>
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {guardians.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-slate-400">
+                      No guardians registered yet.
+                    </td>
+                  </tr>
+                ) : (
+                  guardians.map((g) => (
+                    <tr key={g.id} className="hover:bg-slate-50/70">
+                      <td className="py-3 px-3">
+                        <div className="font-bold text-slate-900">{g.fullName}</div>
+                        <div className="font-mono text-[11px] text-slate-500">@{g.username}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="font-medium text-slate-800">{g.email}</div>
+                        <div className="text-slate-500">{g.phone} {g.nationalId ? `· ID: ${g.nationalId}` : ''}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-bold inline-block ${
+                            g.accountStatus === 'Active'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {g.accountStatus}
+                        </span>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          Email:{' '}
+                          {g.lastEmailDispatch
+                            ? g.lastEmailDispatch.emailSent
+                              ? 'Delivered'
+                              : `Failed (${g.lastEmailDispatch.emailStatus})`
+                            : 'Pending Dispatch'}
+                        </div>
+                      </td>
+                      <td className="py-3 px-3">
+                        {g.links.length === 0 ? (
+                          <span className="text-slate-400 italic">No students linked</span>
+                        ) : (
+                          <div className="space-y-1">
+                            {g.links.map((l) => (
+                              <div key={l.linkId} className="flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-[#0C3B2E]">{l.studentCode}</span>
+                                <span className="text-slate-700">{l.studentName}</span>
+                                <span className="px-1.5 py-0.2 rounded bg-slate-100 text-[10px]">
+                                  {l.verificationStatus}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => openEditGuardianModal(g)}
+                            className="text-[11px]"
+                          >
+                            <Edit3 className="w-3 h-3 mr-1" /> Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busyKey === `email-${g.id}`}
+                            onClick={() => void handleResendActivation(g)}
+                            className="text-[11px]"
+                          >
+                            <Mail className="w-3 h-3 mr-1" />
+                            {busyKey === `email-${g.id}` ? 'Sending...' : 'Send Activation'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setLinkGuardianId(g.id);
+                              setActiveTab('LINK_BUILDER');
+                            }}
+                            className="text-[11px] text-[#0C3B2E]"
+                          >
+                            <Link2 className="w-3 h-3 mr-1" /> Link Student
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
+      {/* TAB 3: LINK GUARDIAN & STUDENT + ACTIVE LINKS */}
+      {activeTab === 'LINK_BUILDER' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
+          <Card className="lg:col-span-5 p-6 bg-white border-stitch-border space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b pb-3">
+              <Link2 className="w-4 h-4 text-[#0C3B2E]" />
+              <span>Attach Guardian to Student</span>
+            </h3>
+
+            <form onSubmit={handleLinkGuardianToStudent} className="space-y-3">
+              <div>
+                <label className="font-bold block mb-1">1. Select Guardian</label>
+                <select
+                  required
+                  value={linkGuardianId}
+                  onChange={(e) => setLinkGuardianId(e.target.value)}
+                  className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
+                >
+                  <option value="">-- Choose Existing Guardian --</option>
+                  {guardians.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.fullName} ({g.email} · {g.phone})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="font-bold block mb-1">2. Filter &amp; Select Student</label>
+                <input
+                  type="text"
+                  value={linkStudentSearch}
+                  onChange={(e) => setLinkStudentSearch(e.target.value)}
+                  placeholder="Filter students by name, code, grade, section..."
+                  className="w-full p-2 rounded-lg border border-slate-300 mb-1.5"
+                />
+                <select
+                  required
+                  value={linkStudentId}
+                  onChange={(e) => setLinkStudentId(e.target.value)}
+                  className="w-full p-2.5 rounded-lg border border-slate-300 bg-white"
+                >
+                  <option value="">-- Choose Student --</option>
+                  {filteredStudentsForLink.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.studentCode} — {s.fullName} ({s.latestEnrollment?.gradeName || 'Enrolled'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="font-bold block mb-1">Relationship</label>
+                  <select
+                    value={linkRelationship}
+                    onChange={(e) => setLinkRelationship(e.target.value)}
+                    className="w-full p-2 rounded-lg border border-slate-300 bg-white"
                   >
-                    Inspect & Decide
-                  </Button>
+                    <option value="Father">Father</option>
+                    <option value="Mother">Mother</option>
+                    <option value="LegalGuardian">Legal Guardian</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-bold block mb-1">Effective Date</label>
+                  <input
+                    type="date"
+                    value={linkEffectiveDate}
+                    onChange={(e) => setLinkEffectiveDate(e.target.value)}
+                    className="w-full p-2 rounded-lg border border-slate-300"
+                  />
                 </div>
               </div>
-            ))}
-          </div>
-        )}
-      </Card>
 
-      {/* Verified Registry History */}
-      <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4">
-        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
-          <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          <span>Audited Custodianship Verification History (IC-03)</span>
-        </h3>
+              <div>
+                <label className="font-bold block mb-1">Legal Proof Document (Optional PDF/Image)</label>
+                <div className="flex items-center gap-2">
+                  <label className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 font-semibold">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingDoc ? 'Uploading...' : 'Upload Document'}</span>
+                    <input
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleUploadLegalDoc(f);
+                      }}
+                    />
+                  </label>
+                  {linkDocFileName && (
+                    <span className="text-emerald-700 font-semibold truncate">{linkDocFileName}</span>
+                  )}
+                </div>
+              </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
-                <th className="py-2.5 px-3">Parent Name</th>
-                <th className="py-2.5 px-3">National ID</th>
-                <th className="py-2.5 px-3">Student Name</th>
-                <th className="py-2.5 px-3">Permanent Code</th>
-                <th className="py-2.5 px-3">Relationship</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3">Verified By</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {processedRequests.map((req) => (
-                <tr key={req.id} className="hover:bg-slate-50/50 transition-colors">
-                  <td className="py-3 px-3 font-semibold text-slate-800">{req.parentName}</td>
-                  <td className="py-3 px-3 font-mono text-slate-600">{req.parentNationalId}</td>
-                  <td className="py-3 px-3 text-slate-900 font-medium">{req.studentName}</td>
-                  <td className="py-3 px-3 font-mono text-stitch-primary font-bold">{req.studentCode}</td>
-                  <td className="py-3 px-3 text-slate-700">{req.relationshipType}</td>
-                  <td className="py-3 px-3">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      {req.status}
-                    </span>
-                  </td>
-                  <td className="py-3 px-3 text-slate-500">{req.verifiedBy || 'Registrar'}</td>
-                </tr>
+              <div>
+                <label className="font-bold block mb-1">Notes / Remarks</label>
+                <input
+                  type="text"
+                  value={linkRemarks}
+                  onChange={(e) => setLinkRemarks(e.target.value)}
+                  placeholder="Optional officer remarks..."
+                  className="w-full p-2 rounded-lg border border-slate-300"
+                />
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={linkIsPrimary}
+                    onChange={(e) => setLinkIsPrimary(e.target.checked)}
+                  />
+                  <span className="font-semibold">Designate as Primary Guardian for this student</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={linkVerifyNow}
+                    onChange={(e) => setLinkVerifyNow(e.target.checked)}
+                  />
+                  <span className="font-semibold">Verify relationship immediately (uncheck to leave Pending for verification review)</span>
+                </label>
+              </div>
+
+              <Button
+                type="submit"
+                disabled={busyKey === 'create-link'}
+                className="w-full bg-[#0C3B2E] text-white font-bold py-2.5"
+              >
+                {busyKey === 'create-link' ? 'Saving Link...' : 'Link Guardian to Student'}
+              </Button>
+            </form>
+          </Card>
+
+          <Card className="lg:col-span-7 p-6 bg-white border-stitch-border space-y-4">
+            <h3 className="text-sm font-bold text-slate-900 border-b pb-3">
+              All Guardian-Student Relationships ({allLinks.length})
+            </h3>
+            <div className="space-y-2.5 max-h-[600px] overflow-y-auto">
+              {allLinks.map((l) => (
+                <div
+                  key={l.id}
+                  className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    l.isActive ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50 opacity-75'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold text-slate-900">{l.guardianName}</span>
+                      <span className="text-slate-400">↔</span>
+                      <span className="font-bold text-[#0C3B2E] font-mono">{l.studentCode}</span>
+                      <span className="font-semibold text-slate-800">{l.studentName}</span>
+                      {l.isPrimary && (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold inline-flex items-center gap-0.5">
+                          <Star className="w-2.5 h-2.5" /> Primary
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {l.relationshipType} · {l.grade} · Status: <strong>{l.verificationStatus}</strong>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    {l.legalDocument && (
+                      <Button size="sm" variant="outline" onClick={() => setPreviewDoc(l.legalDocument!)}>
+                        <FileText className="w-3 h-3 mr-1" /> Doc
+                      </Button>
+                    )}
+                    {l.isActive && (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busyKey === `primary-${l.id}`}
+                          onClick={() => void handleTogglePrimary(l)}
+                        >
+                          {l.isPrimary ? 'Unset Primary' : 'Make Primary'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => openInspectionModal(l)}
+                        >
+                          Verify / Edit
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busyKey === `deactivate-${l.id}`}
+                          onClick={() => void handleDeactivateLink(l)}
+                          className="text-rose-700 border-rose-200"
+                        >
+                          <Unlink className="w-3 h-3 mr-1" /> Unlink
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </div>
               ))}
-            </tbody>
-          </table>
+            </div>
+          </Card>
         </div>
-      </Card>
+      )}
 
-      {/* Inspection Modal */}
-      {selectedRequestForReview && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+      {/* Inspection & Decision Modal */}
+      {selectedLink && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-4 text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
-                <FileText className="w-5 h-5 text-stitch-primary" />
-                <span>Legal Document Inspection & Gate Clearance</span>
+                <FileText className="w-5 h-5 text-[#0C3B2E]" />
+                <span>Guardian Relationship &amp; Legal Document Inspection</span>
               </h3>
-              <button
-                onClick={() => setSelectedRequestForReview(null)}
-                className="text-slate-400 hover:text-slate-600 font-bold"
-              >
+              <button onClick={() => setSelectedLink(null)} className="text-slate-400 hover:text-slate-700 font-bold">
                 ✕
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
-                <div><strong>Parent / Applicant:</strong> {selectedRequestForReview.parentName}</div>
-                <div><strong>National Kebele ID:</strong> {selectedRequestForReview.parentNationalId}</div>
-                <div><strong>Contact Phone:</strong> {selectedRequestForReview.parentPhone}</div>
-                <div><strong>Student Ward:</strong> {selectedRequestForReview.studentName} ({selectedRequestForReview.studentCode})</div>
-                <div><strong>Affidavit File:</strong> <span className="font-mono text-stitch-gold-700">{selectedRequestForReview.supportingDocumentName}</span></div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+              <div className="space-y-1">
+                <div><strong>Guardian:</strong> {selectedLink.guardianName}</div>
+                <div><strong>Email:</strong> {selectedLink.guardianEmail}</div>
+                <div><strong>Phone:</strong> {selectedLink.guardianPhone}</div>
+                <div><strong>National ID:</strong> {selectedLink.guardianNationalId || 'Not supplied'}</div>
               </div>
-
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-[11px] text-blue-900 leading-relaxed">
-                <strong className="block mb-1">IC-04 Security Gate Impact:</strong>
-                Approving this relationship will grant the parent/guardian full authenticated access to {selectedRequestForReview.studentName}'s term report cards, live attendance, and financial invoices.
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                  Rejection Reason (Required if declining request)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Mismatched birth certificate or municipal seal absent..."
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:ring-1 focus:ring-rose-500 focus:outline-none"
-                />
+              <div className="space-y-1">
+                <div><strong>Student:</strong> {selectedLink.studentName}</div>
+                <div><strong>Student ID:</strong> <span className="font-mono font-bold text-[#0C3B2E]">{selectedLink.studentCode}</span></div>
+                <div><strong>Relationship:</strong> {selectedLink.relationshipType}</div>
+                <div><strong>Current Status:</strong> {selectedLink.verificationStatus}</div>
               </div>
             </div>
 
-            <div className="pt-2 flex justify-between gap-2 border-t border-slate-100">
-              <Button
-                variant="outline"
-                onClick={() => setSelectedRequestForReview(null)}
-                className="text-xs"
-              >
-                Cancel
-              </Button>
-              <div className="flex gap-2">
+            {selectedLink.legalDocument && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between">
+                <span>
+                  Attached Document: <strong className="font-mono">{selectedLink.legalDocument.fileName}</strong>
+                </span>
+                <Button size="sm" onClick={() => setPreviewDoc(selectedLink.legalDocument!)} className="bg-[#0C3B2E] text-white">
+                  <Eye className="w-3.5 h-3.5 mr-1" /> Open Full Quality Viewer
+                </Button>
+              </div>
+            )}
+
+            <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl space-y-2">
+              <strong className="text-blue-950 block">IC-04 Access Permissions Granted on Approval:</strong>
+              <div className="flex flex-wrap gap-4">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={grantAcademic} onChange={(e) => setGrantAcademic(e.target.checked)} />
+                  <span>Academic Results &amp; Attendance</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={grantFinancial} onChange={(e) => setGrantFinancial(e.target.checked)} />
+                  <span>Financial Ledgers &amp; Invoices</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={grantNotifications} onChange={(e) => setGrantNotifications(e.target.checked)} />
+                  <span>School Circulars &amp; Notifications</span>
+                </label>
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input type="checkbox" checked={grantPrimary} onChange={(e) => setGrantPrimary(e.target.checked)} />
+                  <span>Primary Guardian</span>
+                </label>
+              </div>
+            </div>
+
+            <div>
+              <label className="font-bold text-slate-700 block mb-1">
+                Officer Remarks / Rejection or Document Request Reason
+              </label>
+              <textarea
+                rows={3}
+                value={decisionRemarks}
+                onChange={(e) => setDecisionRemarks(e.target.value)}
+                placeholder="Enter verification remarks (required when rejecting or requesting additional documents)..."
+                className="w-full p-2.5 border border-slate-300 rounded-xl"
+              />
+            </div>
+
+            <div className="flex flex-wrap justify-between gap-2 pt-3 border-t border-slate-100">
+              <Button variant="outline" onClick={() => setSelectedLink(null)}>Cancel</Button>
+              <div className="flex flex-wrap gap-2">
                 <Button
-                  onClick={() => handleReject(selectedRequestForReview.id)}
-                  disabled={!rejectReason.trim()}
-                  className="bg-rose-600 hover:bg-rose-700 text-white text-xs px-3"
+                  disabled={busyKey === selectedLink.id}
+                  onClick={() => void handleDecision(selectedLink.id, 'Rejected')}
+                  className="bg-rose-600 hover:bg-rose-700 text-white font-bold"
                 >
-                  Reject Request
+                  <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
                 </Button>
                 <Button
-                  onClick={() => handleApprove(selectedRequestForReview.id)}
-                  className="bg-stitch-primary hover:bg-stitch-primary-800 text-white text-xs px-4"
+                  variant="outline"
+                  disabled={busyKey === selectedLink.id}
+                  onClick={() => void handleDecision(selectedLink.id, 'MoreDocumentsRequested')}
+                  className="border-amber-400 text-amber-900 font-bold"
                 >
-                  Approve & Grant IC-04 Access
+                  <AlertTriangle className="w-3.5 h-3.5 mr-1" /> Request Additional Docs
+                </Button>
+                <Button
+                  disabled={busyKey === selectedLink.id}
+                  onClick={() => void handleDecision(selectedLink.id, 'Verified')}
+                  className="bg-[#0C3B2E] text-white font-bold"
+                >
+                  <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve &amp; Unlock Access
                 </Button>
               </div>
             </div>
           </div>
         </div>
+      )}
+
+      {/* Create / Edit Guardian Modal */}
+      {createGuardianOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateOrEditGuardian}
+            className="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between border-b pb-3">
+              <h3 className="text-base font-bold text-slate-900 font-serif">
+                {editingGuardian ? `Edit Guardian: ${editingGuardian.fullName}` : 'Create Independent Guardian Account'}
+              </h3>
+              <button type="button" onClick={() => setCreateGuardianOpen(false)} className="font-bold text-slate-400">
+                ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="font-bold block mb-1">Full Name *</label>
+                <input type="text" required value={gName} onChange={(e) => setGName(e.target.value)} className="w-full p-2 rounded-lg border" />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Email Address *</label>
+                <input type="email" required value={gEmail} onChange={(e) => setGEmail(e.target.value)} className="w-full p-2 rounded-lg border" />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Phone Number *</label>
+                <input type="text" required value={gPhone} onChange={(e) => setGPhone(e.target.value)} className="w-full p-2 rounded-lg border" />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Default Relationship</label>
+                <select value={gRelationship} onChange={(e) => setGRelationship(e.target.value)} className="w-full p-2 rounded-lg border bg-white">
+                  <option value="Father">Father</option>
+                  <option value="Mother">Mother</option>
+                  <option value="LegalGuardian">Legal Guardian</option>
+                  <option value="Other">Other</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-bold block mb-1">National ID</label>
+                <input type="text" value={gNationalId} onChange={(e) => setGNationalId(e.target.value)} className="w-full p-2 rounded-lg border" />
+              </div>
+              <div>
+                <label className="font-bold block mb-1">Preferred Channel</label>
+                <select value={gChannel} onChange={(e) => setGChannel(e.target.value as any)} className="w-full p-2 rounded-lg border bg-white">
+                  <option value="EMAIL">EMAIL</option>
+                  <option value="SMS">SMS</option>
+                  <option value="PORTAL">PORTAL</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="font-bold block mb-1">Address</label>
+              <input type="text" value={gAddress} onChange={(e) => setGAddress(e.target.value)} className="w-full p-2 rounded-lg border" />
+            </div>
+
+            {!editingGuardian && (
+              <div>
+                <label className="font-bold block mb-1">Link Student Immediately (Optional)</label>
+                <select value={gInitialStudentId} onChange={(e) => setGInitialStudentId(e.target.value)} className="w-full p-2 rounded-lg border bg-white">
+                  <option value="">-- Create Guardian Standalone Only --</option>
+                  {students.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.studentCode} — {s.fullName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-3 border-t">
+              <Button type="button" variant="outline" onClick={() => setCreateGuardianOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={busyKey === 'save-guardian'} className="bg-[#0C3B2E] text-white font-bold">
+                {busyKey === 'save-guardian'
+                  ? 'Saving...'
+                  : editingGuardian
+                  ? 'Save Changes'
+                  : 'Create & Send Activation Email'}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Full-Resolution Legal Document Viewer */}
+      {previewDoc && (
+        <DocumentViewer
+          document={previewDoc}
+          title={`Guardian Verification Document — ${previewDoc.fileName}`}
+          onClose={() => setPreviewDoc(null)}
+        />
       )}
     </div>
   );

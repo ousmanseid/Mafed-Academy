@@ -1,6 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { ConfigService } from '@nestjs/config';
-import { PrismaService } from '../../src/database/prisma.service.js';
+import {
+  buildPooledDatabaseUrl,
+  PrismaService,
+  runWithConcurrency,
+} from '../../src/database/prisma.service.js';
 
 describe('PrismaService (DBR-01..DBR-11, SC-29)', () => {
   let mockConfig: ConfigService;
@@ -19,7 +23,7 @@ describe('PrismaService (DBR-01..DBR-11, SC-29)', () => {
     expect(service).toBeDefined();
   });
 
-  it('connects to database onModuleInit and disconnects onModuleDestroy', async () => {
+  it('connects to database onModuleInit, reconnects safely, and disconnects onModuleDestroy', async () => {
     const service = new PrismaService(mockConfig);
     const connectSpy = vi.spyOn(service, '$connect').mockResolvedValue(undefined as never);
     const disconnectSpy = vi.spyOn(service, '$disconnect').mockResolvedValue(undefined as never);
@@ -27,8 +31,45 @@ describe('PrismaService (DBR-01..DBR-11, SC-29)', () => {
     await service.onModuleInit();
     expect(connectSpy).toHaveBeenCalledTimes(1);
 
-    await service.onModuleDestroy();
+    const reconnected = await service.reconnect();
+    expect(reconnected).toBe(true);
+    expect(connectSpy).toHaveBeenCalledTimes(2);
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
+
+    await service.onModuleDestroy();
+    expect(disconnectSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('normalizes Neon -pooler URLs with pgbouncer=true and bounded connect/pool timeouts', () => {
+    const rawNeonUrl =
+      'postgresql://user:pass@ep-demo-pooler.us-east-2.aws.neon.tech:5432/neondb?sslmode=require&connection_limit=15&pool_timeout=30&connect_timeout=30';
+    const normalized = buildPooledDatabaseUrl(rawNeonUrl);
+    expect(normalized).toBeDefined();
+    const parsed = new URL(normalized!);
+    expect(parsed.searchParams.get('pgbouncer')).toBe('true');
+    expect(parsed.searchParams.get('connection_limit')).toBe('20');
+    expect(parsed.searchParams.get('connect_timeout')).toBe('10');
+    expect(parsed.searchParams.get('pool_timeout')).toBe('20');
+    expect(parsed.searchParams.get('sslmode')).toBe('require');
+  });
+
+  it('bounds concurrent DB tasks cleanly with runWithConcurrency', async () => {
+    let active = 0;
+    let peak = 0;
+    const makeTask = (val: number) => async () => {
+      active += 1;
+      if (active > peak) peak = active;
+      await new Promise((r) => setTimeout(r, 15));
+      active -= 1;
+      return val * 2;
+    };
+
+    const out = await runWithConcurrency(
+      [makeTask(1), makeTask(2), makeTask(3), makeTask(4), makeTask(5)],
+      2,
+    );
+    expect(out).toEqual([2, 4, 6, 8, 10]);
+    expect(peak).toBeLessThanOrEqual(2);
   });
 
   it('retries transient P1001 connection errors after reconnecting', async () => {

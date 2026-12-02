@@ -172,7 +172,7 @@ describe('MarksAuditAdjustmentService (MOD-08, WF-16, BR-020, PR-05, IC-06, TC-0
         expect.objectContaining({
           data: expect.objectContaining({
             finalScore: expect.any(Prisma.Decimal),
-            letterGrade: 'A', // 92 -> A
+            letterGrade: null, // Strictly numerical policy — no letter grades
           }),
         }),
       );

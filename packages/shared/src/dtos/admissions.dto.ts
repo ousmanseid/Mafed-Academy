@@ -103,15 +103,20 @@ export const ParentLinkRequestSchema = z.object({
   studentCode: z.string().trim().min(4),
   relationshipType: z.string().min(2),
   verificationDocumentFileId: z.string().uuid().optional(),
+  legalDocumentFileId: z.string().uuid().optional(),
+  isPrimary: z.boolean().optional(),
+  remarks: z.string().optional(),
 });
 export type ParentLinkRequestDto = z.infer<typeof ParentLinkRequestSchema>;
 
 export const VerifyParentLinkSchema = z.object({
   linkId: z.string().uuid(),
-  decision: z.enum(['Verified', 'Rejected']),
-  academicAccess: z.boolean(),
-  financialAccess: z.boolean(),
-  notificationAccess: z.boolean(),
+  decision: z.enum(['Verified', 'Rejected', 'MoreDocumentsRequested']),
+  academicAccess: z.boolean().optional().default(true),
+  financialAccess: z.boolean().optional().default(true),
+  notificationAccess: z.boolean().optional().default(true),
+  isPrimary: z.boolean().optional(),
   rejectionReason: z.string().optional(),
+  remarks: z.string().optional(),
 });
 export type VerifyParentLinkDto = z.infer<typeof VerifyParentLinkSchema>;
