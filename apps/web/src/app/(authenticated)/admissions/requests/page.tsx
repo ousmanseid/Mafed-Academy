@@ -41,19 +41,7 @@ export default function AdmissionsRequestsPage() {
   const handleSendReply = (inqId: string) => {
     if (!replyText.trim()) return;
 
-    setInquiries((prev) =>
-      prev.map((inq) =>
-        inq.id === inqId
-          ? {
-              ...inq,
-              status: 'Responded',
-              officerResponse: replyText,
-            }
-          : inq
-      )
-    );
-
-    setFeedback('This action is not connected to a live service. No reply was sent.');
+    setFeedback('Applicant inquiry replies must be sent through the institutional communications workflow. This page does not issue unaudited local replies.');
     setActiveInquiry(null);
     setReplyText('');
     setTimeout(() => setFeedback(null), 3000);

@@ -2,6 +2,8 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createCipheriv, createHash, randomBytes } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { ActorCode, CreateStaffActorSchema, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -10,6 +12,8 @@ import { AccountService, AccountStatus } from '../auth/account.service.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { IamMailerService } from './iam-mailer.service.js';
 import { LlmAdapterService } from '../keleme/llm-adapter.service.js';
+
+const execFileAsync = promisify(execFile);
 
 const STAFF_EMPLOYEE_ROLES = new Set<string>([
   ActorCode.ACT_02,
@@ -902,27 +906,41 @@ export class IamService {
   }
 
   async createBackup(caller: { userId: string; actorCode: string; ipAddress?: string }) {
-    const [roles, configs, usersCount, studentsCount, applicationsCount, auditCount, paymentsCount] =
-      await Promise.all([
-        this.prisma.role.findMany({ select: { code: true, name: true } }),
-        this.prisma.systemConfig.findMany(),
-        this.prisma.userAccount.count(),
-        this.prisma.student.count(),
-        this.prisma.application.count(),
-        this.prisma.auditLog.count(),
-        this.prisma.payment.count(),
-      ]);
+    const rawKey = process.env.BACKUP_ENCRYPTION_KEY?.trim();
+    if (!rawKey || rawKey.length < 32) {
+      throw Errors.validation(
+        'BACKUP_ENCRYPTION_KEY must contain at least 32 characters. No backup was created.',
+      );
+    }
+    const databaseUrl =
+      process.env.MIGRATION_DATABASE_URL?.trim() ||
+      process.env.DIRECT_URL?.trim() ||
+      process.env.DATABASE_URL?.trim();
+    if (!databaseUrl) {
+      throw Errors.validation('No PostgreSQL database URL is configured for backup.');
+    }
 
-    const snapshotPayload = JSON.stringify({
-      generatedAt: new Date().toISOString(),
-      triggeredByUserId: caller.userId,
-      counts: { usersCount, studentsCount, applicationsCount, auditCount, paymentsCount },
-      roles,
-      configs,
-    });
+    let pgDumpOutput: Buffer;
+    try {
+      const result = await execFileAsync(
+        'pg_dump',
+        ['--dbname', databaseUrl, '--format=custom', '--no-owner', '--no-privileges'],
+        {
+          encoding: 'buffer',
+          maxBuffer: 512 * 1024 * 1024,
+          env: { ...process.env, PGPASSWORD: undefined },
+        },
+      );
+      pgDumpOutput = result.stdout as unknown as Buffer;
+    } catch (error: any) {
+      this.logger.error(`PostgreSQL dump failed: ${error?.message || 'unknown error'}`);
+      throw Errors.illegalState(
+        'PostgreSQL backup could not be created. Verify pg_dump is installed and database credentials are available.',
+        'BACKUP_DUMP_FAILED',
+      );
+    }
 
-    const rawKey =
-      process.env.BACKUP_ENCRYPTION_KEY?.trim() || 'mafed_default_backup_key_32chars!';
+    const snapshotPayload = pgDumpOutput;
     const key = createHash('sha256').update(rawKey).digest();
     const iv = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', key, iv);

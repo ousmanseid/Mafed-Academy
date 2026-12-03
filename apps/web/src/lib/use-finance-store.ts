@@ -182,7 +182,7 @@ export function useFinanceStore() {
    * Status defaults to 'Pending_Director_Approval' because Accountant cannot unilaterally activate tariffs.
    */
   const proposeFeeStructure = useCallback(
-    (feeData: {
+    async (feeData: {
       academicYear: string;
       gradeLevel: string;
       annualTuitionEtb: number;
@@ -191,10 +191,27 @@ export function useFinanceStore() {
       effectiveFrom: string;
     }) => {
       const monthlyInstallmentEtb = Math.round(feeData.annualTuitionEtb / 10); // BR-026 10 periods
-      const randNum = Math.floor(100 + Math.random() * 900);
+      const response = await fetch('/api/v1/finance/tariffs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: `Tuition ${feeData.academicYear}`,
+          academicYearName: feeData.academicYear,
+          gradeName: feeData.gradeLevel,
+          totalAnnualAmountEtb: feeData.annualTuitionEtb,
+          registrationFeeEtb: feeData.registrationFeeEtb,
+          labAndTechFeeEtb: feeData.labAndTechFeeEtb,
+          effectiveFrom: feeData.effectiveFrom,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || 'Failed to propose fee structure.');
+      }
       const newFee: FeeStructureItem = {
-        id: `fee-prop-${Date.now()}`,
-        feeVersionCode: `FEE-${feeData.academicYear.slice(0, 4)}-V${randNum}`,
+        id: result?.id || result?.feeVersion?.id || `fee-${Date.now()}`,
+        feeVersionCode: result?.code || result?.feeVersionCode || `FEE-${feeData.academicYear.slice(0, 4)}`,
         academicYear: feeData.academicYear,
         gradeLevel: feeData.gradeLevel,
         annualTuitionEtb: feeData.annualTuitionEtb,
@@ -219,7 +236,7 @@ export function useFinanceStore() {
    * UC-30 / IC-12 / BR-024: Generate a student invoice
    */
   const generateStudentInvoice = useCallback(
-    (invoiceData: {
+    async (invoiceData: {
       studentCode: string;
       studentName: string;
       gradeLevel: string;
@@ -229,10 +246,26 @@ export function useFinanceStore() {
       periodMonth: string;
       dueDate: string;
     }) => {
-      const randNum = Math.floor(1000 + Math.random() * 9000);
+      const response = await fetch('/api/v1/finance/invoices', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          studentCode: invoiceData.studentCode,
+          studentName: invoiceData.studentName,
+          gradeLevel: invoiceData.gradeLevel,
+          totalDueEtb: invoiceData.totalDueEtb,
+          periodMonth: invoiceData.periodMonth,
+          dueDate: invoiceData.dueDate,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || 'Failed to generate invoice.');
+      }
       const newInvoice: StudentInvoiceItem = {
-        id: `inv-${Date.now()}`,
-        invoiceNumber: `INV-2026-${randNum}`,
+        id: result?.id || result?.invoiceId || `invoice-${Date.now()}`,
+        invoiceNumber: result?.invoiceNumber || '',
         studentCode: invoiceData.studentCode,
         studentName: invoiceData.studentName,
         gradeLevel: invoiceData.gradeLevel,
@@ -265,7 +298,7 @@ export function useFinanceStore() {
    * UC-33 / IC-13: Record verified payment and generate official receipt
    */
   const recordDirectPayment = useCallback(
-    (paymentData: {
+    async (paymentData: {
       studentCode: string;
       studentName: string;
       gradeLevel: string;
@@ -274,12 +307,30 @@ export function useFinanceStore() {
       transactionRef: string;
       allocatedObligation: string;
     }) => {
-      const randNum = Math.floor(100000 + Math.random() * 900000);
-      const receiptNumber = `RCT-2026-${randNum}`;
 
+      const response = await fetch('/api/v1/finance/payments', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          provider:
+            paymentData.channel === 'TELEBIRR'
+              ? 'telebirr'
+              : paymentData.channel === 'CBE_BIRR'
+                ? 'cbe_birr'
+                : 'bank_transfer',
+          amountEtb: paymentData.amountEtb,
+          providerReference: paymentData.transactionRef,
+          studentCode: paymentData.studentCode,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || 'Failed to record payment.');
+      }
       const newTxn: PaymentTransactionItem = {
-        id: `txn-${Date.now()}`,
-        receiptNumber,
+        id: result?.paymentId || result?.id || `payment-${Date.now()}`,
+        receiptNumber: result?.receiptNumber || '',
         studentCode: paymentData.studentCode,
         studentName: paymentData.studentName,
         gradeLevel: paymentData.gradeLevel,
@@ -336,7 +387,7 @@ export function useFinanceStore() {
    * If amount > 500 ETB or refund, status is PENDING_DIRECTOR_COAPPROVAL.
    */
   const requestRefundAdjustment = useCallback(
-    (adjData: {
+    async (adjData: {
       invoiceNumber: string;
       studentCode: string;
       studentName: string;
@@ -344,14 +395,38 @@ export function useFinanceStore() {
       type: 'REFUND' | 'CREDIT_ADJUSTMENT' | 'SCHOLARSHIP_CREDIT';
       reason: string;
     }) => {
-      const randNum = Math.floor(10 + Math.random() * 90);
-      const adjustmentRef = `ADJ-2026-${randNum}`;
-
-      // D-55 & BR-025: Dual authorization required for refunds or adjustments > 500 ETB
-      const requiresDirectorCoApproval = adjData.amountEtb > 500 || adjData.type === 'REFUND';
-
+      const response = await fetch('/api/v1/finance/refunds', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          invoiceId: adjData.invoiceNumber,
+          invoiceNumber: adjData.invoiceNumber,
+          paymentId: adjData.invoiceNumber,
+          studentCode: adjData.studentCode,
+          studentName: adjData.studentName,
+          amountEtb: adjData.amountEtb,
+          adjustmentType:
+            adjData.type === 'REFUND'
+              ? 'Refund'
+              : adjData.type === 'SCHOLARSHIP_CREDIT'
+                ? 'Credit'
+                : 'Credit',
+          reason: adjData.reason,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || 'Failed to record refund or adjustment.');
+      }
+      const adjustmentRef =
+        result?.refundId
+          ? `REF-${String(result.refundId).slice(0, 8).toUpperCase()}`
+          : result?.adjustmentId
+            ? `ADJ-${String(result.adjustmentId).slice(0, 8).toUpperCase()}`
+            : adjData.invoiceNumber;
       const newAdjustment: RefundAdjustmentItem = {
-        id: `adj-${Date.now()}`,
+        id: result?.refundId || result?.adjustmentId || adjustmentRef,
         adjustmentRef,
         invoiceNumber: adjData.invoiceNumber,
         studentCode: adjData.studentCode,
@@ -359,15 +434,16 @@ export function useFinanceStore() {
         amountEtb: adjData.amountEtb,
         type: adjData.type,
         reason: adjData.reason,
-        status: requiresDirectorCoApproval ? 'PENDING_DIRECTOR_COAPPROVAL' : 'APPROVED',
-        requestedAt: new Date().toISOString().split('T')[0] ?? '',
+        status:
+          result?.status === 'Pending'
+            ? 'PENDING_DIRECTOR_COAPPROVAL'
+            : 'APPROVED',
+        requestedAt: new Date().toISOString().slice(0, 10),
       };
-
       persistState((prev) => ({
         ...prev,
         refunds: [newAdjustment, ...prev.refunds],
       }));
-
       return newAdjustment;
     },
     [persistState]
@@ -377,7 +453,20 @@ export function useFinanceStore() {
    * Update Accountant profile info
    */
   const updateProfile = useCallback(
-    (patch: Partial<AccountantProfile>) => {
+    async (patch: Partial<AccountantProfile>) => {
+      const response = await fetch('/api/v1/hr/profile', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          phone: patch.phone,
+          officeLocation: patch.officeLocation,
+        }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || result?.message || 'Failed to update staff profile.');
+      }
       persistState((prev) => ({
         ...prev,
         profile: {

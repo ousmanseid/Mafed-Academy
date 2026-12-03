@@ -17,6 +17,7 @@ import {
   IssueOfferSchema,
   SubmitAdmissionApplicationSchema,
   VerifyDocumentSchema,
+  Errors,
 } from '@mafed/shared';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
@@ -32,6 +33,7 @@ import { AdmissionDecisionService } from './admission-decision.service.js';
 import { SeatReservationService } from './seat-reservation.service.js';
 import { OfferAcceptanceService } from './offer-acceptance.service.js';
 import { EnrollmentWorkflowService } from '../portals/enrollment-workflow.service.js';
+import { EntranceAssessmentService } from './entrance-assessment.service.js';
 
 @Controller('admissions')
 @UseGuards(SmisAuthzGuard)
@@ -44,6 +46,7 @@ export class AdmissionsController {
     private readonly reservationService: SeatReservationService,
     private readonly offerAcceptanceService: OfferAcceptanceService,
     @Optional() private readonly workflowService?: EnrollmentWorkflowService,
+    @Optional() private readonly entranceAssessment?: EntranceAssessmentService,
   ) {}
 
   /**
@@ -234,6 +237,27 @@ export class AdmissionsController {
       },
       session.userId,
     );
+  }
+
+  @Post('assessments/:applicationId/score')
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async recordEntranceAssessmentScore(
+    @Param('applicationId') applicationId: string,
+    @Body() body: { score: number; notes?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.entranceAssessment) {
+      throw Errors.illegalState(
+        'Entrance assessment service is unavailable.',
+        'ENTRANCE_ASSESSMENT_UNAVAILABLE',
+      );
+    }
+    return await this.entranceAssessment.recordScore({
+      applicationId,
+      score: Number(body?.score),
+      notes: body?.notes,
+      evaluatorUserId: session.userId,
+    });
   }
 
   /**

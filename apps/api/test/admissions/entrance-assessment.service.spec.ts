@@ -13,7 +13,10 @@ describe('EntranceAssessmentService (UC-07, BR-034)', () => {
 
   beforeEach(() => {
     mockPrisma = {
-      application: { findUnique: vi.fn() },
+      application: {
+        findUnique: vi.fn(),
+        update: vi.fn().mockResolvedValue({ id: 'app_1' }),
+      },
     } as unknown as PrismaService;
 
     mockAudit = {

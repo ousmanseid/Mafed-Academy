@@ -68,6 +68,35 @@ export class MarksLockService {
       throw Errors.validation('No mark submissions found for publication.');
     }
 
+    const examDetails = await this.prisma.examination.findUnique({
+      where: { id: dto.examinationId },
+      select: { academicYearId: true, gradeId: true },
+    });
+    if (!examDetails) {
+      throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
+    }
+
+    const curricula: Array<{ subjectId: string }> =
+      typeof (this.prisma as any).curriculum?.findMany === 'function'
+      ? ((await (this.prisma as any).curriculum.findMany({
+          where: {
+            academicYearId: examDetails.academicYearId,
+            gradeId: dto.gradeId,
+          },
+          select: { subjectId: true },
+        })) as Array<{ subjectId: string }>)
+      : [];
+    const requiredSubjectIds = new Set(curricula.map((curriculum) => curriculum.subjectId));
+    const submittedSubjectIds = new Set(submissions.map((submission) => submission.subjectId));
+    const missingSubjectIds = [...requiredSubjectIds].filter(
+      (subjectId) => !submittedSubjectIds.has(subjectId),
+    );
+    if (missingSubjectIds.length > 0) {
+      throw Errors.validation(
+        `APPROVALS_INCOMPLETE: ${missingSubjectIds.length} configured subject result(s) are missing.`,
+      );
+    }
+
     // TC-039: Check for incomplete approvals
     const incompleteSubmissions = submissions.filter((s) => s.status !== 'GradeApproved');
     if (incompleteSubmissions.length > 0) {

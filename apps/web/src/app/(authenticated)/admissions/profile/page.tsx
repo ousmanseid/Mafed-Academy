@@ -23,10 +23,14 @@ export default function AdmissionsProfilePage() {
   const [officeLocation, setOfficeLocation] = useState(profile.officeLocation);
   const [savedSuccess, setSavedSuccess] = useState(false);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile(phone, officeLocation);
-    setSavedSuccess(true);
+    try {
+      await updateProfile(phone, officeLocation);
+      setSavedSuccess(true);
+    } catch {
+      setSavedSuccess(false);
+    }
     setTimeout(() => setSavedSuccess(false), 3000);
   };
 
@@ -50,7 +54,7 @@ export default function AdmissionsProfilePage() {
       {savedSuccess && (
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>This action is not connected to a live service. No live record was updated.</span>
+          <span>Staff profile contact information updated successfully.</span>
         </div>
       )}
 

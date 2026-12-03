@@ -225,6 +225,10 @@ export class MarkEntryService {
       where: { examinationId: dto.examinationId, subjectId: dto.subjectId },
     });
 
+    if (components.length === 0) {
+      throw Errors.validation('No assessment components are configured for this subject and examination.');
+    }
+
     return await this.prisma.$transaction(async (tx) => {
       // Find latest MarkSubmission (ordered newest first to preserve version history across returns)
       const latestSubmission = await tx.markSubmission.findFirst({
@@ -274,6 +278,7 @@ export class MarkEntryService {
       for (const enrollment of enrollments) {
         let studentWeightedTotal = 0;
         const breakdown: Record<string, any> = {};
+        const missingComponents: string[] = [];
 
         for (const comp of components) {
           const mark = await tx.studentMark.findUnique({
@@ -285,6 +290,9 @@ export class MarkEntryService {
             },
           });
 
+          if (!mark) {
+            missingComponents.push(comp.name);
+          }
           const rawScore = mark ? Number(mark.rawScore) : 0;
           const maxScore = Number(comp.maxScore);
           const weight = Number(comp.weightPercent);
@@ -306,6 +314,12 @@ export class MarkEntryService {
               data: { status: 'LockedInSubmission' },
             });
           }
+        }
+
+        if (missingComponents.length > 0) {
+          throw Errors.validation(
+            `Missing marks for ${enrollment.id}: ${missingComponents.join(', ')}.`,
+          );
         }
 
         const totalScore = Math.round(studentWeightedTotal * 100) / 100;

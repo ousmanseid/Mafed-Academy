@@ -76,7 +76,7 @@ export const envSchema = z.object({
   SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
 
   // Backup (SC-32)
-  BACKUP_ENCRYPTION_KEY: z.string().min(16).default('backup_encryption_key_dev_32_chars!'),
+  BACKUP_ENCRYPTION_KEY: z.string().optional().default(''),
   BACKUP_STORAGE_PATH: z.string().default('./storage/backups'),
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV !== 'production') return;

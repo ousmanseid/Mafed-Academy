@@ -24,9 +24,13 @@ export default function AdmissionsExaminationsPage() {
   const [interviewScore, setInterviewScore] = useState<number>(40);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const handleSaveScore = (appId: string) => {
-    recordExamScore(appId, examScore, interviewScore);
-    setFeedback(`Candidate ${appId}: this action is not connected to a live service. No scores were recorded.`);
+  const handleSaveScore = async (appId: string) => {
+    try {
+      await recordExamScore(appId, examScore, interviewScore);
+      setFeedback(`Candidate ${appId}: entrance assessment score persisted successfully.`);
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Failed to persist entrance assessment score.');
+    }
     setScoringAppId(null);
     setTimeout(() => setFeedback(null), 3000);
   };

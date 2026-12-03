@@ -31,11 +31,15 @@ export default function AccountantProfilePage() {
   });
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile(formData);
-    setEditing(false);
-    setFeedback('Accountant contact information updated locally (not connected to a live service).');
+    try {
+      await updateProfile(formData);
+      setEditing(false);
+      setFeedback('Accountant contact information updated successfully.');
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Unable to update staff profile.');
+    }
     setTimeout(() => setFeedback(null), 4000);
   };
 

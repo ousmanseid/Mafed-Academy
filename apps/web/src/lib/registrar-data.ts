@@ -76,6 +76,9 @@ export interface RegistrarSection {
 
 export interface MarksPackage {
   id: string;
+  examinationId?: string;
+  gradeId?: string;
+  sectionId?: string;
   packageCode: string; // e.g. MP-2026-G11-STEM-S1
   academicYear: string;
   term: string;

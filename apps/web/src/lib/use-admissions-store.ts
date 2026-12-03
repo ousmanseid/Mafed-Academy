@@ -136,7 +136,21 @@ export function useAdmissionsStore() {
 
   // 1. UC-06 & BR-008: Document Verification
   const verifyDocument = useCallback(
-    (docId: string, decision: 'Verified' | 'Rejected', reason?: string) => {
+    async (docId: string, decision: 'Verified' | 'Rejected', reason?: string) => {
+      const response = await fetch('/api/v1/admissions/documents/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          documentId: docId,
+          decision,
+          notes: reason,
+        }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || result?.message || 'Failed to persist document verification.');
+      }
       const today = new Date().toISOString().split('T')[0]!;
 
       let targetApplicantId = '';
@@ -186,7 +200,21 @@ export function useAdmissionsStore() {
 
   // 2. REQ-ADM-04: Record Exam & Interview Scores
   const recordExamScore = useCallback(
-    (applicantId: string, examScore: number, interviewScore?: number) => {
+    async (applicantId: string, examScore: number, interviewScore?: number) => {
+      const response = await fetch('/api/v1/admissions/examinations', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          applicationId: applicantId,
+          score: examScore,
+          notes: interviewScore === undefined ? undefined : `Interview score: ${interviewScore}`,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || 'Failed to persist entrance assessment.');
+      }
       setApplicants((prev) =>
         prev.map((app) =>
           app.id === applicantId || app.applicationNumber === applicantId
@@ -199,17 +227,32 @@ export function useAdmissionsStore() {
             : app
         )
       );
+      return result;
     },
     [setApplicants]
   );
 
   // 3. UC-08 & UAT-01: Decide Admission Outcome
   const decideAdmissionOutcome = useCallback(
-    (
+    async (
       applicantId: string,
       outcome: 'Accepted' | 'WaitingList' | 'Rejected',
       reason?: string
     ) => {
+      const response = await fetch('/api/v1/admissions/decisions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          applicationId: applicantId,
+          outcome,
+          reason,
+        }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || result?.message || 'Failed to persist admission decision.');
+      }
       setApplicants((prev) =>
         prev.map((app) => {
           if (app.id === applicantId || app.applicationNumber === applicantId) {
@@ -268,7 +311,17 @@ export function useAdmissionsStore() {
 
   // 6. C-23 & REQ-ADM-01: Toggle Campaign Status
   const updateCampaignStatus = useCallback(
-    (campaignId: string, status: 'Active' | 'Closed') => {
+    async (campaignId: string, status: 'Active' | 'Closed') => {
+      const response = await fetch('/api/v1/admissions/campaigns/toggle', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ campaignId, open: status === 'Active' }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || result?.message || 'Failed to update admission campaign.');
+      }
       setCampaigns((prev) =>
         prev.map((cmp) =>
           cmp.id === campaignId || cmp.campaignCode === campaignId
@@ -301,7 +354,17 @@ export function useAdmissionsStore() {
 
   // 8. Update Profile
   const updateProfile = useCallback(
-    (phone: string, officeLocation: string) => {
+    async (phone: string, officeLocation: string) => {
+      const response = await fetch('/api/v1/hr/profile', {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ phone, officeLocation }),
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || result?.message || 'Failed to update staff profile.');
+      }
       setProfileState((prev) => {
         const next = { ...prev, phone, officeLocation };
         setStored('profile', next);
