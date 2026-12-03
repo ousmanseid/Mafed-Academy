@@ -50,19 +50,28 @@ function tryRequire(id: string): any {
   }
 }
 
+function resolveApiPackage(pkg: string): any {
+  const anchor = typeof __dirname === 'string' ? __dirname : process.cwd();
+  return (
+    tryRequire(pkg) ||
+    tryRequire(resolve(anchor, '../../../api/node_modules', pkg)) ||
+    tryRequire(resolve(process.cwd(), 'node_modules', pkg)) ||
+    tryRequire(resolve(process.cwd(), '../api/node_modules', pkg)) ||
+    tryRequire(resolve(process.cwd(), 'apps/api/node_modules', pkg))
+  );
+}
+
 export async function createWorkerPrisma(): Promise<WorkerDbClient | null> {
   if (!process.env.DATABASE_URL) {
     return null;
   }
 
-  const mod =
-    tryRequire('@prisma/client') ||
-    tryRequire('../../../api/node_modules/@prisma/client') ||
-    tryRequire('../../../../apps/api/node_modules/@prisma/client');
+  const mod = resolveApiPackage('@prisma/client');
 
   if (!mod?.PrismaClient) {
-    console.warn('[MAFED Worker] @prisma/client module not resolvable; running in queue-only mode.');
-    return null;
+    throw new Error(
+      '[MAFED Worker] DATABASE_URL is configured, but @prisma/client could not be resolved from worker or apps/api.',
+    );
   }
 
   const client: WorkerDbClient = new mod.PrismaClient();
@@ -73,9 +82,6 @@ export async function createWorkerPrisma(): Promise<WorkerDbClient | null> {
 }
 
 export function loadNodemailer(): { createTransport: (opts: any) => any } | null {
-  const mod =
-    tryRequire('nodemailer') ||
-    tryRequire('../../../api/node_modules/nodemailer') ||
-    tryRequire('../../../../apps/api/node_modules/nodemailer');
+  const mod = resolveApiPackage('nodemailer');
   return mod?.createTransport ? mod : null;
 }

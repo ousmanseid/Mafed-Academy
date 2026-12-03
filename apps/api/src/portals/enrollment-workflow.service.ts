@@ -397,7 +397,8 @@ export class EnrollmentWorkflowService {
    * Public application submission supporting New Students and Transfer Students (Grade 10+)
    * - Accepts real PDF/JPG/PNG documents without manual mark entry or passport photo requirement
    * - Persists application fee Payment strictly as Pending/Initiated (never auto-approved)
-   * - Creates ACT-13 Applicant tracking account and emails tracking credentials
+   * - Creates no applicant account or credentials during public submission
+   * - Account activation is performed only after official Registrar enrollment
    */
   async submitApplication(
     body: Record<string, any>,
@@ -436,6 +437,39 @@ export class EnrollmentWorkflowService {
         maxMarks: Number(m.maxMarks || 100),
         semester: String(m.semester || 'Annual'),
       }));
+
+    const previousAcademicHistory =
+      body.previousAcademicHistory && typeof body.previousAcademicHistory === 'object'
+        ? body.previousAcademicHistory
+        : null;
+    const targetGradeNumberMatch = gradeLevel.match(/\d+/);
+    const targetGradeNumber = targetGradeNumberMatch ? Number(targetGradeNumberMatch[0]) : 9;
+    if (targetGradeNumber === 9 && validMarks.length > 0) {
+      throw Errors.validation(
+        'Grade 9 entrants must not submit previous subject marks or transcripts; only the Grade 8 Ministry examination result is required.',
+      );
+    }
+    if (targetGradeNumber >= 10) {
+      const requiredPreviousGrades =
+        targetGradeNumber === 10
+          ? [9]
+          : targetGradeNumber === 11
+            ? [9, 10]
+            : [9, 10, 11];
+      const declaredGrades = Array.isArray(previousAcademicHistory?.grades)
+        ? previousAcademicHistory.grades.map((gradeEntry: any) =>
+            Number(gradeEntry?.gradeNumber ?? gradeEntry?.grade),
+          ).filter((value: number) => Number.isFinite(value))
+        : [];
+      const missingGrades = requiredPreviousGrades.filter(
+        (requiredGrade) => !declaredGrades.includes(requiredGrade),
+      );
+      if (missingGrades.length > 0 && validMarks.length === 0) {
+        throw Errors.validation(
+          `Grade ${targetGradeNumber} entrants must provide previous academic marks for Grade ${missingGrades.join(', ')}.`,
+        );
+      }
+    }
 
     if (pathway === 'Transfer' && !previousSchool) {
       throw Errors.validation('Transfer applicants (Grade 10+) must provide their previous school name.');
@@ -503,10 +537,6 @@ export class EnrollmentWorkflowService {
     const middleName = parts.length >= 3 ? parts[1]! : '';
     const lastName = parts.length >= 3 ? parts.slice(2).join(' ') : parts[1] || 'Applicant';
 
-    const applicantRole = await this.prisma.role.findUnique({ where: { code: ActorCode.ACT_13 } });
-    const applicantPasscode = generateTemporaryPassword();
-    const applicantHash = await argon2.hash(applicantPasscode, { type: argon2.argon2id });
-
     const paymentObj = body.payment || {};
     const paymentMethod = String(paymentObj.method || body.paymentMethod || 'telebirr').toLowerCase();
     const submittedRef = String(
@@ -533,28 +563,7 @@ export class EnrollmentWorkflowService {
         },
       });
 
-      let applicantAccountId = caller.userId || null;
-      if (!applicantAccountId && applicantRole) {
-        const acct = await tx.userAccount.create({
-          data: {
-            personId: person.id,
-            username: applicationNumber.toLowerCase(),
-            email: applicantEmail,
-            phone: applicantPhone || null,
-            passwordHash: applicantHash,
-            status: 'Active',
-            mustChangePassword: false,
-            activatedAt: new Date(),
-          },
-        });
-        await tx.userRole.create({
-          data: {
-            userId: acct.id,
-            roleId: applicantRole.id,
-          },
-        });
-        applicantAccountId = acct.id;
-      }
+      const applicantAccountId = caller.userId || null;
 
       if (applicantAccountId) {
         await tx.documentFile.updateMany({
@@ -736,16 +745,6 @@ export class EnrollmentWorkflowService {
       admissionCycle,
     });
 
-    if (mailResult.sent) {
-      await this.mailer.sendStatusUpdateEmail({
-        toEmail: applicantEmail,
-        studentName,
-        applicationNumber,
-        status: 'Submitted — Tracking Credentials Ready',
-        notes: `Track anytime using Application ID: ${applicationNumber} (Portal Username: ${applicationNumber.toLowerCase()}, Passcode: ${applicantPasscode}).`,
-      });
-    }
-
     this.realtime?.publish({
       domain: 'admissions',
       action: 'APPLICATION_SUBMITTED',
@@ -762,8 +761,7 @@ export class EnrollmentWorkflowService {
     return {
       success: true,
       applicationNumber,
-      portalUsername: applicationNumber.toLowerCase(),
-      applicantPasscode,
+      portalUsername: null,
       status: created.status,
       emailSent: mailResult.sent,
       emailError: mailResult.error || null,

@@ -3,6 +3,7 @@
  */
 
 import { QueueService } from './queue/queue.service.js';
+import { loadWorkerEnv } from './config/env.js';
 import { createWorkerPrisma } from './db/prisma.js';
 import { OutboxPollerWorker } from './workers/outbox-poller.worker.js';
 import { NotificationDispatcherWorker } from './workers/notification-dispatcher.worker.js';
@@ -10,6 +11,9 @@ import { AppointmentExpirySweeperWorker } from './workers/appointment-expiry-swe
 import { OfferExpirySweeperWorker } from './workers/offer-expiry-sweeper.worker.js';
 
 export async function bootstrapWorker() {
+  if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
+    loadWorkerEnv();
+  }
   console.log('[MAFED Worker] Initializing SMIS Background Worker...');
   const prisma = await createWorkerPrisma();
   const queueService = new QueueService();

@@ -100,6 +100,23 @@ export class EntranceAssessmentService {
     const passThreshold = await this.config.getNumber('PASSING_SCORE_PERCENTAGE', 50);
     const isPassed = params.score >= passThreshold;
 
+    await this.prisma.application.update({
+      where: { id: params.applicationId },
+      data: {
+        personalInfoJson: {
+          ...((application.personalInfoJson as Record<string, unknown>) || {}),
+          entranceAssessment: {
+            score: params.score,
+            isPassed,
+            passThreshold,
+            notes: params.notes?.trim() || null,
+            recordedAt: new Date().toISOString(),
+            evaluatorUserId: params.evaluatorUserId,
+          },
+        },
+      },
+    });
+
     await this.audit.log({
       entityType: 'Application',
       entityId: params.applicationId,

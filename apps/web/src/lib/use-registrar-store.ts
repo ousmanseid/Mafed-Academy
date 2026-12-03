@@ -208,47 +208,63 @@ export function useRegistrarStore() {
 
   // 5. UC-27 & IC-06: Publish Official Results Package (Mints Immutable Snapshot)
   const publishMarksPackage = useCallback(
-    (packageId: string) => {
-      const sealHash = Array.from({ length: 48 }, () =>
-        Math.floor(Math.random() * 16).toString(16)
-      ).join('');
-
-      setMarksPackages((prev) =>
-        prev.map((pkg) =>
-          pkg.id === packageId
-            ? {
-                ...pkg,
-                status: 'Published',
-                publishedDate: new Date().toISOString().split('T')[0]!,
-                publishedByRegistrar: profile.fullName,
-                cryptographicSealHash: sealHash,
-              }
-            : pkg
-        )
-      );
+    async (packageId: string) => {
+      const pkg = marksPackages.find((item) => item.id === packageId);
+      if (!pkg) throw new Error('Mark package not found.');
+      const response = await fetch('/api/v1/registrar/transcripts/publish', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          examinationId: pkg.examinationId,
+          gradeId: pkg.gradeId,
+          sectionId: pkg.sectionId,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || 'Failed to publish official marks.');
+      }
+      setMarksPackages((prev) => prev.map((item) =>
+        item.id === packageId
+          ? {
+              ...item,
+              status: 'Published',
+              publishedDate: new Date().toISOString().split('T')[0]!,
+              publishedByRegistrar: profile.fullName,
+              cryptographicSealHash: result?.publication?.id || item.cryptographicSealHash,
+            }
+          : item,
+      ));
     },
     [profile.fullName, setMarksPackages]
   );
 
   // 6. MOD-14: Issue Digital ID Card with QR Cryptographic Token
   const issueDigitalId = useCallback(
-    (studentCode: string) => {
-      const serial = studentCode.replace('STD-', 'MAF-');
-      const qrHash = Array.from({ length: 64 }, () =>
-        Math.floor(Math.random() * 16).toString(16)
-      ).join('');
-
+    async (studentCode: string) => {
+      const student = students.find((item) => item.studentCode === studentCode);
+      if (!student) throw new Error('Student not found.');
+      const response = await fetch('/api/v1/registrar/id-cards/issue', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ studentId: student.id }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || 'Failed to issue digital student ID.');
+      }
       setStudents((prev) =>
-        prev.map((s) =>
-          s.studentCode === studentCode
+        prev.map((item) =>
+          item.studentCode === studentCode
             ? {
-                ...s,
+                ...item,
                 digitalIdIssued: true,
-                digitalIdCardSerial: serial,
-                digitalIdQrHash: qrHash,
+                digitalIdCardSerial: result?.serial || item.digitalIdCardSerial,
               }
-            : s
-        )
+            : item,
+        ),
       );
     },
     [setStudents]
@@ -256,7 +272,20 @@ export function useRegistrarStore() {
 
   // 7. IC-03 & IC-04: Verify Guardian Linking Request
   const verifyGuardianLink = useCallback(
-    (linkId: string, approve: boolean, notes: string) => {
+    async (linkId: string, approve: boolean, notes: string) => {
+      const response = await fetch(
+        `/api/v1/registrar/guardians/links/${encodeURIComponent(linkId)}/verify`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ decision: approve ? 'Approved' : 'Rejected', notes }),
+        },
+      );
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || 'Failed to verify guardian link.');
+      }
       const req = guardianRequests.find((r) => r.id === linkId);
       if (!req) return;
 
@@ -291,25 +320,32 @@ export function useRegistrarStore() {
 
   // 8. IC-01: Matriculate Accepted Applicant into Permanent Student
   const matriculateApplicant = useCallback(
-    (applicantId: string, assignedSectionId: string) => {
+    async (applicantId: string, assignedSectionId: string) => {
       const applicant = matriculationApplicants.find((a) => a.id === applicantId);
       const targetSec = sections.find((sec) => sec.id === assignedSectionId);
       if (!applicant || !targetSec) return;
-
-      // Mint permanent student code (never reused IC-01)
-      const nextNum = Math.floor(Math.random() * 800) + 500;
-      const permCode = `STD-2026-0${nextNum}`;
-      const cardSerial = `MAF-2026-0${nextNum}`;
-      const qrHash = Array.from({ length: 64 }, () =>
-        Math.floor(Math.random() * 16).toString(16)
-      ).join('');
+      const response = await fetch('/api/v1/registrar/enrollments', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          applicationId: applicant.id,
+          applicationNumber: applicant.applicationNumber,
+          sectionId: assignedSectionId,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(result?.error || result?.message || 'Failed to matriculate applicant.');
+      }
+      const permCode = result?.studentCode || result?.student?.studentCode || applicant.permanentStudentCodeAssigned;
 
       const names = applicant.applicantName.split(' ');
       const firstName = names[0] || applicant.applicantName;
       const lastName = names[names.length - 1] || 'Scholar';
 
       const newStudent: RegistrarStudent = {
-        id: `s-${Date.now()}`,
+        id: result?.studentId || result?.student?.id || applicant.id,
         studentCode: permCode,
         fullName: applicant.applicantName,
         firstName,
@@ -325,11 +361,11 @@ export function useRegistrarStore() {
         enrollmentPathway: 'New',
         enrollmentStatus: 'Active',
         enrollmentDate: new Date().toISOString().split('T')[0]!,
-        attendanceRatePct: 100,
-        cumulativeGpa: 3.5,
-        digitalIdIssued: true,
-        digitalIdCardSerial: cardSerial,
-        digitalIdQrHash: qrHash,
+        attendanceRatePct: 0,
+        cumulativeGpa: 0,
+        digitalIdIssued: false,
+        digitalIdCardSerial: undefined,
+        digitalIdQrHash: undefined,
         guardianName: 'Guardian on File',
         guardianPhone: '+251911000000',
         guardianRelationship: 'Parent',

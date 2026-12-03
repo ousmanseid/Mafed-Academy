@@ -7,3 +7,15 @@ export async function GET(request: Request) {
   const q = searchParams.toString();
   return proxyApiResponse(`/finance/payments${q ? `?${q}` : ''}`, {}, request);
 }
+
+export async function POST(request: Request) {
+  return proxyApiResponse(
+    '/finance/payments/initiate',
+    {
+      method: 'POST',
+      headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+      body: await request.text(),
+    },
+    request,
+  );
+}

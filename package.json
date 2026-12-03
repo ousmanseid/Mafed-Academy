@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "pnpm --parallel --filter @mafed/web --filter @mafed/api run dev",
     "dev:all": "pnpm --parallel -r run dev",
+    "start": "node scripts/start-all.mjs",
+    "start:all": "node scripts/start-all.mjs",
     "dev:web": "pnpm --filter @mafed/web dev",
     "dev:api": "pnpm --filter @mafed/api dev",
     "build": "pnpm -r run build",

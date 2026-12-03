@@ -44,14 +44,18 @@ export default function RefundsAdjustmentsPage() {
     );
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const created = requestRefundAdjustment(formData);
-    setShowModal(false);
-    if (created.status === 'PENDING_DIRECTOR_COAPPROVAL') {
-      setFeedback(`Adjustment ${created.adjustmentRef} recorded locally as pending co-approval (not connected to a live service).`);
-    } else {
-      setFeedback(`Adjustment ${created.adjustmentRef} recorded locally as approved (not connected to a live service).`);
+    try {
+      const created = await requestRefundAdjustment(formData);
+      setShowModal(false);
+      setFeedback(
+        created.status === 'PENDING_DIRECTOR_COAPPROVAL'
+          ? `Adjustment ${created.adjustmentRef} recorded and awaiting authorized co-approval.`
+          : `Adjustment ${created.adjustmentRef} recorded in the institutional ledger.`,
+      );
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Unable to persist the financial adjustment.');
     }
     setTimeout(() => setFeedback(null), 5000);
   };
