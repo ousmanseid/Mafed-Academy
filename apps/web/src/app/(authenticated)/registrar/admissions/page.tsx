@@ -196,7 +196,7 @@ export default function RegistrarAdmissionsPage() {
                 : ` Guardian linked (${res.guardianResult.link?.verificationStatus || 'Pending'}); email status: ${res.guardianResult.emailStatus}.`
               : '';
             setNotice(
-              `Registered ${res.fullName} (Student ID: ${res.studentId}, Mode: ${res.accountManagementMode || 'Self'}, Username: ${res.username}). Student email ${res.emailSent ? 'sent' : 'logged'} (${res.recipientEmail}).${guardianNote}`,
+              `${res.registrationStatus || 'Registration Completed'} for ${res.fullName} (Student ID: ${res.studentId}, Mode: ${res.accountManagementMode || 'Self'}, Username: ${res.username}). ${res.credentialsDeliveryStatus || (res.emailSent ? 'Credentials Sent' : 'Credential Delivery Failed')} (${res.recipientEmail}${res.emailError ? `; ${res.emailError}` : ''}).${guardianNote}`,
             );
             setModalState(null);
             void loadQueue(true);

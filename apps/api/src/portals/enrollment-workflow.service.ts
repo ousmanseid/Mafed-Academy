@@ -981,6 +981,15 @@ export class EnrollmentWorkflowService {
     if (!app) throw Errors.notFound('Application not found.');
 
     const action = (body.action || '').toUpperCase();
+    if (
+      ['PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(app.status) &&
+      action !== 'ADD_REMARK'
+    ) {
+      throw Errors.illegalState(
+        'Admission workflow decisions cannot be changed after Finance payment verification.',
+        'ADMISSION_WORKFLOW_ALREADY_ADVANCED',
+      );
+    }
 
     if (action === 'RESUBMIT') {
       if (caller.userId && caller.actorCode === ActorCode.ACT_13 && app.applicantUserId && app.applicantUserId !== caller.userId) {
@@ -2017,6 +2026,14 @@ export class EnrollmentWorkflowService {
           username: s.person.userAccount?.username || '',
           accountStatus: s.person.userAccount?.status || 'Unknown',
           mustChangePassword: Boolean(s.person.userAccount?.mustChangePassword),
+          registrationStatus: latestAudit?.registrationStatus || 'Registration Completed',
+          accountProvisioningStatus: latestAudit?.accountProvisioningStatus || 'Student Account Created',
+          credentialsDeliveryStatus:
+            latestAudit?.credentialsDeliveryStatus ||
+            (latestAudit?.emailSent === true ? 'Credentials Sent' : 'Delivery Status Unknown'),
+          studentActivationStatus: s.person.userAccount?.mustChangePassword
+            ? 'Awaiting First Login'
+            : 'Student Activated',
           lifecycleStatus: s.currentLifecycleStatus,
           withdrawalDate: s.withdrawalDate,
           withdrawalReason: s.withdrawalReason,
@@ -2202,6 +2219,9 @@ export class EnrollmentWorkflowService {
     });
 
     const resolvedEmail = (app.applicantEmail || applicantPerson?.primaryEmail || '').trim().toLowerCase();
+    if (!resolvedEmail.includes('@')) {
+      throw Errors.validation('A valid student email address is required before registration can be completed.');
+    }
     const accountManagementMode = this.validateGuardianModePayload(
       body.accountManagementMode,
       body.guardian,
@@ -2214,18 +2234,19 @@ export class EnrollmentWorkflowService {
       : await this.prisma.grade.findUnique({ where: { id: app.targetGradeId } });
     if (!grade) throw Errors.notFound('Target grade not found.');
 
-    if (body.sectionId) {
-      const sec = await this.prisma.section.findUnique({ where: { id: body.sectionId } });
-      if (!sec || !sec.isActive) throw Errors.notFound('Selected section is invalid or inactive.');
-      if (sec.academicYearId !== year.id || sec.gradeId !== grade.id) {
-        throw Errors.validation('Selected section does not belong to the chosen academic year and grade.');
-      }
-      const occupied = await this.prisma.studentEnrollment.count({
-        where: { sectionId: sec.id, status: 'Active' },
-      });
-      if (occupied >= sec.capacity) {
-        throw Errors.conflict(`Section ${sec.name} has reached maximum capacity (${sec.capacity}).`);
-      }
+    if (!body.sectionId) {
+      throw Errors.validation('A section must be assigned before Registrar registration can be completed.');
+    }
+    const section = await this.prisma.section.findUnique({ where: { id: body.sectionId } });
+    if (!section || !section.isActive) throw Errors.notFound('Selected section is invalid or inactive.');
+    if (section.academicYearId !== year.id || section.gradeId !== grade.id) {
+      throw Errors.validation('Selected section does not belong to the chosen academic year and grade.');
+    }
+    const occupied = await this.prisma.studentEnrollment.count({
+      where: { sectionId: section.id, status: 'Active' },
+    });
+    if (occupied >= section.capacity) {
+      throw Errors.conflict(`Section ${section.name} has reached maximum capacity (${section.capacity}).`);
     }
 
     const studentRole = await this.prisma.role.findUnique({ where: { code: ActorCode.ACT_11 } });
@@ -2252,6 +2273,21 @@ export class EnrollmentWorkflowService {
     }
 
     const created = await this.prisma.$transaction(async (tx) => {
+      const registrationClaim = await tx.application.updateMany({
+        where: {
+          id: app.id,
+          status: 'PaymentVerified',
+          enrolledStudentId: null,
+        },
+        data: {
+          status: 'RegistrationProcessing',
+          registrarStatus: 'RegistrationInProgress',
+        },
+      });
+      if (registrationClaim.count !== 1) {
+        throw Errors.conflict(`Application ${app.applicationNumber} is no longer ready for Registrar registration.`);
+      }
+
       const student = await tx.student.create({
         data: {
           personId: app.applicantPersonId,
@@ -2306,21 +2342,52 @@ export class EnrollmentWorkflowService {
       });
 
       let userAccount: any = null;
-      if (app.applicantUserId) {
-        const existingAcct = await tx.userAccount.findUnique({ where: { id: app.applicantUserId } });
-        if (existingAcct) {
-          userAccount = await tx.userAccount.update({
-            where: { id: existingAcct.id },
-            data: {
-              username,
-              email: email || existingAcct.email,
-              passwordHash,
-              status: 'Active',
-              mustChangePassword: true,
-              activatedAt: new Date(),
-            },
-          });
-          await tx.userRole.deleteMany({ where: { userId: userAccount.id } });
+      const existingAcct = await tx.userAccount.findUnique({
+        where: { personId: app.applicantPersonId },
+        include: {
+          userRoles: {
+            where: { revokedAt: null },
+            include: { role: { select: { code: true } } },
+          },
+        },
+      });
+      if (existingAcct) {
+        const conflictingRole = existingAcct.userRoles.find(
+          (assignment) =>
+            assignment.role.code !== ActorCode.ACT_13 &&
+            assignment.role.code !== ActorCode.ACT_11,
+        );
+        if (conflictingRole) {
+          throw Errors.conflict(
+            'The student person already has a non-applicant institutional account; resolve the existing account before registration.',
+          );
+        }
+
+        userAccount = await tx.userAccount.update({
+          where: { id: existingAcct.id },
+          data: {
+            username,
+            email,
+            passwordHash,
+            status: 'Active',
+            mustChangePassword: true,
+            activatedAt: null,
+            failedLoginCount: 0,
+            lockedUntil: null,
+          },
+        });
+        for (const assignment of existingAcct.userRoles) {
+          if (assignment.role.code === ActorCode.ACT_13) {
+            await tx.userRole.update({
+              where: { id: assignment.id },
+              data: { revokedAt: new Date() },
+            });
+          }
+        }
+        const studentRoleAssignment = await tx.userRole.findFirst({
+          where: { userId: userAccount.id, roleId: studentRole.id, revokedAt: null },
+        });
+        if (!studentRoleAssignment) {
           await tx.userRole.create({
             data: {
               userId: userAccount.id,
@@ -2329,9 +2396,7 @@ export class EnrollmentWorkflowService {
             },
           });
         }
-      }
-
-      if (!userAccount) {
+      } else {
         userAccount = await tx.userAccount.create({
           data: {
             personId: app.applicantPersonId,
@@ -2341,7 +2406,8 @@ export class EnrollmentWorkflowService {
             passwordHash,
             status: 'Active',
             mustChangePassword: true,
-            activatedAt: new Date(),
+            activatedAt: null,
+            createdByUserId: caller.userId,
           },
         });
         await tx.userRole.create({
@@ -2479,6 +2545,10 @@ export class EnrollmentWorkflowService {
           accountManagementMode,
           sectionId: body.sectionId || null,
           coursesCount: courseSubjectIds.length,
+          registrationStatus: 'Registration Completed',
+          accountProvisioningStatus: 'Student Account Created',
+          credentialsDeliveryStatus: mailResult.sent ? 'Credentials Sent' : 'Credential Delivery Failed',
+          studentActivationStatus: 'Awaiting First Login',
           emailSent: mailResult.sent,
           emailError: mailResult.error || null,
           guardianEmailSent: guardianResult?.emailSent ?? null,
@@ -2495,6 +2565,10 @@ export class EnrollmentWorkflowService {
 
     return {
       success: true,
+      registrationStatus: 'Registration Completed',
+      accountProvisioningStatus: 'Student Account Created',
+      credentialsDeliveryStatus: mailResult.sent ? 'Credentials Sent' : 'Credential Delivery Failed',
+      studentActivationStatus: 'Awaiting First Login',
       studentCode,
       username,
       accountManagementMode,
@@ -3208,6 +3282,7 @@ export class EnrollmentWorkflowService {
           passwordHash,
           status: 'Active',
           mustChangePassword: true,
+          activatedAt: null,
           failedLoginCount: 0,
           lockedUntil: null,
         },
@@ -3257,6 +3332,10 @@ export class EnrollmentWorkflowService {
         detailsJson: {
           studentCode: student.studentCode,
           username: user.username,
+          registrationStatus: 'Registration Completed',
+          accountProvisioningStatus: 'Student Account Created',
+          credentialsDeliveryStatus: mailResult.sent ? 'Credentials Sent' : 'Credential Delivery Failed',
+          studentActivationStatus: 'Awaiting First Login',
           emailSent: mailResult.sent,
           emailError: mailResult.error || null,
           dispatchedAt: new Date().toISOString(),
@@ -3269,7 +3348,12 @@ export class EnrollmentWorkflowService {
       studentCode: student.studentCode,
       username: user.username,
       toEmail,
+      registrationStatus: 'Registration Completed',
+      accountProvisioningStatus: 'Student Account Created',
+      credentialsDeliveryStatus: mailResult.sent ? 'Credentials Sent' : 'Credential Delivery Failed',
+      studentActivationStatus: 'Awaiting First Login',
       emailSent: mailResult.sent,
+      emailStatus: mailResult.status,
       emailError: mailResult.error || null,
     };
   }

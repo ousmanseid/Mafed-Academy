@@ -349,6 +349,14 @@ export class IamMailerService {
   }): Promise<EmailDispatchResult> {
     const { webBaseUrl } = this.getSmtpConfig();
     const loginUrl = `${webBaseUrl.replace(/\/$/, '')}/login`;
+    const studentName = this.escapeHtml(params.studentName);
+    const studentCode = this.escapeHtml(params.studentCode);
+    const academicYearName = params.academicYearName ? this.escapeHtml(params.academicYearName) : '';
+    const gradeName = params.gradeName ? this.escapeHtml(params.gradeName) : '';
+    const sectionName = params.sectionName ? this.escapeHtml(params.sectionName) : '';
+    const username = this.escapeHtml(params.username);
+    const temporaryPassword = this.escapeHtml(params.temporaryPassword);
+    const safeLoginUrl = this.escapeHtml(loginUrl);
 
     const subject = `MAFED Academy — Your Student Portal Account & Login Credentials (${params.studentCode})`;
     const text = [
@@ -374,19 +382,19 @@ export class IamMailerService {
     const html = `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
         <h2 style="color: #0c3b2e;">Official Registration &amp; Student Portal Credentials</h2>
-        <p>Dear <strong>${params.studentName}</strong>,</p>
+        <p>Dear <strong>${studentName}</strong>,</p>
         <p>Your registration at <strong>MAFED Academy</strong> has been finalized by the Office of the Registrar.</p>
         <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin: 16px 0;">
           <ul style="list-style: none; padding: 0; margin: 0;">
-            <li style="margin-bottom: 6px;"><strong>Permanent Student ID:</strong> <code>${params.studentCode}</code></li>
-            ${params.academicYearName ? `<li style="margin-bottom: 6px;"><strong>Academic Year:</strong> ${params.academicYearName}</li>` : ''}
-            ${params.gradeName ? `<li style="margin-bottom: 6px;"><strong>Placement:</strong> ${params.gradeName}${params.sectionName ? ` — ${params.sectionName}` : ''}</li>` : ''}
-            <li style="margin-bottom: 6px;"><strong>Login Username:</strong> <code>${params.username}</code></li>
-            <li><strong>Temporary Password:</strong> <code>${params.temporaryPassword}</code></li>
+            <li style="margin-bottom: 6px;"><strong>Permanent Student ID:</strong> <code>${studentCode}</code></li>
+            ${academicYearName ? `<li style="margin-bottom: 6px;"><strong>Academic Year:</strong> ${academicYearName}</li>` : ''}
+            ${gradeName ? `<li style="margin-bottom: 6px;"><strong>Placement:</strong> ${gradeName}${sectionName ? ` — ${sectionName}` : ''}</li>` : ''}
+            <li style="margin-bottom: 6px;"><strong>Login Username:</strong> <code>${username}</code></li>
+            <li><strong>Temporary Password:</strong> <code>${temporaryPassword}</code></li>
           </ul>
         </div>
         <p style="margin: 20px 0;">
-          <a href="${loginUrl}" style="background: #0c3b2e; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: bold;">
+          <a href="${safeLoginUrl}" style="background: #0c3b2e; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: bold;">
             Log In to Student Portal
           </a>
         </p>

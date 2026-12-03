@@ -57,6 +57,10 @@ interface EnrollmentRegistrationModalProps {
     emailSent: boolean;
     emailStatus: string;
     emailError?: string;
+    registrationStatus?: string;
+    accountProvisioningStatus?: string;
+    credentialsDeliveryStatus?: string;
+    studentActivationStatus?: string;
     guardianResult?: any;
   }) => void;
 }
@@ -271,10 +275,15 @@ export function EnrollmentRegistrationModal({
       }
     }
 
+    const chosenSection =
+      filteredSections.find((s) => s.id === sectionId) || filteredSections[0];
+    if (mode === 'APPLICANT' && !chosenSection) {
+      setErrorMsg('An active section is required to complete the student registration.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      const chosenSection =
-        filteredSections.find((s) => s.id === sectionId) || filteredSections[0];
       const url =
         mode === 'APPLICANT'
           ? '/api/v1/registrar/enrollments'
@@ -335,8 +344,19 @@ export function EnrollmentRegistrationModal({
         accountStatus: rec.accountStatus || 'Active',
         accountManagementMode: data.accountManagementMode || accountManagementMode || 'Self',
         emailSent: Boolean(data.emailSent ?? rec.emailSent),
-        emailStatus: data.emailStatus || rec.emailStatus || 'DISPATCHED',
+        emailStatus:
+          data.credentialsDeliveryStatus ||
+          data.emailStatus ||
+          rec.credentialsDeliveryStatus ||
+          rec.emailStatus ||
+          'Delivery Status Unknown',
         emailError: data.emailError || rec.emailError,
+        registrationStatus: data.registrationStatus || rec.registrationStatus,
+        accountProvisioningStatus:
+          data.accountProvisioningStatus || rec.accountProvisioningStatus,
+        credentialsDeliveryStatus:
+          data.credentialsDeliveryStatus || rec.credentialsDeliveryStatus,
+        studentActivationStatus: data.studentActivationStatus || rec.studentActivationStatus,
         guardianResult: data.guardianResult || null,
       });
     } catch (err: any) {

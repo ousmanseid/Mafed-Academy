@@ -731,6 +731,7 @@ export class AuthController {
       data: {
         passwordHash,
         mustChangePassword: false,
+        ...(user.mustChangePassword ? { activatedAt: new Date() } : {}),
       },
     });
 
