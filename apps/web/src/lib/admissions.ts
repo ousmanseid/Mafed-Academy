@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { cachedJsonFetch, invalidateClientCache } from './client-cache';
 
 export interface AdmissionCampaign {
   id: string;
@@ -11,7 +12,7 @@ export interface AdmissionCampaign {
   academicYear?: string;
 }
 
-export async function getActiveCampaignStatus(): Promise<{
+export async function getActiveCampaignStatus(force = false): Promise<{
   isOpen: boolean;
   campaign: AdmissionCampaign | null;
   latestCampaign?: AdmissionCampaign | null;
@@ -19,9 +20,12 @@ export async function getActiveCampaignStatus(): Promise<{
 }> {
   try {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || '/api/v1';
-    const res = await fetch(`${apiUrl}/admissions/status`, { cache: 'no-store' });
-    if (res.ok) {
-      return await res.json();
+    const res = await cachedJsonFetch<any>(`${apiUrl}/admissions/status`, {
+      ttlMs: 30_000,
+      force,
+    });
+    if (res.ok && res.data) {
+      return res.data;
     }
   } catch {}
 
@@ -45,8 +49,12 @@ export async function toggleCampaignState(
 
   const res = await fetch(endpoint, { method: 'POST', credentials: 'include' });
   const data = await res.json().catch(() => ({}));
+  const ok = res.ok && data?.success !== false;
+  if (ok) {
+    invalidateClientCache('/api/v1/admissions/');
+  }
   return {
-    success: res.ok && data?.success !== false,
+    success: ok,
     isOpen: typeof data?.isOpen === 'boolean' ? data.isOpen : action === 'activate',
     message: data?.message || data?.error?.message || data?.error,
   };
@@ -59,10 +67,11 @@ export function useAdmissionStatus() {
   const [isLoading, setIsLoading] = useState(true);
   const [message, setMessage] = useState('');
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (forceArg?: any) => {
+    const force = forceArg === true || (typeof forceArg === 'object' && forceArg !== null);
     setIsLoading(true);
     try {
-      const status = await getActiveCampaignStatus();
+      const status = await getActiveCampaignStatus(force);
       setIsOpen(Boolean(status.isOpen));
       setCampaign(status.campaign ?? null);
       setLatestCampaign(status.latestCampaign ?? status.campaign ?? null);
@@ -95,8 +104,9 @@ export function useAdmissionStatus() {
       const data = await res.json().catch(() => ({}));
       const ok = res.ok && data?.success !== false;
       if (ok) {
+        invalidateClientCache('/api/v1/admissions/');
         setIsOpen(Boolean(data.isOpen));
-        await refresh();
+        await refresh(true);
         return {
           success: true,
           isOpen: Boolean(data.isOpen),

@@ -157,52 +157,97 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
 
   useEffect(() => {
+    const actorRouteMap: Record<string, string> = {
+      'ACT-01': '/admin/super',
+      'ACT-02': '/admin',
+      'ACT-03': '/director',
+      'ACT-04': '/registrar',
+      'ACT-05': '/admissions/portal',
+      'ACT-06': '/hr',
+      'ACT-07': '/finance',
+      'ACT-08': '/teacher',
+      'ACT-09': '/teacher',
+      'ACT-10': '/teacher',
+      'ACT-11': '/student',
+      'ACT-12': '/parent',
+      'ACT-13': '/applicant',
+      'ACT-14': '/it-support',
+      'ACT-15': '/board',
+    };
+
+    const hydrateUser = (parsed: any) => {
+      if (!parsed?.actorCode) return;
+      const displayName = parsed.name || parsed.username || 'Authenticated User';
+      const initials = displayName
+        .split(' ')
+        .filter(Boolean)
+        .map((n: string) => n[0])
+        .join('')
+        .toUpperCase()
+        .slice(0, 2);
+
+      setAuthUser({
+        id: parsed.id || 'usr-session',
+        name: displayName,
+        roleTitle: parsed.roleTitle || 'Authorized Staff',
+        actorCode: parsed.actorCode,
+        dashboardUrl: parsed.dashboardUrl || actorRouteMap[parsed.actorCode] || '/dashboard',
+        avatarInitials: initials || 'MA',
+      });
+    };
+
     try {
       const stored = localStorage.getItem('mafed_user_session');
       if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed?.actorCode) {
-          const initials = (parsed.name || 'User')
-            .split(' ')
-            .map((n: string) => n[0])
-            .join('')
-            .toUpperCase()
-            .slice(0, 2);
-
-          const actorRouteMap: Record<string, string> = {
-            'ACT-01': '/admin/super',
-            'ACT-02': '/admin',
-            'ACT-03': '/director',
-            'ACT-04': '/registrar',
-            'ACT-05': '/admissions/portal',
-            'ACT-06': '/hr',
-            'ACT-07': '/finance',
-            'ACT-08': '/teacher',
-            'ACT-09': '/teacher',
-            'ACT-10': '/teacher',
-            'ACT-11': '/student',
-            'ACT-12': '/parent',
-            'ACT-13': '/applicant',
-            'ACT-14': '/it-support',
-            'ACT-15': '/board',
-          };
-
-          setAuthUser({
-            id: parsed.id || 'usr-local',
-            name: parsed.name || 'Authenticated User',
-            roleTitle: parsed.roleTitle || 'Authorized Staff',
-            actorCode: parsed.actorCode,
-            dashboardUrl: parsed.dashboardUrl || actorRouteMap[parsed.actorCode] || '/login',
-            avatarInitials: initials,
-          });
-        }
+        hydrateUser(JSON.parse(stored));
       }
     } catch {
-      // No active session
+      // Ignore malformed local state and verify with backend session below
     }
+
+    let cancelled = false;
+    fetch('/api/v1/auth/me', { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        if (data?.user?.actorCode) {
+          hydrateUser(data.user);
+          try {
+            const displayName = data.user.name || data.user.username || 'Authenticated User';
+            const initials = displayName
+              .split(' ')
+              .filter(Boolean)
+              .map((n: string) => n[0])
+              .join('')
+              .toUpperCase()
+              .slice(0, 2);
+            localStorage.setItem(
+              'mafed_user_session',
+              JSON.stringify({
+                id: data.user.id,
+                username: data.user.username,
+                name: displayName,
+                email: data.user.email || '',
+                actorCode: data.user.actorCode,
+                roleTitle: data.user.roleTitle,
+                avatarInitials: initials || 'MA',
+                dashboardUrl: data.user.dashboardUrl,
+              }),
+            );
+          } catch {}
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const handleSignOut = () => {
+  const handleSignOut = async () => {
+    try {
+      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
+    } catch {}
     if (typeof window !== 'undefined') {
       localStorage.removeItem('mafed_user_session');
       localStorage.removeItem('mafed_saved_identifier');
@@ -302,11 +347,11 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           <div className="flex items-center space-x-7 text-emerald-100 text-[12px] font-medium tracking-wide">
             {/* Primary Email */}
             <a
-              href="mailto:mafedacademysupport@gmail.com"
+              href="mailto:mafedacademyteam@gmail.com"
               className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
             >
               <Mail className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span className="text-white/95 font-sans font-medium">mafedacademysupport@gmail.com</span>
+              <span className="text-white/95 font-sans font-medium">mafedacademyteam@gmail.com</span>
             </a>
 
             {/* Office Hours */}

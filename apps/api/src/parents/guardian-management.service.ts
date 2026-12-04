@@ -551,6 +551,28 @@ export class GuardianManagementService {
         error: sentRes.error || null,
         toEmail: sentRes.toEmail,
       };
+    } else if (userAccount.status === 'Active' && (userAccount.email || cleanEmail)) {
+      const guardianEmail = (userAccount.email || cleanEmail).trim();
+      const guardianName = this.formatPersonName(guardian.person) || cleanName;
+      const sentRes = await this.mailer.sendMail({
+        to: guardianEmail,
+        subject: `Mafed Academy — Student Guardian Link Added (${student.studentCode})`,
+        text: [
+          `Hello ${guardianName},`,
+          '',
+          `You have been linked as a ${relationshipType} for student ${student.studentCode} on the Mafed Academy Parent Portal.`,
+          `Link status: ${nextStatus}. Sign in to your Parent Portal with username ${userAccount.username}.`,
+        ].join('\n'),
+        html: `<p>Hello <strong>${guardianName}</strong>,</p><p>You have been linked as a <strong>${relationshipType}</strong> for student <code>${student.studentCode}</code> on the Mafed Academy Parent Portal (Status: <strong>${nextStatus}</strong>).</p>`,
+        templateType: 'GUARDIAN_STUDENT_LINK_NOTICE',
+        dedupeKey: `grd_link_${guardian.id}_${student.id}_${nextStatus}`,
+      });
+      emailDispatch = {
+        sent: sentRes.sent,
+        status: sentRes.status,
+        error: sentRes.error || null,
+        toEmail: guardianEmail,
+      };
     }
 
     this.publishSync('GUARDIAN_LINKED', student.id);
@@ -1645,9 +1667,10 @@ export class GuardianManagementService {
           () => this.academicRecords
             ? this.academicRecords.getStudentAcademicHistory(st.id, session).catch(() => null)
             : Promise.resolve(null),
-          () => enrIds.length
+          () => activeEnr
             ? this.prisma.studentCourseRegistration.findMany({
-                where: { studentEnrollmentId: { in: enrIds } },
+                // Current academic-year courses only; prior years stay in academic history.
+                where: { studentEnrollmentId: activeEnr.id },
                 include: { subject: { include: { department: true } } },
                 orderBy: [{ semester: 'asc' }, { subject: { name: 'asc' } }],
               })
@@ -1801,10 +1824,16 @@ export class GuardianManagementService {
       });
     }
 
+    const cleanRequested = requestedStudentId?.trim();
+    const matchedWard = cleanRequested
+      ? wards.find((w) => w.studentId === cleanRequested || w.studentCode === cleanRequested)
+      : null;
+    if (cleanRequested && !matchedWard) {
+      throw Errors.notFound('Requested resource not found.');
+    }
+
     const activeWard =
-      (requestedStudentId
-        ? wards.find((w) => w.studentId === requestedStudentId || w.studentCode === requestedStudentId)
-        : null) ||
+      matchedWard ||
       wards.find((w) => w.isPrimary && w.verificationStatus === 'Verified') ||
       wards.find((w) => w.verificationStatus === 'Verified') ||
       wards[0] ||

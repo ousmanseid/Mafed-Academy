@@ -162,7 +162,7 @@ export class RestoreRehearsalWorker {
     await this.queueService.add('notification-queue', 'send-rehearsal-audit', {
       type: 'RESTORE_REHEARSAL_CERTIFIED',
       recipientEmail:
-        process.env.SUPER_ADMIN_ALERT_EMAIL?.trim() || 'mafedacademysupport@gmail.com',
+        process.env.SUPER_ADMIN_ALERT_EMAIL?.trim() || 'mafedacademyteam@gmail.com',
       message: `UC-46 Restore Rehearsal Succeeded for ${record.filename}. All schema tables and checksums certified.`,
     });
 

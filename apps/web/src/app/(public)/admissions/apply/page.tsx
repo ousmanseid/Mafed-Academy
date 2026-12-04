@@ -403,11 +403,11 @@ export default function ApplyPage() {
           </p>
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-6 text-xs text-slate-500">
             <a
-              href="mailto:mafedacademysupport@gmail.com"
+              href="mailto:mafedacademyteam@gmail.com"
               className="flex items-center gap-1.5 hover:text-[#0C3B2E] transition-colors"
             >
               <Mail className="w-4 h-4 text-[#D99B26]" />
-              <span className="font-semibold text-slate-700">mafedacademysupport@gmail.com</span>
+              <span className="font-semibold text-slate-700">mafedacademyteam@gmail.com</span>
             </a>
             <div className="flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-[#D99B26]" />

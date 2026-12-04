@@ -97,6 +97,58 @@ describe('SmisAuthzGuard 5-Layer Security Engine (SC-04..SC-08, BR-030, IC-04, I
 
       await expect(guard.canActivate(ctx)).rejects.toThrow(SmisDomainError);
     });
+
+    it('requires temporary-password rotation before allowing student resource access', async () => {
+      vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue(false);
+      const ctx = createMockContext({
+        cookies: { [SESSION_COOKIE_NAME]: 'sess_student' },
+      });
+      const request = ctx.switchToHttp().getRequest() as { originalUrl?: string };
+      request.originalUrl = '/api/v1/students/profile';
+
+      vi.spyOn(sessionService, 'getSession').mockResolvedValue({
+        id: 'sess_student',
+        userId: 'u_student',
+        personId: 'p_student',
+        actorCode: ActorCode.ACT_11,
+        roles: ['Student'],
+        permissions: [],
+      } as unknown as SmisSession);
+      vi.spyOn(prisma.userAccount, 'findUnique').mockResolvedValue({
+        id: 'u_student',
+        status: 'Active',
+        mustChangePassword: true,
+      } as never);
+
+      await expect(guard.canActivate(ctx)).rejects.toMatchObject({
+        subCode: 'PASSWORD_CHANGE_REQUIRED',
+      });
+    });
+
+    it('allows the mandatory password-change endpoint for a temporary-password account', async () => {
+      vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue(undefined);
+      const ctx = createMockContext({
+        cookies: { [SESSION_COOKIE_NAME]: 'sess_student' },
+      });
+      const request = ctx.switchToHttp().getRequest() as { originalUrl?: string };
+      request.originalUrl = '/api/v1/auth/change-password';
+
+      vi.spyOn(sessionService, 'getSession').mockResolvedValue({
+        id: 'sess_student',
+        userId: 'u_student',
+        personId: 'p_student',
+        actorCode: ActorCode.ACT_11,
+        roles: ['Student'],
+        permissions: [],
+      } as unknown as SmisSession);
+      vi.spyOn(prisma.userAccount, 'findUnique').mockResolvedValue({
+        id: 'u_student',
+        status: 'Active',
+        mustChangePassword: true,
+      } as never);
+
+      await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    });
   });
 
   describe('Layer 3: Actor Role & Super Admin Technical Boundary (SC-06, BR-030)', () => {

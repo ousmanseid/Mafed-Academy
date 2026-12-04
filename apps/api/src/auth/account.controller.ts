@@ -120,7 +120,12 @@ export class AccountController {
     this.accountService.validateTokenRecord(tokenRecord);
 
     const user = this.resolveActivationUser(tokenRecord);
-    this.accountService.assertCanTransition(user.status as AccountStatus, AccountStatus.ACTIVE);
+    const isPendingPasswordActivation =
+      user.status === AccountStatus.ACTIVE &&
+      Boolean((tokenRecord?.user as any)?.mustChangePassword);
+    if (!isPendingPasswordActivation) {
+      this.accountService.assertCanTransition(user.status as AccountStatus, AccountStatus.ACTIVE);
+    }
 
     const passwordHash = await this.passwordService.hash(password);
     const now = new Date();
@@ -142,6 +147,13 @@ export class AccountController {
         data: { consumedAt: now },
       }),
     ]);
+
+    if (typeof (this.prisma as any).activationToken?.updateMany === 'function') {
+      await this.prisma.activationToken.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: now },
+      });
+    }
 
     await this.audit.log({
       entityType: 'UserAccount',
@@ -324,6 +336,13 @@ export class AccountController {
         data: { consumedAt: now },
       }),
     ]);
+
+    if (typeof (this.prisma as any).activationToken?.updateMany === 'function') {
+      await this.prisma.activationToken.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: now },
+      });
+    }
 
     await this.sessionService.revokeAllUserSessions(user.id, 'PasswordReset');
 

@@ -58,6 +58,24 @@ export class ExaminationsController {
     @Optional() private readonly prisma?: PrismaService,
   ) {}
 
+  /**
+   * Marks are always recorded under the caller's own employee profile; a client-supplied
+   * employeeId is never trusted (prevents acting on another teacher's assignment).
+   */
+  private async resolveSessionEmployeeId(session: SmisSession): Promise<string> {
+    if (!this.prisma) {
+      throw Errors.forbidden('Employee context is unavailable.', 'TEACHER_EMPLOYEE_NOT_FOUND');
+    }
+    const employee = await this.prisma.employee.findUnique({
+      where: { personId: session.personId },
+      select: { id: true },
+    });
+    if (!employee) {
+      throw Errors.forbidden('No active employee profile is linked to this account.', 'TEACHER_EMPLOYEE_NOT_FOUND');
+    }
+    return employee.id;
+  }
+
   private async assertEnrollmentAccess(enrollmentId: string, session?: SmisSession) {
     if (!session || !this.prisma) return;
     if (session.actorCode === ActorCode.ACT_11) {
@@ -146,7 +164,8 @@ export class ExaminationsController {
     @Body() dto: SaveDraftMarksDto,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.markEntry.saveDraftMarks(dto, session.userId);
+    const employeeId = await this.resolveSessionEmployeeId(session);
+    return await this.markEntry.saveDraftMarks({ ...dto, employeeId }, session.userId);
   }
 
   /**
@@ -158,7 +177,8 @@ export class ExaminationsController {
     @Body() dto: SubmitMarksForReviewDto,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.markEntry.submitMarksForReview(dto, session.userId);
+    const employeeId = await this.resolveSessionEmployeeId(session);
+    return await this.markEntry.submitMarksForReview({ ...dto, employeeId }, session.userId);
   }
 
   /**

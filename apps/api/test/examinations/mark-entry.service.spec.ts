@@ -42,7 +42,19 @@ describe('MarkEntryService (MOD-08, WF-07, IC-06, TC-032, TC-034)', () => {
 
     mockPrisma = {
       examination: {
-        findUnique: vi.fn().mockResolvedValue({ id: examId, academicYearId: 'ay-1', status: 'Active' }),
+        findUnique: vi.fn().mockResolvedValue({
+          id: examId,
+          academicYearId: 'ay-1',
+          gradeId: 'grade-9',
+          termId: 'term-1',
+          status: 'Active',
+        }),
+      },
+      section: {
+        findUnique: vi.fn().mockResolvedValue({ id: sectionId, academicYearId: 'ay-1', gradeId: 'grade-9' }),
+      },
+      term: {
+        findUnique: vi.fn().mockResolvedValue({ name: 'Semester 1', sequenceNo: 1, academicYearId: 'ay-1' }),
       },
       assessmentComponent: {
         findUnique: vi.fn().mockResolvedValue({
@@ -75,10 +87,23 @@ describe('MarkEntryService (MOD-08, WF-07, IC-06, TC-032, TC-034)', () => {
           id: 'mark-1',
           rawScore: new Prisma.Decimal(45),
         }),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            id: 'mark-1',
+            studentEnrollmentId: 'enr-1',
+            assessmentComponentId: compId,
+            rawScore: new Prisma.Decimal(45),
+          },
+        ]),
         update: vi.fn().mockResolvedValue({ id: 'mark-1' }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       studentEnrollment: {
-        findMany: vi.fn().mockResolvedValue([{ id: 'enr-1', status: 'Active' }]),
+        // Only 'enr-1' is registered in this course (Semester 1) for the section/year.
+        findMany: vi.fn(async ({ where }: any) => {
+          const ids: string[] = where.id?.in ?? ['enr-1'];
+          return ids.filter((id) => id === 'enr-1').map((id) => ({ id }));
+        }),
       },
       markSubmissionLine: {
         create: vi.fn().mockResolvedValue({ id: 'line-1' }),
@@ -112,6 +137,121 @@ describe('MarkEntryService (MOD-08, WF-07, IC-06, TC-032, TC-034)', () => {
       expect(result.count).toBe(1);
       expect(mockPrisma.studentMark.upsert).toHaveBeenCalled();
       expect(mockAudit.log).toHaveBeenCalled();
+    });
+
+    it('verifies course enrollment against the exam year, section and subject before saving', async () => {
+      await service.saveDraftMarks(
+        {
+          examinationId: examId,
+          sectionId,
+          subjectId,
+          assessmentComponentId: compId,
+          employeeId,
+          scores: [{ studentEnrollmentId: 'enr-1', rawScore: 45 }],
+        },
+        userId,
+      );
+
+      const where = mockPrisma.studentEnrollment.findMany.mock.calls[0][0].where;
+      expect(where).toMatchObject({
+        id: { in: ['enr-1'] },
+        academicYearId: 'ay-1',
+        sectionId,
+        status: { in: ['Active', 'Repeating'] },
+        courseRegistrations: { some: { subjectId, status: 'Registered', semester: 'Semester 1' } },
+      });
+    });
+
+    it('maps a Semester 2 examination term to Semester 2 course registrations', async () => {
+      mockPrisma.term.findUnique.mockResolvedValue({ name: 'Semester 2', sequenceNo: 2, academicYearId: 'ay-1' });
+      await service.saveDraftMarks(
+        {
+          examinationId: examId,
+          sectionId,
+          subjectId,
+          assessmentComponentId: compId,
+          employeeId,
+          scores: [{ studentEnrollmentId: 'enr-1', rawScore: 45 }],
+        },
+        userId,
+      );
+      const where = mockPrisma.studentEnrollment.findMany.mock.calls[0][0].where;
+      expect(where.courseRegistrations.some.semester).toBe('Semester 2');
+    });
+
+    it('rejects a section from a different academic year than the examination', async () => {
+      mockPrisma.section.findUnique.mockResolvedValue({ id: sectionId, academicYearId: 'ay-old', gradeId: 'grade-9' });
+      await expect(
+        service.saveDraftMarks(
+          {
+            examinationId: examId,
+            sectionId,
+            subjectId,
+            assessmentComponentId: compId,
+            employeeId,
+            scores: [{ studentEnrollmentId: 'enr-1', rawScore: 45 }],
+          },
+          userId,
+        ),
+      ).rejects.toThrow(/academic year/);
+      expect(mockPrisma.studentMark.upsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects a section from a different grade than the examination', async () => {
+      mockPrisma.section.findUnique.mockResolvedValue({ id: sectionId, academicYearId: 'ay-1', gradeId: 'grade-10' });
+      await expect(
+        service.saveDraftMarks(
+          {
+            examinationId: examId,
+            sectionId,
+            subjectId,
+            assessmentComponentId: compId,
+            employeeId,
+            scores: [{ studentEnrollmentId: 'enr-1', rawScore: 45 }],
+          },
+          userId,
+        ),
+      ).rejects.toThrow(/grade/);
+    });
+
+    it('forbids marks for a student who is not enrolled in the teacher course (backend enforcement)', async () => {
+      await expect(
+        service.saveDraftMarks(
+          {
+            examinationId: examId,
+            sectionId,
+            subjectId,
+            assessmentComponentId: compId,
+            employeeId,
+            scores: [
+              { studentEnrollmentId: 'enr-1', rawScore: 40 },
+              { studentEnrollmentId: 'enr-other-section', rawScore: 49 },
+            ],
+          },
+          userId,
+        ),
+      ).rejects.toThrow(/not registered in this course/);
+      expect(mockPrisma.studentMark.upsert).not.toHaveBeenCalled();
+    });
+
+    it('rejects duplicate student rows in one mark entry request', async () => {
+      await expect(
+        service.saveDraftMarks(
+          {
+            examinationId: examId,
+            sectionId,
+            subjectId,
+            assessmentComponentId: compId,
+            employeeId,
+            scores: [
+              { studentEnrollmentId: 'enr-1', rawScore: 40 },
+              { studentEnrollmentId: 'enr-1', rawScore: 10 },
+            ],
+          },
+          userId,
+        ),
+      ).rejects.toThrow(/only once/);
+      expect(mockPrisma.studentMark.upsert).not.toHaveBeenCalled();
     });
 
     it('should reject mark saving if rawScore exceeds maxScore (TC-034)', async () => {
@@ -175,11 +315,19 @@ describe('MarkEntryService (MOD-08, WF-07, IC-06, TC-032, TC-034)', () => {
         }),
         expect.anything(),
       );
-      expect(mockPrisma.studentMark.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: { status: 'LockedInSubmission' },
-        }),
-      );
+      expect(mockPrisma.studentMark.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['mark-1'] } },
+        data: { status: 'LockedInSubmission' },
+      });
+      // Only course-registered students for the exam year/semester become submission lines.
+      const where = mockPrisma.studentEnrollment.findMany.mock.calls[0][0].where;
+      expect(where).toMatchObject({
+        academicYearId: 'ay-1',
+        sectionId,
+        courseRegistrations: { some: { subjectId, status: 'Registered', semester: 'Semester 1' } },
+      });
+      // Marks are batch-loaded (no per-student × component lookups).
+      expect(mockPrisma.studentMark.findMany).toHaveBeenCalledTimes(1);
     });
 
     it('should reject submission if assessment components do not equal 100% weight', async () => {

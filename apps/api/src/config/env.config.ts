@@ -46,10 +46,15 @@ export const envSchema = z.object({
   // Notifications (INT-01..INT-03)
   SMTP_HOST: z.string().default('smtp.gmail.com'),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_SECURE: z
+    .preprocess((val) => val === 'true' || val === '1' || val === true, z.boolean())
+    .optional(),
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
-  SMTP_FROM_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
-  HR_RECRUITMENT_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
+  SMTP_FROM_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
+  SMTP_FROM_NAME: z.string().default('Mafed Academy'),
+  HR_RECRUITMENT_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
+  CONTACT_RECEIVER_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
   // ZERO-MOCK: simulated providers are not an accepted configuration value.
   SMS_PROVIDER: z.enum(['ethiotelecom', 'twilio']).default('ethiotelecom'),
   SMS_API_KEY: z.string().optional().default(''),
@@ -73,7 +78,7 @@ export const envSchema = z.object({
   RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(5),
   RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
-  SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
+  SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
 
   // Backup (SC-32)
   BACKUP_ENCRYPTION_KEY: z.string().optional().default(''),

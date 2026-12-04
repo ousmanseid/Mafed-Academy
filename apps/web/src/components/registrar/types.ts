@@ -126,6 +126,10 @@ export interface RegistrarStudentRow {
   withdrawalReason?: string | null;
   emailSent?: boolean | null;
   emailError?: string | null;
+  registrationStatus?: string;
+  accountProvisioningStatus?: string;
+  credentialsDeliveryStatus?: string;
+  studentActivationStatus?: string;
   academicRecordsCount?: number;
   semesters?: string[];
   activeIdCard?: {

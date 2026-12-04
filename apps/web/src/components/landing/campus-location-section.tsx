@@ -40,23 +40,39 @@ export const CampusLocationContent: React.FC = () => {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitFeedback, setSubmitFeedback] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const handleFormSubmit = (e: React.FormEvent) => {
+  const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.email || !formData.message) return;
     setIsSubmitting(true);
-    // Simulate instantaneous delivery feedback
-    setTimeout(() => {
-      setIsSubmitting(false);
+    setSubmitError(null);
+    setSubmitFeedback(null);
+    try {
+      const res = await fetch('/api/v1/public/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(formData),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setSubmitError(
+          data?.message || data?.error?.message || 'Unable to submit inquiry. Please try again.',
+        );
+        return;
+      }
       setIsSubmitted(true);
-      // Auto-construct mailto fallback
-      const mailtoUrl = `mailto:mafedacademysupport@gmail.com?subject=${encodeURIComponent(
-        formData.subject || 'Inquiry from MAFED Website'
-      )}&body=${encodeURIComponent(
-        `From: ${formData.name} (${formData.email})\n\nMessage:\n${formData.message}`
-      )}`;
-      window.location.href = mailtoUrl;
-    }, 600);
+      setSubmitFeedback(
+        data.message ||
+          'Your inquiry has been submitted to mafedacademyteam@gmail.com and a confirmation has been sent to your email.',
+      );
+      setFormData({ name: '', email: '', subject: '', message: '' });
+    } catch {
+      setSubmitError('Network error while sending inquiry. Please try again or email mafedacademyteam@gmail.com.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -193,8 +209,8 @@ export const CampusLocationContent: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-2">
                       <Mail className="w-3.5 h-3.5 text-[#0B3A2C] shrink-0" />
-                      <a href="mailto:mafedacademysupport@gmail.com" className="text-[#0B3A2C] font-semibold hover:underline">
-                        mafedacademysupport@gmail.com
+                      <a href="mailto:mafedacademyteam@gmail.com" className="text-[#0B3A2C] font-semibold hover:underline">
+                        mafedacademyteam@gmail.com
                       </a>
                     </div>
                   </div>
@@ -290,10 +306,10 @@ export const CampusLocationContent: React.FC = () => {
                       All admissions inquiries, records verification, and communications are processed via email:
                     </p>
                     <a
-                      href="mailto:mafedacademysupport@gmail.com"
+                      href="mailto:mafedacademyteam@gmail.com"
                       className="text-[#0B3A2C] font-bold text-sm hover:underline block mt-1"
                     >
-                      mafedacademysupport@gmail.com
+                      mafedacademyteam@gmail.com
                     </a>
                   </div>
                 </div>
@@ -360,10 +376,10 @@ export const CampusLocationContent: React.FC = () => {
                       General &amp; Admissions Desk
                     </span>
                     <a
-                      href="mailto:mafedacademysupport@gmail.com"
+                      href="mailto:mafedacademyteam@gmail.com"
                       className="text-base sm:text-lg font-bold text-[#0B3A2C] hover:underline"
                     >
-                      mafedacademysupport@gmail.com
+                      mafedacademyteam@gmail.com
                     </a>
                   </div>
                 </div>
@@ -373,7 +389,7 @@ export const CampusLocationContent: React.FC = () => {
 
                 {/* Primary Professional "Send Us an Email" Button */}
                 <a
-                  href="mailto:mafedacademysupport@gmail.com?subject=Admissions%20Inquiry%20-%20MAFED%20Academy"
+                  href="mailto:mafedacademyteam@gmail.com?subject=Admissions%20Inquiry%20-%20Mafed%20Academy"
                   className="w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0B3A2C] hover:bg-[#07241C] text-white text-xs font-bold uppercase tracking-wider transition-all shadow-md hover:shadow-lg cursor-pointer"
                 >
                   <Mail className="w-4 h-4 text-[#E5A83B]" />
@@ -406,9 +422,13 @@ export const CampusLocationContent: React.FC = () => {
               {isSubmitted ? (
                 <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-xl text-center space-y-2 animate-in fade-in duration-300">
                   <CheckCircle2 className="w-8 h-8 text-[#0B3A2C] mx-auto" />
-                  <h5 className="font-bold text-[#0B3A2C] text-sm">Message Dispatch Initiated</h5>
+                  <h5 className="font-bold text-[#0B3A2C] text-sm">Message Received</h5>
                   <p className="text-xs text-slate-600 max-w-sm mx-auto">
-                    Your email client has been prepared with your inquiry to <strong>mafedacademysupport@gmail.com</strong>.
+                    {submitFeedback || (
+                      <>
+                        Your inquiry has been routed to <strong>mafedacademyteam@gmail.com</strong>.
+                      </>
+                    )}
                   </p>
                   <button
                     type="button"
@@ -423,6 +443,11 @@ export const CampusLocationContent: React.FC = () => {
                 </div>
               ) : (
                 <form onSubmit={handleFormSubmit} className="space-y-4 text-xs">
+                  {submitError && (
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                      {submitError}
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">
@@ -482,7 +507,7 @@ export const CampusLocationContent: React.FC = () => {
 
                   <div className="pt-1 flex items-center justify-between gap-4">
                     <span className="text-[11px] text-slate-400">
-                      Primary Destination: <strong>mafedacademysupport@gmail.com</strong>
+                      Primary Destination: <strong>mafedacademyteam@gmail.com</strong>
                     </span>
                     <button
                       type="submit"

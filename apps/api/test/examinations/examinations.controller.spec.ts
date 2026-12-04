@@ -73,6 +73,13 @@ describe('ExaminationsController (MOD-08, UC-24..UC-28, UC-33..UC-37)', () => {
       mockMarksLock as unknown as MarksLockService,
       mockMarksAdjustment as unknown as MarksAuditAdjustmentService,
       mockReportCardService as unknown as StudentReportCardService,
+      {
+        employee: {
+          findUnique: vi.fn(async ({ where }: any) =>
+            where.personId === mockSession.personId ? { id: 'emp-session' } : null,
+          ),
+        },
+      } as any,
     );
   });
 
@@ -105,8 +112,29 @@ describe('ExaminationsController (MOD-08, UC-24..UC-28, UC-33..UC-37)', () => {
       scores: [{ studentEnrollmentId: 'enr-1', rawScore: 45 }],
     };
     const result = await controller.saveDraftMarks(dto, mockSession);
-    expect(mockMarkEntry.saveDraftMarks).toHaveBeenCalledWith(dto, 'user-123');
+    // The client-supplied employeeId ('emp-1') is replaced by the session's own employee profile.
+    expect(mockMarkEntry.saveDraftMarks).toHaveBeenCalledWith(
+      { ...dto, employeeId: 'emp-session' },
+      'user-123',
+    );
     expect(result).toEqual({ count: 5 });
+  });
+
+  it('rejects mark entry when the session has no employee profile', async () => {
+    await expect(
+      controller.saveDraftMarks(
+        {
+          examinationId: 'exam-1',
+          sectionId: 'sec-1',
+          subjectId: 'sub-1',
+          assessmentComponentId: 'c1',
+          employeeId: 'emp-1',
+          scores: [],
+        },
+        { ...mockSession, personId: 'person-without-employee' } as any,
+      ),
+    ).rejects.toThrow(/No active employee profile/);
+    expect(mockMarkEntry.saveDraftMarks).not.toHaveBeenCalled();
   });
 
   it('should delegate publishResults to MarksLockService', async () => {

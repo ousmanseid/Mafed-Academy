@@ -102,7 +102,7 @@ export default function RegistrarConsolePage() {
   const [withdrawReason, setWithdrawReason] = useState('');
   const [withdrawDate, setWithdrawDate] = useState(new Date().toISOString().slice(0, 10));
 
-  // Registration Result Banner (Activation Link Only / No plaintext password storage)
+  // Registration Result Banner (No plaintext password storage)
   const [enrollmentResult, setEnrollmentResult] = useState<{
     studentId: string;
     username: string;
@@ -115,6 +115,10 @@ export default function RegistrarConsolePage() {
     emailSent?: boolean;
     emailStatus?: string;
     emailError?: string;
+    registrationStatus?: string;
+    accountProvisioningStatus?: string;
+    credentialsDeliveryStatus?: string;
+    studentActivationStatus?: string;
     guardianResult?: any;
   } | null>(null);
   const [copiedUsername, setCopiedUsername] = useState(false);
@@ -186,15 +190,19 @@ export default function RegistrarConsolePage() {
             ? {
                 ...prev,
                 emailSent: Boolean(d.emailSent),
-                emailStatus: d.emailStatus,
+                emailStatus: d.credentialsDeliveryStatus || d.emailStatus,
                 emailError: d.emailError,
+                registrationStatus: d.registrationStatus,
+                accountProvisioningStatus: d.accountProvisioningStatus,
+                credentialsDeliveryStatus: d.credentialsDeliveryStatus,
+                studentActivationStatus: d.studentActivationStatus,
               }
             : null,
         );
         setActionNotice(
           d.emailSent
-            ? `Portal credentials email dispatched to ${d.recipientEmail || identifier}.`
-            : `Email status for ${identifier}: ${d.emailStatus || 'DISPATCHED'}${d.emailError ? ` (${d.emailError})` : ''}`,
+            ? `Portal credentials email dispatched to ${d.toEmail || identifier}.`
+            : `Credential delivery failed for ${identifier}: ${d.credentialsDeliveryStatus || d.emailStatus || 'unknown'}${d.emailError ? ` (${d.emailError})` : ''}`,
         );
         await loadRegistrarData(true);
       } else {
@@ -366,17 +374,23 @@ export default function RegistrarConsolePage() {
                   <span>Student Registration &amp; Account Confirmation</span>
                 </div>
                 <Badge variant="verified" className="bg-emerald-600 text-white font-bold text-[10px] px-2 py-0.5">
-                  <CheckCircle className="w-3 h-3 mr-1 inline" /> Account Provisioned
+                  <CheckCircle className="w-3 h-3 mr-1 inline" /> {enrollmentResult.registrationStatus || 'Registration Completed'}
+                </Badge>
+                <Badge variant="verified" className="bg-emerald-700 text-white font-bold text-[10px] px-2 py-0.5">
+                  {enrollmentResult.accountProvisioningStatus || 'Student Account Created'}
                 </Badge>
                 {enrollmentResult.emailSent ? (
                   <Badge variant="verified" className="bg-emerald-700 text-white font-bold text-[10px] px-2 py-0.5">
-                    <Mail className="w-3 h-3 mr-1 inline" /> Email Sent
+                    <Mail className="w-3 h-3 mr-1 inline" /> {enrollmentResult.credentialsDeliveryStatus || 'Credentials Sent'}
                   </Badge>
                 ) : (
                   <Badge variant="warning" className="bg-amber-600 text-white font-bold text-[10px] px-2 py-0.5">
-                    <AlertTriangle className="w-3 h-3 mr-1 inline" /> Email Delivery Logged
+                    <AlertTriangle className="w-3 h-3 mr-1 inline" /> {enrollmentResult.credentialsDeliveryStatus || 'Credential Delivery Failed'}
                   </Badge>
                 )}
+                <Badge variant="warning" className="bg-amber-100 text-amber-900 font-bold text-[10px] px-2 py-0.5">
+                  {enrollmentResult.studentActivationStatus || 'Awaiting First Login'}
+                </Badge>
               </div>
               <p className="text-xs text-emerald-900">
                 Official enrollment confirmed for <strong>{enrollmentResult.fullName}</strong> in{' '}
@@ -729,7 +743,10 @@ export default function RegistrarConsolePage() {
                             {st.lifecycleStatus}
                           </span>
                           <span className="text-[10px] text-slate-500 block mt-0.5">
-                            Email: {st.emailSent === true ? 'Delivered' : st.emailSent === false ? 'Retry Needed' : 'Provisioned'}
+                            Credentials: {st.credentialsDeliveryStatus || (st.emailSent === true ? 'Credentials Sent' : st.emailSent === false ? 'Retry Needed' : 'Unknown')}
+                          </span>
+                          <span className="text-[10px] text-slate-500 block mt-0.5">
+                            Activation: {st.studentActivationStatus || (st.mustChangePassword ? 'Awaiting First Login' : 'Student Activated')}
                           </span>
                         </td>
                         <td className="py-3 px-3 text-right">

@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 
 export interface AttendanceMetrics {
@@ -46,6 +47,7 @@ export class AttendanceAbsenceThresholdService {
     private readonly prisma: PrismaService,
     private readonly outbox: OutboxService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   /**
@@ -210,6 +212,33 @@ export class AttendanceAbsenceThresholdService {
       this.logger.warn(
         `Triggered ${alerts.length} attendance alerts for student enrollment ${studentEnrollmentId}`,
       );
+
+      if (this.mailer && typeof (this.prisma as any).parentStudentLink?.findMany === 'function') {
+        try {
+          const links = await this.prisma.parentStudentLink.findMany({
+            where: { studentId: enrollment.studentId, verificationStatus: 'Verified', notificationAccess: true },
+            include: {
+              guardian: { include: { person: { select: { firstName: true, lastName: true, primaryEmail: true } } } },
+            },
+          });
+          for (const link of links) {
+            const gEmail = link.guardian?.person?.primaryEmail?.trim();
+            if (!gEmail) continue;
+            const gName =
+              `${link.guardian?.person?.firstName ?? ''} ${link.guardian?.person?.lastName ?? ''}`.trim() ||
+              'Parent / Guardian';
+            await this.mailer.sendAttendanceAbsenceEmail({
+              toEmail: gEmail,
+              recipientName: gName,
+              studentName: enrollment.student.studentCode,
+              studentCode: enrollment.student.studentCode,
+              details: alerts.join(' '),
+            });
+          }
+        } catch (err: any) {
+          this.logger.warn(`Non-blocking threshold alert email failed: ${err?.message || err}`);
+        }
+      }
     }
 
     return result;

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import { AcademicYearDto, GradeDto, RegistrarStudentRow } from '@/components/registrar/types';
 import { StudentRecordsModal } from '@/components/registrar/student-records-modal';
 
@@ -18,11 +19,11 @@ export default function RegistrarTranscriptsPage() {
   const [search, setSearch] = useState('');
   const [isLoading, setIsLoading] = useState(true);
 
-  const loadData = useCallback(async (silent = false) => {
-    if (!silent) setIsLoading(true);
+  const loadData = useCallback(async (silent = false, force = false) => {
+    if (!silent && !getCachedSnapshot('/api/v1/registrar/students')) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/registrar/students', { credentials: 'include' });
-      const json = await res.json().catch(() => null);
+      const res = await cachedJsonFetch<any>('/api/v1/registrar/students', { ttlMs: 15_000, force });
+      const json = res.ok ? res.data : null;
       if (res.ok && json?.success) {
         const list = json.students || [];
         setStudents(list);
@@ -39,7 +40,10 @@ export default function RegistrarTranscriptsPage() {
     void loadData();
   }, [loadData]);
 
-  useRealtimeSync(['registrar', 'results', 'students'], () => void loadData(true));
+  useRealtimeSync(['registrar', 'results', 'students'], () => {
+    invalidateClientCache('/api/v1/registrar/');
+    void loadData(true, true);
+  });
 
   const filtered = students.filter((s) => {
     const q = search.trim().toLowerCase();
@@ -91,11 +95,11 @@ export default function RegistrarTranscriptsPage() {
                 onClick={() => setSelectedStudentId(s.id)}
                 className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer ${
                   selectedStudentId === s.id
-                    ? 'border-[#0C3B2E] bg-[#0C3B2E]/5 ring-1 ring-[#0C3B2E]'
+                    ? 'border-[#0C1840] bg-[#0C1840]/5 ring-1 ring-[#0C1840]'
                     : 'border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                <span className="font-mono font-bold text-[#0C3B2E] block">{s.studentCode}</span>
+                <span className="font-mono font-bold text-[#0C1840] block">{s.studentCode}</span>
                 <span className="font-bold text-slate-900 block">{s.fullName}</span>
                 <span className="text-[11px] text-slate-500">
                   {s.latestEnrollment?.gradeName || 'Unassigned'} · {s.lifecycleStatus}

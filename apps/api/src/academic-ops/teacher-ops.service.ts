@@ -354,7 +354,10 @@ export class TeacherOpsService {
       ) || assignments[0]!;
 
     const examinations = await this.prisma.examination.findMany({
-      where: { academicYearId: activeAssignment.academicYearId },
+      where: {
+        academicYearId: activeAssignment.academicYearId,
+        ...(activeAssignment.gradeId ? { gradeId: activeAssignment.gradeId } : {}),
+      },
       orderBy: { examWindowStart: 'desc' },
     });
 
@@ -369,8 +372,19 @@ export class TeacherOpsService {
           academicYearId: activeAssignment.academicYearId,
           sectionId: activeAssignment.sectionId,
           status: { in: ['Active', 'Repeating'] },
+          // Only students actually registered in this course (curriculum course enrollment)
+          courseRegistrations: {
+            some: { subjectId: activeAssignment.subjectId, status: 'Registered' },
+          },
         },
-        include: { student: { include: { person: true } } },
+        include: {
+          student: {
+            select: {
+              studentCode: true,
+              person: { select: { firstName: true, middleName: true, lastName: true } },
+            },
+          },
+        },
       }),
       activeExam
         ? this.prisma.assessmentComponent.findMany({

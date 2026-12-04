@@ -137,6 +137,24 @@ export class ItSupportService {
       afterState: { ticketCode, category: created.category },
     });
 
+    try {
+      const reqUser = await this.prisma.userAccount.findUnique({
+        where: { id: session.userId },
+        include: { person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
+      });
+      const toEmail = (reqUser?.email || reqUser?.person?.primaryEmail || '').trim();
+      if (toEmail) {
+        const name = `${reqUser?.person?.firstName ?? ''} ${reqUser?.person?.lastName ?? ''}`.trim() || reqUser?.username || 'User';
+        await this.mailer.sendSupportTicketEmail({
+          toEmail,
+          recipientName: name,
+          ticketCode,
+          status: 'Open',
+          summary: created.summary,
+        });
+      }
+    } catch {}
+
     return created;
   }
 
@@ -172,6 +190,24 @@ export class ItSupportService {
       beforeState: { status: existing.status },
       afterState: { status: dto.status },
     });
+
+    try {
+      const reqUser = await this.prisma.userAccount.findUnique({
+        where: { id: existing.requesterUserId },
+        include: { person: { select: { firstName: true, lastName: true, primaryEmail: true } } },
+      });
+      const toEmail = (reqUser?.email || reqUser?.person?.primaryEmail || '').trim();
+      if (toEmail) {
+        const name = `${reqUser?.person?.firstName ?? ''} ${reqUser?.person?.lastName ?? ''}`.trim() || reqUser?.username || 'User';
+        await this.mailer.sendSupportTicketEmail({
+          toEmail,
+          recipientName: name,
+          ticketCode: existing.ticketCode,
+          status: dto.status,
+          summary: existing.summary,
+        });
+      }
+    } catch {}
 
     return updated;
   }

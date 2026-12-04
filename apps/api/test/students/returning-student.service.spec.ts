@@ -12,8 +12,16 @@ describe('ReturningStudentService (WF-03, BR-003, TC-012)', () => {
   beforeEach(() => {
     mockPrisma = {
       student: { findUnique: vi.fn() },
+      grade: { findUnique: vi.fn().mockResolvedValue({ id: 'grade_10', name: 'Grade 10', requiresStream: false }) },
+      curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'sub_math', semester: 'Both', maxMarks: 100 }]) },
+      subject: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (cb) => {
         const fakeTx = {
+          studentCourseRegistration: {
+            createMany: vi.fn().mockResolvedValue({ count: 2 }),
+            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+            count: vi.fn().mockResolvedValue(2),
+          },
           studentEnrollment: {
             update: vi.fn(),
             create: vi.fn().mockResolvedValue({ id: 'enr_new', pathway: 'Returning', status: 'Active' }),

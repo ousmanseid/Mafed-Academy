@@ -15,10 +15,18 @@ describe('RegistrarEnrollmentService (UC-13, BR-002, BR-005, WF-03, IC-01, TC-01
     mockPrisma = {
       application: { findUnique: vi.fn() },
       student: { findUnique: vi.fn(), count: vi.fn().mockResolvedValue(0) },
+      grade: { findUnique: vi.fn().mockResolvedValue({ id: 'grade_9', name: 'Grade 9', requiresStream: false }) },
+      curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'sub_math', semester: 'Both', maxMarks: 100 }]) },
+      subject: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (cb) => {
         const fakeTx = {
           student: { create: vi.fn().mockResolvedValue({ id: 'stud_1', studentCode: 'MAFED/2026/0001' }) },
           studentEnrollment: { create: vi.fn().mockResolvedValue({ id: 'enr_1', status: 'Active' }) },
+          studentCourseRegistration: {
+            createMany: vi.fn().mockResolvedValue({ count: 2 }),
+            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+            count: vi.fn().mockResolvedValue(2),
+          },
           application: { update: vi.fn() },
           seatReservation: { update: vi.fn() },
           seatCapacity: { update: vi.fn() },

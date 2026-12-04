@@ -95,7 +95,7 @@ export class PiiOutputGuardService {
       const emailRegex = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
       sanitized = sanitized.replace(emailRegex, (email) => {
         const lower = email.toLowerCase();
-        if (lower === 'mafedacademysupport@gmail.com' || lower.endsWith('@mafed.edu.et')) {
+        if (lower === 'mafedacademyteam@gmail.com' || lower.endsWith('@mafed.edu.et')) {
           return email;
         }
         redactedCategories.push('EMAIL');

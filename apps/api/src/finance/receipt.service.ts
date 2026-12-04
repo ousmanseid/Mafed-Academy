@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
@@ -59,6 +60,7 @@ export class ReceiptService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly outbox: OutboxService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   /**
@@ -68,7 +70,7 @@ export class ReceiptService {
     dto: IssueReceiptDto,
     actorUserId?: string,
   ): Promise<IssueReceiptResult> {
-    return await this.prisma.$transaction(async (tx) => {
+    const issued = await this.prisma.$transaction(async (tx) => {
       // 1. Fetch payment with allocations and relations
       const payment = await tx.payment.findUnique({
         where: { id: dto.paymentId },
@@ -236,6 +238,7 @@ export class ReceiptService {
         amountEtb: amountEtbNumber,
         coveredPeriods,
         issuedAt: now,
+        studentId: payment.studentId || null,
         verification: {
           receiptId: receipt.id,
           receiptNumber,
@@ -247,6 +250,45 @@ export class ReceiptService {
         },
       };
     });
+
+    if (this.mailer && issued.studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
+      try {
+        const student = await this.prisma.student.findUnique({
+          where: { id: issued.studentId },
+          include: {
+            person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+            parentStudentLinks: {
+              where: { verificationStatus: 'Verified', notificationAccess: true },
+              include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+            },
+          },
+        });
+        const recipientEmails = new Set<string>();
+        if (student?.person?.primaryEmail) recipientEmails.add(student.person.primaryEmail.trim());
+        for (const link of student?.parentStudentLinks || []) {
+          const gEmail = link.guardian?.person?.primaryEmail?.trim();
+          if (gEmail) recipientEmails.add(gEmail);
+        }
+        const sName =
+          `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || issued.issuedToName;
+        for (const toEmail of recipientEmails) {
+          await this.mailer.sendOfficialReceiptEmail({
+            toEmail,
+            recipientName: issued.issuedToName,
+            receiptNumber: issued.receiptNumber,
+            amountEtb: issued.amountEtb,
+            studentName: sName,
+            purpose:
+              issued.coveredPeriods.map((p) => p.periodLabel).join(', ') || 'Tuition & Fees',
+          });
+        }
+      } catch (err: any) {
+        this.logger.warn(`Non-blocking receipt email failure for ${issued.receiptNumber}: ${err?.message || err}`);
+      }
+    }
+
+    const { studentId: _omitStudentId, ...publicResult } = issued;
+    return publicResult;
   }
 
   /**

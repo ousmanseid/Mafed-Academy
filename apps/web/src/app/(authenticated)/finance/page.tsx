@@ -28,6 +28,7 @@ import { ActorCode } from '@mafed/shared';
 import { useFinanceStore } from '@/lib/use-finance-store';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -89,14 +90,17 @@ export default function FinanceOfficerConsolePage() {
   // Document / Slip Viewer
   const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
-  const fetchWorkflowQueues = useCallback(async (silent = false) => {
-    if (!silent) setIsLoadingWorkflow(true);
+  const fetchWorkflowQueues = useCallback(async (silent = false, force = false) => {
+    if (!silent && !getCachedSnapshot('/api/v1/finance/applications')) setIsLoadingWorkflow(true);
     try {
-      const [appRes, retRes, obRes] = await Promise.all([
-        fetch('/api/v1/finance/applications', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/v1/students/returning?status=Awaiting%20Payment', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/v1/finance/invoices', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      const [appFetch, retFetch, obFetch] = await Promise.all([
+        cachedJsonFetch<any>('/api/v1/finance/applications', { ttlMs: 15_000, force }),
+        cachedJsonFetch<any>('/api/v1/students/returning?status=Awaiting%20Payment', { ttlMs: 15_000, force }),
+        cachedJsonFetch<any>('/api/v1/finance/invoices', { ttlMs: 15_000, force }),
       ]);
+      const appRes = appFetch.ok ? appFetch.data : null;
+      const retRes = retFetch.ok ? retFetch.data : null;
+      const obRes = obFetch.ok ? obFetch.data : null;
 
       if (appRes?.success && Array.isArray(appRes.data)) {
         setPendingApplications(appRes.data.map(normalizeApplicationRecord));
@@ -126,7 +130,9 @@ export default function FinanceOfficerConsolePage() {
   }, [fetchWorkflowQueues]);
 
   useRealtimeSync(['finance', 'admissions', 'registrar'], () => {
-    void fetchWorkflowQueues(true);
+    invalidateClientCache('/api/v1/finance/');
+    invalidateClientCache('/api/v1/students/returning');
+    void fetchWorkflowQueues(true, true);
   });
 
   const handleVerifyAdmissionPayment = async (e: React.FormEvent) => {
@@ -166,7 +172,8 @@ export default function FinanceOfficerConsolePage() {
         setSelectedAdmissionApp(null);
         setPaymentRef('');
         setFinanceNotes('');
-        await fetchWorkflowQueues(true);
+        invalidateClientCache('/api/v1/finance/');
+        await fetchWorkflowQueues(true, true);
       } else {
         const errMsg =
           typeof data?.error === 'string'
@@ -206,7 +213,8 @@ export default function FinanceOfficerConsolePage() {
         setSelectedAdmissionApp(null);
         setIsRejecting(false);
         setRejectionReason('');
-        await fetchWorkflowQueues(true);
+        invalidateClientCache('/api/v1/finance/');
+        await fetchWorkflowQueues(true, true);
       } else {
         const errMsg =
           typeof data?.error === 'string'
@@ -250,7 +258,9 @@ export default function FinanceOfficerConsolePage() {
         );
         setSelectedReturningCase(null);
         setPaymentRef('');
-        await fetchWorkflowQueues(true);
+        invalidateClientCache('/api/v1/finance/');
+        invalidateClientCache('/api/v1/students/returning');
+        await fetchWorkflowQueues(true, true);
       } else {
         const errMsg =
           typeof data?.error === 'string'
@@ -343,7 +353,7 @@ export default function FinanceOfficerConsolePage() {
       )}
 
       {/* WORKFLOW QUEUE 1: ADMISSIONS FEE TRIAGE */}
-      <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#0C3B2E]">
+      <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#0C1840]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
           <div>
             <div className="flex items-center gap-2">
@@ -444,7 +454,7 @@ export default function FinanceOfficerConsolePage() {
                                 else setPaymentMethod('CBE_BIRR');
                               }
                             }}
-                            className="bg-[#0C3B2E] hover:bg-[#08281F] text-white text-xs font-semibold px-3 py-1"
+                            className="bg-[#0C1840] hover:bg-[#081233] text-white text-xs font-semibold px-3 py-1"
                           >
                             Inspect &amp; Verify
                           </Button>
@@ -460,11 +470,11 @@ export default function FinanceOfficerConsolePage() {
       </Card>
 
       {/* WORKFLOW QUEUE 2: RETURNING STUDENT 1-MONTH TUITION DESK */}
-      <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#D99B26]">
+      <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#C9973E]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-[#D99B26]" />
+              <UserCheck className="w-4 h-4 text-[#C9973E]" />
               <h2 className="text-base font-bold text-slate-900 font-heading">
                 Step 2 — Returning Students 1-Month Tuition Re-Enrollment Desk
               </h2>
@@ -509,7 +519,7 @@ export default function FinanceOfficerConsolePage() {
                       <Button
                         size="sm"
                         onClick={() => setSelectedReturningCase(rc)}
-                        className="bg-[#D99B26] text-slate-950 font-bold text-xs"
+                        className="bg-[#C9973E] text-slate-950 font-bold text-xs"
                       >
                         Record Payment
                       </Button>
@@ -587,7 +597,7 @@ export default function FinanceOfficerConsolePage() {
                       <button
                         type="button"
                         onClick={() => setViewerDoc(doc)}
-                        className="px-2.5 py-1 rounded bg-white border border-slate-300 text-xs font-bold text-[#0C3B2E] inline-flex items-center gap-1"
+                        className="px-2.5 py-1 rounded bg-white border border-slate-300 text-xs font-bold text-[#0C1840] inline-flex items-center gap-1"
                       >
                         <Eye className="w-3 h-3" /> Preview Proof
                       </button>
@@ -668,7 +678,7 @@ export default function FinanceOfficerConsolePage() {
                       variant="primary"
                       size="sm"
                       disabled={isSubmitting}
-                      className="text-xs bg-[#0C3B2E] hover:bg-[#08281F] text-white flex items-center gap-1.5"
+                      className="text-xs bg-[#0C1840] hover:bg-[#081233] text-white flex items-center gap-1.5"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>{isSubmitting ? 'Verifying...' : 'Approve & Send to Registrar'}</span>
@@ -804,7 +814,7 @@ export default function FinanceOfficerConsolePage() {
                   variant="primary"
                   size="sm"
                   disabled={isSubmitting}
-                  className="text-xs bg-[#D99B26] hover:bg-[#b8801d] text-slate-950 font-bold flex items-center gap-1.5"
+                  className="text-xs bg-[#C9973E] hover:bg-[#B8862D] text-slate-950 font-bold flex items-center gap-1.5"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{isSubmitting ? 'Verifying...' : 'Record Payment & Send to Registrar'}</span>

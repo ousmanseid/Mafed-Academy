@@ -93,4 +93,39 @@ describe('PrismaService (DBR-01..DBR-11, SC-29)', () => {
     expect(disconnectSpy).toHaveBeenCalledTimes(1);
     expect(connectSpy).toHaveBeenCalledTimes(1);
   });
+
+  it('serializes concurrent reconnect attempts during parallel transient P1001 failures', async () => {
+    const service = new PrismaService(mockConfig);
+    const connectSpy = vi.spyOn(service, '$connect').mockResolvedValue(undefined as never);
+    const disconnectSpy = vi.spyOn(service, '$disconnect').mockResolvedValue(undefined as never);
+
+    let aCalls = 0;
+    let bCalls = 0;
+    const makeFlakyOp = (counter: 'a' | 'b') => () => {
+      if (counter === 'a' ? ++aCalls === 1 : ++bCalls === 1) {
+        const err: any = new Error("Can't reach database server at neon.tech:5432");
+        err.code = 'P1001';
+        return Promise.reject(err);
+      }
+      return Promise.resolve(`ok-${counter}`);
+    };
+
+    const [resA, resB] = await Promise.all([
+      service.withRetry(makeFlakyOp('a')),
+      service.withRetry(makeFlakyOp('b')),
+    ]);
+
+    expect(resA).toBe('ok-a');
+    expect(resB).toBe('ok-b');
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+    expect(connectSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('installs automatic transient read-retry wrapper across model delegates', async () => {
+    const service = new PrismaService(mockConfig);
+    const spy = vi.spyOn(service, 'withRetry').mockResolvedValueOnce('wrapped' as never);
+    const out = await service.section.findUnique({ where: { id: 'nonexistent' } });
+    expect(out).toBe('wrapped');
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
 });

@@ -10,6 +10,7 @@ import { NotificationDispatcherService } from './notification-dispatcher.service
 
 // Controller
 import { CommunicationsController } from './communications.controller.js';
+import { PublicCommunicationsController } from './public-communications.controller.js';
 
 /**
  * Enterprise Multichannel Communications Module (MOD-13)
@@ -17,7 +18,7 @@ import { CommunicationsController } from './communications.controller.js';
  */
 @Module({
   imports: [DatabaseModule, AuditModule, EventsModule],
-  controllers: [CommunicationsController],
+  controllers: [CommunicationsController, PublicCommunicationsController],
   providers: [
     AnnouncementService,
     InstitutionalRequestService,

@@ -45,6 +45,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
   const createdDocFileIds: string[] = [];
   const createdSectionIds: string[] = [];
   const createdGradeIds: string[] = [];
+  const createdAcademicYearIds: string[] = [];
 
   const capturedInvites: Array<{ toEmail: string; activationToken: string; username: string }> = [];
   let spyMailer: IamMailerService;
@@ -144,9 +145,21 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     bioSubjectId = bioSubj.id;
     createdSubjectIds.push(mathSubjectId, bioSubjectId);
 
-    const yearRow =
+    let yearRow =
       (await prisma.academicYear.findFirst({ where: { isCurrent: true } })) ||
       (await prisma.academicYear.findFirst());
+    if (!yearRow) {
+      yearRow = await prisma.academicYear.create({
+        data: {
+          code: `E2E-${tag.slice(-6)}`,
+          name: `E2E Academic Year ${tag.slice(-6)}`,
+          startDate: new Date('2026-09-01'),
+          endDate: new Date('2027-06-30'),
+          isCurrent: true,
+        },
+      });
+      createdAcademicYearIds.push(yearRow.id);
+    }
     expect(yearRow).toBeTruthy();
     academicYearId = yearRow!.id;
 
@@ -264,6 +277,9 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     for (const gId of createdGradeIds) {
       await prisma.grade.delete({ where: { id: gId } }).catch(() => {});
     }
+    for (const ayId of createdAcademicYearIds) {
+      await prisma.academicYear.delete({ where: { id: ayId } }).catch(() => {});
+    }
     for (const subId of createdSubjectIds) {
       await prisma.subject.delete({ where: { id: subId } }).catch(() => {});
     }
@@ -365,7 +381,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     expect(trackedA.applicationCode).toBe(appAReceipt.applicationCode);
     expect(trackedA.applicantName).toContain('Dawit');
     expect(trackedA.lastUpdatedAt).toBeTruthy();
-    expect(trackedA.hrContactEmail).toBe('mafedacademysupport@gmail.com');
+    expect(trackedA.hrContactEmail).toBe('mafedacademyteam@gmail.com');
     expect((trackedA as any).internalNotes).toBeUndefined();
 
     const lookupA = await publicService.lookupPublicApplication({
@@ -462,7 +478,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     const appADetail = filteredApps.find((a) => a.id === appAReceipt.applicationId);
     expect(appADetail).toBeTruthy();
     expect(appADetail!.statusHistory.some((h: any) => h.changedByName === 'E2E HrActor')).toBe(true);
-    expect(appADetail!.emailLogs.some((l: any) => l.recipientEmail === 'mafedacademysupport@gmail.com')).toBe(true);
+    expect(appADetail!.emailLogs.some((l: any) => l.recipientEmail === 'mafedacademyteam@gmail.com')).toBe(true);
     expect(appADetail!.emailLogs.some((l: any) => l.templateType === 'HrDirectCommunication')).toBe(true);
 
     await hrService.recommendForHiring(

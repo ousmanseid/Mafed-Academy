@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
 import { ActorCode, Errors } from '@mafed/shared';
 
 export interface ReEnrollStudentParams {
@@ -71,6 +72,18 @@ export class ReturningStudentService {
       );
     }
 
+    const targetGrade = await this.prisma.grade.findUnique({ where: { id: targetGradeId } });
+    if (!targetGrade) {
+      throw Errors.notFound(`Grade ${targetGradeId} not found.`);
+    }
+    const plannedCourses = await planCurriculumCourses(this.prisma, {
+      academicYearId: targetAcademicYearId,
+      gradeId: targetGradeId,
+      gradeName: targetGrade.name,
+      requiresStream: targetGrade.requiresStream,
+      streamId: targetGrade.requiresStream ? targetStreamId || null : null,
+    });
+
     return await this.prisma.$transaction(async (tx) => {
       // 1. Mark previous active enrollment as Completed if applicable
       const latestEnrollment = student.enrollments[0];
@@ -91,6 +104,17 @@ export class ReturningStudentService {
           pathway: 'Returning',
           status: 'Active',
         },
+      });
+
+      // 2b. Curriculum course enrollment for the new academic year (history untouched)
+      await registerEnrollmentCourses(tx, {
+        studentId: student.id,
+        studentEnrollmentId: newEnrollment.id,
+        academicYearId: targetAcademicYearId,
+        gradeId: targetGradeId,
+        sectionId: null,
+        registeredByUserId: enrolledByUserId,
+        courses: plannedCourses,
       });
 
       // 3. Write Audit Log (SC-21)

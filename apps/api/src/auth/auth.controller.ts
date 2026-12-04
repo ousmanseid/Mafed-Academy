@@ -78,6 +78,12 @@ export class AuthController {
     private readonly audit: AuditLogService,
   ) { }
 
+  private withDbRetry<T>(op: () => Promise<T>): Promise<T> {
+    return typeof (this.prisma as any).withRetry === 'function'
+      ? this.prisma.withRetry(op, 2)
+      : op();
+  }
+
   private async recordLoginAttempt(params: {
     userId?: string | null;
     identifier: string;
@@ -86,15 +92,77 @@ export class AuthController {
     userAgent?: string;
   }) {
     if (!this.prisma.loginHistory?.create) return;
-    await this.prisma.loginHistory.create({
-      data: {
-        userId: params.userId ?? null,
-        identifierHash: hashIdentifier(params.identifier),
-        outcome: params.outcome,
-        ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
-        userAgent: params.userAgent ?? null,
+    await this.withDbRetry(() =>
+      this.prisma.loginHistory.create({
+        data: {
+          userId: params.userId ?? null,
+          identifierHash: hashIdentifier(params.identifier),
+          outcome: params.outcome,
+          ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
+          userAgent: params.userAgent ?? null,
+        },
+      }),
+    );
+  }
+
+  /**
+   * Resolves the account for a login identifier (username, account e-mail or person e-mail).
+   *
+   * Performance: exact matches on the (lower-case) normalized identifier use B-tree indexes
+   * (user_account.username unique, user_account.email, person.primary_email) instead of the
+   * previous single ILIKE OR-across-a-join, which always scanned. A case-insensitive fallback keeps
+   * legacy mixed-case stored values working; its LIKE wildcards are escaped so input such as `%` or
+   * `_` can never match (or lock out) an unrelated account.
+   */
+  private async findLoginAccount(normalizedIdentifier: string) {
+    const include = {
+      person: true,
+      userRoles: {
+        where: { revokedAt: null },
+        orderBy: { assignedAt: 'asc' as const },
+        include: {
+          role: {
+            include: {
+              rolePermissions: {
+                include: {
+                  permission: true,
+                },
+              },
+            },
+          },
+        },
       },
-    });
+    };
+
+    const exactAccount = await this.withDbRetry(() =>
+      this.prisma.userAccount.findFirst({
+        where: { OR: [{ username: normalizedIdentifier }, { email: normalizedIdentifier }] },
+        include,
+      }),
+    );
+    if (exactAccount) return exactAccount;
+
+    const byPersonEmail = await this.withDbRetry(() =>
+      this.prisma.userAccount.findFirst({
+        where: { person: { primaryEmail: normalizedIdentifier } },
+        include,
+      }),
+    );
+    if (byPersonEmail) return byPersonEmail;
+
+    const escaped = normalizedIdentifier.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+    return this.withDbRetry(() =>
+      this.prisma.userAccount.findFirst({
+        where: {
+          OR: [
+            { username: { equals: escaped, mode: 'insensitive' } },
+            { email: { equals: escaped, mode: 'insensitive' } },
+            { person: { primaryEmail: { equals: escaped, mode: 'insensitive' } } },
+          ],
+        },
+        include,
+      }),
+    );
   }
 
   private async loadActiveAppointments(personId: string) {
@@ -102,25 +170,27 @@ export class AuthController {
       return [];
     }
     const now = new Date();
-    const rows = await this.prisma.appointment.findMany({
-      where: {
-        employee: { personId },
-        status: 'Active',
-        startDate: { lte: now },
-        endDate: { gte: now },
-      },
-      select: {
-        id: true,
-        employeeId: true,
-        appointmentType: true,
-        departmentId: true,
-        gradeId: true,
-        sectionId: true,
-        startDate: true,
-        endDate: true,
-        status: true,
-      },
-    });
+    const rows = await this.withDbRetry(() =>
+      this.prisma.appointment.findMany({
+        where: {
+          employee: { personId },
+          status: 'Active',
+          startDate: { lte: now },
+          endDate: { gte: now },
+        },
+        select: {
+          id: true,
+          employeeId: true,
+          appointmentType: true,
+          departmentId: true,
+          gradeId: true,
+          sectionId: true,
+          startDate: true,
+          endDate: true,
+          status: true,
+        },
+      }),
+    );
     if (rows.length === 0) return [];
 
     const deptIds = rows.map((r) => r.departmentId).filter((v): v is string => Boolean(v));
@@ -130,13 +200,13 @@ export class AuthController {
       deptIds.length > 0 && this.prisma.department?.findMany
         ? this.prisma.department.findMany({
             where: { id: { in: deptIds } },
-            select: { id: true, name: true, code: true },
+            select: { id: true, name: true },
           })
         : Promise.resolve([]),
       gradeIds.length > 0 && this.prisma.grade?.findMany
         ? this.prisma.grade.findMany({
             where: { id: { in: gradeIds } },
-            select: { id: true, name: true, code: true },
+            select: { id: true, name: true },
           })
         : Promise.resolve([]),
     ]);
@@ -398,33 +468,7 @@ export class AuthController {
       );
     }
 
-    const user = await this.prisma.userAccount.findFirst({
-      where: {
-        OR: [
-          { username: { equals: normalizedIdentifier, mode: 'insensitive' } },
-          { email: { equals: normalizedIdentifier, mode: 'insensitive' } },
-          { person: { primaryEmail: { equals: normalizedIdentifier, mode: 'insensitive' } } },
-        ],
-      },
-      include: {
-        person: true,
-        userRoles: {
-          where: { revokedAt: null },
-          orderBy: { assignedAt: 'asc' },
-          include: {
-            role: {
-              include: {
-                rolePermissions: {
-                  include: {
-                    permission: true,
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
+    const user = await this.findLoginAccount(normalizedIdentifier);
 
     if (user?.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
       await this.recordLoginAttempt({
@@ -523,16 +567,23 @@ export class AuthController {
     }
 
     this.rateLimiter.resetFailedLogins(normalizedIdentifier);
-    if (this.prisma.userAccount?.update) {
-      await this.prisma.userAccount.update({
-        where: { id: user.id },
-        data: {
-          failedLoginCount: 0,
-          lockedUntil: null,
-          lastLoginAt: new Date(),
-          ...(user.status === 'Locked' ? { status: 'Active' } : {}),
-        },
+
+    // Enforce expiration when logging in with unactivated temporary credentials that carry an Activation token window
+    if (
+      user.mustChangePassword === true &&
+      !user.activatedAt &&
+      typeof (this.prisma as any).activationToken?.findFirst === 'function'
+    ) {
+      const latestActivation = await this.prisma.activationToken.findFirst({
+        where: { userId: user.id, purpose: 'Activation' },
+        orderBy: { createdAt: 'desc' },
       });
+      if (latestActivation && (latestActivation.consumedAt || latestActivation.expiresAt < new Date())) {
+        throw Errors.forbidden(
+          'Your temporary credential has expired. Please request a fresh credential from the Registrar or use password recovery.',
+          'CREDENTIAL_EXPIRED',
+        );
+      }
     }
 
     const userRoles = (user as any).userRoles || [];
@@ -544,7 +595,24 @@ export class AuthController {
       );
     }
 
-    const activeAppointments = await this.loadActiveAppointments(user.personId);
+    // Independent post-verification work runs concurrently (was 3 sequential round-trips).
+    const [, activeAppointments, appointmentCount] = await Promise.all([
+      this.prisma.userAccount?.update
+        ? this.prisma.userAccount.update({
+            where: { id: user.id },
+            data: {
+              failedLoginCount: 0,
+              lockedUntil: null,
+              lastLoginAt: new Date(),
+              ...(user.status === 'Locked' ? { status: 'Active' } : {}),
+            },
+          })
+        : Promise.resolve(null),
+      this.loadActiveAppointments(user.personId),
+      typeof (this.prisma as any).appointment?.count === 'function'
+        ? this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
+        : Promise.resolve(0),
+    ]);
     const appointedRoleCodes = activeAppointments.flatMap((a) =>
       a.appointmentType === 'DepartmentHead'
         ? [ActorCode.ACT_09]
@@ -554,10 +622,6 @@ export class AuthController {
     );
 
     const hasTeacherRole = userRoles.some((ur: any) => ur.role?.code === ActorCode.ACT_08);
-    const appointmentCount =
-      typeof (this.prisma as any).appointment?.count === 'function'
-        ? await this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
-        : 0;
     const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
     const effectiveUserRoles = gateLeadershipRolesByAppointment
       ? userRoles.filter((ur: any) => {
@@ -731,8 +795,17 @@ export class AuthController {
       data: {
         passwordHash,
         mustChangePassword: false,
+        ...(user.mustChangePassword ? { activatedAt: new Date() } : {}),
       },
     });
+
+    // Permanently invalidate any outstanding activation / temporary-credential tokens once user rotates password
+    if (typeof (this.prisma as any).activationToken?.updateMany === 'function') {
+      await this.prisma.activationToken.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+    }
 
     await this.sessionService.revokeAllUserSessions(
       user.id,

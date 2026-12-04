@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
+import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
 import {
   ActorCode,
   Errors,
@@ -93,6 +94,19 @@ export class RegistrarEnrollmentService {
     const seq = String(countStudentsThisYear + 1).padStart(4, '0');
     const studentCode = `MAFED/${currentYear}/${seq}`;
 
+    const grade = await this.prisma.grade.findUnique({ where: { id: gradeId } });
+    if (!grade) {
+      throw Errors.notFound(`Grade ${gradeId} not found.`);
+    }
+    const plannedCourses = await planCurriculumCourses(this.prisma, {
+      academicYearId,
+      gradeId,
+      gradeName: grade.name,
+      requiresStream: grade.requiresStream,
+      streamId: grade.requiresStream ? streamId || null : null,
+      sectionId: sectionId || null,
+    });
+
     return await this.prisma.$transaction(async (tx) => {
       // 1. Create Student Master Record (IC-01)
       const student = await tx.student.create({
@@ -115,6 +129,17 @@ export class RegistrarEnrollmentService {
           pathway: application.pathway || 'New',
           status: 'Active',
         },
+      });
+
+      // 2b. Curriculum course enrollment (same transaction: no enrollment without courses)
+      await registerEnrollmentCourses(tx, {
+        studentId: student.id,
+        studentEnrollmentId: enrollment.id,
+        academicYearId,
+        gradeId,
+        sectionId: sectionId || null,
+        registeredByUserId: enrolledByUserId,
+        courses: plannedCourses,
       });
 
       // 3. Update Application status to Enrolled

@@ -6,6 +6,7 @@ import { TeacherSubjectAssignmentService } from '../staff/teacher-subject-assign
 import { AssessmentWeightingService } from './assessment-weighting.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import { semesterForTerm, type AcademicSemester } from '../academics/course-enrollment.js';
 
 export interface StudentScoreEntry {
   studentEnrollmentId: string;
@@ -49,6 +50,58 @@ export class MarkEntryService {
     private readonly teacherAssignment: TeacherSubjectAssignmentService,
     private readonly assessmentWeighting: AssessmentWeightingService,
   ) {}
+
+  /**
+   * Validates that the section belongs to the examination's academic year and grade, and resolves
+   * the course semester assessed by the examination's term (null when the term is unmappable).
+   */
+  private async resolveExamCourseContext(
+    exam: { id: string; academicYearId: string; gradeId?: string | null; termId?: string | null },
+    sectionId: string,
+  ): Promise<{ semester: AcademicSemester | null }> {
+    const [section, term] = await Promise.all([
+      this.prisma.section.findUnique({
+        where: { id: sectionId },
+        select: { id: true, academicYearId: true, gradeId: true },
+      }),
+      exam.termId
+        ? this.prisma.term.findUnique({
+            where: { id: exam.termId },
+            select: { name: true, sequenceNo: true, academicYearId: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    if (!section) {
+      throw Errors.notFound(`Section ${sectionId} not found.`);
+    }
+    if (section.academicYearId !== exam.academicYearId) {
+      throw Errors.validation('The section does not belong to the examination academic year.');
+    }
+    if (exam.gradeId && section.gradeId !== exam.gradeId) {
+      throw Errors.validation('The section does not belong to the examination grade.');
+    }
+    if (term && term.academicYearId !== exam.academicYearId) {
+      throw Errors.validation('The examination term does not belong to the examination academic year.');
+    }
+    return { semester: semesterForTerm(term) };
+  }
+
+  /** Enrollments eligible for marks: active in the exam year/section and registered in the course (+semester). */
+  private courseEligibilityWhere(
+    exam: { academicYearId: string },
+    sectionId: string,
+    subjectId: string,
+    semester: AcademicSemester | null,
+  ) {
+    return {
+      academicYearId: exam.academicYearId,
+      sectionId,
+      status: { in: ['Active', 'Repeating'] },
+      courseRegistrations: {
+        some: { subjectId, status: 'Registered', ...(semester ? { semester } : {}) },
+      },
+    };
+  }
 
   /**
    * Save draft marks for a component (TC-032, TC-034)
@@ -102,6 +155,32 @@ export class MarkEntryService {
       if (scoreEntry.rawScore < 0 || scoreEntry.rawScore > maxScore) {
         throw Errors.validation(
           `Raw score ${scoreEntry.rawScore} for enrollment ${scoreEntry.studentEnrollmentId} is out of range. Must be between 0 and ${maxScore}.`,
+        );
+      }
+    }
+
+    // Integrity: the section must belong to the exam's year/grade, and marks may only be recorded
+    // for students actively enrolled in this section for that year AND registered in this course
+    // for the semester the examination term assesses (BR-017 / course enrollment).
+    const { semester } = await this.resolveExamCourseContext(exam, dto.sectionId);
+    const enrollmentIds = Array.from(new Set(dto.scores.map((s) => s.studentEnrollmentId)));
+    if (enrollmentIds.length !== dto.scores.length) {
+      throw Errors.validation('Each student may appear only once per mark entry submission.');
+    }
+    if (enrollmentIds.length > 0) {
+      const eligible = await this.prisma.studentEnrollment.findMany({
+        where: {
+          id: { in: enrollmentIds },
+          ...this.courseEligibilityWhere(exam, dto.sectionId, dto.subjectId, semester),
+        },
+        select: { id: true },
+      });
+      const eligibleSet = new Set(eligible.map((e) => e.id));
+      const rejected = enrollmentIds.filter((id) => !eligibleSet.has(id));
+      if (rejected.length > 0) {
+        throw Errors.forbidden(
+          `${rejected.length} student enrollment(s) are not registered in this course${semester ? ` for ${semester}` : ''} for the assigned section and academic year.`,
+          'STUDENT_NOT_ENROLLED_IN_COURSE',
         );
       }
     }
@@ -211,13 +290,15 @@ export class MarkEntryService {
       throw Errors.forbidden('Only the assigned subject teacher can submit marks for review.');
     }
 
-    // Fetch enrolled active students in section
+    // Students registered in this course (and semester) for the exam year in this section
+    const { semester } = await this.resolveExamCourseContext(exam, dto.sectionId);
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { sectionId: dto.sectionId, status: 'Active' },
+      where: this.courseEligibilityWhere(exam, dto.sectionId, dto.subjectId, semester),
+      select: { id: true },
     });
 
     if (enrollments.length === 0) {
-      throw Errors.validation('No active students found in section.');
+      throw Errors.validation('No active students are registered in this course for the section.');
     }
 
     // Fetch all components for this exam/subject
@@ -273,22 +354,27 @@ export class MarkEntryService {
         });
       }
 
+      // One query for every mark of this exam/subject/section (was one query per student × component)
+      const allMarks = await tx.studentMark.findMany({
+        where: {
+          assessmentComponentId: { in: components.map((c) => c.id) },
+          studentEnrollmentId: { in: enrollments.map((e) => e.id) },
+        },
+      });
+      const markByKey = new Map(
+        allMarks.map((m) => [`${m.studentEnrollmentId}:${m.assessmentComponentId}`, m]),
+      );
+
       // Calculate weighted score per student and generate lines
       const submissionLines = [];
+      const lockedMarkIds: string[] = [];
       for (const enrollment of enrollments) {
         let studentWeightedTotal = 0;
         const breakdown: Record<string, any> = {};
         const missingComponents: string[] = [];
 
         for (const comp of components) {
-          const mark = await tx.studentMark.findUnique({
-            where: {
-              assessmentComponentId_studentEnrollmentId: {
-                assessmentComponentId: comp.id,
-                studentEnrollmentId: enrollment.id,
-              },
-            },
-          });
+          const mark = markByKey.get(`${enrollment.id}:${comp.id}`);
 
           if (!mark) {
             missingComponents.push(comp.name);
@@ -307,12 +393,8 @@ export class MarkEntryService {
             weightedScore: Math.round(componentWeighted * 100) / 100,
           };
 
-          // Lock individual student mark
           if (mark) {
-            await tx.studentMark.update({
-              where: { id: mark.id },
-              data: { status: 'LockedInSubmission' },
-            });
+            lockedMarkIds.push(mark.id);
           }
         }
 
@@ -334,6 +416,14 @@ export class MarkEntryService {
           },
         });
         submissionLines.push(line);
+      }
+
+      // Lock all submitted student marks in one statement
+      if (lockedMarkIds.length > 0) {
+        await tx.studentMark.updateMany({
+          where: { id: { in: lockedMarkIds } },
+          data: { status: 'LockedInSubmission' },
+        });
       }
 
       // Emit Outbox Event EV-05: marks.submitted

@@ -78,6 +78,7 @@ export function buildPooledDatabaseUrl(rawUrl?: string): string | undefined {
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
+  private reconnectPromise: Promise<void> | null = null;
 
   constructor(config: ConfigService) {
     const isProduction = config.get<string>('NODE_ENV') === 'production';
@@ -96,6 +97,38 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           ? [{ emit: 'event', level: 'query' }, { emit: 'event', level: 'error' }, { emit: 'event', level: 'warn' }]
           : [{ emit: 'event', level: 'error' }, { emit: 'event', level: 'warn' }],
     });
+
+    this.installReadRetryWrappers();
+  }
+
+  private installReadRetryWrappers(): void {
+    const readMethods = [
+      'findUnique',
+      'findUniqueOrThrow',
+      'findFirst',
+      'findFirstOrThrow',
+      'findMany',
+      'count',
+      'aggregate',
+      'groupBy',
+    ] as const;
+
+    for (const key of Object.keys(this)) {
+      if (key.startsWith('_') || key.startsWith('$') || key === 'logger' || key === 'reconnectPromise') {
+        continue;
+      }
+      const delegate = (this as unknown as Record<string, any>)[key];
+      if (!delegate || typeof delegate !== 'object' || !delegate.$name) {
+        continue;
+      }
+      for (const method of readMethods) {
+        const original = delegate[method];
+        if (typeof original === 'function') {
+          const bound = original.bind(delegate);
+          delegate[method] = (...args: unknown[]) => this.withRetry(() => bound(...args), 2);
+        }
+      }
+    }
   }
 
   public isTransientConnectionError(err: unknown): boolean {
@@ -114,6 +147,21 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     );
   }
 
+  private async serializedReconnect(delayMs: number): Promise<void> {
+    if (!this.reconnectPromise) {
+      this.reconnectPromise = (async () => {
+        try {
+          await this.$disconnect().catch(() => {});
+          await new Promise((r) => setTimeout(r, delayMs));
+          await this.$connect().catch(() => {});
+        } finally {
+          this.reconnectPromise = null;
+        }
+      })();
+    }
+    await this.reconnectPromise;
+  }
+
   async withRetry<T>(operation: () => Promise<T>, maxRetries = 2): Promise<T> {
     let attempt = 0;
     while (true) {
@@ -127,9 +175,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
         this.logger.warn(
           `Transient PostgreSQL error (${(err as Error).message}); reconnecting (attempt ${attempt}/${maxRetries})...`,
         );
-        await this.$disconnect().catch(() => {});
-        await new Promise((r) => setTimeout(r, 750 * attempt));
-        await this.$connect().catch(() => {});
+        await this.serializedReconnect(750 * attempt);
       }
     }
   }

@@ -4,6 +4,7 @@ import * as argon2 from 'argon2';
 import ExcelJS from 'exceljs';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
+import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
@@ -35,6 +36,11 @@ export interface SaveAcademicRecordDto {
   promotionStatus?: string;
   remarks?: string;
   subjects: NumericalSubjectScoreInput[];
+  /**
+   * Registration-time history import: never overwrite an existing record for the same
+   * student/year/grade/semester, and never attach the student's new (current) section to it.
+   */
+  preserveExisting?: boolean;
 }
 
 export interface ParsedImportRow {
@@ -206,7 +212,7 @@ export class AcademicRecordsService {
     let section: { id: string; name: string } | null = null;
     if (dto.sectionId) {
       section = await this.prisma.section.findUnique({ where: { id: dto.sectionId } });
-    } else if (latestEnrollment?.sectionId) {
+    } else if (latestEnrollment?.sectionId && !dto.preserveExisting) {
       section = await this.prisma.section.findUnique({ where: { id: latestEnrollment.sectionId } });
     }
     const sectionLabel = dto.sectionName?.trim() || section?.name || null;
@@ -224,6 +230,11 @@ export class AcademicRecordsService {
         },
       },
     });
+
+    if (existing && dto.preserveExisting) {
+      // Historical academic records are immutable during registration (preserve prior years).
+      return existing;
+    }
 
     const record = existing
       ? await this.prisma.studentAcademicRecord.update({
@@ -840,6 +851,9 @@ export class AcademicRecordsService {
       if (!section || !section.isActive) {
         throw Errors.notFound('Target section not found or inactive.');
       }
+      if (section.academicYearId !== dto.targetAcademicYearId || section.gradeId !== dto.targetGradeId) {
+        throw Errors.validation('Target section does not belong to the chosen academic year and grade.');
+      }
       const occupied = await this.prisma.studentEnrollment.count({
         where: { sectionId: section.id, status: 'Active' },
       });
@@ -847,6 +861,16 @@ export class AcademicRecordsService {
         throw Errors.conflict(`Section ${section.name} is at full capacity (${section.capacity}).`);
       }
     }
+
+    const plannedCourses = await planCurriculumCourses(this.prisma, {
+      academicYearId: dto.targetAcademicYearId,
+      gradeId: dto.targetGradeId,
+      gradeName: grade.name,
+      requiresStream: grade.requiresStream,
+      streamId: grade.requiresStream ? dto.targetStreamId || null : null,
+      sectionId: dto.targetSectionId || null,
+      requestedSubjectIds: dto.subjectIds,
+    });
 
     const result = await this.prisma.$transaction(async (tx) => {
       await tx.student.update({
@@ -897,44 +921,15 @@ export class AcademicRecordsService {
         },
       });
 
-      let subIds = dto.subjectIds || [];
-      if (subIds.length === 0) {
-        const curr = await tx.curriculum.findMany({
-          where: {
-            academicYearId: dto.targetAcademicYearId,
-            gradeId: dto.targetGradeId,
-            streamId: grade.requiresStream ? dto.targetStreamId || null : null,
-          },
-          select: { subjectId: true },
-        });
-        subIds = Array.from(new Set(curr.map((c) => c.subjectId)));
-      }
-
-      for (const sid of subIds) {
-        for (const sem of ['Semester 1', 'Semester 2']) {
-          await tx.studentCourseRegistration.upsert({
-            where: {
-              studentEnrollmentId_subjectId_semester: {
-                studentEnrollmentId: enrollment.id,
-                subjectId: sid,
-                semester: sem,
-              },
-            },
-            update: { status: 'Registered' },
-            create: {
-              studentId: student.id,
-              studentEnrollmentId: enrollment.id,
-              academicYearId: dto.targetAcademicYearId,
-              gradeId: dto.targetGradeId,
-              sectionId: dto.targetSectionId || null,
-              subjectId: sid,
-              semester: sem,
-              status: 'Registered',
-              registeredByUserId: caller.userId,
-            },
-          });
-        }
-      }
+      await registerEnrollmentCourses(tx, {
+        studentId: student.id,
+        studentEnrollmentId: enrollment.id,
+        academicYearId: dto.targetAcademicYearId,
+        gradeId: dto.targetGradeId,
+        sectionId: dto.targetSectionId || null,
+        registeredByUserId: caller.userId,
+        courses: plannedCourses,
+      });
 
       await this.audit.log(
         {
@@ -968,6 +963,22 @@ export class AcademicRecordsService {
       targetStudentId: student.id,
       actorCode: caller.actorCode,
     });
+
+    try {
+      const ay = await this.prisma.academicYear.findUnique({ where: { id: dto.targetAcademicYearId } });
+      const sEmail = (student.person.userAccount?.email || student.person.primaryEmail || '').trim();
+      const sName =
+        `${student.person.firstName ?? ''} ${student.person.lastName ?? ''}`.trim() || student.studentCode;
+      if (sEmail) {
+        await this.mailer.sendReturningStudentConfirmationEmail({
+          toEmail: sEmail,
+          studentName: sName,
+          studentCode: student.studentCode,
+          academicYearName: ay?.name || ay?.code || 'Current Academic Year',
+          gradeName: grade.name,
+        });
+      }
+    } catch {}
 
     return {
       success: true,
@@ -1224,16 +1235,47 @@ export class AcademicRecordsService {
               },
             })
           : null;
+        const existingPerson = await this.prisma.person.findFirst({
+          where: { primaryEmail: { equals: emailLower, mode: 'insensitive' } },
+          include: { student: true },
+        });
+
+        // Current-year rows enroll the student in the configured curriculum courses. Historical
+        // rows (any non-current academic year) only migrate records and never need curriculum.
+        // The plan is resolved before anything is written so a missing curriculum fails the row
+        // cleanly instead of leaving a student without courses.
+        const isCurrentYearImport = Boolean((ay as any).isCurrent);
+        let streamId: string | null = null;
+        if (isCurrentYearImport && grade.requiresStream && row.streamCode) {
+          const stream = await this.prisma.stream.findFirst({
+            where: {
+              OR: [
+                { code: { equals: row.streamCode.trim(), mode: 'insensitive' } },
+                { name: { equals: row.streamCode.trim(), mode: 'insensitive' } },
+              ],
+            },
+            select: { id: true },
+          });
+          if (!stream) throw Errors.validation(`Stream "${row.streamCode}" not found.`);
+          streamId = stream.id;
+        }
+        const plannedCourses = isCurrentYearImport
+          ? await planCurriculumCourses(this.prisma, {
+              academicYearId: ay.id,
+              academicYearName: ay.name,
+              gradeId: grade.id,
+              gradeName: grade.name,
+              requiresStream: grade.requiresStream,
+              streamId,
+              sectionId: section?.id || null,
+            })
+          : null;
+
         if (!section && row.sectionName) {
           section = await this.prisma.section.create({
             data: { academicYearId: ay.id, gradeId: grade.id, name: row.sectionName, capacity: 45, isActive: true },
           });
         }
-
-        const existingPerson = await this.prisma.person.findFirst({
-          where: { primaryEmail: { equals: emailLower, mode: 'insensitive' } },
-          include: { student: true },
-        });
 
         let student = existingPerson?.student ?? null;
         let issuedUsername: string | undefined;
@@ -1307,16 +1349,29 @@ export class AcademicRecordsService {
               },
             });
 
-            await tx.studentEnrollment.create({
+            const enrollment = await tx.studentEnrollment.create({
               data: {
                 studentId: createdStudent.id,
                 academicYearId: ay!.id,
                 gradeId: grade!.id,
                 sectionId: section?.id || null,
+                streamId,
                 pathway: row.sourceType === 'Transfer' ? 'Transfer' : 'New',
                 status: 'Active',
               },
             });
+
+            if (plannedCourses) {
+              await registerEnrollmentCourses(tx, {
+                studentId: createdStudent.id,
+                studentEnrollmentId: enrollment.id,
+                academicYearId: ay!.id,
+                gradeId: grade!.id,
+                sectionId: section?.id || null,
+                registeredByUserId: caller.userId,
+                courses: plannedCourses,
+              });
+            }
 
             return createdStudent;
           });
@@ -1333,6 +1388,45 @@ export class AcademicRecordsService {
               academicYearName: ay.name,
             });
             emailStatus = mailRes.sent ? 'Sent' : mailRes.error || 'QueuedOffline';
+          }
+        } else if (plannedCourses) {
+          // Existing student: never create a duplicate enrollment here (registrar workflows own
+          // enrollment). If they already hold an active enrollment for this current year, make sure
+          // its curriculum courses are registered (idempotent).
+          const existingStudent = student;
+          const currentEnrollment = await this.prisma.studentEnrollment.findFirst({
+            where: {
+              studentId: existingStudent.id,
+              academicYearId: ay.id,
+              gradeId: grade.id,
+              status: { in: ['Active', 'Repeating'] },
+            },
+            select: { id: true, sectionId: true, streamId: true },
+          });
+          if (currentEnrollment) {
+            const courses =
+              currentEnrollment.sectionId === (section?.id || null) && currentEnrollment.streamId === streamId
+                ? plannedCourses
+                : await planCurriculumCourses(this.prisma, {
+                    academicYearId: ay.id,
+                    academicYearName: ay.name,
+                    gradeId: grade.id,
+                    gradeName: grade.name,
+                    requiresStream: grade.requiresStream,
+                    streamId: currentEnrollment.streamId,
+                    sectionId: currentEnrollment.sectionId,
+                  });
+            await this.prisma.$transaction((tx) =>
+              registerEnrollmentCourses(tx, {
+                studentId: existingStudent.id,
+                studentEnrollmentId: currentEnrollment.id,
+                academicYearId: ay!.id,
+                gradeId: grade.id,
+                sectionId: currentEnrollment.sectionId,
+                registeredByUserId: caller.userId,
+                courses,
+              }),
+            );
           }
         }
 

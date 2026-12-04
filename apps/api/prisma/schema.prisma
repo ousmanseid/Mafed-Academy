@@ -37,19 +37,20 @@ model Person {
   guardian    Guardian?
   candidate   Candidate?
 
+  @@index([primaryEmail])
   @@map("person")
 }
 
 model UserAccount {
-  id               String    @id @default(uuid()) @db.Uuid
-  personId         String    @unique @map("person_id") @db.Uuid
-  username         String    @unique @db.VarChar(100)
-  email            String?   @db.VarChar(120)
-  phone            String?   @db.VarChar(50)
-  passwordHash     String    @map("password_hash") @db.Text
-  status           String    @default("PendingActivation") @db.VarChar(40) // PendingActivation, Active, Locked, Suspended, Restricted, Archived
-  failedLoginCount Int       @default(0) @map("failed_login_count")
-  lockedUntil      DateTime? @map("locked_until") @db.Timestamptz
+  id                 String    @id @default(uuid()) @db.Uuid
+  personId           String    @unique @map("person_id") @db.Uuid
+  username           String    @unique @db.VarChar(100)
+  email              String?   @db.VarChar(120)
+  phone              String?   @db.VarChar(50)
+  passwordHash       String    @map("password_hash") @db.Text
+  status             String    @default("PendingActivation") @db.VarChar(40) // PendingActivation, Active, Locked, Suspended, Restricted, Archived
+  failedLoginCount   Int       @default(0) @map("failed_login_count")
+  lockedUntil        DateTime? @map("locked_until") @db.Timestamptz
   mfaEnabled         Boolean   @default(false) @map("mfa_enabled")
   mfaSecretEnc       String?   @map("mfa_secret_enc") @db.Text
   mustChangePassword Boolean   @default(false) @map("must_change_password")
@@ -68,6 +69,7 @@ model UserAccount {
   activationTokens    ActivationToken[]
   kelemeConversations KelemeConversation[]
 
+  @@index([email])
   @@map("user_account")
 }
 
@@ -125,11 +127,11 @@ model RolePermission {
 }
 
 model Session {
-  id           String    @id @default(uuid()) @db.Uuid
-  userId       String    @map("user_id") @db.Uuid
-  tokenHash    String    @unique @map("token_hash") @db.Char(64)
-  ipAddress    String?   @map("ip_address") @db.VarChar(45)
-  userAgent    String?   @map("user_agent") @db.Text
+  id             String    @id @default(uuid()) @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  tokenHash      String    @unique @map("token_hash") @db.Char(64)
+  ipAddress      String?   @map("ip_address") @db.VarChar(45)
+  userAgent      String?   @map("user_agent") @db.Text
   expiresAt      DateTime  @map("expires_at") @db.Timestamptz
   lastActivityAt DateTime  @default(now()) @map("last_activity_at") @db.Timestamptz
   revokedAt      DateTime? @map("revoked_at") @db.Timestamptz
@@ -304,7 +306,7 @@ model LeaveRequest {
 }
 
 model EmployeeCredential {
-  id                      String    @id @default(uuid()) @db.Uuid
+  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   employeeId              String    @map("employee_id") @db.Uuid
   qualificationName       String    @map("qualification_name") @db.VarChar(180)
   institutionName         String    @map("institution_name") @db.VarChar(180)
@@ -379,11 +381,12 @@ model StudentEnrollment {
 
   @@unique([studentId, academicYearId], name: "ic_02_unique_student_year") // IC-02: 1 enrollment per student per academic year
   @@index([academicYearId, gradeId, sectionId])
+  @@index([sectionId, status])
   @@map("student_enrollment")
 }
 
 model StudentAcademicRecord {
-  id                  String   @id @default(uuid()) @db.Uuid
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   studentId           String   @map("student_id") @db.Uuid
   academicYearId      String?  @map("academic_year_id") @db.Uuid
   academicYear        String   @map("academic_year") @db.VarChar(30)
@@ -407,17 +410,17 @@ model StudentAcademicRecord {
   verified            Boolean  @default(false)
   verifiedBy          String?  @map("verified_by") @db.Uuid
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
-  @@unique([studentId, academicYear, grade, semester])
+  @@unique([studentId, academicYear, grade, semester], map: "student_academic_record_student_year_grade_semester_key")
   @@index([studentId, academicYear, grade])
   @@map("student_academic_record")
 }
 
 model StudentWithdrawal {
-  id                String    @id @default(uuid()) @db.Uuid
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   studentId         String    @map("student_id") @db.Uuid
   academicYearId    String?   @map("academic_year_id") @db.Uuid
   enrollmentId      String?   @map("enrollment_id") @db.Uuid
@@ -436,7 +439,7 @@ model StudentWithdrawal {
 }
 
 model StudentCourseRegistration {
-  id                  String   @id @default(uuid()) @db.Uuid
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   studentId           String   @map("student_id") @db.Uuid
   studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
   academicYearId      String   @map("academic_year_id") @db.Uuid
@@ -448,20 +451,20 @@ model StudentCourseRegistration {
   status              String   @default("Registered") @db.VarChar(30) // Registered, Dropped, Completed
   registeredByUserId  String?  @map("registered_by_user_id") @db.Uuid
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   student    Student           @relation(fields: [studentId], references: [id], onDelete: Restrict)
   enrollment StudentEnrollment @relation(fields: [studentEnrollmentId], references: [id], onDelete: Cascade)
   section    Section?          @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   subject    Subject           @relation(fields: [subjectId], references: [id], onDelete: Restrict)
 
-  @@unique([studentEnrollmentId, subjectId, semester])
+  @@unique([studentEnrollmentId, subjectId, semester], map: "course_registration_enrollment_subject_semester_key")
   @@index([studentId, academicYearId])
   @@map("course_registration")
 }
 
 model RegistrationAudit {
-  id             String   @id @default(uuid()) @db.Uuid
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   studentId      String   @map("student_id") @db.Uuid
   registeredById String   @map("registered_by_id") @db.Uuid
   method         String   @db.VarChar(30)
@@ -469,14 +472,14 @@ model RegistrationAudit {
   detailsJson    Json?
   registeredAt   DateTime @default(now()) @map("registered_at") @db.Timestamptz
 
-  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([studentId, registeredAt])
   @@map("registration_audit")
 }
 
 model ReturningCase {
-  id               String   @id @default(uuid()) @db.Uuid
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   caseCode         String   @unique @map("case_code") @db.VarChar(40)
   studentId        String   @map("student_id") @db.Uuid
   academicYearId   String   @map("academic_year_id") @db.Uuid
@@ -493,7 +496,7 @@ model ReturningCase {
   status           String   @default("Draft") @db.VarChar(40)
   notes            String?  @db.Text
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
@@ -548,6 +551,8 @@ model ParentStudentLink {
 
   @@unique([guardianId, studentId], name: "ic_03_unique_guardian_student") // IC-03
   @@index([studentId, verificationStatus])
+  @@index([guardianId, verificationStatus, academicAccess, financialAccess], map: "idx_parent_link_verified_lookup")
+  @@index([guardianId, isActive])
   @@map("parent_student_link")
 }
 
@@ -670,7 +675,7 @@ model Application {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  campaign             AdmissionCampaign        @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  campaign             AdmissionCampaign          @relation(fields: [campaignId], references: [id], onDelete: Restrict)
   seatReservations     SeatReservation[]
   applicationDocuments ApplicationDocument[]
   admissionDecisions   AdmissionDecision[]
@@ -745,7 +750,7 @@ model AdmissionDecision {
 }
 
 model ApplicationSubjectMark {
-  id            String   @id @default(uuid()) @db.Uuid
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   applicationId String   @map("application_id") @db.Uuid
   subjectName   String   @map("subject_name") @db.VarChar(120)
   marks         Decimal  @db.Decimal(6, 2)
@@ -753,16 +758,16 @@ model ApplicationSubjectMark {
   rank          Int?
   semester      String   @default("Semester 1") @db.VarChar(20)
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@unique([applicationId, subjectName, semester])
+  @@unique([applicationId, subjectName, semester], map: "application_subject_mark_application_subject_semester_key")
   @@map("application_subject_mark")
 }
 
 model ApplicationStatusHistory {
-  id            String   @id @default(uuid()) @db.Uuid
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   applicationId String   @map("application_id") @db.Uuid
   fromStatus    String?  @map("from_status") @db.VarChar(40)
   toStatus      String   @map("to_status") @db.VarChar(40)
@@ -770,7 +775,7 @@ model ApplicationStatusHistory {
   reason        String?  @db.Text
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([applicationId, createdAt])
   @@map("application_status_history")
@@ -981,7 +986,7 @@ model Curriculum {
   stream       Stream?      @relation(fields: [streamId], references: [id], onDelete: Cascade)
   subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
 
-  @@unique([academicYearId, gradeId, streamId, subjectId, semester])
+  @@unique([academicYearId, gradeId, streamId, subjectId, semester], map: "curriculum_academic_year_id_grade_id_stream_id_subject_id_semes")
   @@map("curriculum")
 }
 
@@ -1046,6 +1051,7 @@ model TeacherAssignment {
   lessonPlans       LessonPlan[]
 
   @@index([employeeId, isActive])
+  @@index([academicYearId, employeeId, sectionId, subjectId], map: "idx_teacher_assignment_scope")
   @@map("teacher_assignment")
 }
 
@@ -1079,6 +1085,7 @@ model AttendanceRecord {
 
   @@index([sectionId, attendanceDate])
   @@index([studentEnrollmentId, attendanceDate])
+  @@index([sectionId, attendanceDate, status], map: "idx_attendance_scope")
   @@map("attendance_record")
 }
 
@@ -1144,6 +1151,7 @@ model AssignmentSubmission {
   feedbacks         Feedback[]
 
   @@unique([assignmentId, studentEnrollmentId, versionNo]) // TC-032 versioned submissions
+  @@index([studentEnrollmentId, assignmentId], map: "idx_assignment_submission_scope")
   @@map("assignment_submission")
 }
 
@@ -1238,6 +1246,7 @@ model MarkSubmission {
   markSubmissionLines MarkSubmissionLine[]
   markApprovals       MarkApproval[]
 
+  @@index([examinationId, sectionId, subjectId])
   @@map("mark_submission")
 }
 
@@ -1302,6 +1311,7 @@ model PublishedResult {
 
   // IC-06: Database trigger rejects UPDATE and DELETE
   @@index([studentEnrollmentId, subjectId])
+  @@index([studentEnrollmentId, resultPublicationId], map: "idx_published_result_lookup")
   @@map("published_result")
 }
 
@@ -1382,6 +1392,7 @@ model Invoice {
   monthlyObligations MonthlyObligation[]
   adjustments        Adjustment[]
 
+  @@index([studentEnrollmentId])
   @@map("invoice")
 }
 
@@ -1412,26 +1423,27 @@ model MonthlyObligation {
   paymentAllocation PaymentAllocation[]
 
   @@unique([invoiceId, periodNo], name: "ic_12_unique_invoice_period") // IC-12
+  @@index([invoiceId, status, dueDate], map: "idx_monthly_obligation_due")
   @@map("monthly_obligation")
 }
 
 model Payment {
-  id                String   @id @default(uuid()) @db.Uuid
-  payerUserId       String?  @map("payer_user_id") @db.Uuid
-  studentId         String?  @map("student_id") @db.Uuid
-  applicationId     String?  @map("application_id") @db.Uuid
-  provider          String   @db.VarChar(40) // telebirr, cbe_birr, bank_transfer
-  providerReference String?  @map("provider_reference") @db.VarChar(120) // IC-07 unique
-  amount            Decimal  @db.Decimal(12, 2)
-  currency          String   @default("ETB") @db.Char(3)
-  status            String   @default("Initiated") @db.VarChar(30) // Initiated, Pending, Confirmed, Failed, Timeout, Duplicate, Verified, Allocated, Receipted, Reversed, Refunded
+  id                String    @id @default(uuid()) @db.Uuid
+  payerUserId       String?   @map("payer_user_id") @db.Uuid
+  studentId         String?   @map("student_id") @db.Uuid
+  applicationId     String?   @map("application_id") @db.Uuid
+  provider          String    @db.VarChar(40) // telebirr, cbe_birr, bank_transfer
+  providerReference String?   @map("provider_reference") @db.VarChar(120) // IC-07 unique
+  amount            Decimal   @db.Decimal(12, 2)
+  currency          String    @default("ETB") @db.Char(3)
+  status            String    @default("Initiated") @db.VarChar(30) // Initiated, Pending, Confirmed, Failed, Timeout, Duplicate, Verified, Allocated, Receipted, Reversed, Refunded
   verifiedByUserId  String?   @map("verified_by_user_id") @db.Uuid
   verifiedAt        DateTime? @map("verified_at") @db.Timestamptz
   evidenceFileId    String?   @map("evidence_file_id") @db.Uuid
   notes             String?   @db.Text
   rejectedReason    String?   @map("rejected_reason") @db.Text
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   paymentEvents      PaymentEvent[]
   paymentAllocations PaymentAllocation[]
@@ -1440,6 +1452,8 @@ model Payment {
 
   @@unique([provider, providerReference], name: "ic_07_unique_provider_ref") // IC-07
   @@index([status, createdAt])
+  @@index([studentId, createdAt])
+  @@index([status, provider, createdAt], map: "idx_payment_verification_queue")
   @@map("payment")
 }
 
@@ -1780,7 +1794,7 @@ model Vacancy {
   requiredDocumentsJson   Json?     @map("required_documents_json")
   eligibilityRequirements String?   @map("eligibility_requirements") @db.Text
   openingsCount           Int       @default(1) @map("openings_count")
-  status                  String    @default("Draft") @db.VarChar(30) // Draft, Published, Open, Reviewing, Closed
+  status                  String    @default("Open") @db.VarChar(30) // Draft, Published, Open, Reviewing, Closed
   opensAt                 DateTime? @map("opens_at") @db.Timestamptz
   closesAt                DateTime  @map("closes_at") @db.Timestamptz
   publishedAnnouncementId String?   @map("published_announcement_id") @db.Uuid
@@ -1795,7 +1809,7 @@ model Vacancy {
 model Candidate {
   id                   String   @id @default(uuid()) @db.Uuid
   personId             String   @unique @map("person_id") @db.Uuid
-  cvFileId             String?  @map("cv_file_id") @db.Uuid
+  cvFileId             String   @map("cv_file_id") @db.Uuid
   qualificationSummary String?  @map("qualification_summary") @db.Text
   createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz
 
@@ -1842,7 +1856,7 @@ model RecruitmentApplication {
 }
 
 model RecruitmentStatusHistory {
-  id                       String   @id @default(uuid()) @db.Uuid
+  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   recruitmentApplicationId String   @map("recruitment_application_id") @db.Uuid
   fromStatus               String?  @map("from_status") @db.VarChar(40)
   toStatus                 String   @map("to_status") @db.VarChar(40)
@@ -1851,14 +1865,14 @@ model RecruitmentStatusHistory {
   comment                  String?  @db.Text
   createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  recruitmentApplication RecruitmentApplication @relation(fields: [recruitmentApplicationId], references: [id], onDelete: Cascade)
+  recruitmentApplication RecruitmentApplication @relation(fields: [recruitmentApplicationId], references: [id], onDelete: Cascade, map: "recruitment_status_history_app_fkey")
 
-  @@index([recruitmentApplicationId, createdAt])
+  @@index([recruitmentApplicationId, createdAt], map: "recruitment_status_history_app_idx")
   @@map("recruitment_status_history")
 }
 
 model RecruitmentEmailLog {
-  id                       String   @id @default(uuid()) @db.Uuid
+  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   recruitmentApplicationId String   @map("recruitment_application_id") @db.Uuid
   recipientEmail           String   @map("recipient_email") @db.VarChar(180)
   recipientType            String   @default("Applicant") @map("recipient_type") @db.VarChar(20) // Applicant, HR
@@ -1957,6 +1971,7 @@ model DigitalIdCard {
   validUntil          DateTime? @map("valid_until") @db.Date
   updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
+  @@index([studentEnrollmentId])
   @@map("digital_id_card")
 }
 
@@ -2050,7 +2065,7 @@ model AiInteractionLog {
 }
 
 model KelemeConversation {
-  id            String   @id @default(uuid()) @db.Uuid
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   ownerUserId   String   @map("owner_user_id") @db.Uuid
   actorCode     String   @map("actor_code") @db.VarChar(30)
   title         String   @db.VarChar(200)
@@ -2059,7 +2074,7 @@ model KelemeConversation {
   expiresAt     DateTime @map("expires_at") @db.Timestamptz
   lastMessageAt DateTime @default(now()) @map("last_message_at") @db.Timestamptz
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   owner    UserAccount     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
   messages KelemeMessage[]
@@ -2070,7 +2085,7 @@ model KelemeConversation {
 }
 
 model KelemeMessage {
-  id                       String    @id @default(uuid()) @db.Uuid
+  id                       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   conversationId           String    @map("conversation_id") @db.Uuid
   sender                   String    @db.VarChar(20) // user, keleme
   contentSanitized         String    @map("content_sanitized") @db.Text // SC-28 PII masked
@@ -2116,6 +2131,7 @@ model AuditLog {
   @@index([targetEntity, targetId])
   @@index([actorUserId, createdAt])
   @@index([eventCategory, createdAt])
+  @@index([eventCategory, targetEntity, targetId, createdAt], map: "idx_audit_log_query")
   @@map("audit_log")
 }
 
@@ -2166,7 +2182,7 @@ model ReportSnapshot {
 // ==============================================================================
 
 model LessonPlan {
-  id                  String    @id @default(uuid()) @db.Uuid
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   teacherAssignmentId String    @map("teacher_assignment_id") @db.Uuid
   termId              String    @map("term_id") @db.Uuid
   weekNumber          Int       @map("week_number")
@@ -2179,7 +2195,7 @@ model LessonPlan {
   reviewComment       String?   @map("review_comment") @db.Text
   reviewedAt          DateTime? @map("reviewed_at") @db.Timestamptz
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   teacherAssignment TeacherAssignment @relation(fields: [teacherAssignmentId], references: [id], onDelete: Cascade)
 
@@ -2188,7 +2204,7 @@ model LessonPlan {
 }
 
 model TeacherPastoralNote {
-  id                  String   @id @default(uuid()) @db.Uuid
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
   teacherEmployeeId   String   @map("teacher_employee_id") @db.Uuid
   noteType            String   @default("Pastoral") @map("note_type") @db.VarChar(30)
@@ -2202,7 +2218,7 @@ model TeacherPastoralNote {
 }
 
 model HouseRecord {
-  id              String   @id @default(uuid()) @db.Uuid
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   gradeId         String   @map("grade_id") @db.Uuid
   sectionId       String?  @map("section_id") @db.Uuid
   studentId       String?  @map("student_id") @db.Uuid
@@ -2219,7 +2235,7 @@ model HouseRecord {
 }
 
 model AcademicProbationCase {
-  id                  String    @id @default(uuid()) @db.Uuid
+  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   studentEnrollmentId String    @map("student_enrollment_id") @db.Uuid
   gradeId             String    @map("grade_id") @db.Uuid
   academicYearId      String    @map("academic_year_id") @db.Uuid
@@ -2242,7 +2258,7 @@ model AcademicProbationCase {
 // ==============================================================================
 
 model ItWorkstation {
-  id            String   @id @default(uuid()) @db.Uuid
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   assetTag      String   @unique @map("asset_tag") @db.VarChar(60)
   hostname      String   @db.VarChar(100)
   labOrLocation String   @map("lab_or_location") @db.VarChar(120)
@@ -2251,13 +2267,13 @@ model ItWorkstation {
   status        String   @default("Online") @db.VarChar(30) // Online, Maintenance, Offline, Decommissioned
   lastSeenAt    DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("it_workstation")
 }
 
 model NetworkAccessPoint {
-  id                    String   @id @default(uuid()) @db.Uuid
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   apCode                String   @unique @map("ap_code") @db.VarChar(50)
   ssid                  String   @db.VarChar(80)
   location              String   @db.VarChar(120)
@@ -2266,26 +2282,26 @@ model NetworkAccessPoint {
   status                String   @default("Operational") @db.VarChar(30) // Operational, Degraded, Offline
   connectedClientsCount Int      @default(0) @map("connected_clients_count")
   latencyMs             Int?     @map("latency_ms")
-  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("network_access_point")
 }
 
 model HardwareAsset {
-  id                      String    @id @default(uuid()) @db.Uuid
-  serialNumber            String    @unique @map("serial_number") @db.VarChar(80)
-  assetType               String    @map("asset_type") @db.VarChar(40) // Laptop, Desktop, Projector, Printer, Switch, Ups
-  modelName               String    @map("model_name") @db.VarChar(120)
-  assignedLocationOrUser  String?   @map("assigned_location_or_user") @db.VarChar(140)
-  warrantyUntil           DateTime? @map("warranty_until") @db.Date
-  status                  String    @default("Active") @db.VarChar(30) // Active, InRepair, Retired
-  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  serialNumber           String    @unique @map("serial_number") @db.VarChar(80)
+  assetType              String    @map("asset_type") @db.VarChar(40) // Laptop, Desktop, Projector, Printer, Switch, Ups
+  modelName              String    @map("model_name") @db.VarChar(120)
+  assignedLocationOrUser String?   @map("assigned_location_or_user") @db.VarChar(140)
+  warrantyUntil          DateTime? @map("warranty_until") @db.Date
+  status                 String    @default("Active") @db.VarChar(30) // Active, InRepair, Retired
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   @@map("hardware_asset")
 }
 
 model SoftwareLicense {
-  id            String    @id @default(uuid()) @db.Uuid
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   productName   String    @map("product_name") @db.VarChar(140)
   vendor        String    @db.VarChar(120)
   licenseType   String    @map("license_type") @db.VarChar(40) // Site, Seat, Subscription

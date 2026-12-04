@@ -1,9 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { TeacherSubjectAssignmentService } from '../staff/teacher-subject-assignment.service.js';
 import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
 import { OutboxService } from '../events/outbox.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import type { StudentAttendanceEntry } from './daily-attendance.service.js';
 
 export interface RecordPeriodAttendanceDto {
@@ -35,6 +36,7 @@ export class PeriodAttendanceService {
     private readonly audit: AuditLogService,
     private readonly teacherAssignment: TeacherSubjectAssignmentService,
     private readonly outbox: OutboxService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   /**
@@ -76,7 +78,7 @@ export class PeriodAttendanceService {
       throw Errors.notFound(`Section ${dto.sectionId} not found.`);
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const txResult = await this.prisma.$transaction(async (tx) => {
       const records = [];
 
       for (const entry of dto.entries) {
@@ -183,8 +185,56 @@ export class PeriodAttendanceService {
         periodNo: dto.periodNo,
         date: attendanceDate.toISOString().split('T')[0],
         totalRecorded: records.length,
+        _absentIds: absentEnrollmentIds,
       };
     });
+
+    if (
+      this.mailer &&
+      txResult._absentIds.length > 0 &&
+      typeof (this.prisma as any).studentEnrollment?.findMany === 'function'
+    ) {
+      try {
+        const enrollments = await this.prisma.studentEnrollment.findMany({
+          where: { id: { in: txResult._absentIds } },
+          include: {
+            student: {
+              include: {
+                person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+                parentStudentLinks: {
+                  where: { verificationStatus: 'Verified', notificationAccess: true },
+                  include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+                },
+              },
+            },
+          },
+        });
+        for (const enr of enrollments) {
+          const sName =
+            `${enr.student?.person?.firstName ?? ''} ${enr.student?.person?.lastName ?? ''}`.trim() ||
+            enr.student?.studentCode ||
+            'Student';
+          for (const l of enr.student?.parentStudentLinks || []) {
+            const gEmail = l.guardian?.person?.primaryEmail?.trim();
+            if (!gEmail) continue;
+            const gName =
+              `${l.guardian?.person?.firstName ?? ''} ${l.guardian?.person?.lastName ?? ''}`.trim() || 'Parent/Guardian';
+            await this.mailer.sendAttendanceAbsenceEmail({
+              toEmail: gEmail,
+              recipientName: gName,
+              studentName: sName,
+              studentCode: enr.student?.studentCode,
+              details: `Absent recorded on ${txResult.date} during Period ${txResult.periodNo} in Section ${section.name}.`,
+            });
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`Non-blocking attendance email failed: ${err?.message || err}`);
+      }
+    }
+
+    const { _absentIds, ...res } = txResult;
+    return res;
   }
 
   /**

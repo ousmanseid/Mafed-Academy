@@ -101,6 +101,9 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
           status: 'Active',
         }),
       },
+      section: {
+        findUnique: vi.fn().mockResolvedValue({ id: sectionId, academicYearId: 'ay-2026', gradeId: 'grade-9' }),
+      },
       subject: {
         findUnique: vi.fn().mockResolvedValue({ id: subjectId, name: 'Mathematics', code: 'MATH-09' }),
       },
@@ -148,8 +151,21 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
           id: 'sm-1',
           rawScore: new Prisma.Decimal(45),
         }),
+        findMany: vi.fn(async ({ where }: any) =>
+          (where.assessmentComponentId.in as string[]).flatMap((componentId) =>
+            (where.studentEnrollmentId.in as string[]).map((enrollmentId) => ({
+              id: `sm-${enrollmentId}-${componentId}`,
+              studentEnrollmentId: enrollmentId,
+              assessmentComponentId: componentId,
+              rawScore: new Prisma.Decimal(45),
+            })),
+          ),
+        ),
         update: vi.fn(),
         updateMany: vi.fn(),
+      },
+      studentCourseRegistration: {
+        findMany: vi.fn().mockResolvedValue([{ studentEnrollmentId }]),
       },
       studentEnrollment: {
         findMany: vi.fn().mockResolvedValue([{ id: studentEnrollmentId, status: 'Active' }]),
@@ -254,6 +270,16 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
             update: vi.fn(),
             updateMany: vi.fn(),
             findUnique: vi.fn().mockResolvedValue({ id: 'sm-1', rawScore: new Prisma.Decimal(45) }),
+            findMany: vi.fn(async ({ where }: any) =>
+              (where.assessmentComponentId.in as string[]).flatMap((componentId) =>
+                (where.studentEnrollmentId.in as string[]).map((enrollmentId) => ({
+                  id: `sm-${enrollmentId}-${componentId}`,
+                  studentEnrollmentId: enrollmentId,
+                  assessmentComponentId: componentId,
+                  rawScore: new Prisma.Decimal(45),
+                })),
+              ),
+            ),
           },
           markSubmission: {
             findFirst: vi.fn().mockResolvedValue(null),

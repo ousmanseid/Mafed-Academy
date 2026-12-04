@@ -41,8 +41,10 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       grade: {
-        findUnique: vi.fn(),
+        findUnique: vi.fn().mockResolvedValue({ id: 'grade_9', name: 'Grade 9', requiresStream: false }),
       },
+      curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'sub_math', semester: 'Both', maxMarks: 100 }]) },
+      subject: { findMany: vi.fn().mockResolvedValue([]) },
       stream: {
         findMany: vi.fn(),
       },
@@ -54,6 +56,11 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
       },
       $transaction: vi.fn(async (cb) => {
         const tx = {
+          studentCourseRegistration: {
+            createMany: vi.fn().mockResolvedValue({ count: 2 }),
+            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+            count: vi.fn().mockResolvedValue(2),
+          },
           student: {
             create: vi.fn().mockResolvedValue({
               id: 'stud_1',
