@@ -465,8 +465,10 @@ describe('Specific Prompt 2: Teacher Dashboard Comprehensive Backend Suite (Reqs
         findMany: vi.fn().mockResolvedValue([{ id: 'c1', name: 'Exam', maxScore: 100, weightPercent: 100 }]),
       },
       studentMark: {
-        findUnique: vi.fn().mockResolvedValue({ id: 'sm-1', rawScore: new Prisma.Decimal(88) }),
-        update: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([
+          { id: 'sm-1', studentEnrollmentId: 'enr-1', assessmentComponentId: 'c1', rawScore: new Prisma.Decimal(88) },
+        ]),
+        updateMany: vi.fn(),
       },
       markSubmissionLine: {
         create: vi.fn().mockResolvedValue({ id: 'line-v2' }),
@@ -474,6 +476,7 @@ describe('Specific Prompt 2: Teacher Dashboard Comprehensive Backend Suite (Reqs
     };
     const markPrisma: any = {
       examination: { findUnique: vi.fn().mockResolvedValue({ id: 'ex-1', academicYearId: 'ay-1', status: 'Active' }) },
+      section: { findUnique: vi.fn().mockResolvedValue({ id: 'sec-1', academicYearId: 'ay-1', gradeId: 'g-9' }) },
       studentEnrollment: { findMany: vi.fn().mockResolvedValue([{ id: 'enr-1', status: 'Active' }]) },
       assessmentComponent: { findMany: vi.fn().mockResolvedValue([{ id: 'c1', name: 'Exam', maxScore: 100, weightPercent: 100 }]) },
       $transaction: vi.fn(async (cb) => cb(tx)),

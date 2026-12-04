@@ -13,6 +13,11 @@ import { ClamavScannerService } from '../storage/clamav-scanner.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { AcademicRecordsService } from './academic-records.service.js';
 import {
+  planCurriculumCourses,
+  previousAcademicYearLabel,
+  registerEnrollmentCourses,
+} from '../academics/course-enrollment.js';
+import {
   GuardianManagementService,
   type GuardianInputDto,
 } from '../parents/guardian-management.service.js';
@@ -2284,18 +2289,17 @@ export class EnrollmentWorkflowService {
       expiresAt: credentialsExpiresAt,
     } = this.createActivationTokenPair(72);
 
-    let courseSubjectIds = Array.isArray(body.subjectIds) ? body.subjectIds.filter(Boolean) : [];
-    if (courseSubjectIds.length === 0) {
-      const mapped = await this.prisma.curriculum.findMany({
-        where: {
-          academicYearId: year.id,
-          gradeId: grade.id,
-          streamId: grade.requiresStream ? body.streamId || app.targetStreamId || null : null,
-        },
-        select: { subjectId: true },
-      });
-      courseSubjectIds = Array.from(new Set(mapped.map((m) => m.subjectId)));
-    }
+    const plannedCourses = await planCurriculumCourses(this.prisma, {
+      academicYearId: year.id,
+      academicYearName: year.name,
+      gradeId: grade.id,
+      gradeName: grade.name,
+      requiresStream: grade.requiresStream,
+      streamId: grade.requiresStream ? body.streamId || app.targetStreamId || null : null,
+      sectionId: section.id,
+      requestedSubjectIds: body.subjectIds,
+    });
+    const courseSubjectIds = Array.from(new Set(plannedCourses.map((c) => c.subjectId)));
 
     const created = await this.prisma.$transaction(async (tx) => {
       const registrationClaim = await tx.application.updateMany({
@@ -2383,23 +2387,15 @@ export class EnrollmentWorkflowService {
         },
       });
 
-      for (const sid of courseSubjectIds) {
-        for (const sem of ['Semester 1', 'Semester 2']) {
-          await tx.studentCourseRegistration.create({
-            data: {
-              studentId: student.id,
-              studentEnrollmentId: enrollment.id,
-              academicYearId: year.id,
-              gradeId: grade.id,
-              sectionId: body.sectionId || null,
-              subjectId: sid,
-              semester: sem,
-              status: 'Registered',
-              registeredByUserId: caller.userId,
-            },
-          });
-        }
-      }
+      await registerEnrollmentCourses(tx, {
+        studentId: student.id,
+        studentEnrollmentId: enrollment.id,
+        academicYearId: year.id,
+        gradeId: grade.id,
+        sectionId: body.sectionId || null,
+        registeredByUserId: caller.userId,
+        courses: plannedCourses,
+      });
 
       const cardSerial = `ID-${studentCode.replace(/\//g, '-')}`;
       const qrHash = crypto.createHash('sha256').update(`${studentCode}:${enrollment.id}`).digest('hex');
@@ -2537,6 +2533,7 @@ export class EnrollmentWorkflowService {
             sourceType: 'TransferHistorical',
             termName: hr.termName,
             subjects: hr.subjects,
+            preserveExisting: true,
           },
           caller,
         );
@@ -2549,16 +2546,23 @@ export class EnrollmentWorkflowService {
         list.push({ subjectName: m.subjectName, score: Number(m.marks), maxMarks: Number(m.maxMarks || 100) });
         groupedBySem.set(sem, list);
       }
+      // Admission subject marks come from the applicant's previous school/grade. File them as
+      // historical records of the preceding academic year so they never occupy (or later collide
+      // with) the student's current MAFED academic-year results.
+      const previousGradeNumber =
+        app.transferRecords[0]?.lastGradeCompleted ??
+        (Number.isFinite(grade.gradeNumber) ? grade.gradeNumber - 1 : null);
       for (const [sem, subs] of groupedBySem.entries()) {
         await this.academicRecords.saveStudentAcademicRecord(
           {
             studentId: created.student.id,
-            academicYear: year.code,
-            gradeLevel: app.transferRecords[0] ? `Grade ${app.transferRecords[0].lastGradeCompleted}` : grade.name,
+            academicYear: previousAcademicYearLabel(year.code),
+            gradeLevel: previousGradeNumber ? `Grade ${previousGradeNumber}` : 'Previous Grade',
             schoolName: app.previousSchool || 'Previous School',
-            sourceType: app.pathway === 'Transfer' ? 'TransferHistorical' : 'MAFED',
+            sourceType: app.pathway === 'Transfer' ? 'TransferHistorical' : 'DirectEntry',
             termName: sem,
             subjects: subs,
+            preserveExisting: true,
           },
           caller,
         );
@@ -2724,6 +2728,9 @@ export class EnrollmentWorkflowService {
     if (body.sectionId) {
       const sec = await this.prisma.section.findUnique({ where: { id: body.sectionId } });
       if (!sec || !sec.isActive) throw Errors.notFound('Selected section not found or inactive.');
+      if (sec.academicYearId !== year.id || sec.gradeId !== grade.id) {
+        throw Errors.validation('Selected section does not belong to the chosen academic year and grade.');
+      }
       const occupied = await this.prisma.studentEnrollment.count({
         where: { sectionId: sec.id, status: 'Active' },
       });
@@ -2749,18 +2756,16 @@ export class EnrollmentWorkflowService {
       expiresAt: directExpiresAt,
     } = this.createActivationTokenPair(72);
 
-    let courseIds = Array.isArray(body.subjectIds) ? body.subjectIds.filter(Boolean) : [];
-    if (courseIds.length === 0) {
-      const mapped = await this.prisma.curriculum.findMany({
-        where: {
-          academicYearId: year.id,
-          gradeId: grade.id,
-          streamId: grade.requiresStream ? stream?.id ?? null : null,
-        },
-        select: { subjectId: true },
-      });
-      courseIds = Array.from(new Set(mapped.map((m) => m.subjectId)));
-    }
+    const plannedCourses = await planCurriculumCourses(this.prisma, {
+      academicYearId: year.id,
+      academicYearName: year.name,
+      gradeId: grade.id,
+      gradeName: grade.name,
+      requiresStream: grade.requiresStream,
+      streamId: grade.requiresStream ? stream?.id ?? null : null,
+      sectionId: body.sectionId || null,
+      requestedSubjectIds: body.subjectIds,
+    });
 
     const created = await this.prisma.$transaction(async (tx) => {
       const person = await tx.person.create({
@@ -2798,23 +2803,15 @@ export class EnrollmentWorkflowService {
         },
       });
 
-      for (const sid of courseIds) {
-        for (const sem of ['Semester 1', 'Semester 2']) {
-          await tx.studentCourseRegistration.create({
-            data: {
-              studentId: student.id,
-              studentEnrollmentId: enrollment.id,
-              academicYearId: year.id,
-              gradeId: grade.id,
-              sectionId: body.sectionId || null,
-              subjectId: sid,
-              semester: sem,
-              status: 'Registered',
-              registeredByUserId: caller.userId,
-            },
-          });
-        }
-      }
+      await registerEnrollmentCourses(tx, {
+        studentId: student.id,
+        studentEnrollmentId: enrollment.id,
+        academicYearId: year.id,
+        gradeId: grade.id,
+        sectionId: body.sectionId || null,
+        registeredByUserId: caller.userId,
+        courses: plannedCourses,
+      });
 
       const cardSerial = `ID-${studentCode.replace(/\//g, '-')}`;
       const qrHash = crypto.createHash('sha256').update(`${studentCode}:${enrollment.id}`).digest('hex');
@@ -2894,7 +2891,7 @@ export class EnrollmentWorkflowService {
       for (const hr of body.historicalRecords) {
         if (!hr.subjects?.length) continue;
         await this.academicRecords.saveStudentAcademicRecord(
-          { studentId: created.student.id, ...hr, sourceType: 'TransferHistorical' },
+          { studentId: created.student.id, ...hr, sourceType: 'TransferHistorical', preserveExisting: true },
           caller,
         );
       }
@@ -3060,18 +3057,17 @@ export class EnrollmentWorkflowService {
         ? this.validateGuardianModePayload('Guardian', body.guardian, student.person.primaryEmail || undefined)
         : (student.accountManagementMode as 'Self' | 'Guardian') || 'Self';
 
-    let courseIds = Array.isArray(body.subjectIds) ? body.subjectIds.filter(Boolean) : [];
-    if (courseIds.length === 0) {
-      const mapped = await this.prisma.curriculum.findMany({
-        where: {
-          academicYearId: year.id,
-          gradeId: grade.id,
-          streamId: grade.requiresStream ? stream?.id ?? null : null,
-        },
-        select: { subjectId: true },
-      });
-      courseIds = Array.from(new Set(mapped.map((m) => m.subjectId)));
-    }
+    const plannedCourses = await planCurriculumCourses(this.prisma, {
+      academicYearId: year.id,
+      academicYearName: year.name,
+      gradeId: grade.id,
+      gradeName: grade.name,
+      requiresStream: grade.requiresStream,
+      streamId: grade.requiresStream ? stream?.id ?? null : null,
+      sectionId: body.sectionId || null,
+      requestedSubjectIds: body.subjectIds,
+    });
+    const courseIds = Array.from(new Set(plannedCourses.map((c) => c.subjectId)));
 
     const enrollment = await this.prisma.$transaction(async (tx) => {
       await tx.student.update({
@@ -3081,6 +3077,23 @@ export class EnrollmentWorkflowService {
           ...(body.accountManagementMode ? { accountManagementMode: modeToUse } : {}),
         },
       });
+
+      // Close (never delete) the student's still-active enrollments of EARLIER academic years so
+      // historical classes stop listing the student while their records stay intact.
+      const earlierYears = await tx.academicYear.findMany({
+        where: { startDate: { lt: year.startDate } },
+        select: { id: true },
+      });
+      if (earlierYears.length > 0) {
+        await tx.studentEnrollment.updateMany({
+          where: {
+            studentId: student.id,
+            status: 'Active',
+            academicYearId: { in: earlierYears.map((y) => y.id) },
+          },
+          data: { status: 'Completed' },
+        });
+      }
 
       const createdEnr = await tx.studentEnrollment.create({
         data: {
@@ -3094,31 +3107,15 @@ export class EnrollmentWorkflowService {
         },
       });
 
-      for (const sid of courseIds) {
-        for (const sem of ['Semester 1', 'Semester 2']) {
-          await tx.studentCourseRegistration.upsert({
-            where: {
-              studentEnrollmentId_subjectId_semester: {
-                studentEnrollmentId: createdEnr.id,
-                subjectId: sid,
-                semester: sem,
-              },
-            },
-            update: { status: 'Registered' },
-            create: {
-              studentId: student.id,
-              studentEnrollmentId: createdEnr.id,
-              academicYearId: year.id,
-              gradeId: grade.id,
-              sectionId: body.sectionId || null,
-              subjectId: sid,
-              semester: sem,
-              status: 'Registered',
-              registeredByUserId: caller.userId,
-            },
-          });
-        }
-      }
+      await registerEnrollmentCourses(tx, {
+        studentId: student.id,
+        studentEnrollmentId: createdEnr.id,
+        academicYearId: year.id,
+        gradeId: grade.id,
+        sectionId: body.sectionId || null,
+        registeredByUserId: caller.userId,
+        courses: plannedCourses,
+      });
 
       await tx.registrationAudit.create({
         data: {
@@ -3159,7 +3156,7 @@ export class EnrollmentWorkflowService {
       for (const hr of body.historicalRecords) {
         if (!hr.subjects?.length) continue;
         await this.academicRecords.saveStudentAcademicRecord(
-          { studentId: student.id, ...hr, sourceType: 'MAFED' },
+          { studentId: student.id, ...hr, sourceType: 'MAFED', preserveExisting: true },
           caller,
         );
       }
@@ -3536,9 +3533,16 @@ export class EnrollmentWorkflowService {
     ] = await runWithConcurrency([
       () => this.prisma.academicYear.findMany(),
       () => this.prisma.grade.findMany(),
-      () => this.prisma.section.findMany(),
+      () => {
+        const sectionIds = Array.from(
+          new Set(student.enrollments.map((e: any) => e.sectionId).filter(Boolean)),
+        ) as string[];
+        return sectionIds.length
+          ? this.prisma.section.findMany({ where: { id: { in: sectionIds } } })
+          : Promise.resolve([] as any[]);
+      },
       () => this.prisma.stream.findMany(),
-      () => this.prisma.subject.findMany(),
+      () => this.prisma.subject.findMany({ select: { id: true, code: true, name: true } }),
       () => enrollmentIds.length
         ? this.prisma.publishedResult.findMany({
             where: { studentEnrollmentId: { in: enrollmentIds } },
@@ -3608,18 +3612,86 @@ export class EnrollmentWorkflowService {
     const streamMap = new Map(streams.map((st) => [st.id, st]));
     const subjectMap = new Map(allSubjects.map((s) => [s.id, s]));
 
-    let enrolledSubjects: any[] = courseRegistrations.map((cr: any) => ({
-      id: cr.id,
-      subjectId: cr.subjectId,
-      code: cr.subject.code,
-      name: cr.subject.name,
-      departmentName: cr.subject.department?.name || 'General',
-      semester: cr.semester,
-      maxMarks: Number(cr.maxMarks || 100),
-      status: cr.status,
+    // ---- Current academic-year courses vs. historical course enrollments -------------------
+    const currentRegistrations = activeEnrollment
+      ? courseRegistrations.filter((cr: any) => cr.studentEnrollmentId === activeEnrollment.id)
+      : [];
+    const currentSubjectIds = Array.from(new Set(currentRegistrations.map((cr: any) => cr.subjectId))) as string[];
+
+    const [currentTeacherAssignments, currentCurriculum] = activeEnrollment
+      ? await Promise.all([
+          activeEnrollment.sectionId && currentSubjectIds.length
+            ? this.prisma.teacherAssignment.findMany({
+                where: {
+                  academicYearId: activeEnrollment.academicYearId,
+                  sectionId: activeEnrollment.sectionId,
+                  subjectId: { in: currentSubjectIds },
+                  isActive: true,
+                },
+                orderBy: { assignmentRole: 'desc' }, // 'Primary' before 'CoTeacher'
+                select: {
+                  subjectId: true,
+                  assignmentRole: true,
+                  employee: {
+                    select: { person: { select: { firstName: true, middleName: true, lastName: true } } },
+                  },
+                },
+              })
+            : Promise.resolve([] as any[]),
+          this.prisma.curriculum.findMany({
+            where: { academicYearId: activeEnrollment.academicYearId, gradeId: activeEnrollment.gradeId },
+            select: { subjectId: true, weeklyPeriods: true },
+          }),
+        ])
+      : [[] as any[], [] as any[]];
+
+    const teacherBySubject = new Map<string, string>();
+    for (const ta of currentTeacherAssignments as any[]) {
+      if (!teacherBySubject.has(ta.subjectId)) {
+        teacherBySubject.set(ta.subjectId, this.formatPersonName(ta.employee?.person));
+      }
+    }
+    const periodsBySubject = new Map<string, number>();
+    for (const c of currentCurriculum as any[]) {
+      periodsBySubject.set(c.subjectId, Math.max(periodsBySubject.get(c.subjectId) || 0, c.weeklyPeriods || 0));
+    }
+
+    const groupCourses = (rows: any[]) => {
+      const bySubject = new Map<string, any>();
+      for (const cr of rows) {
+        const existing = bySubject.get(cr.subjectId);
+        if (existing) {
+          if (!existing.semesters.includes(cr.semester)) existing.semesters.push(cr.semester);
+          continue;
+        }
+        bySubject.set(cr.subjectId, {
+          id: cr.id,
+          subjectId: cr.subjectId,
+          code: cr.subject.code,
+          subjectCode: cr.subject.code,
+          name: cr.subject.name,
+          subjectName: cr.subject.name,
+          departmentName: cr.subject.department?.name || 'General',
+          semester: cr.semester,
+          semesters: [cr.semester],
+          maxMarks: Number(cr.maxMarks || 100),
+          status: cr.status,
+          studentEnrollmentId: cr.studentEnrollmentId,
+          academicYearId: cr.academicYearId,
+        });
+      }
+      return Array.from(bySubject.values()).sort((a, b) => a.name.localeCompare(b.name));
+    };
+
+    let enrolledSubjects: any[] = groupCourses(currentRegistrations).map((c) => ({
+      ...c,
+      category: 'CORE',
+      periodsPerWeek: periodsBySubject.get(c.subjectId) || 0,
+      instructorName: teacherBySubject.get(c.subjectId) || null,
     }));
 
     if (enrolledSubjects.length === 0 && activeEnrollment) {
+      // Display-only fallback for legacy enrollments created before course registration existed.
       const curr = await this.prisma.curriculum.findMany({
         where: {
           academicYearId: activeEnrollment.academicYearId,
@@ -3632,13 +3704,37 @@ export class EnrollmentWorkflowService {
         id: c.id,
         subjectId: c.subjectId,
         code: c.subject.code,
+        subjectCode: c.subject.code,
         name: c.subject.name,
+        subjectName: c.subject.name,
         departmentName: c.subject.department?.name || 'General',
         semester: c.semester,
+        semesters: [c.semester],
         maxMarks: Number(c.maxMarks || 100),
         status: 'CurriculumMapped',
+        category: 'CORE',
+        periodsPerWeek: c.weeklyPeriods || 0,
+        instructorName: null,
       }));
     }
+
+    const enrollmentById = new Map<string, any>(student.enrollments.map((e: any) => [e.id, e]));
+    const historicalCourses = student.enrollments
+      .filter((e: any) => !activeEnrollment || e.id !== activeEnrollment.id)
+      .map((e: any) => {
+        const ay = yearMap.get(e.academicYearId);
+        return {
+          studentEnrollmentId: e.id,
+          academicYearId: e.academicYearId,
+          academicYear: ay?.code || '',
+          academicYearName: ay?.name || ay?.code || '',
+          gradeName: gradeMap.get(e.gradeId)?.name || '',
+          sectionName: e.sectionId ? sectionMap.get(e.sectionId)?.name || null : null,
+          status: e.status,
+          courses: groupCourses(courseRegistrations.filter((cr: any) => cr.studentEnrollmentId === e.id)),
+        };
+      })
+      .filter((h: any) => h.courses.length > 0);
 
     const historyData = this.academicRecords
       ? await this.academicRecords.getStudentAcademicHistory(student.id, session)
@@ -3725,11 +3821,29 @@ export class EnrollmentWorkflowService {
           status: e.status,
         })),
         enrolledSubjects,
+        currentAcademicYear: activeEnrollment
+          ? {
+              studentEnrollmentId: activeEnrollment.id,
+              academicYearId: activeEnrollment.academicYearId,
+              academicYear: activeAy?.code || '',
+              academicYearName: activeAy?.name || activeAy?.code || '',
+              gradeName: activeGrade?.name || null,
+              sectionName: activeSection?.name || null,
+              status: activeEnrollment.status,
+            }
+          : null,
+        historicalCourses,
         digitalIdCard: idCards[0] || null,
         results: publishedResults.map((r: any) => {
           const subj = subjectMap.get(r.subjectId);
+          const resultEnrollment = enrollmentById.get(r.studentEnrollmentId);
+          const resultYear = resultEnrollment ? yearMap.get(resultEnrollment.academicYearId) : undefined;
           return {
             id: r.id,
+            studentEnrollmentId: r.studentEnrollmentId,
+            academicYearId: resultEnrollment?.academicYearId || null,
+            academicYear: resultYear?.code || '',
+            isCurrentYear: Boolean(activeEnrollment && r.studentEnrollmentId === activeEnrollment.id),
             subjectId: r.subjectId,
             subjectCode: subj?.code || '',
             subjectName: subj?.name || 'Subject',
@@ -3979,6 +4093,33 @@ export class EnrollmentWorkflowService {
 
     const grade = await this.resolveGradeByLevel(retCase.targetGrade);
     const stream = await this.resolveStreamByName(retCase.streamRequested);
+    const targetStreamId = grade.requiresStream ? stream?.id ?? null : null;
+
+    // The new academic-year enrollment is a separate row (IC-02: one per student per year), so
+    // previous years' enrollments, course registrations and results are never touched here.
+    const existingYearEnrollment = await this.prisma.studentEnrollment.findUnique({
+      where: {
+        ic_02_unique_student_year: {
+          studentId: retCase.studentId,
+          academicYearId: retCase.academicYearId,
+        },
+      },
+    });
+    if (existingYearEnrollment && existingYearEnrollment.gradeId !== grade.id) {
+      throw Errors.conflict(
+        'The student already has an enrollment in a different grade for this academic year; resolve it before confirming the returning case.',
+        'STUDENT_ALREADY_ENROLLED_IN_YEAR',
+      );
+    }
+
+    const plannedCourses = await planCurriculumCourses(this.prisma, {
+      academicYearId: retCase.academicYearId,
+      gradeId: grade.id,
+      gradeName: grade.name,
+      requiresStream: grade.requiresStream,
+      streamId: targetStreamId,
+      sectionId: existingYearEnrollment?.sectionId ?? null,
+    });
 
     const updated = await this.prisma.$transaction(async (tx) => {
       await tx.student.update({
@@ -3986,7 +4127,7 @@ export class EnrollmentWorkflowService {
         data: { currentLifecycleStatus: 'Active' },
       });
 
-      await tx.studentEnrollment.upsert({
+      const yearEnrollment = await tx.studentEnrollment.upsert({
         where: {
           ic_02_unique_student_year: {
             studentId: retCase.studentId,
@@ -3994,8 +4135,7 @@ export class EnrollmentWorkflowService {
           },
         },
         update: {
-          gradeId: grade.id,
-          streamId: grade.requiresStream ? stream?.id ?? null : null,
+          streamId: targetStreamId,
           pathway: 'Returning',
           status: 'Active',
         },
@@ -4003,10 +4143,20 @@ export class EnrollmentWorkflowService {
           studentId: retCase.studentId,
           academicYearId: retCase.academicYearId,
           gradeId: grade.id,
-          streamId: grade.requiresStream ? stream?.id ?? null : null,
+          streamId: targetStreamId,
           pathway: 'Returning',
           status: 'Active',
         },
+      });
+
+      await registerEnrollmentCourses(tx, {
+        studentId: retCase.studentId,
+        studentEnrollmentId: yearEnrollment.id,
+        academicYearId: retCase.academicYearId,
+        gradeId: grade.id,
+        sectionId: yearEnrollment.sectionId,
+        registeredByUserId: caller.userId,
+        courses: plannedCourses,
       });
 
       const savedCase = await tx.returningCase.update({

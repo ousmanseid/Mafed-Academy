@@ -54,6 +54,8 @@ export default function StudentDashboardPage() {
     priorAcademicTranscripts,
     academicHistory,
     enrolledSubjects,
+    historicalCourses,
+    currentAcademicYear,
     mustChangePassword,
   } = useStudentStore();
 
@@ -567,7 +569,9 @@ export default function StudentDashboardPage() {
                 Official Registered Subjects &amp; Curriculum Load
               </h2>
               <p className="text-xs text-slate-500">
-                Active enrollment roster confirmed and sealed by the Registrar Office ACT-04
+                {currentAcademicYear
+                  ? `Current academic year ${currentAcademicYear.academicYearName || currentAcademicYear.academicYear} · ${currentAcademicYear.gradeName || ''}${currentAcademicYear.sectionName ? ` · Section ${currentAcademicYear.sectionName}` : ''}`
+                  : 'Active enrollment roster confirmed and sealed by the Registrar Office ACT-04'}
               </p>
             </div>
           </div>
@@ -589,14 +593,14 @@ export default function StudentDashboardPage() {
                 <th className="p-3">Subject Name</th>
                 <th className="p-3">Curriculum Tier</th>
                 <th className="p-3 text-center">Periods / Wk</th>
-                <th className="p-3 text-center">Credit Hours</th>
+                <th className="p-3 text-center">Semester(s)</th>
                 <th className="p-3">Lead Instructor</th>
                 <th className="p-3 text-center">Enrollment Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {effectiveSubjects.map((s: any) => (
-                <tr key={s.subjectCode} className="hover:bg-slate-50/70 transition-colors">
+                <tr key={s.subjectId || s.subjectCode} className="hover:bg-slate-50/70 transition-colors">
                   <td className="p-3 font-mono font-bold text-stitch-primary">{s.subjectCode}</td>
                   <td className="p-3 font-semibold text-slate-900">{s.subjectName}</td>
                   <td className="p-3">
@@ -611,7 +615,9 @@ export default function StudentDashboardPage() {
                     </span>
                   </td>
                   <td className="p-3 text-center font-bold text-slate-700">{s.periodsPerWeek}</td>
-                  <td className="p-3 text-center text-slate-600">{s.creditHours}</td>
+                  <td className="p-3 text-center text-slate-600">
+                    {Array.isArray(s.semesters) && s.semesters.length > 0 ? s.semesters.join(', ') : s.semester || '—'}
+                  </td>
                   <td className="p-3 text-slate-600">{s.instructorName || 'Department Faculty'}</td>
                   <td className="p-3 text-center">
                     <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
@@ -625,6 +631,41 @@ export default function StudentDashboardPage() {
           </table>
         </div>
       </Card>
+
+      {Array.isArray(historicalCourses) && historicalCourses.length > 0 && (
+        <Card className="p-6 bg-white border-stitch-border">
+          <div className="pb-4 border-b border-slate-100">
+            <h2 className="text-base font-bold text-slate-900 font-heading">Previous Academic Years — Course Enrollment</h2>
+            <p className="text-xs text-slate-500">
+              Courses from earlier MAFED academic years, kept separately from your current enrollment
+            </p>
+          </div>
+          <div className="mt-4 space-y-4">
+            {historicalCourses.map((year: any) => (
+              <div key={year.studentEnrollmentId} className="rounded-xl border border-slate-200">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2 text-xs">
+                  <span className="font-bold text-slate-800">
+                    {year.academicYearName || year.academicYear} · {year.gradeName}
+                    {year.sectionName ? ` · Section ${year.sectionName}` : ''}
+                  </span>
+                  <span className="font-semibold text-slate-500">{year.status}</span>
+                </div>
+                <ul className="divide-y divide-slate-100 text-xs">
+                  {(year.courses || []).map((c: any) => (
+                    <li key={c.subjectId} className="flex items-center justify-between px-3 py-2">
+                      <span>
+                        <span className="font-mono font-bold text-stitch-primary mr-2">{c.subjectCode}</span>
+                        <span className="text-slate-800">{c.subjectName}</span>
+                      </span>
+                      <span className="text-slate-500">{(c.semesters || [c.semester]).join(', ')}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Structured Multi-Year Academic History Section */}
       <Card className="p-6 bg-white border-stitch-border">

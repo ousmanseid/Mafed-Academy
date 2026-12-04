@@ -147,6 +147,9 @@ describe('Academic Operations & Teaching Lifecycle E2E Suite (WF-05, WF-06, WF-0
         findFirst: vi.fn().mockResolvedValue({ id: 'ta-1', employeeId: teacherEmployeeId }),
         create: vi.fn(),
       },
+      studentCourseRegistration: {
+        findMany: vi.fn().mockResolvedValue([{ studentEnrollmentId }]),
+      },
       studentEnrollment: {
         findUnique: vi.fn().mockResolvedValue({
           id: studentEnrollmentId,
@@ -223,6 +226,16 @@ describe('Academic Operations & Teaching Lifecycle E2E Suite (WF-05, WF-06, WF-0
       studentMark: {
         upsert: vi.fn().mockResolvedValue({ id: 'sm-1', status: 'Draft' }),
         findUnique: vi.fn().mockResolvedValue({ id: 'sm-1', rawScore: new Prisma.Decimal(45) }),
+        findMany: vi.fn(async ({ where }: any) =>
+          (where.assessmentComponentId.in as string[]).flatMap((componentId) =>
+            (where.studentEnrollmentId.in as string[]).map((enrollmentId) => ({
+              id: `sm-${enrollmentId}-${componentId}`,
+              studentEnrollmentId: enrollmentId,
+              assessmentComponentId: componentId,
+              rawScore: new Prisma.Decimal(45),
+            })),
+          ),
+        ),
         update: vi.fn(),
         updateMany: vi.fn(),
       },

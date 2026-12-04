@@ -80,12 +80,22 @@ export class SmisAuthzGuard implements CanActivate {
     // LAYER 2: Account Lifecycle Status Verification (SC-05, WF-10)
     // =========================================================================
     // Verify that user account is active in database
-    const userAccount = await this.withDbRetry(() =>
-      this.prisma.userAccount.findUnique({
-        where: { id: session.userId },
-        select: { id: true, status: true, mustChangePassword: true },
-      }),
-    );
+    // SessionService reads account status in the same round-trip as the session itself (both on
+    // full resolution and on the per-request live check of a cached session), so a second lookup
+    // is only needed when that live state is unavailable.
+    const userAccount =
+      session.accountStatus !== undefined
+        ? {
+            id: session.userId,
+            status: session.accountStatus,
+            mustChangePassword: Boolean(session.mustChangePassword),
+          }
+        : await this.withDbRetry(() =>
+            this.prisma.userAccount.findUnique({
+              where: { id: session.userId },
+              select: { id: true, status: true, mustChangePassword: true },
+            }),
+          );
 
     if (!userAccount || userAccount.status !== 'Active') {
       throw Errors.forbidden('User account is not in an active state (WF-10).', 'ACCOUNT_INACTIVE');

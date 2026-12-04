@@ -305,7 +305,11 @@ export class PublicRecruitmentService {
         });
       }
 
-      const primaryCvId = attachmentsMeta[0]?.documentFileId || null;
+      const primaryCvId = attachmentsMeta[0]?.documentFileId;
+      if (!primaryCvId) {
+        // candidate.cv_file_id is NOT NULL in the database; at least one document is validated above.
+        throw Errors.validation('At least one supporting document (e.g., CV or degree certificate) must be uploaded.');
+      }
 
       const candidate = existingCandidate
         ? await tx.candidate.update({

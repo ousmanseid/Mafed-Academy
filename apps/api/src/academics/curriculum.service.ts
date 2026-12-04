@@ -3,6 +3,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { ActorCode, Errors } from '@mafed/shared';
+import { expandCurriculumSemester } from './course-enrollment.js';
 
 export interface CreateSubjectDto {
   code: string;
@@ -524,6 +525,120 @@ export class CurriculumService {
       },
       orderBy: [{ grade: { gradeNumber: 'asc' } }, { subject: { name: 'asc' } }],
     });
+  }
+
+  /**
+   * Read-only curriculum coverage audit for an academic year (default: the current year).
+   * For every active grade (and each linked stream for stream grades) reports the active
+   * subjects offered per semester ('Both' counts for Semester 1 and 2), curriculum rows that
+   * point at inactive subjects (never registered), and active enrollments still missing course
+   * registrations. Registration fails with CURRICULUM_NOT_CONFIGURED for any 'NotConfigured' row.
+   */
+  async getCurriculumCoverage(academicYearId?: string) {
+    const year = academicYearId
+      ? await this.prisma.academicYear.findUnique({ where: { id: academicYearId } })
+      : await this.prisma.academicYear.findFirst({ where: { isCurrent: true } });
+    if (!year) {
+      throw Errors.notFound(
+        academicYearId ? `Academic year ${academicYearId} not found.` : 'No current academic year is configured.',
+      );
+    }
+
+    const [grades, rows, enrollmentsWithoutCourses] = await Promise.all([
+      this.prisma.grade.findMany({
+        where: { isActive: true },
+        include: { streamGrades: { include: { stream: { select: { id: true, code: true, name: true } } } } },
+        orderBy: { gradeNumber: 'asc' },
+      }),
+      this.prisma.curriculum.findMany({
+        where: { academicYearId: year.id },
+        select: {
+          gradeId: true,
+          streamId: true,
+          sectionId: true,
+          semester: true,
+          subject: { select: { id: true, code: true, name: true, isActive: true } },
+        },
+      }),
+      this.prisma.studentEnrollment.groupBy({
+        by: ['gradeId'],
+        where: {
+          academicYearId: year.id,
+          status: { in: ['Active', 'Repeating'] },
+          courseRegistrations: { none: { status: 'Registered' } },
+        },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const missingByGrade = new Map(enrollmentsWithoutCourses.map((g) => [g.gradeId, g._count._all]));
+
+    const coverageFor = (gradeId: string, streamId: string | null) => {
+      const applicable = rows.filter(
+        (r) => r.gradeId === gradeId && (r.streamId === null || r.streamId === streamId),
+      );
+      const bySemester: Record<string, Set<string>> = { 'Semester 1': new Set(), 'Semester 2': new Set() };
+      const inactive = new Map<string, { id: string; code: string; name: string }>();
+      let sectionSpecificRows = 0;
+      for (const row of applicable) {
+        if (!row.subject.isActive) {
+          inactive.set(row.subject.id, { id: row.subject.id, code: row.subject.code, name: row.subject.name });
+          continue;
+        }
+        if (row.sectionId) sectionSpecificRows++;
+        for (const semester of expandCurriculumSemester(row.semester)) bySemester[semester]!.add(row.subject.id);
+      }
+      const s1 = bySemester['Semester 1']!.size;
+      const s2 = bySemester['Semester 2']!.size;
+      const status =
+        s1 === 0 && s2 === 0
+          ? 'NotConfigured'
+          : s1 === 0
+            ? 'MissingSemester1'
+            : s2 === 0
+              ? 'MissingSemester2'
+              : 'Complete';
+      return {
+        status,
+        semester1SubjectCount: s1,
+        semester2SubjectCount: s2,
+        sectionSpecificRows,
+        inactiveSubjects: Array.from(inactive.values()),
+      };
+    };
+
+    type CoverageEntry = ReturnType<typeof coverageFor> & {
+      gradeId: string;
+      gradeName: string;
+      gradeNumber: number;
+      stream: { id: string; code: string; name: string } | null;
+      activeEnrollmentsWithoutCourses: number;
+    };
+    const entries = grades.flatMap((grade): CoverageEntry[] => {
+      const base = { gradeId: grade.id, gradeName: grade.name, gradeNumber: grade.gradeNumber };
+      const missing = missingByGrade.get(grade.id) ?? 0;
+      if (grade.requiresStream && grade.streamGrades.length > 0) {
+        return grade.streamGrades.map((sg) => ({
+          ...base,
+          stream: sg.stream,
+          ...coverageFor(grade.id, sg.stream.id),
+          activeEnrollmentsWithoutCourses: missing,
+        }));
+      }
+      return [{ ...base, stream: null, ...coverageFor(grade.id, null), activeEnrollmentsWithoutCourses: missing }];
+    });
+
+    return {
+      academicYear: { id: year.id, code: year.code, name: year.name, isCurrent: year.isCurrent },
+      summary: {
+        gradesAudited: grades.length,
+        complete: entries.filter((e) => e.status === 'Complete').length,
+        incomplete: entries.filter((e) => e.status !== 'Complete').length,
+        inactiveSubjectRows: entries.reduce((n, e) => n + e.inactiveSubjects.length, 0),
+        activeEnrollmentsWithoutCourses: Array.from(missingByGrade.values()).reduce((a, b) => a + b, 0),
+      },
+      grades: entries,
+    };
   }
 
   async removeCurriculumItem(id: string, actorUserId: string) {

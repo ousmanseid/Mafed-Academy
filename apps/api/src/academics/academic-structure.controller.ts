@@ -282,6 +282,12 @@ export class AcademicStructureController {
     return await this.curriculumService.mapCurriculumSubject(body, session.userId);
   }
 
+  @Get('curriculum/coverage')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05, ActorCode.ACT_03, ActorCode.ACT_09)
+  async getCurriculumCoverage(@Query('academicYearId') academicYearId?: string) {
+    return await this.curriculumService.getCurriculumCoverage(academicYearId || undefined);
+  }
+
   @Get('curriculum')
   @PublicRoute()
   async getCurriculum(

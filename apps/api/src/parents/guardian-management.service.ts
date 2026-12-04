@@ -1667,9 +1667,10 @@ export class GuardianManagementService {
           () => this.academicRecords
             ? this.academicRecords.getStudentAcademicHistory(st.id, session).catch(() => null)
             : Promise.resolve(null),
-          () => enrIds.length
+          () => activeEnr
             ? this.prisma.studentCourseRegistration.findMany({
-                where: { studentEnrollmentId: { in: enrIds } },
+                // Current academic-year courses only; prior years stay in academic history.
+                where: { studentEnrollmentId: activeEnr.id },
                 include: { subject: { include: { department: true } } },
                 orderBy: [{ semester: 'asc' }, { subject: { name: 'asc' } }],
               })

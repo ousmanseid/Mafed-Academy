@@ -11,7 +11,17 @@ function createRegistrationHarness(options?: {
     id: string;
     userRoles: Array<{ id: string; role: { code: string } }>;
   } | null;
+  curriculumRows?: Array<{ subjectId: string; semester: string; maxMarks: number }>;
+  persistedCourseCount?: number;
 }) {
+  const curriculumRows = options?.curriculumRows ?? [
+    { subjectId: 'subject-math', semester: 'Both', maxMarks: 100 },
+    { subjectId: 'subject-physics', semester: 'Semester 1', maxMarks: 50 },
+  ];
+  const plannedCourseCount = curriculumRows.reduce(
+    (acc, row) => acc + (row.semester === 'Both' ? 2 : 1),
+    0,
+  );
   const application = {
     id: 'application-id',
     applicationNumber: 'APP-2026-0001',
@@ -42,7 +52,12 @@ function createRegistrationHarness(options?: {
     student: { create: vi.fn().mockResolvedValue(student) },
     person: { create: vi.fn().mockResolvedValue({ id: 'isolated-student-person-id' }) },
     studentEnrollment: { create: vi.fn().mockResolvedValue(enrollment) },
-    studentCourseRegistration: { create: vi.fn() },
+    studentCourseRegistration: {
+      create: vi.fn(),
+      createMany: vi.fn().mockResolvedValue({ count: plannedCourseCount }),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      count: vi.fn().mockResolvedValue(options?.persistedCourseCount ?? plannedCourseCount),
+    },
     digitalIdCard: { create: vi.fn() },
     userAccount: {
       findUnique: vi.fn().mockResolvedValue(options?.existingAccount ?? null),
@@ -91,7 +106,8 @@ function createRegistrationHarness(options?: {
     },
     role: { findUnique: vi.fn().mockResolvedValue({ id: 'student-role-id' }) },
     userAccount: { findUnique: vi.fn().mockResolvedValue(null) },
-    curriculum: { findMany: vi.fn().mockResolvedValue([]) },
+    curriculum: { findMany: vi.fn().mockResolvedValue(curriculumRows) },
+    subject: { findMany: vi.fn().mockResolvedValue([]) },
     section: {
       findUnique: vi.fn().mockResolvedValue({
         id: 'section-id',
@@ -304,6 +320,102 @@ describe('admission Registrar registration workflow', () => {
     ).rejects.toThrow(/no longer ready for Registrar registration/);
     expect(claimed.tx.student.create).not.toHaveBeenCalled();
     expect(claimed.tx.userAccount.create).not.toHaveBeenCalled();
+  });
+
+  it('enrolls the new student in the grade curriculum courses inside the registration transaction', async () => {
+    const { service, tx } = createRegistrationHarness();
+
+    await service.confirmApplicantEnrollment(
+      { applicationNumber: 'APP-2026-0001', academicYearId: 'academic-year-id', sectionId: 'section-id' },
+      { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
+    );
+
+    expect(tx.studentCourseRegistration.create).not.toHaveBeenCalled();
+    expect(tx.studentCourseRegistration.createMany).toHaveBeenCalledTimes(1);
+    const payload = tx.studentCourseRegistration.createMany.mock.calls[0]![0];
+    expect(payload.skipDuplicates).toBe(true);
+    const keys = payload.data.map((row: any) => `${row.subjectId}:${row.semester}`).sort();
+    // 'Both' expands to two semesters; a 'Semester 1' curriculum row stays single-semester.
+    expect(keys).toEqual(['subject-math:Semester 1', 'subject-math:Semester 2', 'subject-physics:Semester 1']);
+    for (const row of payload.data) {
+      expect(row).toMatchObject({
+        studentId: 'student-id',
+        studentEnrollmentId: 'enrollment-id',
+        academicYearId: 'academic-year-id',
+        gradeId: 'grade-id',
+        sectionId: 'section-id',
+        status: 'Registered',
+      });
+    }
+    // Course enrollment happens before the application is marked Enrolled (same transaction).
+    expect(tx.studentCourseRegistration.createMany.mock.invocationCallOrder[0]!).toBeLessThan(
+      tx.application.update.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('refuses to report registration success when no curriculum courses exist for the grade', async () => {
+    const { service, prisma, tx } = createRegistrationHarness({ curriculumRows: [] });
+
+    await expect(
+      service.confirmApplicantEnrollment(
+        { applicationNumber: 'APP-2026-0001', academicYearId: 'academic-year-id', sectionId: 'section-id' },
+        { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
+      ),
+    ).rejects.toThrow(/No courses are configured in the curriculum/);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.student.create).not.toHaveBeenCalled();
+  });
+
+  it('fails the registration transaction when course enrollment is not fully persisted', async () => {
+    const { service, tx, mailer } = createRegistrationHarness({ persistedCourseCount: 1 });
+
+    await expect(
+      service.confirmApplicantEnrollment(
+        { applicationNumber: 'APP-2026-0001', academicYearId: 'academic-year-id', sectionId: 'section-id' },
+        { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
+      ),
+    ).rejects.toThrow(/Course enrollment could not be completed/);
+    // The transaction callback aborted before finalising: no Enrolled status, no credentials e-mail.
+    expect(tx.application.update).not.toHaveBeenCalled();
+    expect(mailer.sendStudentWelcomeCredentialsEmail).not.toHaveBeenCalled();
+  });
+
+  it('rejects explicitly selected courses that are outside the grade curriculum', async () => {
+    const { service, prisma } = createRegistrationHarness();
+
+    await expect(
+      service.confirmApplicantEnrollment(
+        {
+          applicationNumber: 'APP-2026-0001',
+          academicYearId: 'academic-year-id',
+          sectionId: 'section-id',
+          subjectIds: ['subject-math', 'subject-not-in-curriculum'],
+        },
+        { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
+      ),
+    ).rejects.toThrow(/not part of the Grade 9 curriculum/);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('files applicant previous-school marks as prior-year history, never as the current MAFED year', async () => {
+    const harness = createRegistrationHarness();
+    (harness.application as any).subjectMarks = [
+      { subjectName: 'Mathematics', marks: 88, maxMarks: 100, semester: 'Semester 1' },
+    ];
+    const saveStudentAcademicRecord = vi.fn().mockResolvedValue({});
+    (harness.service as any).academicRecords = { saveStudentAcademicRecord };
+
+    await harness.service.confirmApplicantEnrollment(
+      { applicationNumber: 'APP-2026-0001', academicYearId: 'academic-year-id', sectionId: 'section-id' },
+      { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
+    );
+
+    expect(saveStudentAcademicRecord).toHaveBeenCalledTimes(1);
+    const dto = saveStudentAcademicRecord.mock.calls[0]![0];
+    expect(dto.academicYear).toBe('2025-2026');
+    expect(dto.academicYear).not.toBe('2026-2027');
+    expect(dto.preserveExisting).toBe(true);
+    expect(dto.sourceType).not.toBe('MAFED');
   });
 
   it('requires the Registrar to assign a section before completing registration', async () => {

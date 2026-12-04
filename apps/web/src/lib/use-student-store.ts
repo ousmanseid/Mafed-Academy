@@ -98,6 +98,8 @@ export function useStudentStore() {
   const [enrolledSubjects, setEnrolledSubjectsState] = useState<any[]>(() =>
     getStored('enrolled_subjects', [])
   );
+  const [historicalCourses, setHistoricalCourses] = useState<any[]>([]);
+  const [currentAcademicYear, setCurrentAcademicYear] = useState<any | null>(null);
   const [digitalIdCard, setDigitalIdCard] = useState<any | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -138,6 +140,10 @@ export function useStudentStore() {
 
           const subjectsList = json.enrolledSubjects || payload.enrolledSubjects;
           if (Array.isArray(subjectsList)) setEnrolledSubjectsState(subjectsList);
+
+          const historicalList = json.historicalCourses || payload.historicalCourses;
+          if (Array.isArray(historicalList)) setHistoricalCourses(historicalList);
+          if (payload.currentAcademicYear !== undefined) setCurrentAcademicYear(payload.currentAcademicYear);
 
           const enrollmentList = json.enrollments || payload.enrollments;
           if (Array.isArray(enrollmentList)) setEnrollments(enrollmentList);
@@ -557,6 +563,8 @@ export function useStudentStore() {
     enrollments,
     guardians,
     enrolledSubjects,
+    historicalCourses,
+    currentAcademicYear,
     digitalIdCard,
     mustChangePassword,
     // Actions
