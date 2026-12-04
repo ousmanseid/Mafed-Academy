@@ -306,7 +306,7 @@ model LeaveRequest {
 }
 
 model EmployeeCredential {
-  id                      String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                      String    @id @default(uuid()) @db.Uuid
   employeeId              String    @map("employee_id") @db.Uuid
   qualificationName       String    @map("qualification_name") @db.VarChar(180)
   institutionName         String    @map("institution_name") @db.VarChar(180)
@@ -386,7 +386,7 @@ model StudentEnrollment {
 }
 
 model StudentAcademicRecord {
-  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                  String   @id @default(uuid()) @db.Uuid
   studentId           String   @map("student_id") @db.Uuid
   academicYearId      String?  @map("academic_year_id") @db.Uuid
   academicYear        String   @map("academic_year") @db.VarChar(30)
@@ -420,7 +420,7 @@ model StudentAcademicRecord {
 }
 
 model StudentWithdrawal {
-  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                String    @id @default(uuid()) @db.Uuid
   studentId         String    @map("student_id") @db.Uuid
   academicYearId    String?   @map("academic_year_id") @db.Uuid
   enrollmentId      String?   @map("enrollment_id") @db.Uuid
@@ -439,7 +439,7 @@ model StudentWithdrawal {
 }
 
 model StudentCourseRegistration {
-  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                  String   @id @default(uuid()) @db.Uuid
   studentId           String   @map("student_id") @db.Uuid
   studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
   academicYearId      String   @map("academic_year_id") @db.Uuid
@@ -464,7 +464,7 @@ model StudentCourseRegistration {
 }
 
 model RegistrationAudit {
-  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id             String   @id @default(uuid()) @db.Uuid
   studentId      String   @map("student_id") @db.Uuid
   registeredById String   @map("registered_by_id") @db.Uuid
   method         String   @db.VarChar(30)
@@ -479,7 +479,7 @@ model RegistrationAudit {
 }
 
 model ReturningCase {
-  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id               String   @id @default(uuid()) @db.Uuid
   caseCode         String   @unique @map("case_code") @db.VarChar(40)
   studentId        String   @map("student_id") @db.Uuid
   academicYearId   String   @map("academic_year_id") @db.Uuid
@@ -750,7 +750,7 @@ model AdmissionDecision {
 }
 
 model ApplicationSubjectMark {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id            String   @id @default(uuid()) @db.Uuid
   applicationId String   @map("application_id") @db.Uuid
   subjectName   String   @map("subject_name") @db.VarChar(120)
   marks         Decimal  @db.Decimal(6, 2)
@@ -767,7 +767,7 @@ model ApplicationSubjectMark {
 }
 
 model ApplicationStatusHistory {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id            String   @id @default(uuid()) @db.Uuid
   applicationId String   @map("application_id") @db.Uuid
   fromStatus    String?  @map("from_status") @db.VarChar(40)
   toStatus      String   @map("to_status") @db.VarChar(40)
@@ -1856,7 +1856,7 @@ model RecruitmentApplication {
 }
 
 model RecruitmentStatusHistory {
-  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                       String   @id @default(uuid()) @db.Uuid
   recruitmentApplicationId String   @map("recruitment_application_id") @db.Uuid
   fromStatus               String?  @map("from_status") @db.VarChar(40)
   toStatus                 String   @map("to_status") @db.VarChar(40)
@@ -1872,7 +1872,7 @@ model RecruitmentStatusHistory {
 }
 
 model RecruitmentEmailLog {
-  id                       String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                       String   @id @default(uuid()) @db.Uuid
   recruitmentApplicationId String   @map("recruitment_application_id") @db.Uuid
   recipientEmail           String   @map("recipient_email") @db.VarChar(180)
   recipientType            String   @default("Applicant") @map("recipient_type") @db.VarChar(20) // Applicant, HR
@@ -2065,7 +2065,7 @@ model AiInteractionLog {
 }
 
 model KelemeConversation {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id            String   @id @default(uuid()) @db.Uuid
   ownerUserId   String   @map("owner_user_id") @db.Uuid
   actorCode     String   @map("actor_code") @db.VarChar(30)
   title         String   @db.VarChar(200)
@@ -2085,7 +2085,7 @@ model KelemeConversation {
 }
 
 model KelemeMessage {
-  id                       String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                       String    @id @default(uuid()) @db.Uuid
   conversationId           String    @map("conversation_id") @db.Uuid
   sender                   String    @db.VarChar(20) // user, keleme
   contentSanitized         String    @map("content_sanitized") @db.Text // SC-28 PII masked
@@ -2182,7 +2182,7 @@ model ReportSnapshot {
 // ==============================================================================
 
 model LessonPlan {
-  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                  String    @id @default(uuid()) @db.Uuid
   teacherAssignmentId String    @map("teacher_assignment_id") @db.Uuid
   termId              String    @map("term_id") @db.Uuid
   weekNumber          Int       @map("week_number")
@@ -2204,7 +2204,7 @@ model LessonPlan {
 }
 
 model TeacherPastoralNote {
-  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                  String   @id @default(uuid()) @db.Uuid
   studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
   teacherEmployeeId   String   @map("teacher_employee_id") @db.Uuid
   noteType            String   @default("Pastoral") @map("note_type") @db.VarChar(30)
@@ -2218,7 +2218,7 @@ model TeacherPastoralNote {
 }
 
 model HouseRecord {
-  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id              String   @id @default(uuid()) @db.Uuid
   gradeId         String   @map("grade_id") @db.Uuid
   sectionId       String?  @map("section_id") @db.Uuid
   studentId       String?  @map("student_id") @db.Uuid
@@ -2235,7 +2235,7 @@ model HouseRecord {
 }
 
 model AcademicProbationCase {
-  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                  String    @id @default(uuid()) @db.Uuid
   studentEnrollmentId String    @map("student_enrollment_id") @db.Uuid
   gradeId             String    @map("grade_id") @db.Uuid
   academicYearId      String    @map("academic_year_id") @db.Uuid
@@ -2258,7 +2258,7 @@ model AcademicProbationCase {
 // ==============================================================================
 
 model ItWorkstation {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id            String   @id @default(uuid()) @db.Uuid
   assetTag      String   @unique @map("asset_tag") @db.VarChar(60)
   hostname      String   @db.VarChar(100)
   labOrLocation String   @map("lab_or_location") @db.VarChar(120)
@@ -2273,7 +2273,7 @@ model ItWorkstation {
 }
 
 model NetworkAccessPoint {
-  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                    String   @id @default(uuid()) @db.Uuid
   apCode                String   @unique @map("ap_code") @db.VarChar(50)
   ssid                  String   @db.VarChar(80)
   location              String   @db.VarChar(120)
@@ -2288,7 +2288,7 @@ model NetworkAccessPoint {
 }
 
 model HardwareAsset {
-  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                     String    @id @default(uuid()) @db.Uuid
   serialNumber           String    @unique @map("serial_number") @db.VarChar(80)
   assetType              String    @map("asset_type") @db.VarChar(40) // Laptop, Desktop, Projector, Printer, Switch, Ups
   modelName              String    @map("model_name") @db.VarChar(120)
@@ -2301,7 +2301,7 @@ model HardwareAsset {
 }
 
 model SoftwareLicense {
-  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id            String    @id @default(uuid()) @db.Uuid
   productName   String    @map("product_name") @db.VarChar(140)
   vendor        String    @db.VarChar(120)
   licenseType   String    @map("license_type") @db.VarChar(40) // Site, Seat, Subscription

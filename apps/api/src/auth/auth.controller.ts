@@ -833,8 +833,13 @@ export class AuthController {
 
   /**
    * Logout Endpoint (UC-04)
+   *
+   * Idempotent: a valid session is revoked (the guard hydrates it on public routes); an expired or
+   * already-revoked session still gets its stale cookie cleared instead of a 401, so the browser
+   * stops sending a dead cookie on every request.
    */
   @Post('logout')
+  @PublicRoute()
   @HttpCode(HttpStatus.OK)
   async logout(
     @CurrentSession() session: SmisSession,

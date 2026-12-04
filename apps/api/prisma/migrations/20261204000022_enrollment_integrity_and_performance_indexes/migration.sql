@@ -31,8 +31,11 @@ CREATE INDEX IF NOT EXISTS "mark_submission_examination_id_section_id_subject_id
   ON "mark_submission" ("examination_id", "section_id", "subject_id");
 
 -- 2. Backfill missing course registrations for active enrollments ----------------
+-- id / created_at / updated_at are supplied explicitly: databases created with `prisma db push`
+-- have no column defaults for client-generated ids (@default(uuid())) or @updatedAt columns.
 
 INSERT INTO "course_registration" (
+  "id",
   "student_id",
   "student_enrollment_id",
   "academic_year_id",
@@ -42,9 +45,12 @@ INSERT INTO "course_registration" (
   "semester",
   "max_marks",
   "status",
-  "registered_by_user_id"
+  "registered_by_user_id",
+  "created_at",
+  "updated_at"
 )
 SELECT DISTINCT ON (e."id", c."subject_id", sem."semester")
+  gen_random_uuid(),
   e."student_id",
   e."id",
   e."academic_year_id",
@@ -54,7 +60,9 @@ SELECT DISTINCT ON (e."id", c."subject_id", sem."semester")
   sem."semester",
   c."max_marks",
   'Registered',
-  NULL
+  NULL,
+  now(),
+  now()
 FROM "student_enrollment" e
 JOIN "grade" g ON g."id" = e."grade_id"
 JOIN "curriculum" c
