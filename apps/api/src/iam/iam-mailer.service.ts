@@ -1,6 +1,14 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
+import { AuditLogService } from '../audit/audit-log.service.js';
+import { PrismaService } from '../database/prisma.service.js';
+
+export const OFFICIAL_SCHOOL_EMAIL = 'mafedacademyteam@gmail.com';
+export const OFFICIAL_SCHOOL_NAME = 'Mafed Academy';
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
 
 export interface EmailDispatchResult {
   sent: boolean;
@@ -11,48 +19,106 @@ export interface EmailDispatchResult {
   replyToEmail?: string;
   subject?: string;
   bodyPreview?: string;
+  logId?: string;
+  duplicatePrevented?: boolean;
+}
+
+export interface SendMailOptions {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  replyTo?: string;
+  fromName?: string;
+  templateType?: string;
+  dedupeKey?: string;
+  dedupeWindowMs?: number;
+  bypassDedupe?: boolean;
+  sensitiveCredential?: boolean;
+  triggeredByUserId?: string;
+  targetEntityId?: string;
+  isRetry?: boolean;
 }
 
 @Injectable()
 export class IamMailerService {
   private readonly logger = new Logger(IamMailerService.name);
+  private readonly recentDedupeMap = new Map<string, number>();
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly audit?: AuditLogService,
+  ) {}
 
-  public getHrRecruitmentEmail(): string {
-    return (
-      this.config.get<string>('HR_RECRUITMENT_EMAIL')?.trim() ||
-      process.env.HR_RECRUITMENT_EMAIL?.trim() ||
-      'mafedacademysupport@gmail.com'
-    );
+  private readEnv(key: string): string {
+    const fromConfig = this.config?.get<unknown>(key);
+    if (fromConfig !== undefined && fromConfig !== null && String(fromConfig).trim().length > 0) {
+      return String(fromConfig).trim();
+    }
+    return process.env[key]?.trim() || '';
   }
 
-  private getSmtpConfig() {
-    const host = this.config.get<string>('SMTP_HOST')?.trim() || process.env.SMTP_HOST?.trim() || '';
-    const port = Number(this.config.get<number>('SMTP_PORT') || process.env.SMTP_PORT || 587);
-    const user = this.config.get<string>('SMTP_USER')?.trim() || process.env.SMTP_USER?.trim() || '';
-    const rawPass = this.config.get<string>('SMTP_PASS')?.trim() || process.env.SMTP_PASS?.trim() || '';
-    const pass = host.toLowerCase().includes('gmail.com') ? rawPass.replace(/\s+/g, '') : rawPass;
-    const from =
-      this.config.get<string>('SMTP_FROM_EMAIL')?.trim() ||
-      process.env.SMTP_FROM_EMAIL?.trim() ||
-      user ||
-      this.getHrRecruitmentEmail();
-    const webBaseUrl =
-      this.config.get<string>('WEB_BASE_URL')?.trim() ||
-      process.env.WEB_BASE_URL?.trim() ||
-      'http://localhost:3000';
+  public getOfficialEmail(): string {
+    return this.readEnv('SMTP_FROM_EMAIL') || OFFICIAL_SCHOOL_EMAIL;
+  }
 
+  public getFromName(): string {
+    return this.readEnv('SMTP_FROM_NAME') || OFFICIAL_SCHOOL_NAME;
+  }
+
+  public getHrRecruitmentEmail(): string {
+    return this.readEnv('HR_RECRUITMENT_EMAIL') || OFFICIAL_SCHOOL_EMAIL;
+  }
+
+  public getContactReceiverEmail(): string {
+    return this.readEnv('CONTACT_RECEIVER_EMAIL') || this.getOfficialEmail() || OFFICIAL_SCHOOL_EMAIL;
+  }
+
+  public getSuperAdminAlertEmail(): string {
+    return this.readEnv('SUPER_ADMIN_ALERT_EMAIL') || OFFICIAL_SCHOOL_EMAIL;
+  }
+
+  public getSmtpConfig() {
+    const host = this.readEnv('SMTP_HOST');
+    const port = Number(this.readEnv('SMTP_PORT') || 587);
+    const secureRaw = this.readEnv('SMTP_SECURE').toLowerCase();
+    const secure =
+      secureRaw === 'true' || secureRaw === '1'
+        ? true
+        : secureRaw === 'false' || secureRaw === '0'
+          ? false
+          : port === 465;
+    const user = this.readEnv('SMTP_USER');
+    const rawPass = this.readEnv('SMTP_PASS');
+    const pass = host.toLowerCase().includes('gmail.com') ? rawPass.replace(/\s+/g, '') : rawPass;
+    const from = this.readEnv('SMTP_FROM_EMAIL') || OFFICIAL_SCHOOL_EMAIL;
+    const fromName = this.getFromName();
+    const webBaseUrl = this.readEnv('WEB_BASE_URL') || 'http://localhost:3000';
     const configured = Boolean(host && user && pass);
-    return { host, port, user, pass, from, webBaseUrl, configured };
+    return { host, port, secure, user, pass, from, fromName, webBaseUrl, configured };
   }
 
   public isConfigured(): boolean {
     return this.getSmtpConfig().configured;
   }
 
+  public isValidEmail(email?: string | null): boolean {
+    if (!email) return false;
+    return EMAIL_REGEX.test(email.trim());
+  }
+
+  private sanitizeErrorMessage(rawError: unknown, passSecret?: string): string {
+    let msg = rawError instanceof Error ? rawError.message : String(rawError || 'Unknown SMTP failure');
+    if (passSecret) {
+      msg = msg.split(passSecret).join('[REDACTED]');
+    }
+    msg = msg.replace(/\b(AUTH\s+PLAIN|AUTH\s+LOGIN|PASS)\s+\S+/gi, '$1 [REDACTED]');
+    return msg.slice(0, 500);
+  }
+
   private escapeHtml(value: string): string {
-    return value
+    return String(value ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -60,51 +126,196 @@ export class IamMailerService {
       .replace(/'/g, '&#39;');
   }
 
+  private wrapSchoolHtml(params: {
+    sectionLabel: string;
+    title: string;
+    bodyHtml: string;
+    contactEmail?: string;
+    footerNote?: string;
+    accentColor?: string;
+  }): string {
+    const contactEmail = params.contactEmail || this.getOfficialEmail();
+    const headerBg = params.accentColor || '#0C3B2E';
+    const footerNote =
+      params.footerNote ||
+      'This is an official automated notification from Mafed Academy School Management Information System.';
+    return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1.0" /></head>
+<body style="margin:0;padding:16px;background-color:#f8fafc;font-family:'Segoe UI',Arial,sans-serif;color:#0f172a;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
+    <tr>
+      <td style="background:${this.escapeHtml(headerBg)};color:#ffffff;padding:22px 24px;">
+        <p style="margin:0;font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#e5a93c;font-weight:700;">${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} &middot; ${this.escapeHtml(params.sectionLabel)}</p>
+        <h2 style="margin:8px 0 0;font-size:20px;line-height:1.3;font-family:Georgia,serif;color:#ffffff;">${this.escapeHtml(params.title)}</h2>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:24px;line-height:1.65;font-size:14px;color:#1e293b;">
+        ${params.bodyHtml}
+      </td>
+    </tr>
+    <tr>
+      <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 24px;font-size:12px;color:#475569;">
+        <p style="margin:0;">For questions or assistance, reply to this email or contact ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} at <a href="mailto:${this.escapeHtml(contactEmail)}" style="color:#0C3B2E;font-weight:700;text-decoration:underline;">${this.escapeHtml(contactEmail)}</a>.</p>
+        <p style="margin:6px 0 0;color:#94a3b8;">${this.escapeHtml(footerNote)} &middot; Addis Ababa, Ethiopia</p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+  }
+
   private wrapRecruitmentHtml(params: {
     title: string;
     bodyHtml: string;
     hrContactEmail: string;
   }): string {
-    return `
-      <div style="font-family: 'Segoe UI', Arial, sans-serif; max-width: 620px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; color: #0f172a; background: #ffffff;">
-        <div style="background: #0C3B2E; color: #ffffff; padding: 20px 24px;">
-          <p style="margin: 0; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #c7f0dc;">MAFED Academy · Human Resources &amp; Recruitment</p>
-          <h2 style="margin: 6px 0 0; font-size: 20px; line-height: 1.3;">${this.escapeHtml(params.title)}</h2>
-        </div>
-        <div style="padding: 24px; line-height: 1.6; font-size: 14px;">
-          ${params.bodyHtml}
-        </div>
-        <div style="background: #f8fafc; border-top: 1px solid #e2e8f0; padding: 16px 24px; font-size: 12px; color: #475569;">
-          <p style="margin: 0;">For questions or follow-up, simply reply to this email or contact MAFED Academy HR at <a href="mailto:${this.escapeHtml(params.hrContactEmail)}" style="color: #0C3B2E; font-weight: 600;">${this.escapeHtml(params.hrContactEmail)}</a>.</p>
-          <p style="margin: 6px 0 0; color: #94a3b8;">This is an automated recruitment notification from MAFED Academy School Management Information System.</p>
-        </div>
-      </div>
-    `;
+    return this.wrapSchoolHtml({
+      sectionLabel: 'Human Resources & Recruitment',
+      title: params.title,
+      bodyHtml: params.bodyHtml,
+      contactEmail: params.hrContactEmail,
+      footerNote: 'Official recruitment communication from Mafed Academy Human Resources.',
+    });
   }
 
-  private async sendMail(params: {
-    to: string;
-    subject: string;
-    html: string;
-    text: string;
-    replyTo?: string;
-    fromName?: string;
-  }): Promise<EmailDispatchResult> {
-    const smtp = this.getSmtpConfig();
-    const senderEmail = smtp.from;
-    const replyToEmail = params.replyTo?.trim() || this.getHrRecruitmentEmail();
-    const bodyPreview = params.text.slice(0, 800);
+  private cleanupDedupeCache(now: number) {
+    if (this.recentDedupeMap.size < 200) return;
+    for (const [key, expiresAt] of this.recentDedupeMap.entries()) {
+      if (expiresAt <= now) {
+        this.recentDedupeMap.delete(key);
+      }
+    }
+  }
 
-    if (!smtp.configured) {
-      const missing: string[] = [];
-      if (!smtp.host) missing.push('SMTP_HOST');
-      if (!smtp.user) missing.push('SMTP_USER');
-      if (!smtp.pass) missing.push('SMTP_PASS');
-      const errorMsg = `SMTP email delivery requires ${missing.join(', ')} in environment.`;
-      this.logger.warn(`Email not sent to ${params.to} (${params.subject}): ${errorMsg}`);
+  private async isRecentlyDispatched(dedupeKey: string, windowMs: number): Promise<boolean> {
+    const now = Date.now();
+    this.cleanupDedupeCache(now);
+    const cachedUntil = this.recentDedupeMap.get(dedupeKey);
+    if (cachedUntil && cachedUntil > now) {
+      return true;
+    }
+
+    if (this.prisma && typeof (this.prisma as any).auditLog?.findFirst === 'function') {
+      try {
+        const since = new Date(now - windowMs);
+        const existing = await this.prisma.auditLog.findFirst({
+          where: {
+            targetEntity: 'EmailDelivery',
+            targetId: dedupeKey.slice(0, 80),
+            action: { in: ['EMAIL_SENT', 'EMAIL_RETRY_SENT'] },
+            createdAt: { gte: since },
+          },
+          select: { id: true },
+        });
+        if (existing) {
+          this.recentDedupeMap.set(dedupeKey, now + windowMs);
+          return true;
+        }
+      } catch {
+        // Non-fatal: continue with in-memory dedupe check only
+      }
+    }
+    return false;
+  }
+
+  private async recordDeliveryAudit(params: {
+    action:
+      | 'EMAIL_SENT'
+      | 'EMAIL_FAILED'
+      | 'EMAIL_SMTP_NOT_CONFIGURED'
+      | 'EMAIL_RETRY_SENT'
+      | 'EMAIL_RETRY_FAILED';
+    dispatchId: string;
+    sendOptions: SendMailOptions;
+    senderEmail: string;
+    replyToEmail: string;
+    fromName: string;
+    status: EmailDispatchResult['status'];
+    messageId?: string;
+    error?: string;
+  }): Promise<string | undefined> {
+    if (!this.audit || !this.prisma) {
+      return undefined;
+    }
+    try {
+      const entityId = (params.sendOptions.dedupeKey || params.sendOptions.targetEntityId || params.dispatchId).slice(0, 80);
+      const retryPayload =
+        params.sendOptions.sensitiveCredential === true
+          ? null
+          : {
+              to: params.sendOptions.to,
+              subject: params.sendOptions.subject,
+              text: params.sendOptions.text,
+              html: params.sendOptions.html,
+              replyTo: params.replyToEmail,
+              fromName: params.fromName,
+              templateType: params.sendOptions.templateType || 'GENERAL',
+            };
+
+      await this.audit.log({
+        entityType: 'EmailDelivery',
+        entityId,
+        eventCategory: 'Email',
+        action: params.action,
+        actorUserId: params.sendOptions.triggeredByUserId,
+        reason: params.error || undefined,
+        afterState: {
+          dispatchId: params.dispatchId,
+          templateType: params.sendOptions.templateType || 'GENERAL',
+          recipientEmail: params.sendOptions.to,
+          senderEmail: params.senderEmail,
+          replyToEmail: params.replyToEmail,
+          fromName: params.fromName,
+          subject: params.sendOptions.subject,
+          bodyPreview:
+            params.sendOptions.sensitiveCredential === true
+              ? '[REDACTED — Credential/activation email content withheld]'
+              : params.sendOptions.text.slice(0, 500),
+          deliveryStatus: params.status,
+          providerMessageId: params.messageId || null,
+          errorMessage: params.error || null,
+          sensitiveCredential: Boolean(params.sendOptions.sensitiveCredential),
+          retryable: !params.sendOptions.sensitiveCredential,
+          retryPayload,
+        },
+      });
+      return entityId;
+    } catch (auditErr: any) {
+      this.logger.warn(`Failed to persist EmailDelivery audit record: ${auditErr?.message || 'unknown error'}`);
+      return undefined;
+    }
+  }
+
+  public async sendMail(params: SendMailOptions): Promise<EmailDispatchResult> {
+    const smtp = this.getSmtpConfig();
+    const senderEmail = smtp.from || OFFICIAL_SCHOOL_EMAIL;
+    const replyToEmail = params.replyTo?.trim() || OFFICIAL_SCHOOL_EMAIL;
+    const effectiveFromName = params.fromName?.trim() || smtp.fromName || OFFICIAL_SCHOOL_NAME;
+    const cleanRecipient = String(params.to || '').trim();
+    const bodyPreview =
+      params.sensitiveCredential === true
+        ? '[REDACTED — Credential/activation email content withheld]'
+        : params.text.slice(0, 800);
+    const dispatchId = `eml_${crypto.randomUUID().slice(0, 12)}`;
+
+    if (!this.isValidEmail(cleanRecipient)) {
+      const errorMsg = 'Invalid recipient email address.';
+      this.logger.warn(`Blocked email dispatch (${params.subject}): invalid recipient '${cleanRecipient}'`);
+      await this.recordDeliveryAudit({
+        action: params.isRetry ? 'EMAIL_RETRY_FAILED' : 'EMAIL_FAILED',
+        dispatchId,
+        sendOptions: { ...params, to: cleanRecipient },
+        senderEmail,
+        replyToEmail,
+        fromName: effectiveFromName,
+        status: 'SEND_FAILED',
+        error: errorMsg,
+      });
       return {
         sent: false,
-        status: 'SMTP_NOT_CONFIGURED',
+        status: 'SEND_FAILED',
         error: errorMsg,
         senderEmail,
         replyToEmail,
@@ -113,28 +324,91 @@ export class IamMailerService {
       };
     }
 
+    if (params.dedupeKey && !params.bypassDedupe) {
+      const windowMs = params.dedupeWindowMs ?? DEDUPE_WINDOW_MS;
+      if (await this.isRecentlyDispatched(params.dedupeKey, windowMs)) {
+        this.logger.debug(`Skipped duplicate email [${params.dedupeKey}] to ${cleanRecipient}`);
+        return {
+          sent: true,
+          status: 'SENT',
+          duplicatePrevented: true,
+          senderEmail,
+          replyToEmail,
+          subject: params.subject,
+          bodyPreview,
+        };
+      }
+    }
+
+    if (!smtp.configured) {
+      const missing: string[] = [];
+      if (!smtp.host) missing.push('SMTP_HOST');
+      if (!smtp.user) missing.push('SMTP_USER');
+      if (!smtp.pass) missing.push('SMTP_PASS');
+      const errorMsg = `SMTP email delivery requires ${missing.join(', ')} in environment.`;
+      this.logger.warn(`Email not sent to ${cleanRecipient} (${params.subject}): ${errorMsg}`);
+      const logId = await this.recordDeliveryAudit({
+        action: 'EMAIL_SMTP_NOT_CONFIGURED',
+        dispatchId,
+        sendOptions: { ...params, to: cleanRecipient },
+        senderEmail,
+        replyToEmail,
+        fromName: effectiveFromName,
+        status: 'SMTP_NOT_CONFIGURED',
+        error: errorMsg,
+      });
+      return {
+        sent: false,
+        status: 'SMTP_NOT_CONFIGURED',
+        error: errorMsg,
+        senderEmail,
+        replyToEmail,
+        subject: params.subject,
+        bodyPreview,
+        logId,
+      };
+    }
+
     try {
       const transporter = nodemailer.createTransport({
         host: smtp.host,
         port: smtp.port,
-        secure: smtp.port === 465,
+        secure: smtp.secure,
         auth: {
           user: smtp.user,
           pass: smtp.pass,
         },
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 15_000,
       });
 
-      const fromHeader = `"${params.fromName || 'MAFED Academy SMIS'}" <${smtp.from}>`;
+      const fromHeader = `"${effectiveFromName}" <${senderEmail}>`;
       const info = await transporter.sendMail({
         from: fromHeader,
-        to: params.to,
+        to: cleanRecipient,
         replyTo: replyToEmail,
         subject: params.subject,
         text: params.text,
         html: params.html,
       });
 
-      this.logger.log(`Email dispatched to ${params.to} (messageId=${info.messageId})`);
+      if (params.dedupeKey) {
+        this.recentDedupeMap.set(params.dedupeKey, Date.now() + (params.dedupeWindowMs ?? DEDUPE_WINDOW_MS));
+      }
+
+      const logId = await this.recordDeliveryAudit({
+        action: params.isRetry ? 'EMAIL_RETRY_SENT' : 'EMAIL_SENT',
+        dispatchId,
+        sendOptions: { ...params, to: cleanRecipient },
+        senderEmail,
+        replyToEmail,
+        fromName: effectiveFromName,
+        status: 'SENT',
+        messageId: info.messageId,
+      });
+
+      this.logger.log(`Email dispatched to ${cleanRecipient} (messageId=${info.messageId})`);
       return {
         sent: true,
         status: 'SENT',
@@ -143,10 +417,21 @@ export class IamMailerService {
         replyToEmail,
         subject: params.subject,
         bodyPreview,
+        logId,
       };
-    } catch (error: any) {
-      const message = error?.message || 'Unknown SMTP failure';
-      this.logger.error(`SMTP dispatch failed for ${params.to}: ${message}`);
+    } catch (error: unknown) {
+      const message = this.sanitizeErrorMessage(error, smtp.pass);
+      this.logger.error(`SMTP dispatch failed for ${cleanRecipient}: ${message}`);
+      const logId = await this.recordDeliveryAudit({
+        action: params.isRetry ? 'EMAIL_RETRY_FAILED' : 'EMAIL_FAILED',
+        dispatchId,
+        sendOptions: { ...params, to: cleanRecipient },
+        senderEmail,
+        replyToEmail,
+        fromName: effectiveFromName,
+        status: 'SEND_FAILED',
+        error: message,
+      });
       return {
         sent: false,
         status: 'SEND_FAILED',
@@ -155,8 +440,97 @@ export class IamMailerService {
         replyToEmail,
         subject: params.subject,
         bodyPreview,
+        logId,
       };
     }
+  }
+
+  public async listEmailDeliveryLogs(params?: { status?: string; search?: string; limit?: number }) {
+    if (!this.prisma) {
+      return [];
+    }
+    const take = Math.min(Math.max(Number(params?.limit || 100), 1), 300);
+    const logs = await this.prisma.auditLog.findMany({
+      where: {
+        targetEntity: 'EmailDelivery',
+      },
+      orderBy: { createdAt: 'desc' },
+      take,
+    });
+
+    return logs
+      .map((row) => {
+        const after = (row.afterRedacted as Record<string, any> | null) || {};
+        return {
+          id: row.id,
+          targetId: row.targetId,
+          action: row.action,
+          templateType: after.templateType || 'GENERAL',
+          recipientEmail: after.recipientEmail || '',
+          senderEmail: after.senderEmail || OFFICIAL_SCHOOL_EMAIL,
+          replyToEmail: after.replyToEmail || OFFICIAL_SCHOOL_EMAIL,
+          subject: after.subject || '',
+          bodyPreview: after.bodyPreview || '',
+          deliveryStatus: after.deliveryStatus || (row.action.includes('SENT') ? 'SENT' : 'SEND_FAILED'),
+          providerMessageId: after.providerMessageId || null,
+          errorMessage: after.errorMessage || row.reason || null,
+          retryable: Boolean(after.retryable && after.retryPayload),
+          createdAt: row.createdAt,
+        };
+      })
+      .filter((item) => {
+        if (params?.status && item.deliveryStatus !== params.status) return false;
+        if (params?.search) {
+          const q = params.search.trim().toLowerCase();
+          return (
+            item.recipientEmail.toLowerCase().includes(q) ||
+            item.subject.toLowerCase().includes(q) ||
+            item.templateType.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      });
+  }
+
+  public async retryEmailByAuditId(auditId: string, actorUserId?: string): Promise<EmailDispatchResult> {
+    if (!this.prisma) {
+      return {
+        sent: false,
+        status: 'SEND_FAILED',
+        error: 'Database unavailable to look up email delivery record.',
+      };
+    }
+    const row = await this.prisma.auditLog.findUnique({ where: { id: auditId } });
+    if (!row || row.targetEntity !== 'EmailDelivery') {
+      return {
+        sent: false,
+        status: 'SEND_FAILED',
+        error: 'Email delivery log record not found.',
+      };
+    }
+    const after = (row.afterRedacted as Record<string, any> | null) || {};
+    if (after.sensitiveCredential || !after.retryPayload) {
+      return {
+        sent: false,
+        status: 'SEND_FAILED',
+        error:
+          'Credential or activation emails cannot be replayed from logs; use Registrar Resend Credentials or IT/Admin Password Reset.',
+      };
+    }
+    const payload = after.retryPayload as Record<string, any>;
+    return await this.sendMail({
+      to: payload.to,
+      subject: payload.subject,
+      text: payload.text,
+      html: payload.html,
+      replyTo: payload.replyTo,
+      fromName: payload.fromName,
+      templateType: payload.templateType,
+      dedupeKey: row.targetId || undefined,
+      bypassDedupe: true,
+      triggeredByUserId: actorUserId,
+      isRetry: true,
+    });
   }
 
   async sendActivationInvite(params: {
@@ -174,50 +548,54 @@ export class IamMailerService {
       params.activationToken,
     )}${modeQuery}`;
     const actionLabel =
-      params.purpose === 'Recovery' ? 'Reset Your MAFED SMIS Password' : 'Activate Your MAFED SMIS Account';
+      params.purpose === 'Recovery' ? 'Reset Your Mafed Academy Password' : 'Activate Your Mafed Academy Account';
 
     const subject =
       params.purpose === 'Recovery'
-        ? 'MAFED Academy SMIS — Password Reset Instructions'
-        : `MAFED Academy SMIS — Account Activation (${params.roleTitle})`;
+        ? `${OFFICIAL_SCHOOL_NAME} — Password Reset Instructions`
+        : `${OFFICIAL_SCHOOL_NAME} — Account Activation (${params.roleTitle})`;
 
     const text = [
       `Hello ${params.fullName},`,
       '',
       params.purpose === 'Recovery'
-        ? `A password reset was requested for your MAFED Academy account (${params.username}).`
+        ? `A password reset was requested for your ${OFFICIAL_SCHOOL_NAME} account (${params.username}).`
         : `An institutional account (${params.username}) has been provisioned for you as ${params.roleTitle}.`,
       '',
       `Use the secure one-time link below before ${params.expiresAt.toUTCString()} to set your password:`,
       link,
       '',
-      'For security, MAFED Academy never generates or emails plaintext passwords.',
+      'For security, one-time activation links expire automatically and can only be used once.',
     ].join('\n');
 
-    const html = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
-        <div style="background: #0f172a; color: #fff; padding: 20px 24px; border-radius: 12px 12px 0 0;">
-          <h2 style="margin: 0; font-size: 18px;">MAFED Academy SMIS</h2>
-          <p style="margin: 4px 0 0; font-size: 12px; color: #94a3b8;">Enterprise Identity &amp; Access Management</p>
-        </div>
-        <div style="border: 1px solid #e2e8f0; border-top: none; padding: 24px; border-radius: 0 0 12px 12px;">
-          <p>Hello <strong>${params.fullName}</strong>,</p>
-          <p>${
-            params.purpose === 'Recovery'
-              ? `A password reset link has been generated for username <code>${params.username}</code>.`
-              : `Your institutional account has been provisioned for role <strong>${params.roleTitle}</strong> with username <code>${params.username}</code>.`
-          }</p>
-          <p style="margin: 24px 0;">
-            <a href="${link}" style="background: #059669; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: bold; display: inline-block;">
-              ${actionLabel}
-            </a>
-          </p>
-          <p style="font-size: 12px; color: #475569;">This one-time token expires on ${params.expiresAt.toUTCString()}. No plaintext password is ever created or emailed.</p>
-        </div>
-      </div>
+    const bodyHtml = `
+      <p>Hello <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
+      <p>${
+        params.purpose === 'Recovery'
+          ? `A password reset link has been generated for username <code>${this.escapeHtml(params.username)}</code>.`
+          : `Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong> with username <code>${this.escapeHtml(params.username)}</code>.`
+      }</p>
+      <p style="margin:22px 0;">
+        <a href="${this.escapeHtml(link)}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block;">
+          ${this.escapeHtml(actionLabel)}
+        </a>
+      </p>
+      <p style="font-size:12px;color:#475569;">This one-time link expires on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>.</p>
     `;
 
-    return this.sendMail({ to: params.toEmail, subject, text, html });
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Identity & Access Management',
+        title: actionLabel,
+        bodyHtml,
+      }),
+      templateType: params.purpose === 'Recovery' ? 'PASSWORD_RECOVERY' : 'ACCOUNT_ACTIVATION',
+      sensitiveCredential: true,
+      dedupeKey: `iam_${params.purpose.toLowerCase()}_${params.username}_${params.activationToken.slice(0, 12)}`,
+    });
   }
 
   async sendApplicationConfirmation(params: {
@@ -226,31 +604,50 @@ export class IamMailerService {
     applicationNumber: string;
     gradeLevel: string;
     admissionCycle: string;
+    pathway?: string;
   }): Promise<EmailDispatchResult> {
     const { webBaseUrl } = this.getSmtpConfig();
     const trackUrl = `${webBaseUrl.replace(/\/$/, '')}/admissions/status?code=${encodeURIComponent(
       params.applicationNumber,
     )}`;
 
-    const subject = `MAFED Academy — Application Received (${params.applicationNumber})`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Application Received (${params.applicationNumber})`;
     const text = [
       `Dear ${params.studentName},`,
       '',
       `Your admission application for ${params.gradeLevel} (${params.admissionCycle}) has been recorded.`,
+      params.pathway ? `Admission Pathway: ${params.pathway}` : '',
       `Application Reference ID: ${params.applicationNumber}`,
       `Track your live verification progress here: ${trackUrl}`,
-    ].join('\n');
+    ]
+      .filter(Boolean)
+      .join('\n');
 
-    const html = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
-        <h2>Application Confirmed: ${params.applicationNumber}</h2>
-        <p>Dear <strong>${params.studentName}</strong>,</p>
-        <p>We have received your application for <strong>${params.gradeLevel}</strong> (${params.admissionCycle}).</p>
-        <p><a href="${trackUrl}">Track Application Status</a></p>
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.studentName)}</strong>,</p>
+      <p>We have received your admission application for <strong>${this.escapeHtml(params.gradeLevel)}</strong> (${this.escapeHtml(params.admissionCycle)}).</p>
+      <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:14px 16px;border-radius:6px;margin:16px 0;">
+        <p style="margin:0 0 6px;"><strong>Application Reference ID:</strong> <code>${this.escapeHtml(params.applicationNumber)}</code></p>
+        ${params.pathway ? `<p style="margin:0 0 6px;"><strong>Pathway:</strong> ${this.escapeHtml(params.pathway)}</p>` : ''}
+        <p style="margin:0;"><strong>Current Stage:</strong> Submitted for Admissions Review</p>
       </div>
+      <p style="margin:20px 0;">
+        <a href="${this.escapeHtml(trackUrl)}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">Track Application Status</a>
+      </p>
     `;
 
-    return this.sendMail({ to: params.toEmail, subject, text, html });
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Office of Admissions',
+        title: `Application Confirmed: ${params.applicationNumber}`,
+        bodyHtml,
+      }),
+      templateType: 'ADMISSION_SUBMITTED',
+      dedupeKey: `adm_submit_${params.applicationNumber}_${params.toEmail}`,
+    });
   }
 
   async sendStatusUpdateEmail(params: {
@@ -265,7 +662,7 @@ export class IamMailerService {
       params.applicationNumber,
     )}`;
 
-    const subject = `MAFED Academy — Application ${params.applicationNumber} Status: ${params.status}`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Application ${params.applicationNumber} Status: ${params.status}`;
     const text = [
       `Hello ${params.studentName},`,
       '',
@@ -276,16 +673,30 @@ export class IamMailerService {
       .filter(Boolean)
       .join('\n');
 
-    const html = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
-        <h3>Application Status Update: ${params.status}</h3>
-        <p>Application ID: <strong>${params.applicationNumber}</strong></p>
-        ${params.notes ? `<p><strong>Office Notes:</strong> ${params.notes}</p>` : ''}
-        <p><a href="${trackUrl}">View Live Application Tracker</a></p>
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.studentName)}</strong>,</p>
+      <p>Your application <strong>${this.escapeHtml(params.applicationNumber)}</strong> status has been updated:</p>
+      <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:14px 16px;border-radius:6px;margin:16px 0;">
+        <p style="margin:0;font-size:15px;font-weight:700;color:#0C3B2E;">${this.escapeHtml(params.status)}</p>
+        ${params.notes ? `<p style="margin:8px 0 0;color:#334155;"><strong>Office Notes:</strong> ${this.escapeHtml(params.notes)}</p>` : ''}
       </div>
+      <p style="margin:20px 0;">
+        <a href="${this.escapeHtml(trackUrl)}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">View Live Application Tracker</a>
+      </p>
     `;
 
-    return this.sendMail({ to: params.toEmail, subject, text, html });
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Admissions & Finance Workflow',
+        title: `Application Update: ${params.applicationNumber}`,
+        bodyHtml,
+      }),
+      templateType: 'APPLICATION_STATUS_UPDATE',
+      dedupeKey: `adm_status_${params.applicationNumber}_${params.status}_${params.toEmail}`,
+    });
   }
 
   async sendStudentActivationEmail(params: {
@@ -301,11 +712,11 @@ export class IamMailerService {
       params.activationToken,
     )}`;
 
-    const subject = `MAFED Academy — Official Enrollment & Student Portal Activation (${params.studentCode})`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Official Enrollment & Student Portal Activation (${params.studentCode})`;
     const text = [
       `Congratulations ${params.studentName}!`,
       '',
-      `You are officially enrolled at MAFED Academy.`,
+      `You are officially enrolled at ${OFFICIAL_SCHOOL_NAME}.`,
       `Permanent Student ID: ${params.studentCode}`,
       `Username: ${params.username}`,
       '',
@@ -313,23 +724,33 @@ export class IamMailerService {
       activateUrl,
     ].join('\n');
 
-    const html = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
-        <h2>Official Student Enrollment Confirmed</h2>
-        <p>Congratulations <strong>${params.studentName}</strong>!</p>
-        <ul>
-          <li><strong>Permanent Student ID:</strong> ${params.studentCode}</li>
-          <li><strong>Username:</strong> <code>${params.username}</code></li>
-        </ul>
-        <p style="margin: 20px 0;">
-          <a href="${activateUrl}" style="background: #059669; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: bold;">
-            Set Password &amp; Activate Student Portal
-          </a>
-        </p>
+    const bodyHtml = `
+      <p>Congratulations <strong>${this.escapeHtml(params.studentName)}</strong>!</p>
+      <p>Your registration at <strong>${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}</strong> is officially completed.</p>
+      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px 16px;margin:16px 0;">
+        <p style="margin:0 0 6px;"><strong>Permanent Student ID:</strong> <code>${this.escapeHtml(params.studentCode)}</code></p>
+        <p style="margin:0;"><strong>Username:</strong> <code>${this.escapeHtml(params.username)}</code></p>
       </div>
+      <p style="margin:20px 0;">
+        <a href="${this.escapeHtml(activateUrl)}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">
+          Set Password &amp; Activate Student Portal
+        </a>
+      </p>
+      <p style="font-size:12px;color:#475569;">Activation link expires on ${this.escapeHtml(params.expiresAt.toUTCString())}.</p>
     `;
 
-    return this.sendMail({ to: params.toEmail, subject, text, html });
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Office of the Registrar',
+        title: 'Official Student Enrollment Confirmed',
+        bodyHtml,
+      }),
+      templateType: 'STUDENT_ACTIVATION',
+      sensitiveCredential: true,
+    });
   }
 
   /**
@@ -346,9 +767,16 @@ export class IamMailerService {
     gradeName?: string;
     sectionName?: string | null;
     academicYearName?: string;
+    activationToken?: string;
+    credentialsExpiresAt?: Date;
   }): Promise<EmailDispatchResult> {
     const { webBaseUrl } = this.getSmtpConfig();
-    const loginUrl = `${webBaseUrl.replace(/\/$/, '')}/login`;
+    const baseClean = webBaseUrl.replace(/\/$/, '');
+    const loginUrl = `${baseClean}/login?username=${encodeURIComponent(params.username)}`;
+    const activateUrl = params.activationToken
+      ? `${baseClean}/activate?token=${encodeURIComponent(params.activationToken)}`
+      : null;
+
     const studentName = this.escapeHtml(params.studentName);
     const studentCode = this.escapeHtml(params.studentCode);
     const academicYearName = params.academicYearName ? this.escapeHtml(params.academicYearName) : '';
@@ -357,12 +785,13 @@ export class IamMailerService {
     const username = this.escapeHtml(params.username);
     const temporaryPassword = this.escapeHtml(params.temporaryPassword);
     const safeLoginUrl = this.escapeHtml(loginUrl);
+    const expiryLabel = params.credentialsExpiresAt ? params.credentialsExpiresAt.toUTCString() : null;
 
-    const subject = `MAFED Academy — Your Student Portal Account & Login Credentials (${params.studentCode})`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Your Student Portal Account & Login Credentials (${params.studentCode})`;
     const text = [
       `Dear ${params.studentName},`,
       '',
-      'Your official student registration at MAFED Academy is complete.',
+      `Your official student registration at ${OFFICIAL_SCHOOL_NAME} is complete.`,
       `Student ID: ${params.studentCode}`,
       params.academicYearName ? `Academic Year: ${params.academicYearName}` : null,
       params.gradeName
@@ -370,41 +799,467 @@ export class IamMailerService {
         : null,
       `Username: ${params.username}`,
       `Temporary Password: ${params.temporaryPassword}`,
+      expiryLabel ? `Temporary Credential Valid Until: ${expiryLabel}` : null,
       '',
       `Sign in at: ${loginUrl}`,
-      'For security, you will be required to change this temporary password immediately after your first login.',
+      activateUrl ? `Or activate directly via one-time link: ${activateUrl}` : null,
+      'For security, you must change this temporary password immediately on first login. Once changed, your temporary password is permanently invalidated.',
       '',
-      'MAFED Academy Office of the Registrar',
+      `${OFFICIAL_SCHOOL_NAME} · Office of the Registrar`,
     ]
       .filter((line): line is string => line !== null)
       .join('\n');
 
-    const html = `
-      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #0f172a;">
-        <h2 style="color: #0c3b2e;">Official Registration &amp; Student Portal Credentials</h2>
-        <p>Dear <strong>${studentName}</strong>,</p>
-        <p>Your registration at <strong>MAFED Academy</strong> has been finalized by the Office of the Registrar.</p>
-        <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; margin: 16px 0;">
-          <ul style="list-style: none; padding: 0; margin: 0;">
-            <li style="margin-bottom: 6px;"><strong>Permanent Student ID:</strong> <code>${studentCode}</code></li>
-            ${academicYearName ? `<li style="margin-bottom: 6px;"><strong>Academic Year:</strong> ${academicYearName}</li>` : ''}
-            ${gradeName ? `<li style="margin-bottom: 6px;"><strong>Placement:</strong> ${gradeName}${sectionName ? ` — ${sectionName}` : ''}</li>` : ''}
-            <li style="margin-bottom: 6px;"><strong>Login Username:</strong> <code>${username}</code></li>
-            <li><strong>Temporary Password:</strong> <code>${temporaryPassword}</code></li>
-          </ul>
-        </div>
-        <p style="margin: 20px 0;">
-          <a href="${safeLoginUrl}" style="background: #0c3b2e; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: bold;">
-            Log In to Student Portal
-          </a>
-        </p>
-        <p style="font-size: 13px; color: #475569;">
-          Important: You will be required to change your temporary password immediately upon signing in.
-        </p>
+    const bodyHtml = `
+      <p>Dear <strong>${studentName}</strong>,</p>
+      <p>Your registration at <strong>${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}</strong> has been finalized by the Office of the Registrar.</p>
+      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:14px 16px;margin:16px 0;">
+        <ul style="list-style:none;padding:0;margin:0;">
+          <li style="margin-bottom:6px;"><strong>Permanent Student ID:</strong> <code>${studentCode}</code></li>
+          ${academicYearName ? `<li style="margin-bottom:6px;"><strong>Academic Year:</strong> ${academicYearName}</li>` : ''}
+          ${gradeName ? `<li style="margin-bottom:6px;"><strong>Placement:</strong> ${gradeName}${sectionName ? ` — ${sectionName}` : ''}</li>` : ''}
+          <li style="margin-bottom:6px;"><strong>Login Username:</strong> <code>${username}</code></li>
+          <li style="margin-bottom:6px;"><strong>Temporary Password:</strong> <code>${temporaryPassword}</code></li>
+          ${expiryLabel ? `<li><strong>Expires At:</strong> ${this.escapeHtml(expiryLabel)}</li>` : ''}
+        </ul>
+      </div>
+      <p style="margin:20px 0;">
+        <a href="${safeLoginUrl}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold;display:inline-block;">
+          Log In to Student Portal
+        </a>
+        ${
+          activateUrl
+            ? ` <a href="${this.escapeHtml(activateUrl)}" style="background:#E5A93C;color:#0C3B2E;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold;display:inline-block;margin-left:8px;">Activate via One-Time Link</a>`
+            : ''
+        }
+      </p>
+      <p style="font-size:13px;color:#475569;">
+        <strong>Security Notice:</strong> You will be required to change this temporary password immediately upon first sign-in. Once updated, the temporary password is permanently invalidated.
+      </p>
+    `;
+
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Office of the Registrar',
+        title: 'Official Registration & Student Portal Credentials',
+        bodyHtml,
+      }),
+      templateType: 'STUDENT_WELCOME_CREDENTIALS',
+      sensitiveCredential: true,
+    });
+  }
+
+  async sendFeeInvoiceOrReminderEmail(params: {
+    toEmail: string;
+    recipientName: string;
+    studentName: string;
+    studentCode: string;
+    invoiceNumber: string;
+    amountEtb: number;
+    dueDate?: string;
+    isOverdueReminder?: boolean;
+  }): Promise<EmailDispatchResult> {
+    const title = params.isOverdueReminder ? 'Tuition Payment Reminder' : 'Annual Tuition Fee Invoice Issued';
+    const subject = `${OFFICIAL_SCHOOL_NAME} — ${title} (${params.invoiceNumber})`;
+    const text = [
+      `Dear ${params.recipientName},`,
+      '',
+      `${title} for student ${params.studentName} (${params.studentCode}).`,
+      `Invoice Number: ${params.invoiceNumber}`,
+      `Amount Due: ETB ${params.amountEtb.toFixed(2)}`,
+      params.dueDate ? `Due Date: ${params.dueDate}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.recipientName)}</strong>,</p>
+      <p>Please review the billing notice below for <strong>${this.escapeHtml(params.studentName)}</strong> (<code>${this.escapeHtml(params.studentCode)}</code>):</p>
+      <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:14px 16px;margin:16px 0;border-radius:6px;">
+        <p style="margin:0 0 6px;"><strong>Invoice Number:</strong> <code>${this.escapeHtml(params.invoiceNumber)}</code></p>
+        <p style="margin:0 0 6px;"><strong>Total Amount:</strong> ETB ${params.amountEtb.toLocaleString()}</p>
+        ${params.dueDate ? `<p style="margin:0;"><strong>Due Date:</strong> ${this.escapeHtml(params.dueDate)}</p>` : ''}
       </div>
     `;
 
-    return this.sendMail({ to: params.toEmail, subject, text, html });
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Finance & Student Billing',
+        title,
+        bodyHtml,
+      }),
+      templateType: params.isOverdueReminder ? 'OVERDUE_FEE_REMINDER' : 'FEE_INVOICE_ISSUED',
+      dedupeKey: `fin_inv_${params.invoiceNumber}_${params.isOverdueReminder ? 'rem' : 'new'}_${params.toEmail}`,
+    });
+  }
+
+  async sendOfficialReceiptEmail(params: {
+    toEmail: string;
+    recipientName: string;
+    receiptNumber: string;
+    amountEtb: number;
+    studentName?: string;
+    purpose?: string;
+  }): Promise<EmailDispatchResult> {
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Official Payment Receipt (${params.receiptNumber})`;
+    const text = [
+      `Dear ${params.recipientName},`,
+      '',
+      `Official receipt ${params.receiptNumber} has been issued for ETB ${params.amountEtb.toFixed(2)}.`,
+      params.studentName ? `Student: ${params.studentName}` : '',
+      params.purpose ? `Purpose: ${params.purpose}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.recipientName)}</strong>,</p>
+      <p>Thank you. Your payment has been verified and recorded with an official institutional receipt:</p>
+      <div style="background:#f0fdf4;border:1px solid #bbf7d0;padding:14px 16px;margin:16px 0;border-radius:8px;">
+        <p style="margin:0 0 6px;"><strong>Receipt Number:</strong> <code>${this.escapeHtml(params.receiptNumber)}</code></p>
+        <p style="margin:0 0 6px;"><strong>Amount Credited:</strong> ETB ${params.amountEtb.toLocaleString()}</p>
+        ${params.studentName ? `<p style="margin:0 0 6px;"><strong>Student:</strong> ${this.escapeHtml(params.studentName)}</p>` : ''}
+        ${params.purpose ? `<p style="margin:0;"><strong>Purpose:</strong> ${this.escapeHtml(params.purpose)}</p>` : ''}
+      </div>
+    `;
+
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Bursar & Finance Office',
+        title: `Official Receipt: ${params.receiptNumber}`,
+        bodyHtml,
+      }),
+      templateType: 'PAYMENT_RECEIPT',
+      dedupeKey: `fin_rct_${params.receiptNumber}_${params.toEmail}`,
+    });
+  }
+
+  async sendRefundDecisionEmail(params: {
+    toEmail: string;
+    recipientName: string;
+    refundId: string;
+    amountEtb: number;
+    decision: 'Approved' | 'Rejected' | 'Pending';
+    reason?: string;
+  }): Promise<EmailDispatchResult> {
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Refund Request Update: ${params.decision}`;
+    const text = [
+      `Dear ${params.recipientName},`,
+      '',
+      `Refund request ${params.refundId} for ETB ${params.amountEtb.toFixed(2)} is now: ${params.decision}.`,
+      params.reason ? `Notes: ${params.reason}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.recipientName)}</strong>,</p>
+      <p>Your refund request (<code>${this.escapeHtml(params.refundId)}</code>) for <strong>ETB ${params.amountEtb.toLocaleString()}</strong> status is now: <strong>${this.escapeHtml(params.decision)}</strong>.</p>
+      ${params.reason ? `<p><strong>Remarks:</strong> ${this.escapeHtml(params.reason)}</p>` : ''}
+    `;
+
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Finance & Adjustments',
+        title: `Refund ${params.decision}`,
+        bodyHtml,
+      }),
+      templateType: 'REFUND_DECISION',
+      dedupeKey: `fin_ref_${params.refundId}_${params.decision}_${params.toEmail}`,
+    });
+  }
+
+  async sendReturningStudentConfirmationEmail(params: {
+    toEmail: string;
+    studentName: string;
+    studentCode: string;
+    academicYearName: string;
+    gradeName: string;
+    caseCode?: string;
+  }): Promise<EmailDispatchResult> {
+    const { webBaseUrl } = this.getSmtpConfig();
+    const loginUrl = `${webBaseUrl.replace(/\/$/, '')}/login`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Returning Student Re-Enrollment Confirmed (${params.studentCode})`;
+    const text = [
+      `Welcome back ${params.studentName}!`,
+      '',
+      `Your returning student enrollment has been confirmed at ${OFFICIAL_SCHOOL_NAME}.`,
+      `Student ID: ${params.studentCode}`,
+      `Academic Year: ${params.academicYearName}`,
+      `Placed Grade: ${params.gradeName}`,
+      params.caseCode ? `Returning Case Reference: ${params.caseCode}` : '',
+      `Sign in to view your historical transcripts and current timetable: ${loginUrl}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const bodyHtml = `
+      <p>Welcome back <strong>${this.escapeHtml(params.studentName)}</strong>!</p>
+      <p>The Office of the Registrar has confirmed your returning student enrollment with your existing permanent record and academic history preserved.</p>
+      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px 16px;margin:16px 0;">
+        <p style="margin:0 0 6px;"><strong>Student ID:</strong> <code>${this.escapeHtml(params.studentCode)}</code></p>
+        <p style="margin:0 0 6px;"><strong>Academic Year:</strong> ${this.escapeHtml(params.academicYearName)}</p>
+        <p style="margin:0;"><strong>Grade Placement:</strong> ${this.escapeHtml(params.gradeName)}</p>
+      </div>
+      <p><a href="${this.escapeHtml(loginUrl)}" style="background:#0C3B2E;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Open Student Portal</a></p>
+    `;
+
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Office of the Registrar',
+        title: 'Returning Student Re-Enrollment Confirmed',
+        bodyHtml,
+      }),
+      templateType: 'RETURNING_ENROLLMENT_CONFIRMED',
+      dedupeKey: `ret_conf_${params.studentCode}_${params.academicYearName}_${params.toEmail}`,
+    });
+  }
+
+  async sendAttendanceAbsenceEmail(params: {
+    toEmail: string;
+    recipientName: string;
+    studentName: string;
+    studentCode?: string;
+    details: string;
+  }): Promise<EmailDispatchResult> {
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Student Attendance Alert (${params.studentName})`;
+    const text = [
+      `Dear ${params.recipientName},`,
+      '',
+      `Attendance alert for ${params.studentName}${params.studentCode ? ` (${params.studentCode})` : ''}:`,
+      params.details,
+    ].join('\n');
+
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.recipientName)}</strong>,</p>
+      <p>Please note the following attendance update for <strong>${this.escapeHtml(params.studentName)}</strong>:</p>
+      <div style="background:#fffbeb;border-left:4px solid #d97706;padding:14px 16px;margin:16px 0;border-radius:6px;">
+        <p style="margin:0;">${this.escapeHtml(params.details)}</p>
+      </div>
+    `;
+
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Student Attendance Monitoring',
+        title: 'Attendance Notification',
+        bodyHtml,
+      }),
+      templateType: 'ATTENDANCE_ALERT',
+    });
+  }
+
+  async sendExamResultsPublishedEmail(params: {
+    toEmail: string;
+    recipientName: string;
+    studentName: string;
+    examTitle: string;
+    gradeName?: string;
+  }): Promise<EmailDispatchResult> {
+    const { webBaseUrl } = this.getSmtpConfig();
+    const portalUrl = `${webBaseUrl.replace(/\/$/, '')}/login`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Examination Results Published (${params.examTitle})`;
+    const text = [
+      `Dear ${params.recipientName},`,
+      '',
+      `Official results for "${params.examTitle}" are now published for ${params.studentName}.`,
+      `Sign in to the Student or Parent Portal to view your report card: ${portalUrl}`,
+    ].join('\n');
+
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.recipientName)}</strong>,</p>
+      <p>Official academic results for <strong>${this.escapeHtml(params.examTitle)}</strong>${params.gradeName ? ` (${this.escapeHtml(params.gradeName)})` : ''} have been published for <strong>${this.escapeHtml(params.studentName)}</strong>.</p>
+      <p style="margin:20px 0;"><a href="${this.escapeHtml(portalUrl)}" style="background:#0C3B2E;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Published Results</a></p>
+    `;
+
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Academic Examinations & Records',
+        title: 'Academic Results Published',
+        bodyHtml,
+      }),
+      templateType: 'EXAM_RESULTS_PUBLISHED',
+      dedupeKey: `exam_pub_${params.examTitle}_${params.studentName}_${params.toEmail}`,
+    });
+  }
+
+  async sendSupportTicketEmail(params: {
+    toEmail: string;
+    recipientName: string;
+    ticketCode: string;
+    status: string;
+    summary: string;
+  }): Promise<EmailDispatchResult> {
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Support Request ${params.ticketCode} (${params.status})`;
+    const text = [
+      `Dear ${params.recipientName},`,
+      '',
+      `Support ticket ${params.ticketCode} is currently ${params.status}.`,
+      `Summary: ${params.summary}`,
+    ].join('\n');
+
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.recipientName)}</strong>,</p>
+      <p>Ticket <code>${this.escapeHtml(params.ticketCode)}</code> status: <strong>${this.escapeHtml(params.status)}</strong></p>
+      <p>${this.escapeHtml(params.summary)}</p>
+    `;
+
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'IT & Helpdesk Support',
+        title: `Support Ticket ${params.ticketCode}`,
+        bodyHtml,
+      }),
+      templateType: 'SUPPORT_TICKET_UPDATE',
+      dedupeKey: `tkt_${params.ticketCode}_${params.status}_${params.toEmail}`,
+    });
+  }
+
+  async sendSecurityAlertEmail(params: {
+    toEmail?: string;
+    title: string;
+    details: string;
+  }): Promise<EmailDispatchResult> {
+    const targetEmail = params.toEmail?.trim() || this.getSuperAdminAlertEmail();
+    const subject = `${OFFICIAL_SCHOOL_NAME} Security Alert — ${params.title}`;
+    const bodyHtml = `
+      <div style="background:#fef2f2;border-left:4px solid #dc2626;padding:14px 16px;border-radius:6px;">
+        <p style="margin:0;font-weight:700;color:#991b1b;">${this.escapeHtml(params.title)}</p>
+        <p style="margin:8px 0 0;color:#7f1d1d;">${this.escapeHtml(params.details)}</p>
+      </div>
+    `;
+    return this.sendMail({
+      to: targetEmail,
+      subject,
+      text: `${params.title}\n\n${params.details}`,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Security & Governance Alert',
+        title: params.title,
+        bodyHtml,
+        accentColor: '#7f1d1d',
+      }),
+      templateType: 'SECURITY_ALERT',
+    });
+  }
+
+  async sendContactInquiryEmails(params: {
+    senderName: string;
+    senderEmail: string;
+    subjectLine: string;
+    message: string;
+    referenceId: string;
+  }): Promise<{ inboxResult: EmailDispatchResult; confirmationResult: EmailDispatchResult }> {
+    const receiverEmail = this.getContactReceiverEmail();
+    const cleanName = params.senderName.trim() || 'Website Visitor';
+
+    const inboxResult = await this.sendMail({
+      to: receiverEmail,
+      replyTo: params.senderEmail,
+      subject: `${OFFICIAL_SCHOOL_NAME} Website Inquiry [${params.referenceId}] — ${params.subjectLine}`,
+      text: [
+        `New Contact Us submission received (${params.referenceId}).`,
+        `From: ${cleanName} <${params.senderEmail}>`,
+        `Subject: ${params.subjectLine}`,
+        '',
+        params.message,
+      ].join('\n'),
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Website Contact Inquiry',
+        title: `New Inquiry: ${params.subjectLine}`,
+        bodyHtml: `
+          <p><strong>Reference:</strong> <code>${this.escapeHtml(params.referenceId)}</code></p>
+          <p><strong>From:</strong> ${this.escapeHtml(cleanName)} (&lt;${this.escapeHtml(params.senderEmail)}&gt;)</p>
+          <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:14px 16px;margin:14px 0;border-radius:6px;">
+            <p style="margin:0;">${this.escapeHtml(params.message).replace(/\n/g, '<br />')}</p>
+          </div>
+        `,
+        contactEmail: receiverEmail,
+      }),
+      templateType: 'CONTACT_INBOX_FORWARD',
+      dedupeKey: `contact_in_${params.referenceId}`,
+    });
+
+    const confirmationResult = await this.sendMail({
+      to: params.senderEmail,
+      replyTo: receiverEmail,
+      subject: `${OFFICIAL_SCHOOL_NAME} — We Received Your Message (${params.referenceId})`,
+      text: [
+        `Dear ${cleanName},`,
+        '',
+        `Thank you for contacting ${OFFICIAL_SCHOOL_NAME}. We have received your inquiry regarding "${params.subjectLine}" (Reference: ${params.referenceId}).`,
+        `Our team will review your message and reply shortly.`,
+        '',
+        `Official Contact Email: ${receiverEmail}`,
+      ].join('\n'),
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Communications Desk',
+        title: 'Thank You for Contacting Mafed Academy',
+        bodyHtml: `
+          <p>Dear <strong>${this.escapeHtml(cleanName)}</strong>,</p>
+          <p>Thank you for reaching out to <strong>${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}</strong>. We have logged your inquiry under reference <code>${this.escapeHtml(params.referenceId)}</code>.</p>
+          <p><strong>Topic:</strong> ${this.escapeHtml(params.subjectLine)}</p>
+          <p>A member of our admissions and administration team will respond directly from <strong>${this.escapeHtml(receiverEmail)}</strong>.</p>
+        `,
+        contactEmail: receiverEmail,
+      }),
+      templateType: 'CONTACT_CONFIRMATION',
+      dedupeKey: `contact_ack_${params.senderEmail}_${params.referenceId}`,
+    });
+
+    return { inboxResult, confirmationResult };
+  }
+
+  async sendNewsletterConfirmationEmail(params: { toEmail: string }): Promise<EmailDispatchResult> {
+    const official = this.getOfficialEmail();
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Newsletter Subscription Confirmed`;
+    const text = [
+      `Thank you for subscribing to ${OFFICIAL_SCHOOL_NAME} Updates!`,
+      '',
+      'You will receive official academic calendar reminders, admissions announcements, and school bulletins.',
+      `For inquiries, write to ${official}.`,
+    ].join('\n');
+
+    return this.sendMail({
+      to: params.toEmail,
+      replyTo: official,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'School Bulletins & Newsletter',
+        title: 'Newsletter Subscription Confirmed',
+        bodyHtml: `
+          <p>Thank you for subscribing to official updates from <strong>${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}</strong>.</p>
+          <p>You will now stay informed on academic calendar milestones, admissions openings, and campus announcements.</p>
+        `,
+        contactEmail: official,
+      }),
+      templateType: 'NEWSLETTER_SUBSCRIPTION',
+      dedupeKey: `newsletter_${params.toEmail.trim().toLowerCase()}`,
+      dedupeWindowMs: 24 * 60 * 60 * 1000,
+    });
   }
 
   async sendRecruitmentApplicationConfirmation(params: {
@@ -415,11 +1270,11 @@ export class IamMailerService {
     trackingUrl: string;
   }): Promise<EmailDispatchResult> {
     const hrEmail = this.getHrRecruitmentEmail();
-    const subject = `MAFED Academy — Teaching Application Received (${params.applicationCode})`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Teaching Application Received (${params.applicationCode})`;
     const text = [
       `Dear ${params.applicantName},`,
       '',
-      `Thank you for applying for the position: ${params.vacancyTitle} at MAFED Academy.`,
+      `Thank you for applying for the position: ${params.vacancyTitle} at ${OFFICIAL_SCHOOL_NAME}.`,
       `Your Unique Application Reference ID: ${params.applicationCode}`,
       '',
       'Next Steps:',
@@ -433,7 +1288,7 @@ export class IamMailerService {
 
     const bodyHtml = `
       <p>Dear <strong>${this.escapeHtml(params.applicantName)}</strong>,</p>
-      <p>Thank you for submitting your application for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> at MAFED Academy.</p>
+      <p>Thank you for submitting your application for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> at ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}.</p>
       <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 16px;margin:16px 0;">
         <p style="margin:0;font-size:12px;color:#166534;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;">Application Reference ID</p>
         <p style="margin:4px 0 0;font-size:20px;font-family:monospace;font-weight:700;color:#0C3B2E;">${this.escapeHtml(params.applicationCode)}</p>
@@ -447,7 +1302,7 @@ export class IamMailerService {
     return this.sendMail({
       to: params.toEmail,
       replyTo: hrEmail,
-      fromName: 'MAFED Academy HR',
+      fromName: `${OFFICIAL_SCHOOL_NAME} HR`,
       subject,
       text,
       html: this.wrapRecruitmentHtml({
@@ -455,6 +1310,7 @@ export class IamMailerService {
         bodyHtml,
         hrContactEmail: hrEmail,
       }),
+      templateType: 'RECRUITMENT_CONFIRMATION',
     });
   }
 
@@ -467,7 +1323,7 @@ export class IamMailerService {
       case 'InterviewScheduled':
         return 'Your interview has been scheduled. Please review the scheduled date, time, and location or meeting link in your tracker.';
       case 'InterviewCompleted':
-        return 'Thank you for completing your interview with MAFED Academy. Our team is finalizing interview feedback.';
+        return 'Thank you for completing your interview with Mafed Academy. Our team is finalizing interview feedback.';
       case 'Selected':
         return 'Congratulations! You have been selected by HR as a finalist for this position and your dossier is advancing toward final leadership sign-off.';
       case 'OnHold':
@@ -482,9 +1338,9 @@ export class IamMailerService {
       case 'OfferAccepted':
         return 'Thank you for accepting our employment offer! HR will complete your onboarding and send your account activation link.';
       case 'Hired':
-        return 'Welcome to MAFED Academy! Your employee onboarding record has been created.';
+        return 'Welcome to Mafed Academy! Your employee onboarding record has been created.';
       case 'Rejected':
-        return 'We appreciate your time and interest in MAFED Academy and encourage you to watch our public noticeboard for future openings.';
+        return 'We appreciate your time and interest in Mafed Academy and encourage you to watch our public noticeboard for future openings.';
       default:
         return 'Please open your application tracker to view full timeline updates and next steps.';
     }
@@ -501,7 +1357,7 @@ export class IamMailerService {
   }): Promise<EmailDispatchResult> {
     const hrEmail = this.getHrRecruitmentEmail();
     const guidance = this.getStageNextStepGuidance(params.statusLabel);
-    const subject = `MAFED Academy — Application ${params.applicationCode} Update: ${params.statusLabel}`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Application ${params.applicationCode} Update: ${params.statusLabel}`;
     const text = [
       `Dear ${params.applicantName},`,
       '',
@@ -536,7 +1392,7 @@ export class IamMailerService {
     return this.sendMail({
       to: params.toEmail,
       replyTo: hrEmail,
-      fromName: 'MAFED Academy HR',
+      fromName: `${OFFICIAL_SCHOOL_NAME} HR`,
       subject,
       text,
       html: this.wrapRecruitmentHtml({
@@ -544,6 +1400,7 @@ export class IamMailerService {
         bodyHtml,
         hrContactEmail: hrEmail,
       }),
+      templateType: 'RECRUITMENT_STAGE_UPDATE',
     });
   }
 
@@ -560,7 +1417,7 @@ export class IamMailerService {
   }): Promise<EmailDispatchResult> {
     const hrEmail = this.getHrRecruitmentEmail();
     const action = params.isReschedule ? 'Interview Schedule Updated' : 'Interview Invitation';
-    const subject = `MAFED Academy — ${action} (${params.applicationCode})`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — ${action} (${params.applicationCode})`;
     const text = [
       `Dear ${params.applicantName},`,
       '',
@@ -597,7 +1454,7 @@ export class IamMailerService {
     return this.sendMail({
       to: params.toEmail,
       replyTo: hrEmail,
-      fromName: 'MAFED Academy HR',
+      fromName: `${OFFICIAL_SCHOOL_NAME} HR`,
       subject,
       text,
       html: this.wrapRecruitmentHtml({
@@ -605,6 +1462,7 @@ export class IamMailerService {
         bodyHtml,
         hrContactEmail: hrEmail,
       }),
+      templateType: 'INTERVIEW_NOTIFICATION',
     });
   }
 
@@ -617,7 +1475,7 @@ export class IamMailerService {
     trackingUrl?: string;
   }): Promise<EmailDispatchResult> {
     const hrEmail = this.getHrRecruitmentEmail();
-    const subject = `MAFED Academy — Application Outcome (${params.applicationCode})`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Application Outcome (${params.applicationCode})`;
     const text = [
       `Dear ${params.applicantName},`,
       '',
@@ -631,7 +1489,7 @@ export class IamMailerService {
 
     const bodyHtml = `
       <p>Dear <strong>${this.escapeHtml(params.applicantName)}</strong>,</p>
-      <p>Thank you for your interest in teaching at MAFED Academy for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> (Reference: <strong>${this.escapeHtml(params.applicationCode)}</strong>).</p>
+      <p>Thank you for your interest in teaching at ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> (Reference: <strong>${this.escapeHtml(params.applicationCode)}</strong>).</p>
       <p>After careful review of your application, we regret to inform you that your candidacy was not selected to advance further at this time.</p>
       ${params.reason ? `<p><strong>Remarks:</strong> ${this.escapeHtml(params.reason)}</p>` : ''}
       ${
@@ -644,7 +1502,7 @@ export class IamMailerService {
     return this.sendMail({
       to: params.toEmail,
       replyTo: hrEmail,
-      fromName: 'MAFED Academy HR',
+      fromName: `${OFFICIAL_SCHOOL_NAME} HR`,
       subject,
       text,
       html: this.wrapRecruitmentHtml({
@@ -652,6 +1510,7 @@ export class IamMailerService {
         bodyHtml,
         hrContactEmail: hrEmail,
       }),
+      templateType: 'RECRUITMENT_REJECTION',
     });
   }
 
@@ -667,7 +1526,7 @@ export class IamMailerService {
     trackingUrl: string;
   }): Promise<EmailDispatchResult> {
     const hrEmail = this.getHrRecruitmentEmail();
-    const subject = `MAFED Academy — Formal Employment Offer (${params.applicationCode})`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Formal Employment Offer (${params.applicationCode})`;
     const text = [
       `Congratulations ${params.applicantName}!`,
       '',
@@ -681,7 +1540,7 @@ export class IamMailerService {
 
     const bodyHtml = `
       <p>Congratulations <strong>${this.escapeHtml(params.applicantName)}</strong>!</p>
-      <p>Following formal School Director approval, MAFED Academy HR is pleased to extend an employment offer for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> (${this.escapeHtml(params.applicationCode)}):</p>
+      <p>Following formal School Director approval, ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} HR is pleased to extend an employment offer for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> (${this.escapeHtml(params.applicationCode)}):</p>
       <ul>
         <li><strong>Contract Type:</strong> ${this.escapeHtml(params.contractType)}</li>
         <li><strong>Monthly Salary:</strong> ${this.escapeHtml(params.salaryEtb.toLocaleString())} ETB</li>
@@ -694,7 +1553,7 @@ export class IamMailerService {
     return this.sendMail({
       to: params.toEmail,
       replyTo: hrEmail,
-      fromName: 'MAFED Academy HR',
+      fromName: `${OFFICIAL_SCHOOL_NAME} HR`,
       subject,
       text,
       html: this.wrapRecruitmentHtml({
@@ -702,6 +1561,7 @@ export class IamMailerService {
         bodyHtml,
         hrContactEmail: hrEmail,
       }),
+      templateType: 'EMPLOYMENT_OFFER',
     });
   }
 
@@ -715,7 +1575,7 @@ export class IamMailerService {
   }): Promise<EmailDispatchResult> {
     const hrEmail = this.getHrRecruitmentEmail();
     const label = params.decision === 'OfferAccepted' ? 'Accepted' : 'Declined';
-    const subject = `MAFED HR Alert — Candidate Offer ${label} (${params.applicationCode})`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} HR Alert — Candidate Offer ${label} (${params.applicationCode})`;
     const text = [
       `Candidate ${params.applicantName} has ${label.toLowerCase()} the offer for "${params.vacancyTitle}" (${params.applicationCode}).`,
       params.note ? `Candidate Note: ${params.note}` : '',
@@ -731,7 +1591,7 @@ export class IamMailerService {
     return this.sendMail({
       to: params.toEmail,
       replyTo: hrEmail,
-      fromName: 'MAFED Academy Recruitment',
+      fromName: `${OFFICIAL_SCHOOL_NAME} Recruitment`,
       subject,
       text,
       html: this.wrapRecruitmentHtml({
@@ -739,6 +1599,7 @@ export class IamMailerService {
         bodyHtml,
         hrContactEmail: hrEmail,
       }),
+      templateType: 'OFFER_DECISION_ALERT',
     });
   }
 
@@ -754,9 +1615,9 @@ export class IamMailerService {
     reviewUrl: string;
   }): Promise<EmailDispatchResult> {
     const hrEmail = params.toEmail?.trim() || this.getHrRecruitmentEmail();
-    const subject = `MAFED HR Alert — New Application ${params.applicationCode}: ${params.vacancyTitle}`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} HR Alert — New Application ${params.applicationCode}: ${params.vacancyTitle}`;
     const text = [
-      `A new teaching application has been submitted on MAFED Academy.`,
+      `A new teaching application has been submitted on ${OFFICIAL_SCHOOL_NAME}.`,
       '',
       `Application Reference: ${params.applicationCode}`,
       `Position: ${params.vacancyTitle}`,
@@ -772,7 +1633,7 @@ export class IamMailerService {
       .join('\n');
 
     const bodyHtml = `
-      <p>A new teaching candidate application has been received and logged in the MAFED HR dashboard.</p>
+      <p>A new teaching candidate application has been received and logged in the ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} HR dashboard.</p>
       <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:14px 16px;margin:14px 0;">
         <p style="margin:0 0 6px;"><strong>Reference ID:</strong> <code>${this.escapeHtml(params.applicationCode)}</code></p>
         <p style="margin:0 0 6px;"><strong>Position:</strong> ${this.escapeHtml(params.vacancyTitle)}</p>
@@ -787,7 +1648,7 @@ export class IamMailerService {
     return this.sendMail({
       to: hrEmail,
       replyTo: params.applicantEmail,
-      fromName: 'MAFED Academy Recruitment',
+      fromName: `${OFFICIAL_SCHOOL_NAME} Recruitment`,
       subject,
       text,
       html: this.wrapRecruitmentHtml({
@@ -795,6 +1656,7 @@ export class IamMailerService {
         bodyHtml,
         hrContactEmail: this.getHrRecruitmentEmail(),
       }),
+      templateType: 'HR_NEW_APPLICATION_ALERT',
     });
   }
 
@@ -809,7 +1671,7 @@ export class IamMailerService {
     trackingUrl: string;
   }): Promise<EmailDispatchResult> {
     const hrEmail = this.getHrRecruitmentEmail();
-    const subject = `MAFED Academy HR (${params.applicationCode}) — ${params.subjectLine}`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} HR (${params.applicationCode}) — ${params.subjectLine}`;
     const text = [
       `Dear ${params.applicantName},`,
       '',
@@ -817,7 +1679,9 @@ export class IamMailerService {
       '',
       params.messageBody,
       '',
-      params.senderName ? `Sent by: ${params.senderName} (${hrEmail})` : `MAFED Academy Human Resources (${hrEmail})`,
+      params.senderName
+        ? `Sent by: ${params.senderName} (${hrEmail})`
+        : `${OFFICIAL_SCHOOL_NAME} Human Resources (${hrEmail})`,
       `Track your application: ${params.trackingUrl}`,
     ].join('\n');
 
@@ -830,7 +1694,7 @@ export class IamMailerService {
       </div>
       ${
         params.senderName
-          ? `<p style="font-size:13px;color:#475569;">Sent by <strong>${this.escapeHtml(params.senderName)}</strong> · MAFED Academy HR</p>`
+          ? `<p style="font-size:13px;color:#475569;">Sent by <strong>${this.escapeHtml(params.senderName)}</strong> &middot; ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} HR</p>`
           : ''
       }
       <p style="margin:20px 0;"><a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0C3B2E;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Application Tracker</a></p>
@@ -839,7 +1703,7 @@ export class IamMailerService {
     return this.sendMail({
       to: params.toEmail,
       replyTo: hrEmail,
-      fromName: 'MAFED Academy HR',
+      fromName: `${OFFICIAL_SCHOOL_NAME} HR`,
       subject,
       text,
       html: this.wrapRecruitmentHtml({
@@ -847,6 +1711,7 @@ export class IamMailerService {
         bodyHtml,
         hrContactEmail: hrEmail,
       }),
+      templateType: 'HR_DIRECT_APPLICANT_EMAIL',
     });
   }
 }

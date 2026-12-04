@@ -78,6 +78,12 @@ export class AuthController {
     private readonly audit: AuditLogService,
   ) { }
 
+  private withDbRetry<T>(op: () => Promise<T>): Promise<T> {
+    return typeof (this.prisma as any).withRetry === 'function'
+      ? this.prisma.withRetry(op, 2)
+      : op();
+  }
+
   private async recordLoginAttempt(params: {
     userId?: string | null;
     identifier: string;
@@ -86,15 +92,17 @@ export class AuthController {
     userAgent?: string;
   }) {
     if (!this.prisma.loginHistory?.create) return;
-    await this.prisma.loginHistory.create({
-      data: {
-        userId: params.userId ?? null,
-        identifierHash: hashIdentifier(params.identifier),
-        outcome: params.outcome,
-        ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
-        userAgent: params.userAgent ?? null,
-      },
-    });
+    await this.withDbRetry(() =>
+      this.prisma.loginHistory.create({
+        data: {
+          userId: params.userId ?? null,
+          identifierHash: hashIdentifier(params.identifier),
+          outcome: params.outcome,
+          ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
+          userAgent: params.userAgent ?? null,
+        },
+      }),
+    );
   }
 
   private async loadActiveAppointments(personId: string) {
@@ -102,25 +110,27 @@ export class AuthController {
       return [];
     }
     const now = new Date();
-    const rows = await this.prisma.appointment.findMany({
-      where: {
-        employee: { personId },
-        status: 'Active',
-        startDate: { lte: now },
-        endDate: { gte: now },
-      },
-      select: {
-        id: true,
-        employeeId: true,
-        appointmentType: true,
-        departmentId: true,
-        gradeId: true,
-        sectionId: true,
-        startDate: true,
-        endDate: true,
-        status: true,
-      },
-    });
+    const rows = await this.withDbRetry(() =>
+      this.prisma.appointment.findMany({
+        where: {
+          employee: { personId },
+          status: 'Active',
+          startDate: { lte: now },
+          endDate: { gte: now },
+        },
+        select: {
+          id: true,
+          employeeId: true,
+          appointmentType: true,
+          departmentId: true,
+          gradeId: true,
+          sectionId: true,
+          startDate: true,
+          endDate: true,
+          status: true,
+        },
+      }),
+    );
     if (rows.length === 0) return [];
 
     const deptIds = rows.map((r) => r.departmentId).filter((v): v is string => Boolean(v));
@@ -398,33 +408,35 @@ export class AuthController {
       );
     }
 
-    const user = await this.prisma.userAccount.findFirst({
-      where: {
-        OR: [
-          { username: { equals: normalizedIdentifier, mode: 'insensitive' } },
-          { email: { equals: normalizedIdentifier, mode: 'insensitive' } },
-          { person: { primaryEmail: { equals: normalizedIdentifier, mode: 'insensitive' } } },
-        ],
-      },
-      include: {
-        person: true,
-        userRoles: {
-          where: { revokedAt: null },
-          orderBy: { assignedAt: 'asc' },
-          include: {
-            role: {
-              include: {
-                rolePermissions: {
-                  include: {
-                    permission: true,
+    const user = await this.withDbRetry(() =>
+      this.prisma.userAccount.findFirst({
+        where: {
+          OR: [
+            { username: { equals: normalizedIdentifier, mode: 'insensitive' } },
+            { email: { equals: normalizedIdentifier, mode: 'insensitive' } },
+            { person: { primaryEmail: { equals: normalizedIdentifier, mode: 'insensitive' } } },
+          ],
+        },
+        include: {
+          person: true,
+          userRoles: {
+            where: { revokedAt: null },
+            orderBy: { assignedAt: 'asc' },
+            include: {
+              role: {
+                include: {
+                  rolePermissions: {
+                    include: {
+                      permission: true,
+                    },
                   },
                 },
               },
             },
           },
         },
-      },
-    });
+      }),
+    );
 
     if (user?.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
       await this.recordLoginAttempt({
@@ -523,6 +535,25 @@ export class AuthController {
     }
 
     this.rateLimiter.resetFailedLogins(normalizedIdentifier);
+
+    // Enforce expiration when logging in with unactivated temporary credentials that carry an Activation token window
+    if (
+      user.mustChangePassword === true &&
+      !user.activatedAt &&
+      typeof (this.prisma as any).activationToken?.findFirst === 'function'
+    ) {
+      const latestActivation = await this.prisma.activationToken.findFirst({
+        where: { userId: user.id, purpose: 'Activation' },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (latestActivation && (latestActivation.consumedAt || latestActivation.expiresAt < new Date())) {
+        throw Errors.forbidden(
+          'Your temporary credential has expired. Please request a fresh credential from the Registrar or use password recovery.',
+          'CREDENTIAL_EXPIRED',
+        );
+      }
+    }
+
     if (this.prisma.userAccount?.update) {
       await this.prisma.userAccount.update({
         where: { id: user.id },
@@ -734,6 +765,14 @@ export class AuthController {
         ...(user.mustChangePassword ? { activatedAt: new Date() } : {}),
       },
     });
+
+    // Permanently invalidate any outstanding activation / temporary-credential tokens once user rotates password
+    if (typeof (this.prisma as any).activationToken?.updateMany === 'function') {
+      await this.prisma.activationToken.updateMany({
+        where: { userId: user.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+    }
 
     await this.sessionService.revokeAllUserSessions(
       user.id,

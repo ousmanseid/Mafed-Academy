@@ -185,6 +185,13 @@ export class NotificationDispatcherWorker {
           try {
             const host = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
             const port = Number(process.env.SMTP_PORT || '587');
+            const secureEnv = process.env.SMTP_SECURE?.trim().toLowerCase();
+            const secure =
+              secureEnv === 'true' || secureEnv === '1'
+                ? true
+                : secureEnv === 'false' || secureEnv === '0'
+                  ? false
+                  : port === 465;
             const rawPass = process.env.SMTP_PASS?.trim() || '';
             const pass = host.toLowerCase().includes('gmail.com')
               ? rawPass.replace(/\s+/g, '')
@@ -192,22 +199,22 @@ export class NotificationDispatcherWorker {
             const fromEmail =
               process.env.SMTP_FROM_EMAIL?.trim() ||
               process.env.SMTP_FROM?.trim() ||
-              process.env.SMTP_USER?.trim() ||
-              'mafedacademysupport@gmail.com';
+              'mafedacademyteam@gmail.com';
+            const fromName = process.env.SMTP_FROM_NAME?.trim() || 'Mafed Academy';
             const transporter = mailer.createTransport({
               host,
               port,
-              secure: port === 465,
+              secure,
               auth: {
                 user: process.env.SMTP_USER?.trim(),
                 pass,
               },
             });
             const info = await transporter.sendMail({
-              from: `"MAFED Academy" <${fromEmail}>`,
+              from: `"${fromName}" <${fromEmail}>`,
               replyTo: fromEmail,
               to: dto.recipientEmail,
-              subject: dto.title || `MAFED Academy Notification (${dto.type})`,
+              subject: dto.title || `Mafed Academy Notification (${dto.type})`,
               text: dto.message,
             });
             emailSent = true;

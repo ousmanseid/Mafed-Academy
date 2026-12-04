@@ -61,18 +61,21 @@ async function main() {
     });
     permsMap.set(perm.code, p.id);
   }
+  const rolePermRows: Array<{ roleId: string; permissionId: string }> = [];
   for (const [roleCode, permCodes] of Object.entries(SEED_ROLE_PERMISSIONS)) {
     const roleId = rolesMap.get(roleCode);
     if (!roleId) continue;
     for (const permCode of permCodes) {
       const permissionId = permsMap.get(permCode);
       if (!permissionId) continue;
-      await prisma.rolePermission.upsert({
-        where: { roleId_permissionId: { roleId, permissionId } },
-        update: {},
-        create: { roleId, permissionId },
-      });
+      rolePermRows.push({ roleId, permissionId });
     }
+  }
+  if (rolePermRows.length > 0) {
+    await prisma.rolePermission.createMany({
+      data: rolePermRows,
+      skipDuplicates: true,
+    });
   }
 
   // Academic structure reference data

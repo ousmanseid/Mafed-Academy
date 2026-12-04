@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { extractApiError } from '@/lib/api-error';
+import { cachedJsonFetch, invalidateClientCache } from '@/lib/client-cache';
 
 type AttendanceStatus =
   | 'Present'
@@ -149,20 +150,27 @@ export default function PeriodAttendancePage() {
     let cancelled = false;
     (async () => {
       try {
-        const [asgRes, expRes] = await Promise.all([
-          fetch('/api/v1/teacher/attendance/assignments', { cache: 'no-store' }),
-          fetch('/api/v1/teacher/attendance/explanations', { cache: 'no-store' }),
+        const [asgFetch, expFetch] = await Promise.all([
+          cachedJsonFetch<TeachingAssignment[]>('/api/v1/teacher/attendance/assignments', {
+            ttlMs: 45_000,
+            fallbackError: 'Unable to load your teaching assignments.',
+          }),
+          cachedJsonFetch<AbsenceExplanationInboxItem[]>('/api/v1/teacher/attendance/explanations', {
+            ttlMs: 15_000,
+          }),
         ]);
-        if (!asgRes.ok) {
-          throw new Error(await readApiError(asgRes, 'Unable to load your teaching assignments.'));
+        if (!asgFetch.ok) {
+          throw new Error(asgFetch.error);
         }
-        const data: TeachingAssignment[] = await asgRes.json();
-        const expData: AbsenceExplanationInboxItem[] = expRes.ok ? await expRes.json() : [];
+        const data = asgFetch.data;
+        const expData = expFetch.ok ? expFetch.data : [];
         if (cancelled) return;
         setAssignments(data);
         setExplanations(Array.isArray(expData) ? expData : []);
         if (data.length > 0) {
-          setSelectedKey(assignmentKey(data[0]!));
+          setSelectedKey((prev) =>
+            prev && data.some((d) => assignmentKey(d) === prev) ? prev : assignmentKey(data[0]!),
+          );
         } else {
           setState('empty');
         }
@@ -188,31 +196,35 @@ export default function PeriodAttendancePage() {
       sectionId: selectedAssignment.sectionId,
       subjectId: selectedAssignment.subjectId,
     });
+    const recordsQuery = new URLSearchParams({
+      sectionId: selectedAssignment.sectionId,
+      subjectId: selectedAssignment.subjectId,
+      periodNo: String(selectedPeriod),
+      date: selectedDate,
+    });
 
     (async () => {
       try {
-        const [rosterResponse, recordsResponse] = await Promise.all([
-          fetch(`/api/v1/teacher/attendance/roster?${query}`, { cache: 'no-store' }),
-          fetch(
-            `/api/v1/teacher/attendance/records?${new URLSearchParams({
-              sectionId: selectedAssignment.sectionId,
-              subjectId: selectedAssignment.subjectId,
-              periodNo: String(selectedPeriod),
-              date: selectedDate,
-            })}`,
-            { cache: 'no-store' },
-          ),
+        const [rosterFetch, recordsFetch] = await Promise.all([
+          cachedJsonFetch<RosterStudent[]>(`/api/v1/teacher/attendance/roster?${query}`, {
+            ttlMs: 45_000,
+            fallbackError: 'Unable to load the section roster.',
+          }),
+          cachedJsonFetch<DetailedAttendanceRecord[]>(`/api/v1/teacher/attendance/records?${recordsQuery}`, {
+            ttlMs: 12_000,
+            fallbackError: 'Unable to load saved attendance records.',
+          }),
         ]);
 
-        if (!rosterResponse.ok) {
-          throw new Error(await readApiError(rosterResponse, 'Unable to load the section roster.'));
+        if (!rosterFetch.ok) {
+          throw new Error(rosterFetch.error);
         }
-        if (!recordsResponse.ok) {
-          throw new Error(await readApiError(recordsResponse, 'Unable to load saved attendance records.'));
+        if (!recordsFetch.ok) {
+          throw new Error(recordsFetch.error);
         }
 
-        const rosterData: RosterStudent[] = await rosterResponse.json();
-        const attendanceData: DetailedAttendanceRecord[] = await recordsResponse.json();
+        const rosterData = rosterFetch.data;
+        const attendanceData = recordsFetch.data;
         if (cancelled) return;
 
         const recordMap: Record<string, DetailedAttendanceRecord> = {};
@@ -276,6 +288,8 @@ export default function PeriodAttendancePage() {
           result.totalRecorded ? ` (${result.totalRecorded} records)` : ''
         }.`,
       );
+      invalidateClientCache('/api/v1/teacher/attendance/records');
+      invalidateClientCache('/api/v1/teacher/attendance/explanations');
       setReloadTick((t) => t + 1);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Unable to commit the roll-call.');
@@ -305,6 +319,7 @@ export default function PeriodAttendancePage() {
       setFeedback(`Audited correction logged for ${correctingRecord.studentName}.`);
       setCorrectingRecord(null);
       setCorrectionReason('');
+      invalidateClientCache('/api/v1/teacher/attendance/records');
       setReloadTick((t) => t + 1);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Unable to submit correction.');
@@ -332,6 +347,8 @@ export default function PeriodAttendancePage() {
         throw new Error(await readApiError(res, 'Unable to review absence explanation.'));
       }
       setFeedback(`Absence explanation ${status.toLowerCase()} cleanly.`);
+      invalidateClientCache('/api/v1/teacher/attendance/explanations');
+      invalidateClientCache('/api/v1/teacher/attendance/records');
       setReloadTick((t) => t + 1);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Unable to process absence explanation.');
@@ -454,7 +471,7 @@ export default function PeriodAttendancePage() {
               />
             </div>
             <div className="flex gap-2">
-              <Button type="submit" disabled={submittingCorrection} className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+              <Button type="submit" disabled={submittingCorrection} className="bg-[#0C1840] text-white text-xs font-bold cursor-pointer">
                 {submittingCorrection ? 'Saving Audit Row...' : 'Save Correction'}
               </Button>
               <Button type="button" variant="outline" onClick={() => setCorrectingRecord(null)} className="text-xs font-bold">
@@ -552,7 +569,7 @@ export default function PeriodAttendancePage() {
                                   setCorrectionStatus(existingRec.status);
                                   setCorrectionReason('');
                                 }}
-                                className="text-[11px] font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                className="text-[11px] font-bold text-[#0C1840] hover:underline inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <History className="w-3 h-3" />
                                 Correct ({existingRec.corrections.length})
@@ -593,7 +610,7 @@ export default function PeriodAttendancePage() {
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h2 className="text-base font-bold text-slate-900 font-serif flex items-center gap-2">
-              <FileText className="w-4 h-4 text-[#0C3B2E]" />
+              <FileText className="w-4 h-4 text-[#0C1840]" />
               <span>Submitted Absence Explanations ({explanations.length})</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -620,7 +637,7 @@ export default function PeriodAttendancePage() {
                     <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px] font-bold">
                       {exp.sectionName} · {exp.attendanceDate} {exp.periodNo ? `Period ${exp.periodNo}` : 'Daily'}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#0C3B2E] text-[10px] font-bold">
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[#0C1840] text-[10px] font-bold">
                       {exp.status}
                     </span>
                   </div>
@@ -630,7 +647,7 @@ export default function PeriodAttendancePage() {
                       href={exp.evidenceDownloadUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[#0C3B2E] font-bold hover:underline"
+                      className="inline-flex items-center gap-1 text-[#0C1840] font-bold hover:underline"
                     >
                       <Download className="w-3.5 h-3.5" /> Download Medical/Supporting Evidence
                     </a>

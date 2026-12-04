@@ -40,6 +40,7 @@ function createRegistrationHarness(options?: {
       update: vi.fn().mockResolvedValue({ ...application, status: 'Enrolled' }),
     },
     student: { create: vi.fn().mockResolvedValue(student) },
+    person: { create: vi.fn().mockResolvedValue({ id: 'isolated-student-person-id' }) },
     studentEnrollment: { create: vi.fn().mockResolvedValue(enrollment) },
     studentCourseRegistration: { create: vi.fn() },
     digitalIdCard: { create: vi.fn() },
@@ -231,7 +232,7 @@ describe('admission Registrar registration workflow', () => {
     });
   });
 
-  it('converts only the applicant role on a pre-existing Student-person account', async () => {
+  it('keeps applicant ACT-13 portal accounts separate and creates an isolated Student ACT-11 account', async () => {
     const applicantAccount = {
       id: 'existing-student-account',
       userRoles: [
@@ -254,18 +255,23 @@ describe('admission Registrar registration workflow', () => {
       { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
     );
 
-    expect(tx.userAccount.update).toHaveBeenCalledWith(
+    expect(tx.userAccount.update).not.toHaveBeenCalled();
+    expect(tx.userRole.update).not.toHaveBeenCalled();
+    expect(tx.person.create).toHaveBeenCalledTimes(1);
+    expect(tx.student.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'existing-student-account' },
         data: expect.objectContaining({
-          mustChangePassword: true,
-          activatedAt: null,
+          personId: 'isolated-student-person-id',
         }),
       }),
     );
-    expect(tx.userRole.update).toHaveBeenCalledWith({
-      where: { id: 'applicant-role-assignment' },
-      data: { revokedAt: expect.any(Date) },
+    expect(tx.userAccount.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        personId: 'isolated-student-person-id',
+        status: 'Active',
+        mustChangePassword: true,
+        activatedAt: null,
+      }),
     });
     expect(tx.userRole.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -331,4 +337,31 @@ describe('admission Registrar registration workflow', () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     },
   );
+
+  it('forbids ACT_11 students from querying another student profile via ?studentId=', async () => {
+    const { service, prisma } = createRegistrationHarness();
+    prisma.student.findUnique.mockResolvedValue({
+      id: 'student-1-id',
+      studentCode: 'MAFED/2026/0001',
+      personId: 'student-1-person',
+      person: {
+        firstName: 'Abebe',
+        lastName: 'Kebede',
+        userAccount: { username: 'abebe.kebede', email: 'abebe@example.org', mustChangePassword: false },
+      },
+      enrollments: [],
+      academicRecords: [],
+    });
+
+    await expect(
+      service.getMyStudentProfile(
+        {
+          userId: 'user-1',
+          personId: 'student-1-person',
+          actorCode: ActorCode.ACT_11,
+        } as any,
+        'student-2-id',
+      ),
+    ).rejects.toThrow(/Students may only access their own academic profile and records/);
+  });
 });

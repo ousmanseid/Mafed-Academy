@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { FeeVersionService } from './fee-version.service.js';
 import { FeeItemService } from './fee-item.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 
@@ -77,6 +78,7 @@ export class MonthlyObligationService {
     private readonly audit: AuditLogService,
     private readonly feeVersionService: FeeVersionService,
     private readonly feeItemService: FeeItemService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   /**
@@ -125,7 +127,7 @@ export class MonthlyObligationService {
 
     const periodCount = feeVersion.periodCount ?? 10;
 
-    return await this.prisma.$transaction(async (tx) => {
+    const createdInvoice = await this.prisma.$transaction(async (tx) => {
       // 1. Generate unique invoice number: INV-YYYY-SEQ
       const yearStr = new Date().getFullYear().toString();
       const invoiceCount = await tx.invoice.count();
@@ -225,6 +227,48 @@ export class MonthlyObligationService {
         monthlyObligations: obligations,
       };
     });
+
+    if (this.mailer && typeof (this.prisma as any).student?.findUnique === 'function') {
+      try {
+        const student = await this.prisma.student.findUnique({
+          where: { id: enrollment.studentId },
+          include: {
+            person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+            parentStudentLinks: {
+              where: { verificationStatus: 'Verified', notificationAccess: true },
+              include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+            },
+          },
+        });
+        const studentName =
+          `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() ||
+          enrollment.student.studentCode;
+        const firstDue = createdInvoice.monthlyObligations?.[0]?.dueDate
+          ? new Date(createdInvoice.monthlyObligations[0].dueDate).toISOString().slice(0, 10)
+          : undefined;
+        const emails = new Set<string>();
+        if (student?.person?.primaryEmail) emails.add(student.person.primaryEmail.trim());
+        for (const link of student?.parentStudentLinks || []) {
+          if (link.guardian?.person?.primaryEmail) emails.add(link.guardian.person.primaryEmail.trim());
+        }
+        for (const toEmail of emails) {
+          await this.mailer.sendFeeInvoiceOrReminderEmail({
+            toEmail,
+            recipientName: studentName,
+            studentName,
+            studentCode: enrollment.student.studentCode,
+            invoiceNumber: createdInvoice.invoiceNumber,
+            amountEtb: Number(createdInvoice.totalAmountEtb),
+            dueDate: firstDue,
+            isOverdueReminder: false,
+          });
+        }
+      } catch (err: any) {
+        this.logger.warn(`Non-blocking invoice email failure for ${createdInvoice.invoiceNumber}: ${err?.message || err}`);
+      }
+    }
+
+    return createdInvoice;
   }
 
   /**

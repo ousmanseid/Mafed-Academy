@@ -71,20 +71,27 @@ export class AuditLogService {
     const rawActorId = entry.actorUserId ?? entry.performedByPersonId;
     const actorUserId = rawActorId && UUID_REGEX.test(rawActorId) ? rawActorId : null;
 
-    await client.auditLog.create({
-      data: {
-        actorUserId,
-        actorRole: entry.actorCode ?? null,
-        eventCategory: (entry.eventCategory ?? entry.entityType).slice(0, 60),
-        action: entry.action.slice(0, 80),
-        targetEntity: entry.entityType.slice(0, 60),
-        targetId: entry.entityId ? String(entry.entityId).slice(0, 80) : null,
-        reason: entry.reason ?? null,
-        beforeRedacted: sanitizedBefore as Prisma.InputJsonValue,
-        afterRedacted: sanitizedAfter as Prisma.InputJsonValue,
-        ipAddress: entry.ipAddress ? entry.ipAddress.slice(0, 45) : null,
-      },
-    });
+    const writeOperation = () =>
+      client.auditLog.create({
+        data: {
+          actorUserId,
+          actorRole: entry.actorCode ?? null,
+          eventCategory: (entry.eventCategory ?? entry.entityType).slice(0, 60),
+          action: entry.action.slice(0, 80),
+          targetEntity: entry.entityType.slice(0, 60),
+          targetId: entry.entityId ? String(entry.entityId).slice(0, 80) : null,
+          reason: entry.reason ?? null,
+          beforeRedacted: sanitizedBefore as Prisma.InputJsonValue,
+          afterRedacted: sanitizedAfter as Prisma.InputJsonValue,
+          ipAddress: entry.ipAddress ? entry.ipAddress.slice(0, 45) : null,
+        },
+      });
+
+    if (!tx && typeof this.prisma.withRetry === 'function') {
+      await this.prisma.withRetry(writeOperation, 2);
+    } else {
+      await writeOperation();
+    }
 
     this.logger.debug(
       `Audit logged: [${entry.action}] on ${entry.entityType}:${entry.entityId} by ${entry.actorCode ?? 'system'}`,

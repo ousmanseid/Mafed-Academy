@@ -5,6 +5,7 @@ import {
   Get,
   HttpCode,
   HttpStatus,
+  Optional,
   Param,
   Patch,
   Post,
@@ -21,6 +22,7 @@ import type { SmisSession } from '../auth/session.service.js';
 import { SessionService } from '../auth/session.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamService } from './iam.service.js';
+import { IamMailerService } from './iam-mailer.service.js';
 
 @Controller('superadmin')
 @UseGuards(SmisAuthzGuard)
@@ -30,6 +32,7 @@ export class IamController {
     private readonly iamService: IamService,
     private readonly sessionService: SessionService,
     private readonly auditService: AuditLogService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   @Get('actors')
@@ -207,5 +210,38 @@ export class IamController {
   @Get('telemetry')
   async getTelemetry() {
     return this.iamService.getTelemetry();
+  }
+
+  @Get('emails')
+  async listEmailDeliveryLogs(
+    @Query('status') status?: string,
+    @Query('search') search?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const logs = this.mailer
+      ? await this.mailer.listEmailDeliveryLogs({
+          status,
+          search,
+          limit: limit ? Number(limit) : 100,
+        })
+      : [];
+    return {
+      logs,
+      total: logs.length,
+      smtpConfigured: this.mailer?.isConfigured() ?? false,
+      officialEmail: this.mailer?.getOfficialEmail() || 'mafedacademyteam@gmail.com',
+    };
+  }
+
+  @Post('emails/:id/retry')
+  @HttpCode(HttpStatus.OK)
+  async retryEmailDelivery(
+    @Param('id') auditId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.mailer) {
+      return { sent: false, status: 'SMTP_NOT_CONFIGURED', error: 'Mailer service unavailable.' };
+    }
+    return await this.mailer.retryEmailByAuditId(auditId, session.userId);
   }
 }

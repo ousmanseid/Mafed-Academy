@@ -35,6 +35,12 @@ export class SmisAuthzGuard implements CanActivate {
     private readonly prisma: PrismaService,
   ) {}
 
+  private withDbRetry<T>(op: () => Promise<T>): Promise<T> {
+    return typeof (this.prisma as any).withRetry === 'function'
+      ? this.prisma.withRetry(op, 2)
+      : op();
+  }
+
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context
       .switchToHttp()
@@ -74,10 +80,12 @@ export class SmisAuthzGuard implements CanActivate {
     // LAYER 2: Account Lifecycle Status Verification (SC-05, WF-10)
     // =========================================================================
     // Verify that user account is active in database
-    const userAccount = await this.prisma.userAccount.findUnique({
-      where: { id: session.userId },
-      select: { id: true, status: true, mustChangePassword: true },
-    });
+    const userAccount = await this.withDbRetry(() =>
+      this.prisma.userAccount.findUnique({
+        where: { id: session.userId },
+        select: { id: true, status: true, mustChangePassword: true },
+      }),
+    );
 
     if (!userAccount || userAccount.status !== 'Active') {
       throw Errors.forbidden('User account is not in an active state (WF-10).', 'ACCOUNT_INACTIVE');
@@ -173,15 +181,17 @@ export class SmisAuthzGuard implements CanActivate {
 
     if (requiredAppointment) {
       const now = new Date();
-      const activeAppointment = await this.prisma.appointment.findFirst({
-        where: {
-          employee: { personId: session.personId },
-          appointmentType: requiredAppointment,
-          status: 'Active',
-          startDate: { lte: now },
-          endDate: { gte: now },
-        },
-      });
+      const activeAppointment = await this.withDbRetry(() =>
+        this.prisma.appointment.findFirst({
+          where: {
+            employee: { personId: session.personId },
+            appointmentType: requiredAppointment,
+            status: 'Active',
+            startDate: { lte: now },
+            endDate: { gte: now },
+          },
+        }),
+      );
 
       if (!activeAppointment) {
         throw Errors.forbidden(
@@ -229,13 +239,15 @@ export class SmisAuthzGuard implements CanActivate {
 
     // If caller is a Parent (ACT-12), verify that a 'Verified' parent_student_link exists (IC-04, BR-014)
     if (session.actorCode === ActorCode.ACT_12) {
-      const verifiedLink = await this.prisma.parentStudentLink.findFirst({
-        where: {
-          guardian: { personId: session.personId },
-          studentId: targetStudentId,
-          verificationStatus: 'Verified',
-        },
-      });
+      const verifiedLink = await this.withDbRetry(() =>
+        this.prisma.parentStudentLink.findFirst({
+          where: {
+            guardian: { personId: session.personId },
+            studentId: targetStudentId,
+            verificationStatus: 'Verified',
+          },
+        }),
+      );
 
       if (!verifiedLink) {
         // Enforce SC-08 & TC-085: Uniform 404 to avoid information disclosure
@@ -245,10 +257,12 @@ export class SmisAuthzGuard implements CanActivate {
 
     // If caller is a Student (ACT-11), verify caller's personId matches the target student record
     if (session.actorCode === ActorCode.ACT_11) {
-      const student = await this.prisma.student.findUnique({
-        where: { id: targetStudentId },
-        select: { personId: true },
-      });
+      const student = await this.withDbRetry(() =>
+        this.prisma.student.findUnique({
+          where: { id: targetStudentId },
+          select: { personId: true },
+        }),
+      );
 
       if (!student || student.personId !== session.personId) {
         // Enforce SC-08 & TC-085: Uniform 404 to avoid information disclosure

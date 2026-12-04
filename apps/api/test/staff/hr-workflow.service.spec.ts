@@ -331,23 +331,23 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
     const emailLogCreate = vi.fn().mockResolvedValue({ id: 'log-1' });
     const mockMailer = {
       isConfigured: vi.fn().mockReturnValue(true),
-      getHrRecruitmentEmail: vi.fn().mockReturnValue('mafedacademysupport@gmail.com'),
+      getHrRecruitmentEmail: vi.fn().mockReturnValue('mafedacademyteam@gmail.com'),
       sendRecruitmentStageUpdate: vi.fn().mockResolvedValue({
         sent: true,
         status: 'SENT',
         messageId: 'msg-stage-1',
-        senderEmail: 'mafedacademysupport@gmail.com',
-        replyToEmail: 'mafedacademysupport@gmail.com',
-        subject: 'MAFED Academy — Application REC-2026-0099 Update: OnHold',
+        senderEmail: 'mafedacademyteam@gmail.com',
+        replyToEmail: 'mafedacademyteam@gmail.com',
+        subject: 'Mafed Academy — Application REC-2026-0099 Update: OnHold',
         bodyPreview: 'Application placed on hold',
       }),
       sendHrDirectApplicantEmail: vi.fn().mockResolvedValue({
         sent: true,
         status: 'SENT',
         messageId: 'msg-direct-1',
-        senderEmail: 'mafedacademysupport@gmail.com',
-        replyToEmail: 'mafedacademysupport@gmail.com',
-        subject: 'MAFED Academy HR (REC-2026-0099) — Document Clarification',
+        senderEmail: 'mafedacademyteam@gmail.com',
+        replyToEmail: 'mafedacademyteam@gmail.com',
+        subject: 'Mafed Academy HR (REC-2026-0099) — Document Clarification',
         bodyPreview: 'Please bring your original degree transcript.',
       }),
     };
@@ -410,7 +410,7 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           recipientEmail: 'hanna@example.com',
-          replyToEmail: 'mafedacademysupport@gmail.com',
+          replyToEmail: 'mafedacademyteam@gmail.com',
           stageAtDispatch: 'OnHold',
           deliveryStatus: 'SENT',
         }),

@@ -370,7 +370,7 @@ function HrCandidatesContent() {
               <p className="text-[11px] text-slate-400 mt-0.5">
                 Submitted: {activeApp.submittedAtIso ? new Date(activeApp.submittedAtIso).toLocaleString() : activeApp.submittedAt}
                 {activeApp.lastUpdatedAt ? ` · Last Updated: ${new Date(activeApp.lastUpdatedAt).toLocaleString()}` : ''}
-                {` · HR Contact: ${activeApp.hrContactEmail || 'mafedacademysupport@gmail.com'}`}
+                {` · HR Contact: ${activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}`}
               </p>
             </div>
             <button type="button" onClick={() => setActiveAppId(null)} className="p-1 text-slate-400 hover:text-slate-700">
@@ -490,7 +490,7 @@ function HrCandidatesContent() {
                   </Button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || 'mafedacademysupport@gmail.com'}</strong>.
+                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}</strong>.
                 </p>
                 <Input
                   value={emailSubject}

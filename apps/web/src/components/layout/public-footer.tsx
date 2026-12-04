@@ -36,13 +36,32 @@ const LinkedinIcon = () => (
 
 export const PublicFooter: React.FC = () => {
   const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [subscribing, setSubscribing] = useState(false);
   const [subscribed, setSubscribed] = useState(false);
+  const [subscribeError, setSubscribeError] = useState<string | null>(null);
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newsletterEmail) {
+    if (!newsletterEmail.trim()) return;
+    setSubscribing(true);
+    setSubscribeError(null);
+    try {
+      const res = await fetch('/api/v1/public/newsletter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: newsletterEmail.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.success) {
+        setSubscribeError(data?.message || data?.error?.message || 'Subscription failed.');
+        return;
+      }
       setSubscribed(true);
       setNewsletterEmail('');
+    } catch {
+      setSubscribeError('Unable to reach server. Please email mafedacademyteam@gmail.com.');
+    } finally {
+      setSubscribing(false);
     }
   };
 
@@ -216,14 +235,14 @@ export const PublicFooter: React.FC = () => {
                 <div>
                   <span className="text-[10px] uppercase tracking-wider text-slate-400 block font-semibold">Primary Contact</span>
                   <a
-                    href="mailto:mafedacademysupport@gmail.com"
+                    href="mailto:mafedacademyteam@gmail.com"
                     className="text-white hover:text-[#D99B26] font-semibold transition-colors block"
                   >
-                    mafedacademysupport@gmail.com
+                    mafedacademyteam@gmail.com
                   </a>
                   <div className="pt-2">
                     <a
-                      href="mailto:mafedacademysupport@gmail.com?subject=Inquiry%20to%20MAFED%20Academy"
+                      href="mailto:mafedacademyteam@gmail.com?subject=Inquiry%20to%20Mafed%20Academy"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-[#D99B26] text-white hover:text-[#061812] font-bold text-[10px] uppercase tracking-wider transition-colors border border-white/15"
                     >
                       <Mail className="w-3 h-3" />
@@ -251,23 +270,30 @@ export const PublicFooter: React.FC = () => {
                 <span>Thank you for subscribing!</span>
               </div>
             ) : (
-              <form onSubmit={handleSubscribe} className="flex items-center">
-                <input
-                  type="email"
-                  required
-                  placeholder="Your email address"
-                  value={newsletterEmail}
-                  onChange={(e) => setNewsletterEmail(e.target.value)}
-                  className="w-full bg-white/10 border border-white/20 text-white placeholder-slate-400 px-3 py-2 text-xs rounded-l-md focus:outline-none focus:border-[#D99B26]"
-                />
-                <button
-                  type="submit"
-                  aria-label="Subscribe"
-                  className="bg-[#0C3B2E] hover:bg-[#D99B26] text-white hover:text-[#0C3B2E] border border-white/20 border-l-0 px-3 py-2 rounded-r-md transition-colors"
-                >
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </form>
+              <div className="space-y-1.5">
+                <form onSubmit={handleSubscribe} className="flex items-center">
+                  <input
+                    type="email"
+                    required
+                    placeholder="Your email address"
+                    value={newsletterEmail}
+                    onChange={(e) => setNewsletterEmail(e.target.value)}
+                    disabled={subscribing}
+                    className="w-full bg-white/10 border border-white/20 text-white placeholder-slate-400 px-3 py-2 text-xs rounded-l-md focus:outline-none focus:border-[#D99B26]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={subscribing}
+                    aria-label="Subscribe"
+                    className="bg-[#0C3B2E] hover:bg-[#D99B26] text-white hover:text-[#0C3B2E] border border-white/20 border-l-0 px-3 py-2 rounded-r-md transition-colors disabled:opacity-60"
+                  >
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </form>
+                {subscribeError && (
+                  <p className="text-[11px] text-amber-300">{subscribeError}</p>
+                )}
+              </div>
             )}
           </div>
         </div>

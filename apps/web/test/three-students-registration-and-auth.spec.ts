@@ -18,7 +18,7 @@ describe('Student Registration, Activation Policy & Profile Isolation Proxy Suit
     const registrarPagePath = path.resolve(import.meta.dirname, '../src/app/(authenticated)/registrar/page.tsx');
     const source = readFileSync(registrarPagePath, 'utf8');
     expect(source).not.toContain('temporaryPassword');
-    expect(source).toContain('Activation Link Only');
+    expect(source).toContain('Registration Completed');
   });
 
   it('forwards registrar direct-registration and enrollment requests cleanly to backend', async () => {

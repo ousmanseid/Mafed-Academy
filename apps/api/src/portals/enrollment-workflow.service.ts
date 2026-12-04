@@ -44,6 +44,16 @@ export class EnrollmentWorkflowService {
     private readonly guardianMgmt?: GuardianManagementService,
   ) {}
 
+  private createActivationTokenPair(validityHours = 72) {
+    if (typeof (this.accountService as any)?.generateSecureToken === 'function') {
+      return this.accountService.generateSecureToken(validityHours);
+    }
+    const rawToken = crypto.randomBytes(32).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+    const expiresAt = new Date(Date.now() + validityHours * 60 * 60 * 1000);
+    return { rawToken, tokenHash, expiresAt };
+  }
+
   private formatPersonName(
     person: { firstName?: string; middleName?: string; lastName?: string } | null | undefined,
   ): string {
@@ -1377,6 +1387,16 @@ export class EnrollmentWorkflowService {
         return nextApp;
       });
 
+      if (updated.applicantEmail) {
+        await this.mailer.sendStatusUpdateEmail({
+          toEmail: updated.applicantEmail,
+          studentName: updated.studentName || 'Applicant',
+          applicationNumber: updated.applicationNumber,
+          status: 'Waitlisted',
+          notes: body.notes || 'Placed on admission waitlist.',
+        });
+      }
+
       this.realtime?.publish({ domain: 'admissions', action: 'APPLICATION_WAITLISTED', targetApplicationId: app.id });
       return { success: true, data: this.mapApplicationRow(updated) };
     }
@@ -2258,6 +2278,11 @@ export class EnrollmentWorkflowService {
     const username = await this.ensureUniqueUsername(studentName);
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await argon2.hash(temporaryPassword, { type: argon2.argon2id });
+    const {
+      rawToken: activationToken,
+      tokenHash: activationTokenHash,
+      expiresAt: credentialsExpiresAt,
+    } = this.createActivationTokenPair(72);
 
     let courseSubjectIds = Array.isArray(body.subjectIds) ? body.subjectIds.filter(Boolean) : [];
     if (courseSubjectIds.length === 0) {
@@ -2288,9 +2313,55 @@ export class EnrollmentWorkflowService {
         throw Errors.conflict(`Application ${app.applicationNumber} is no longer ready for Registrar registration.`);
       }
 
+      const existingAcct = await tx.userAccount.findUnique({
+        where: { personId: app.applicantPersonId },
+        include: {
+          userRoles: {
+            where: { revokedAt: null },
+            include: { role: { select: { code: true } } },
+          },
+        },
+      });
+
+      let studentPersonId = app.applicantPersonId;
+      let shouldCreateSeparateUser = !existingAcct;
+
+      if (existingAcct) {
+        const hasApplicantRole = existingAcct.userRoles.some(
+          (assignment) => assignment.role.code === ActorCode.ACT_13,
+        );
+        const conflictingRole = existingAcct.userRoles.find(
+          (assignment) =>
+            assignment.role.code !== ActorCode.ACT_13 &&
+            assignment.role.code !== ActorCode.ACT_11,
+        );
+        if (conflictingRole) {
+          throw Errors.conflict(
+            'The applicant already holds a non-applicant staff or institutional account; resolve the existing account before registration.',
+          );
+        }
+        if (hasApplicantRole) {
+          // Never convert an applicant portal account (ACT-13) into a student account (ACT-11).
+          const isolatedPerson = await tx.person.create({
+            data: {
+              firstName: applicantPerson?.firstName || 'Student',
+              middleName: applicantPerson?.middleName || '',
+              lastName: applicantPerson?.lastName || 'Scholar',
+              gender: applicantPerson?.gender || 'Female',
+              dateOfBirth: applicantPerson?.dateOfBirth || null,
+              primaryPhone: applicantPerson?.primaryPhone || app.applicantPhone || '',
+              primaryEmail: email,
+              addressJson: applicantPerson?.addressJson ?? Prisma.JsonNull,
+            },
+          });
+          studentPersonId = isolatedPerson.id;
+          shouldCreateSeparateUser = true;
+        }
+      }
+
       const student = await tx.student.create({
         data: {
-          personId: app.applicantPersonId,
+          personId: studentPersonId,
           studentCode,
           accountManagementMode,
           enrolledByUserId: caller.userId,
@@ -2342,27 +2413,7 @@ export class EnrollmentWorkflowService {
       });
 
       let userAccount: any = null;
-      const existingAcct = await tx.userAccount.findUnique({
-        where: { personId: app.applicantPersonId },
-        include: {
-          userRoles: {
-            where: { revokedAt: null },
-            include: { role: { select: { code: true } } },
-          },
-        },
-      });
-      if (existingAcct) {
-        const conflictingRole = existingAcct.userRoles.find(
-          (assignment) =>
-            assignment.role.code !== ActorCode.ACT_13 &&
-            assignment.role.code !== ActorCode.ACT_11,
-        );
-        if (conflictingRole) {
-          throw Errors.conflict(
-            'The student person already has a non-applicant institutional account; resolve the existing account before registration.',
-          );
-        }
-
+      if (existingAcct && !shouldCreateSeparateUser) {
         userAccount = await tx.userAccount.update({
           where: { id: existingAcct.id },
           data: {
@@ -2376,14 +2427,6 @@ export class EnrollmentWorkflowService {
             lockedUntil: null,
           },
         });
-        for (const assignment of existingAcct.userRoles) {
-          if (assignment.role.code === ActorCode.ACT_13) {
-            await tx.userRole.update({
-              where: { id: assignment.id },
-              data: { revokedAt: new Date() },
-            });
-          }
-        }
         const studentRoleAssignment = await tx.userRole.findFirst({
           where: { userId: userAccount.id, roleId: studentRole.id, revokedAt: null },
         });
@@ -2399,7 +2442,7 @@ export class EnrollmentWorkflowService {
       } else {
         userAccount = await tx.userAccount.create({
           data: {
-            personId: app.applicantPersonId,
+            personId: studentPersonId,
             username,
             email: email || null,
             phone: app.applicantPhone || null,
@@ -2415,6 +2458,18 @@ export class EnrollmentWorkflowService {
             userId: userAccount.id,
             roleId: studentRole.id,
             assignedByUserId: caller.userId,
+          },
+        });
+      }
+
+      if (typeof (tx as any).activationToken?.create === 'function') {
+        await tx.activationToken.create({
+          data: {
+            userId: userAccount.id,
+            purpose: 'Activation',
+            tokenHash: activationTokenHash,
+            channel: 'Email',
+            expiresAt: credentialsExpiresAt,
           },
         });
       }
@@ -2524,6 +2579,8 @@ export class EnrollmentWorkflowService {
           gradeName: grade.name,
           sectionName: sectionObj?.name || null,
           academicYearName: year.name,
+          activationToken,
+          credentialsExpiresAt,
         })
       : { sent: false, error: 'Missing student email address.' };
 
@@ -2686,6 +2743,11 @@ export class EnrollmentWorkflowService {
     const username = await this.ensureUniqueUsername(fullName);
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await argon2.hash(temporaryPassword, { type: argon2.argon2id });
+    const {
+      rawToken: directActivationToken,
+      tokenHash: directActivationHash,
+      expiresAt: directExpiresAt,
+    } = this.createActivationTokenPair(72);
 
     let courseIds = Array.isArray(body.subjectIds) ? body.subjectIds.filter(Boolean) : [];
     if (courseIds.length === 0) {
@@ -2774,7 +2836,7 @@ export class EnrollmentWorkflowService {
           passwordHash,
           status: 'Active',
           mustChangePassword: true,
-          activatedAt: new Date(),
+          activatedAt: null,
         },
       });
 
@@ -2785,6 +2847,18 @@ export class EnrollmentWorkflowService {
           assignedByUserId: caller.userId,
         },
       });
+
+      if (typeof (tx as any).activationToken?.create === 'function') {
+        await tx.activationToken.create({
+          data: {
+            userId: account.id,
+            purpose: 'Activation',
+            tokenHash: directActivationHash,
+            channel: 'Email',
+            expiresAt: directExpiresAt,
+          },
+        });
+      }
 
       const regAudit = await tx.registrationAudit.create({
         data: {
@@ -2854,6 +2928,8 @@ export class EnrollmentWorkflowService {
       gradeName: grade.name,
       sectionName: secObj?.name || null,
       academicYearName: year.name,
+      activationToken: directActivationToken,
+      credentialsExpiresAt: directExpiresAt,
     });
 
     const guardianResult = await this.handleGuardianProvisioning(
@@ -3274,8 +3350,30 @@ export class EnrollmentWorkflowService {
 
     const temporaryPassword = generateTemporaryPassword();
     const passwordHash = await argon2.hash(temporaryPassword, { type: argon2.argon2id });
+    const {
+      rawToken: resendActivationToken,
+      tokenHash: resendActivationHash,
+      expiresAt: resendExpiresAt,
+    } = this.createActivationTokenPair(72);
 
     await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).activationToken?.updateMany === 'function') {
+        await tx.activationToken.updateMany({
+          where: { userId: user.id, consumedAt: null },
+          data: { consumedAt: new Date() },
+        });
+      }
+      if (typeof (tx as any).activationToken?.create === 'function') {
+        await tx.activationToken.create({
+          data: {
+            userId: user.id,
+            purpose: 'Activation',
+            tokenHash: resendActivationHash,
+            channel: 'Email',
+            expiresAt: resendExpiresAt,
+          },
+        });
+      }
       await tx.userAccount.update({
         where: { id: user.id },
         data: {
@@ -3322,6 +3420,8 @@ export class EnrollmentWorkflowService {
       gradeName: grade?.name,
       sectionName: section?.name || null,
       academicYearName: ay?.name,
+      activationToken: resendActivationToken,
+      credentialsExpiresAt: resendExpiresAt,
     });
 
     await this.prisma.registrationAudit.create({
@@ -3370,6 +3470,10 @@ export class EnrollmentWorkflowService {
           academicRecords: { orderBy: [{ academicYear: 'desc' }, { semester: 'asc' }] },
         },
       });
+      const cleanReq = requestedIdentifier?.trim();
+      if (student && cleanReq && cleanReq !== student.id && cleanReq !== student.studentCode) {
+        throw Errors.forbidden('Students may only access their own academic profile and records.');
+      }
     } else if (
       [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_12].includes(
         session.actorCode as ActorCode,
@@ -3928,6 +4032,37 @@ export class EnrollmentWorkflowService {
 
     this.realtime?.publish({ domain: 'registrar', action: 'RETURNING_ENROLLMENT_CONFIRMED', targetStudentId: retCase.studentId });
     this.realtime?.publish({ domain: 'students', action: 'RETURNING_ENROLLMENT_CONFIRMED', targetStudentId: retCase.studentId });
+
+    try {
+      const studentRec = await this.prisma.student.findUnique({
+        where: { id: retCase.studentId },
+        include: {
+          person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+          parentStudentLinks: {
+            where: { verificationStatus: 'Verified', notificationAccess: true },
+            include: { guardian: { include: { person: { select: { primaryEmail: true } } } } },
+          },
+        },
+      });
+      const ay = await this.prisma.academicYear.findUnique({ where: { id: retCase.academicYearId } });
+      const sName = this.formatPersonName(studentRec?.person) || studentRec?.studentCode || 'Student';
+      const emails = new Set<string>();
+      if (studentRec?.person?.primaryEmail) emails.add(studentRec.person.primaryEmail.trim());
+      for (const l of studentRec?.parentStudentLinks || []) {
+        if (l.guardian?.person?.primaryEmail) emails.add(l.guardian.person.primaryEmail.trim());
+      }
+      for (const toEmail of emails) {
+        await this.mailer.sendReturningStudentConfirmationEmail({
+          toEmail,
+          studentName: sName,
+          studentCode: studentRec?.studentCode || retCase.studentId,
+          academicYearName: ay?.name || ay?.code || 'Current Academic Year',
+          gradeName: grade.name,
+          caseCode: retCase.caseCode,
+        });
+      }
+    } catch {}
+
     return { success: true, data: updated };
   }
 }

@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 
@@ -64,6 +65,7 @@ export class RefundAdjustmentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   /**
@@ -168,7 +170,7 @@ export class RefundAdjustmentService {
       throw Errors.unauthorized('Authenticated reviewer user ID required.');
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const reviewed = await this.prisma.$transaction(async (tx) => {
       const refund = await tx.refund.findUnique({
         where: { id: dto.refundId },
         include: { payment: true },
@@ -252,8 +254,46 @@ export class RefundAdjustmentService {
         requestedByUserId: updatedRefund.requestedByUserId,
         approvedByUserId: updatedRefund.approvedByUserId,
         createdAt: updatedRefund.createdAt,
+        _studentId: refund.payment.studentId || null,
       };
     });
+
+    if (this.mailer && reviewed._studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
+      try {
+        const student = await this.prisma.student.findUnique({
+          where: { id: reviewed._studentId },
+          include: {
+            person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+            parentStudentLinks: {
+              where: { verificationStatus: 'Verified', notificationAccess: true },
+              include: { guardian: { include: { person: { select: { primaryEmail: true } } } } },
+            },
+          },
+        });
+        const recipientName =
+          `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || 'Guardian / Student';
+        const emails = new Set<string>();
+        if (student?.person?.primaryEmail) emails.add(student.person.primaryEmail.trim());
+        for (const l of student?.parentStudentLinks || []) {
+          if (l.guardian?.person?.primaryEmail) emails.add(l.guardian.person.primaryEmail.trim());
+        }
+        for (const toEmail of emails) {
+          await this.mailer.sendRefundDecisionEmail({
+            toEmail,
+            recipientName,
+            refundId: reviewed.refundId,
+            amountEtb: reviewed.amountEtb,
+            decision: reviewed.status as 'Approved' | 'Rejected',
+            reason: dto.reviewerComment || reviewed.reason,
+          });
+        }
+      } catch (err: any) {
+        this.logger.warn(`Non-blocking refund decision email failed: ${err?.message || err}`);
+      }
+    }
+
+    const { _studentId, ...result } = reviewed;
+    return result;
   }
 
   /**

@@ -969,6 +969,22 @@ export class AcademicRecordsService {
       actorCode: caller.actorCode,
     });
 
+    try {
+      const ay = await this.prisma.academicYear.findUnique({ where: { id: dto.targetAcademicYearId } });
+      const sEmail = (student.person.userAccount?.email || student.person.primaryEmail || '').trim();
+      const sName =
+        `${student.person.firstName ?? ''} ${student.person.lastName ?? ''}`.trim() || student.studentCode;
+      if (sEmail) {
+        await this.mailer.sendReturningStudentConfirmationEmail({
+          toEmail: sEmail,
+          studentName: sName,
+          studentCode: student.studentCode,
+          academicYearName: ay?.name || ay?.code || 'Current Academic Year',
+          gradeName: grade.name,
+        });
+      }
+    } catch {}
+
     return {
       success: true,
       studentCode: student.studentCode,

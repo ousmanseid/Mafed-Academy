@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 
@@ -31,6 +32,7 @@ export class MarksLockService {
     private readonly audit: AuditLogService,
     private readonly outbox: OutboxService,
     private readonly gradeScale: GradeScaleService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
 
   /**
@@ -105,7 +107,7 @@ export class MarksLockService {
       );
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // 1. Determine next version number for this examination & grade/section
       const previousPublication = await tx.resultPublication.findFirst({
         where: {
@@ -212,8 +214,63 @@ export class MarksLockService {
       return {
         publication,
         publishedCount: publishedResults.length,
+        enrollmentIds: Array.from(new Set(publishedResults.map((r) => r.studentEnrollmentId))),
       };
     });
+
+    if (
+      this.mailer &&
+      result.enrollmentIds.length > 0 &&
+      typeof (this.prisma as any).studentEnrollment?.findMany === 'function'
+    ) {
+      try {
+        const gradeObj =
+          typeof (this.prisma as any).grade?.findUnique === 'function'
+            ? await this.prisma.grade.findUnique({ where: { id: dto.gradeId }, select: { name: true } })
+            : null;
+        const enrollments = await this.prisma.studentEnrollment.findMany({
+          where: { id: { in: result.enrollmentIds } },
+          include: {
+            student: {
+              include: {
+                person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+                parentStudentLinks: {
+                  where: { verificationStatus: 'Verified', notificationAccess: true },
+                  include: { guardian: { include: { person: { select: { primaryEmail: true } } } } },
+                },
+              },
+            },
+          },
+        });
+        for (const enr of enrollments) {
+          const sName =
+            `${enr.student?.person?.firstName ?? ''} ${enr.student?.person?.lastName ?? ''}`.trim() ||
+            enr.student?.studentCode ||
+            'Student';
+          const emails = new Set<string>();
+          if (enr.student?.person?.primaryEmail) emails.add(enr.student.person.primaryEmail.trim());
+          for (const l of enr.student?.parentStudentLinks || []) {
+            if (l.guardian?.person?.primaryEmail) emails.add(l.guardian.person.primaryEmail.trim());
+          }
+          for (const toEmail of emails) {
+            await this.mailer.sendExamResultsPublishedEmail({
+              toEmail,
+              recipientName: sName,
+              studentName: sName,
+              examTitle: exam.name,
+              gradeName: gradeObj?.name,
+            });
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`Non-blocking exam result email failed: ${err?.message || err}`);
+      }
+    }
+
+    return {
+      publication: result.publication,
+      publishedCount: result.publishedCount,
+    };
   }
 
   /**

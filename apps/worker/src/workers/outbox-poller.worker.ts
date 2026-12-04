@@ -235,24 +235,62 @@ export class OutboxPollerWorker {
             recipientUserId,
             category: 'Academic',
             title: 'Academic Results Published',
-            message: 'MAFED Academy: Term academic reports have been published on the Parent Portal.',
+            message: 'Mafed Academy: Term academic reports have been published on the Student and Parent Portals.',
           });
         }
         break;
 
-      case OutboxEventType.EV_14_ANOMALY_OR_TAMPER_ALERT:
-      case 'security.anomaly_or_tamper_alert':
-        if (recipientEmail || recipientUserId || process.env.SECURITY_ALERT_EMAIL) {
-          await this.queueService.add('notification-queue', 'send-security-alert', {
-            type: 'SECURITY_ALERT',
-            recipientEmail: recipientEmail || process.env.SECURITY_ALERT_EMAIL,
+      case OutboxEventType.EV_11_ANNOUNCEMENT_OR_ALERT_PUBLISHED:
+      case 'announcement.published': {
+        const alertEmail = recipientEmail || process.env.SUPER_ADMIN_ALERT_EMAIL || 'mafedacademyteam@gmail.com';
+        if (payload.alertType === 'STUDENT_ABSENCE' || aggregateType === 'attendance_alert') {
+          if (recipientPhone || recipientEmail || recipientUserId) {
+            await this.queueService.add('notification-queue', 'send-email-sms', {
+              type: 'ATTENDANCE_ALERT',
+              recipientPhone,
+              recipientEmail,
+              recipientUserId,
+              category: 'Attendance',
+              title: payload.isCritical ? 'Critical Attendance Alert' : 'Student Attendance Notice',
+              message:
+                Array.isArray(payload.alerts) && payload.alerts.length > 0
+                  ? payload.alerts.join(' ')
+                  : `Mafed Academy Attendance Alert for ${payload.studentCode || payload.attendanceDate || aggregateId}.`,
+            });
+          }
+        } else if (recipientEmail || recipientUserId) {
+          await this.queueService.add('notification-queue', 'send-email-sms', {
+            type: 'SCHOOL_ANNOUNCEMENT',
+            recipientPhone,
+            recipientEmail: alertEmail,
             recipientUserId,
-            category: 'Security',
-            title: 'Security Anomaly Alert',
-            message: `SECURITY ALERT: Anomaly detected on ${aggregateType}:${aggregateId} (${payload.reason || 'review required'})`,
+            category: 'Announcement',
+            title: payload.title || 'Mafed Academy Official Announcement',
+            message: payload.title
+              ? `Mafed Academy Notice: ${payload.title}`
+              : 'A new institutional announcement has been published on Mafed Academy SMIS.',
           });
         }
         break;
+      }
+
+      case OutboxEventType.EV_14_ANOMALY_OR_TAMPER_ALERT:
+      case 'security.anomaly_or_tamper_alert': {
+        const secEmail =
+          recipientEmail ||
+          process.env.SECURITY_ALERT_EMAIL ||
+          process.env.SUPER_ADMIN_ALERT_EMAIL ||
+          'mafedacademyteam@gmail.com';
+        await this.queueService.add('notification-queue', 'send-security-alert', {
+          type: 'SECURITY_ALERT',
+          recipientEmail: secEmail,
+          recipientUserId,
+          category: 'Security',
+          title: 'Security Anomaly Alert',
+          message: `SECURITY ALERT: Anomaly detected on ${aggregateType}:${aggregateId} (${payload.reason || 'review required'})`,
+        });
+        break;
+      }
 
       default:
         break;

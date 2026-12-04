@@ -93,7 +93,7 @@ export class BackupGeneratorWorker {
     await this.queueService.add('notification-queue', 'send-backup-audit', {
       type: 'BACKUP_CREATED',
       recipientEmail:
-        process.env.SUPER_ADMIN_ALERT_EMAIL?.trim() || 'mafedacademysupport@gmail.com',
+        process.env.SUPER_ADMIN_ALERT_EMAIL?.trim() || 'mafedacademyteam@gmail.com',
       message: `SC-32 Encrypted Backup Generated: ${filename} (${record.byteSize} bytes, SHA-256: ${record.encryptedSha256})`,
     });
 

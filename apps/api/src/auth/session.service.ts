@@ -86,6 +86,12 @@ export class SessionService {
     return createHash('sha256').update(sessionToken).digest('hex');
   }
 
+  private withDbRetry<T>(op: () => Promise<T>): Promise<T> {
+    return typeof (this.prisma as any).withRetry === 'function'
+      ? this.prisma.withRetry(op, 2)
+      : op();
+  }
+
   /**
    * Generates production-hardened cookie configuration (SC-09, SC-11)
    */
@@ -125,17 +131,19 @@ export class SessionService {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + this.maxAgeMs);
 
-    const record = await this.prisma.session.create({
-      data: {
-        userId: params.userId,
-        tokenHash,
-        ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
-        userAgent: params.userAgent ?? null,
-        expiresAt,
-        lastActivityAt: now,
-        revokeReason: params.mfaVerified === false ? 'MFA_PENDING' : null,
-      },
-    });
+    const record = await this.withDbRetry(() =>
+      this.prisma.session.create({
+        data: {
+          userId: params.userId,
+          tokenHash,
+          ipAddress: params.ipAddress ? params.ipAddress.slice(0, 45) : null,
+          userAgent: params.userAgent ?? null,
+          expiresAt,
+          lastActivityAt: now,
+          revokeReason: params.mfaVerified === false ? 'MFA_PENDING' : null,
+        },
+      }),
+    );
 
     return {
       id: sessionToken,
@@ -194,10 +202,7 @@ export class SessionService {
           },
         },
       });
-    const record =
-      typeof (this.prisma as any).withRetry === 'function'
-        ? await this.prisma.withRetry(lookupSession)
-        : await lookupSession();
+    const record = await this.withDbRetry(lookupSession);
 
     if (!record || record.revokedAt) {
       throw Errors.unauthorized('Invalid or expired session. Please log in.');
@@ -209,25 +214,31 @@ export class SessionService {
       now.getTime() > record.expiresAt.getTime() ||
       now.getTime() - record.createdAt.getTime() > this.maxAgeMs
     ) {
-      await this.prisma.session.update({
-        where: { id: record.id },
-        data: { revokedAt: now, revokeReason: 'ExpiredMaxAge' },
-      });
+      await this.withDbRetry(() =>
+        this.prisma.session.update({
+          where: { id: record.id },
+          data: { revokedAt: now, revokeReason: 'ExpiredMaxAge' },
+        }),
+      );
       throw Errors.unauthorized('Session has exceeded maximum allowable duration (8 hours).');
     }
 
     if (now.getTime() - record.lastActivityAt.getTime() > this.idleTimeoutMs) {
-      await this.prisma.session.update({
-        where: { id: record.id },
-        data: { revokedAt: now, revokeReason: 'IdleTimeout' },
-      });
+      await this.withDbRetry(() =>
+        this.prisma.session.update({
+          where: { id: record.id },
+          data: { revokedAt: now, revokeReason: 'IdleTimeout' },
+        }),
+      );
       throw Errors.unauthorized('Session expired due to inactivity (30 minutes).');
     }
 
-    await this.prisma.session.update({
-      where: { id: record.id },
-      data: { lastActivityAt: now },
-    });
+    await this.withDbRetry(() =>
+      this.prisma.session.update({
+        where: { id: record.id },
+        data: { lastActivityAt: now },
+      }),
+    );
 
     const user = record.user;
     const activeRoles = user.userRoles ?? [];
@@ -238,25 +249,27 @@ export class SessionService {
     }
 
     const activeAppointments: ActiveAppointmentSummary[] = this.prisma.appointment?.findMany
-      ? await this.prisma.appointment.findMany({
-          where: {
-            employee: { personId: user.personId },
-            status: 'Active',
-            startDate: { lte: now },
-            endDate: { gte: now },
-          },
-          select: {
-            id: true,
-            employeeId: true,
-            appointmentType: true,
-            departmentId: true,
-            gradeId: true,
-            sectionId: true,
-            startDate: true,
-            endDate: true,
-            status: true,
-          },
-        })
+      ? await this.withDbRetry(() =>
+          this.prisma.appointment.findMany({
+            where: {
+              employee: { personId: user.personId },
+              status: 'Active',
+              startDate: { lte: now },
+              endDate: { gte: now },
+            },
+            select: {
+              id: true,
+              employeeId: true,
+              appointmentType: true,
+              departmentId: true,
+              gradeId: true,
+              sectionId: true,
+              startDate: true,
+              endDate: true,
+              status: true,
+            },
+          }),
+        )
       : [];
 
     const appointedRoleSet = new Set<string>();
@@ -274,7 +287,9 @@ export class SessionService {
     const hasTeacherRole = activeRoles.some((ur) => ur.role.code === ActorCode.ACT_08);
     const appointmentCount =
       typeof (this.prisma as any).appointment?.count === 'function'
-        ? await this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
+        ? await this.withDbRetry(() =>
+            this.prisma.appointment.count({ where: { employee: { personId: user.personId } } }),
+          )
         : 0;
     const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
 
@@ -300,10 +315,12 @@ export class SessionService {
     );
 
     if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
-      const appointedRoles = await this.prisma.role.findMany({
-        where: { code: { in: appointedRoleCodes } },
-        include: { rolePermissions: { include: { permission: true } } },
-      });
+      const appointedRoles = await this.withDbRetry(() =>
+        this.prisma.role.findMany({
+          where: { code: { in: appointedRoleCodes } },
+          include: { rolePermissions: { include: { permission: true } } },
+        }),
+      );
       for (const r of appointedRoles) {
         for (const rp of r.rolePermissions ?? []) {
           permissionSet.add(rp.permission.code);

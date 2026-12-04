@@ -254,7 +254,7 @@ function ApplicationTrackerContent() {
   };
 
   const progressIdx = tracked ? getProgressIndex(tracked.status) : -1;
-  const hrEmail = tracked?.hrContactEmail || 'mafedacademysupport@gmail.com';
+  const hrEmail = tracked?.hrContactEmail || 'mafedacademyteam@gmail.com';
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-8">
@@ -567,10 +567,10 @@ function ApplicationTrackerContent() {
           <span>
             Need HR assistance? Contact{' '}
             <a
-              href="mailto:mafedacademysupport@gmail.com"
+              href="mailto:mafedacademyteam@gmail.com"
               className="font-bold text-[#0C3B2E] hover:underline"
             >
-              mafedacademysupport@gmail.com
+              mafedacademyteam@gmail.com
             </a>
             .
           </span>
