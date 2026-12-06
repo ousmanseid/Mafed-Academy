@@ -27,6 +27,71 @@ export class ItSupportService {
   ) {}
 
   async getOverview() {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const staleCutoff = new Date(Date.now() - 30 * 60_000);
+      const now = new Date();
+      const [row] = await this.prisma.$queryRaw<Array<Record<string, any>>>`
+        SELECT
+          (SELECT COUNT(*)::int FROM support_ticket) AS "totalTickets",
+          (SELECT COUNT(*)::int FROM support_ticket WHERE status IN ('Open', 'InProgress')) AS "openTickets",
+          (SELECT COUNT(*)::int FROM support_ticket WHERE status = 'EscalatedToSuperAdmin') AS "escalatedTickets",
+          (SELECT COUNT(*)::int FROM support_ticket WHERE status IN ('Resolved', 'Closed')) AS "resolvedTickets",
+          (SELECT COUNT(*)::int FROM it_workstation) AS "totalWorkstations",
+          (SELECT COUNT(*)::int FROM it_workstation WHERE status = 'Online') AS "onlineWorkstations",
+          (SELECT COUNT(*)::int FROM it_workstation WHERE status = 'Maintenance') AS "maintenanceWorkstations",
+          (SELECT COUNT(*)::int FROM it_workstation WHERE status = 'Offline') AS "offlineWorkstations",
+          (SELECT COUNT(*)::int FROM network_access_point) AS "totalNodes",
+          (SELECT COUNT(*)::int FROM network_access_point WHERE status IN ('Operational', 'Online')) AS "operationalNodes",
+          (SELECT COUNT(*)::int FROM network_access_point WHERE status IN ('Degraded', 'Down', 'Offline')) AS "degradedNodes",
+          (SELECT COUNT(*)::int FROM hardware_asset) AS "totalHardware",
+          (SELECT COUNT(*)::int FROM software_license) AS "totalLicenses",
+          (SELECT COUNT(*)::int FROM software_license WHERE expires_at IS NOT NULL AND expires_at <= NOW() + INTERVAL '30 days') AS "expiringLicenses",
+          (SELECT COUNT(*)::int FROM session WHERE revoked_at IS NULL AND expires_at > ${now} AND last_activity_at > ${staleCutoff}) AS "activeSessions",
+          (SELECT COUNT(*)::int FROM user_account WHERE status = 'Locked' OR failed_login_count >= 3 OR locked_until > ${now}) AS "lockedAccounts",
+          (SELECT COUNT(*)::int FROM user_account WHERE status = 'PendingActivation' OR must_change_password = TRUE) AS "pendingActivations",
+          (SELECT COUNT(*)::int FROM outbox_event WHERE status = 'Pending') AS "pendingOutbox",
+          (SELECT COUNT(*)::int FROM audit_log) AS "auditLogsCount",
+          1 AS "dbOk"
+      `;
+      if (row && 'dbOk' in row) {
+        return {
+          health: {
+            database: 'Healthy',
+            smtpConfigured: this.mailer.isConfigured(),
+            outboxPending: Number(row.pendingOutbox ?? 0),
+            auditLogsCount: Number(row.auditLogsCount ?? 0),
+          },
+          tickets: {
+            total: Number(row.totalTickets ?? 0),
+            open: Number(row.openTickets ?? 0),
+            escalated: Number(row.escalatedTickets ?? 0),
+            resolved: Number(row.resolvedTickets ?? 0),
+          },
+          workstations: {
+            total: Number(row.totalWorkstations ?? 0),
+            online: Number(row.onlineWorkstations ?? 0),
+            maintenance: Number(row.maintenanceWorkstations ?? 0),
+            offline: Number(row.offlineWorkstations ?? 0),
+          },
+          network: {
+            totalNodes: Number(row.totalNodes ?? 0),
+            operational: Number(row.operationalNodes ?? 0),
+            degradedOrOffline: Number(row.degradedNodes ?? 0),
+          },
+          inventory: {
+            hardwareCount: Number(row.totalHardware ?? 0),
+            softwareLicenseCount: Number(row.totalLicenses ?? 0),
+            expiringLicenses: Number(row.expiringLicenses ?? 0),
+          },
+          security: {
+            activeSessions: Number(row.activeSessions ?? 0),
+            lockedOrAtRiskAccounts: Number(row.lockedAccounts ?? 0),
+            pendingActivations: Number(row.pendingActivations ?? 0),
+          },
+        };
+      }
+    }
+
     const [
       tickets,
       workstations,

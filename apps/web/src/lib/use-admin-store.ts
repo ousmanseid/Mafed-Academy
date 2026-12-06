@@ -3,6 +3,7 @@
 // ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
 
 import { useState, useEffect, useCallback } from 'react';
+import { createSharedRoleStore } from './shared-role-store';
 import {
   AdminProfile,
   MasterCourseItem,
@@ -51,7 +52,7 @@ interface AdminStoreState {
   metrics: AdminMetrics;
 }
 
-export function useAdminStore() {
+function useAdminStoreState() {
   const [state, setState] = useState<AdminStoreState>({
     profile: EMPTY_ADMIN_PROFILE,
     courses: [],
@@ -307,3 +308,8 @@ export function useAdminStore() {
     updateProfile,
   };
 }
+
+const sharedAdminStore = createSharedRoleStore(useAdminStoreState, () => undefined);
+
+export const AdminStoreProvider = sharedAdminStore.Provider;
+export const useAdminStore = sharedAdminStore.useStore;

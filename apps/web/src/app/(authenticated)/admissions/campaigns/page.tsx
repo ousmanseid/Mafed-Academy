@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { useAdmissionStatus } from '@/lib/admissions';
+import { cachedJsonFetch, invalidateClientCache } from '@/lib/client-cache';
 
 interface LiveCampaign {
   id: string;
@@ -58,23 +59,20 @@ export default function AdmissionsCampaignsPage() {
   );
   const [activateOnCreate, setActivateOnCreate] = useState(true);
 
-  const loadCampaigns = useCallback(async (silent = false) => {
+  const loadCampaigns = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [statusRes, campRes, appsRes, yearsRes] = await Promise.all([
-        fetch('/api/v1/admissions/status', { credentials: 'include' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        fetch('/api/v1/admissions/campaigns', { credentials: 'include' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        fetch('/api/v1/admissions/applications', { credentials: 'include' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
-        fetch('/api/v1/academics/years', { credentials: 'include' })
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
+      if (force) invalidateClientCache('/api/v1/admissions/');
+      const [statusOut, campOut, appsOut, yearsOut] = await Promise.all([
+        cachedJsonFetch<any>('/api/v1/admissions/status', { ttlMs: 15_000, force }).catch(() => null),
+        cachedJsonFetch<any>('/api/v1/admissions/campaigns', { ttlMs: 15_000, force }).catch(() => null),
+        cachedJsonFetch<any>('/api/v1/admissions/applications', { ttlMs: 15_000, force }).catch(() => null),
+        cachedJsonFetch<any>('/api/v1/academics/years', { ttlMs: 60_000, force }).catch(() => null),
       ]);
+      const statusRes = statusOut?.ok ? statusOut.data : null;
+      const campRes = campOut?.ok ? campOut.data : null;
+      const appsRes = appsOut?.ok ? appsOut.data : null;
+      const yearsRes = yearsOut?.ok ? yearsOut.data : null;
 
       const rawList = Array.isArray(campRes?.data)
         ? campRes.data
@@ -116,7 +114,7 @@ export default function AdmissionsCampaignsPage() {
   }, [loadCampaigns]);
 
   useRealtimeSync(['admissions'], () => {
-    void loadCampaigns(true);
+    void loadCampaigns(true, true);
     void refreshGlobalStatus();
   });
 
@@ -140,7 +138,8 @@ export default function AdmissionsCampaignsPage() {
               ? 'Public admissions intake is now ON.'
               : 'Public admissions intake has been turned OFF.'),
         });
-        await Promise.all([loadCampaigns(true), refreshGlobalStatus()]);
+        invalidateClientCache('/api/v1/admissions/');
+        await Promise.all([loadCampaigns(true, true), refreshGlobalStatus()]);
       } else {
         setFeedback({
           type: 'error',
@@ -170,7 +169,8 @@ export default function AdmissionsCampaignsPage() {
             ? `Admission campaign "${camp.name}" turned OFF (Closed) in PostgreSQL.`
             : `Admission campaign "${camp.name}" turned ON and opened for public intake.`,
         });
-        await Promise.all([loadCampaigns(true), refreshGlobalStatus()]);
+        invalidateClientCache('/api/v1/admissions/');
+        await Promise.all([loadCampaigns(true, true), refreshGlobalStatus()]);
       } else {
         setFeedback({
           type: 'error',
@@ -213,7 +213,8 @@ export default function AdmissionsCampaignsPage() {
             : `Campaign "${newName.trim()}" created in Draft state.`,
         });
         setShowCreateForm(false);
-        await Promise.all([loadCampaigns(true), refreshGlobalStatus()]);
+        invalidateClientCache('/api/v1/admissions/');
+        await Promise.all([loadCampaigns(true, true), refreshGlobalStatus()]);
       } else {
         setFeedback({
           type: 'error',
@@ -253,7 +254,7 @@ export default function AdmissionsCampaignsPage() {
             variant="outline"
             size="sm"
             onClick={() => {
-              void loadCampaigns(false);
+              void loadCampaigns(false, true);
               void refreshGlobalStatus();
             }}
             className="text-xs"
@@ -265,11 +266,10 @@ export default function AdmissionsCampaignsPage() {
 
       {feedback && (
         <div
-          className={`p-4 rounded-2xl text-xs flex items-center justify-between border ${
-            feedback.type === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-900'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-          }`}
+          className={`p-4 rounded-2xl text-xs flex items-center justify-between border ${feedback.type === 'error'
+            ? 'bg-rose-50 border-rose-200 text-rose-900'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+            }`}
         >
           <div className="flex items-center gap-2 font-medium">
             {feedback.type === 'error' ? (
@@ -287,11 +287,10 @@ export default function AdmissionsCampaignsPage() {
 
       {/* One-Click Master ON / OFF Switch */}
       <Card
-        className={`p-5 rounded-3xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-          isAdmissionOpen
-            ? 'bg-gradient-to-r from-emerald-50 to-amber-50/40 border-emerald-300'
-            : 'bg-slate-50 border-slate-300'
-        }`}
+        className={`p-5 rounded-3xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isAdmissionOpen
+          ? 'bg-gradient-to-r from-emerald-50 to-amber-50/40 border-emerald-300'
+          : 'bg-slate-50 border-slate-300'
+          }`}
       >
         <div className="space-y-1.5">
           <div className="flex items-center gap-2">
@@ -316,11 +315,10 @@ export default function AdmissionsCampaignsPage() {
           type="button"
           disabled={isSubmitting}
           onClick={() => void handleGlobalSwitch(!isAdmissionOpen)}
-          className={`rounded-xl px-5 py-2.5 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer shadow-xs ${
-            isAdmissionOpen
-              ? 'bg-rose-700 hover:bg-rose-800 text-white'
-              : 'bg-[#0C3B2E] hover:bg-[#0C3B2E]/90 text-white'
-          }`}
+          className={`rounded-xl px-5 py-2.5 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer shadow-xs ${isAdmissionOpen
+            ? 'bg-rose-700 hover:bg-rose-800 text-white'
+            : 'bg-[#0C3B2E] hover:bg-[#0C3B2E]/90 text-white'
+            }`}
         >
           <Power className="w-4 h-4 text-[#D99B26]" />
           <span>
@@ -437,9 +435,9 @@ export default function AdmissionsCampaignsPage() {
           campaigns.map((camp) => {
             const seatQuotaTotal = camp.seatQuotaJson
               ? Object.values(camp.seatQuotaJson).reduce(
-                  (acc: number, v: any) => acc + Number(v || 0),
-                  0,
-                )
+                (acc: number, v: any) => acc + Number(v || 0),
+                0,
+              )
               : 0;
             const openDate = camp.opensAt || camp.startsAt;
             const closeDate = camp.closesAt || camp.endsAt;
@@ -461,13 +459,12 @@ export default function AdmissionsCampaignsPage() {
                         </span>
                       )}
                       <span
-                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded ${
-                          camp.status === 'Active'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : camp.status === 'Closed'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-amber-100 text-amber-800'
-                        }`}
+                        className={`text-[10px] font-bold px-2.5 py-0.5 rounded ${camp.status === 'Active'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : camp.status === 'Closed'
+                            ? 'bg-rose-100 text-rose-800'
+                            : 'bg-amber-100 text-amber-800'
+                          }`}
                       >
                         {camp.status.toUpperCase()}
                       </span>
@@ -485,11 +482,10 @@ export default function AdmissionsCampaignsPage() {
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => void handleToggleStatus(camp)}
-                    className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs ${
-                      camp.status === 'Active'
-                        ? 'bg-rose-700 hover:bg-rose-800 text-white'
-                        : 'bg-[#0C3B2E] hover:bg-[#0C3B2E]/90 text-white'
-                    }`}
+                    className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs ${camp.status === 'Active'
+                      ? 'bg-rose-700 hover:bg-rose-800 text-white'
+                      : 'bg-[#0C3B2E] hover:bg-[#0C3B2E]/90 text-white'
+                      }`}
                   >
                     {camp.status === 'Active' ? (
                       <>

@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { fetchAuthMe } from './auth-me';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface TelemetryData {
   databaseConnected: boolean;
@@ -91,7 +93,7 @@ export interface SuperAdminProfileEntry {
   lastLoginAt?: string | null;
 }
 
-export function useSuperAdminStore() {
+function useSuperAdminStoreState() {
   const [telemetry, setTelemetry] = useState<TelemetryData | null>(null);
   const [backups, setBackups] = useState<BackupEntry[]>([]);
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -111,7 +113,7 @@ export function useSuperAdminStore() {
         fetch('/api/v1/superadmin/roles', { cache: 'no-store' }),
         fetch('/api/v1/superadmin/lockouts', { cache: 'no-store' }),
         fetch('/api/v1/superadmin/sessions', { cache: 'no-store' }),
-        fetch('/api/v1/auth/me', { cache: 'no-store' }),
+        fetchAuthMe(),
       ]);
       if (telRes.ok) setTelemetry(await telRes.json());
       if (bakRes.ok) {
@@ -135,8 +137,8 @@ export function useSuperAdminStore() {
         const s = await sessRes.json();
         setSessions(s.sessions || []);
       }
-      if (meRes.ok) {
-        const me = await meRes.json();
+      if (meRes.ok && meRes.data) {
+        const me = meRes.data;
         const u = me.user || me;
         if (u?.id) {
           setProfile({
@@ -224,3 +226,11 @@ export function useSuperAdminStore() {
     updateProfile,
   };
 }
+
+const sharedSuperAdminStore = createSharedRoleStore(
+  useSuperAdminStoreState,
+  () => undefined,
+);
+
+export const SuperAdminStoreProvider = sharedSuperAdminStore.Provider;
+export const useSuperAdminStore = sharedSuperAdminStore.useStore;

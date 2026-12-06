@@ -18,15 +18,30 @@ export class RateLimiterService {
   private readonly hits = new Map<string, number[]>();
   private readonly failedLogins = new Map<string, { count: number; lockedUntil?: Date }>();
 
-  private readonly globalMax: number;
-  private readonly authMax: number;
-  private readonly windowSeconds: number;
+  readonly globalMax: number;
+  readonly authMax: number;
+  readonly authIpMax: number;
+  readonly windowSeconds: number;
   private readonly lockoutMinutes = 15;
 
   constructor(config: ConfigService) {
-    this.globalMax = config.get<number>('RATE_LIMIT_GLOBAL_MAX', 100);
-    this.authMax = config.get<number>('RATE_LIMIT_AUTH_MAX', 5);
-    this.windowSeconds = config.get<number>('RATE_LIMIT_WINDOW_SECONDS', 60);
+    this.globalMax = Number(config.get<number | string>('RATE_LIMIT_GLOBAL_MAX', 100)) || 100;
+    this.authMax = Number(config.get<number | string>('RATE_LIMIT_AUTH_MAX', 5)) || 5;
+    this.windowSeconds = Number(config.get<number | string>('RATE_LIMIT_WINDOW_SECONDS', 60)) || 60;
+    this.authIpMax = Number(config.get<number | string>('RATE_LIMIT_AUTH_IP_MAX', 100)) || 100;
+  }
+
+  private pruneStaleEntries(now: number): void {
+    if (this.hits.size <= 5000) return;
+    const maxHorizonMs = Math.max(this.windowSeconds, 300) * 1000;
+    for (const [k, timestamps] of this.hits.entries()) {
+      const fresh = timestamps.filter((t) => now - t < maxHorizonMs);
+      if (fresh.length === 0) {
+        this.hits.delete(k);
+      } else if (fresh.length !== timestamps.length) {
+        this.hits.set(k, fresh);
+      }
+    }
   }
 
   /**
@@ -38,11 +53,14 @@ export class RateLimiterService {
     const now = Date.now();
     const windowStart = now - windowSec * 1000;
 
+    this.pruneStaleEntries(now);
+
     let timestamps = this.hits.get(key) || [];
     // Discard timestamps outside window
     timestamps = timestamps.filter((t) => t > windowStart);
 
     if (timestamps.length >= limit) {
+      this.hits.set(key, timestamps);
       const oldestHit = timestamps[0] ?? now;
       const resetSeconds = Math.max(1, Math.ceil((oldestHit + windowSec * 1000 - now) / 1000));
       return {

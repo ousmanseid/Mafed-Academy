@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { extractApiError } from './api-error';
+import { createSectionLoader, onDataRetry } from './section-loader';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface ItSupportOverviewData {
   metrics: {
@@ -109,7 +111,7 @@ export interface ItTelemetryData {
   collectedAt: string;
 }
 
-export function useItSupportStore() {
+function useItSupportStoreState(enabled = true) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<ItSupportOverviewData | null>(null);
@@ -133,18 +135,19 @@ export function useItSupportStore() {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const sections = createSectionLoader('itsupport');
     try {
       const [ovRes, tktRes, wsRes, netRes, hwRes, swRes, accRes, telRes, profRes] =
         await Promise.all([
-          fetch('/api/v1/itsupport/overview', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/tickets', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/workstations', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/network', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/hardware', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/software', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/passwords', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/telemetry', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/profile', { cache: 'no-store', credentials: 'include' }),
+          sections.fetch('/api/v1/itsupport/overview', 'Overview'),
+          sections.fetch('/api/v1/itsupport/tickets', 'Tickets'),
+          sections.fetch('/api/v1/itsupport/workstations', 'Workstations'),
+          sections.fetch('/api/v1/itsupport/network', 'Network'),
+          sections.fetch('/api/v1/itsupport/hardware', 'Hardware'),
+          sections.fetch('/api/v1/itsupport/software', 'Software'),
+          sections.fetch('/api/v1/itsupport/passwords', 'Passwords'),
+          sections.fetch('/api/v1/itsupport/telemetry', 'Telemetry'),
+          sections.fetch('/api/v1/itsupport/profile', 'Profile'),
         ]);
 
       if (!ovRes.ok) {
@@ -182,13 +185,16 @@ export function useItSupportStore() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to synchronize IT Support workspace.');
     } finally {
+      await sections.report();
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
-  }, [refresh]);
+    return onDataRetry('itsupport', () => void refresh());
+  }, [refresh, enabled]);
 
   const sendJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PATCH' | 'PUT' = 'POST') => {
@@ -265,3 +271,8 @@ export function useItSupportStore() {
       sendJson('/api/v1/itsupport/profile', { phone, officeLocation }, 'PUT'),
   };
 }
+
+// One store per role section (mounted by the role's layout); see shared-role-store.tsx.
+const sharedItSupportStore = createSharedRoleStore(useItSupportStoreState, (store) => void store.refresh());
+export const ItSupportStoreProvider = sharedItSupportStore.Provider;
+export const useItSupportStore = sharedItSupportStore.useStore;

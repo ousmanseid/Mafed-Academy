@@ -17,7 +17,7 @@ export function ConsoleHeader({
   const [timeStr, setTimeStr] = useState('');
   const [ethDateStr, setEthDateStr] = useState('');
   const [gregDateStr, setGregDateStr] = useState('');
-  const [currentYearLabel, setCurrentYearLabel] = useState('Active Academic Year');
+  const currentYearLabel = 'Active Academic Year';
 
   useEffect(() => {
     const updateTime = () => {
@@ -48,15 +48,6 @@ export function ConsoleHeader({
     updateTime();
     const interval = setInterval(updateTime, 60000);
     return () => clearInterval(interval);
-  }, []);
-
-  useEffect(() => {
-    fetch('/api/v1/reports/public-stats', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.academicYear) setCurrentYearLabel(data.academicYear);
-      })
-      .catch(() => {});
   }, []);
 
   return (

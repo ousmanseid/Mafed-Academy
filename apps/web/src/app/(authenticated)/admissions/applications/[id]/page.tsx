@@ -27,6 +27,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -39,10 +40,15 @@ export default function AdmissionApplicationDetailPage() {
   const params = useParams<{ id: string }>();
   const appId = decodeURIComponent(String(params?.id || ''));
 
-  const [app, setApp] = useState<NormalizedApplicationRecord | null>(null);
+  const detailUrl = `/api/v1/admissions/applications/${encodeURIComponent(appId)}`;
+  const [app, setApp] = useState<NormalizedApplicationRecord | null>(() => {
+    if (!appId) return null;
+    const cached = getCachedSnapshot<any>(detailUrl);
+    return cached && cached?.success !== false ? normalizeApplicationRecord(cached?.data ?? cached) : null;
+  });
   const [selectedDoc, setSelectedDoc] = useState<NormalizedApplicationDocument | null>(null);
   const [fullScreenDoc, setFullScreenDoc] = useState<NormalizedApplicationDocument | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !appId || !getCachedSnapshot<any>(detailUrl));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -52,16 +58,14 @@ export default function AdmissionApplicationDetailPage() {
   const [actionMode, setActionMode] = useState<'NONE' | 'REJECT' | 'CORRECTION' | 'WAITLIST'>('NONE');
   const [actionReason, setActionReason] = useState('');
 
-  const loadDetail = useCallback(async (silent = false) => {
+  const loadDetail = useCallback(async (silent = false, force = false) => {
     if (!appId) return;
-    if (!silent) setIsLoading(true);
+    if (!silent && !getCachedSnapshot(detailUrl)) setIsLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appId)}`, {
-        credentials: 'include',
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.success === false) {
+      if (force) invalidateClientCache(detailUrl);
+      const { ok, data: json } = await cachedJsonFetch<any>(detailUrl, { ttlMs: 15_000, force });
+      if (!ok || json?.success === false) {
         setErrorMsg(json?.error?.message || json?.error || `Failed to load application ${appId}`);
         return;
       }
@@ -80,14 +84,14 @@ export default function AdmissionApplicationDetailPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [appId]);
+  }, [appId, detailUrl]);
 
   useEffect(() => {
     void loadDetail();
   }, [loadDetail]);
 
   useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
-    void loadDetail(true);
+    void loadDetail(true, true);
   });
 
   const runAction = async (
@@ -113,11 +117,12 @@ export default function AdmissionApplicationDetailPage() {
         setErrorMsg(json?.error?.message || json?.error || 'Operation failed');
         return;
       }
+      invalidateClientCache('/api/v1/admissions/');
       setFeedback(successText);
       setActionMode('NONE');
       setActionReason('');
       setInternalRemark('');
-      await loadDetail(true);
+      await loadDetail(true, true);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Network error executing action');
     } finally {

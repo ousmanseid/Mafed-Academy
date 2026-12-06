@@ -1,5 +1,30 @@
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { headers } from 'next/headers';
 import { NextResponse } from 'next/server';
+
+const gzipAsync = promisify(gzip);
+
+/**
+ * Next.js does not compress App Router route-handler responses, so every proxied JSON payload
+ * used to reach the browser uncompressed (the registrar roster alone is ~1 MB). Text bodies above
+ * this size are gzip-encoded when the browser accepts it; JSON typically shrinks 8-15x.
+ */
+const MIN_COMPRESSIBLE_BYTES = 1024;
+
+function isCompressibleContentType(contentType: string): boolean {
+  return /^(application\/(json|problem\+json|javascript)|text\/)/i.test(contentType.trim());
+}
+
+function acceptsGzip(acceptEncoding: string | null): boolean {
+  if (!acceptEncoding) return false;
+  return acceptEncoding.split(',').some((part) => {
+    const [coding, ...params] = part.trim().toLowerCase().split(';');
+    if (coding !== 'gzip' && coding !== '*') return false;
+    const q = params.map((p) => p.trim()).find((p) => p.startsWith('q='));
+    return !q || Number(q.slice(2)) > 0;
+  });
+}
 
 const DEFAULT_API_BASE = 'http://localhost:4000/api/v1';
 
@@ -25,17 +50,24 @@ export async function proxyApiResponse(
   }
   let incomingAuth: string | null = incomingRequest?.headers.get('authorization') ?? null;
   let incomingChildId: string | null = incomingRequest?.headers.get('x-child-student-id') ?? null;
+  let incomingCsrf: string | null = incomingRequest?.headers.get('x-csrf-token') ?? null;
+  let incomingIdempotency: string | null = incomingRequest?.headers.get('x-idempotency-key') ?? null;
   let incomingUa: string | null = incomingRequest?.headers.get('user-agent') ?? null;
   let incomingForwardedFor: string | null =
     incomingRequest?.headers.get('x-forwarded-for') ?? null;
+  let incomingAcceptEncoding: string | null =
+    incomingRequest?.headers.get('accept-encoding') ?? null;
 
   try {
     const reqHeaders = headers();
     if (!incomingCookie) incomingCookie = reqHeaders.get('cookie');
     if (!incomingAuth) incomingAuth = reqHeaders.get('authorization');
     if (!incomingChildId) incomingChildId = reqHeaders.get('x-child-student-id');
+    if (!incomingCsrf) incomingCsrf = reqHeaders.get('x-csrf-token');
+    if (!incomingIdempotency) incomingIdempotency = reqHeaders.get('x-idempotency-key');
     if (!incomingUa) incomingUa = reqHeaders.get('user-agent');
     if (!incomingForwardedFor) incomingForwardedFor = reqHeaders.get('x-forwarded-for');
+    if (!incomingAcceptEncoding) incomingAcceptEncoding = reqHeaders.get('accept-encoding');
   } catch {
     // Invoked outside Next request context (e.g. unit test)
   }
@@ -48,6 +80,12 @@ export async function proxyApiResponse(
   }
   if (incomingChildId && !outboundHeaders.has('x-child-student-id')) {
     outboundHeaders.set('x-child-student-id', incomingChildId);
+  }
+  if (incomingCsrf && !outboundHeaders.has('x-csrf-token')) {
+    outboundHeaders.set('x-csrf-token', incomingCsrf);
+  }
+  if (incomingIdempotency && !outboundHeaders.has('x-idempotency-key')) {
+    outboundHeaders.set('x-idempotency-key', incomingIdempotency);
   }
   if (incomingUa && !outboundHeaders.has('user-agent')) {
     outboundHeaders.set('user-agent', incomingUa);
@@ -65,17 +103,32 @@ export async function proxyApiResponse(
       ...init,
       headers: outboundHeaders,
       cache: 'no-store',
+      signal: init.signal ?? AbortSignal.timeout(45_000),
     });
 
     const contentType = upstream.headers.get('content-type') || 'application/json';
     const rawBody = await upstream.text();
 
-    const response = new NextResponse(rawBody, {
+    const responseHeaders: Record<string, string> = {
+      'content-type': contentType,
+      'cache-control': 'no-store',
+      vary: 'Accept-Encoding',
+    };
+    let body: BodyInit = rawBody;
+    if (
+      upstream.status !== 204 &&
+      upstream.status !== 304 &&
+      rawBody.length >= MIN_COMPRESSIBLE_BYTES &&
+      isCompressibleContentType(contentType) &&
+      acceptsGzip(incomingAcceptEncoding)
+    ) {
+      body = await gzipAsync(Buffer.from(rawBody, 'utf8'));
+      responseHeaders['content-encoding'] = 'gzip';
+    }
+
+    const response = new NextResponse(body, {
       status: upstream.status,
-      headers: {
-        'content-type': contentType,
-        'cache-control': 'no-store',
-      },
+      headers: responseHeaders,
     });
 
     const setCookies =
@@ -91,14 +144,17 @@ export async function proxyApiResponse(
 
     return response;
   } catch (error: any) {
+    const isTimeout = error?.name === 'TimeoutError' || error?.name === 'AbortError';
     return NextResponse.json(
       {
         success: false,
-        code: 'BACKEND_UNAVAILABLE',
-        error: 'Backend API server is unavailable. Please ensure @mafed/api is running.',
-        detail: error?.message || 'Connection refused',
+        code: isTimeout ? 'BACKEND_TIMEOUT' : 'BACKEND_UNAVAILABLE',
+        error: isTimeout
+          ? 'Backend API request timed out. Please retry shortly.'
+          : 'Backend API server is unavailable. Please ensure @mafed/api is running.',
+        detail: error?.message || (isTimeout ? 'Request timed out' : 'Connection refused'),
       },
-      { status: 503 },
+      { status: isTimeout ? 504 : 503 },
     );
   }
 }

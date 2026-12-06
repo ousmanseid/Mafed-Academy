@@ -2,7 +2,20 @@ import { Injectable, type OnModuleDestroy, type OnModuleInit, Logger } from '@ne
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 
-const TRANSIENT_PRISMA_CODES = new Set(['P1001', 'P1002', 'P1017', 'P2024']);
+/**
+ * Genuine connectivity loss: the database could not be reached or a socket was dropped. Retrying is
+ * worthwhile because Prisma's pool discards broken connections and opens fresh ones on demand.
+ *
+ * P2024 (timed out waiting for a free pool connection) is deliberately NOT here. It means the pool is
+ * saturated, not that the connection is broken: retrying only adds load at the worst moment, and tearing
+ * the client down (as this service once did) aborted every in-flight query for every user and could
+ * leave the engine permanently disconnected. Pool timeouts fail fast and SmisExceptionFilter maps them
+ * to 503 so the client can retry.
+ */
+const CONNECTION_LOSS_CODES = new Set(['P1001', 'P1002', 'P1017']);
+
+/** Backoff before retry attempt N (1-based): 250 ms, 500 ms, ... */
+const RETRY_BACKOFF_MS = 250;
 
 /**
  * Executes async query thunks with a bounded worker pool so high-fanout
@@ -78,7 +91,8 @@ export function buildPooledDatabaseUrl(rawUrl?: string): string | undefined {
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PrismaService.name);
-  private reconnectPromise: Promise<void> | null = null;
+  /** Single in-flight engine (re)connect shared by every caller; never overlaps with another. */
+  private connectPromise: Promise<void> | null = null;
 
   constructor(config: ConfigService) {
     const isProduction = config.get<string>('NODE_ENV') === 'production';
@@ -114,7 +128,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     ] as const;
 
     for (const key of Object.keys(this)) {
-      if (key.startsWith('_') || key.startsWith('$') || key === 'logger' || key === 'reconnectPromise') {
+      if (key.startsWith('_') || key.startsWith('$') || key === 'logger' || key === 'connectPromise') {
         continue;
       }
       const delegate = (this as unknown as Record<string, any>)[key];
@@ -131,35 +145,60 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     }
   }
 
+  /** True when the pool could not hand out a connection in time (saturation, not breakage). */
+  public isPoolTimeoutError(err: unknown): boolean {
+    return !!err && typeof err === 'object' && (err as { code?: unknown }).code === 'P2024';
+  }
+
+  /** True when the query engine itself is not running, so no query can succeed until it is (re)started. */
+  public isEngineDisconnectedError(err: unknown): boolean {
+    if (!err || typeof err !== 'object') return false;
+    return /Engine is not yet connected/i.test(String((err as { message?: unknown }).message || ''));
+  }
+
+  /**
+   * Errors worth retrying: genuine connection loss, or a stopped engine. Pool timeouts (P2024) are
+   * excluded on purpose (see CONNECTION_LOSS_CODES).
+   */
   public isTransientConnectionError(err: unknown): boolean {
     if (!err || typeof err !== 'object') return false;
+    if (this.isPoolTimeoutError(err)) return false;
     const code = (err as { code?: unknown }).code;
-    if (typeof code === 'string' && TRANSIENT_PRISMA_CODES.has(code)) {
+    if (typeof code === 'string' && CONNECTION_LOSS_CODES.has(code)) {
       return true;
     }
+    if (this.isEngineDisconnectedError(err)) return true;
     const msg = String((err as { message?: unknown }).message || '');
     return (
       msg.includes("Can't reach database server") ||
       msg.includes('Server has closed the connection') ||
-      msg.includes('Connection pool timeout') ||
       msg.includes('ECONNRESET') ||
       msg.includes('ETIMEDOUT')
     );
   }
 
-  private async serializedReconnect(delayMs: number): Promise<void> {
-    if (!this.reconnectPromise) {
-      this.reconnectPromise = (async () => {
-        try {
-          await this.$disconnect().catch(() => {});
-          await new Promise((r) => setTimeout(r, delayMs));
-          await this.$connect().catch(() => {});
-        } finally {
-          this.reconnectPromise = null;
-        }
-      })();
+  /**
+   * Makes sure the query engine is running WITHOUT tearing down the shared client: `$connect()` is
+   * idempotent on a connected engine and restarts a stopped one; queries already in flight are untouched.
+   * Concurrent callers share one attempt, so reconnects never overlap or compete. A failure is logged
+   * and rethrown to the caller, never swallowed.
+   */
+  ensureConnected(): Promise<void> {
+    if (!this.connectPromise) {
+      const attempt = this.$connect().then(
+        () => undefined,
+        (error: unknown) => {
+          this.logger.error(`Prisma engine connect failed: ${(error as Error)?.message ?? String(error)}`);
+          throw error;
+        },
+      );
+      this.connectPromise = attempt;
+      const clear = () => {
+        if (this.connectPromise === attempt) this.connectPromise = null;
+      };
+      attempt.then(clear, clear);
     }
-    await this.reconnectPromise;
+    return this.connectPromise;
   }
 
   async withRetry<T>(operation: () => Promise<T>, maxRetries = 2): Promise<T> {
@@ -172,10 +211,18 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           throw err;
         }
         attempt++;
+        const engineDown = this.isEngineDisconnectedError(err);
         this.logger.warn(
-          `Transient PostgreSQL error (${(err as Error).message}); reconnecting (attempt ${attempt}/${maxRetries})...`,
+          `Transient PostgreSQL error (${(err as Error).message}); ${
+            engineDown ? 'restarting query engine and ' : ''
+          }retrying (attempt ${attempt}/${maxRetries})...`,
         );
-        await this.serializedReconnect(750 * attempt);
+        if (engineDown) {
+          // A failed connect is already logged by ensureConnected(); the retry below then fails with the
+          // real error, which is what the caller receives once attempts are exhausted.
+          await this.ensureConnected().catch(() => undefined);
+        }
+        await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS * attempt));
       }
     }
   }
@@ -201,13 +248,15 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     }
   }
 
+  /**
+   * Ensures the engine is connected. Never disconnects first: a disconnect would abort every in-flight
+   * query on the shared client. Returns false (failure already logged) when the database is unreachable.
+   */
   async reconnect(): Promise<boolean> {
     try {
-      await this.$disconnect().catch(() => {});
-      await this.$connect();
+      await this.ensureConnected();
       return true;
-    } catch (error) {
-      this.logger.warn(`Prisma reconnect attempt failed: ${(error as Error).message}`);
+    } catch {
       return false;
     }
   }

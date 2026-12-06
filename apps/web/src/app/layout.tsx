@@ -1,6 +1,8 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import './globals.css';
+import { DataLoadAlert } from '@/components/ui/data-load-alert';
+import { ClientSecurityBootstrap } from '@/components/ui/client-security-bootstrap';
 
 export const metadata: Metadata = {
   title: 'MAFED Academy — School Management Information System (SMIS)',
@@ -37,7 +39,9 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-stitch-surface text-stitch-slate antialiased">
+        <ClientSecurityBootstrap />
         {children}
+        <DataLoadAlert />
       </body>
     </html>
   );

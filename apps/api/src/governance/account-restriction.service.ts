@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
+import { SessionService } from '../auth/session.service.js';
 
 export interface ApplyAccountRestrictionDto {
   userId: string;
@@ -39,6 +40,7 @@ export class AccountRestrictionService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly outbox: OutboxService,
+    @Optional() private readonly sessionService?: SessionService,
   ) {}
 
   /**
@@ -90,9 +92,9 @@ export class AccountRestrictionService {
       );
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const restriction = await this.prisma.$transaction(async (tx) => {
       // 1. Create AccountRestriction record
-      const restriction = await tx.accountRestriction.create({
+      const created = await tx.accountRestriction.create({
         data: {
           userId: dto.userId,
           governanceDecisionId: dto.governanceDecisionId,
@@ -111,7 +113,7 @@ export class AccountRestrictionService {
           payload: {
             userId: dto.userId,
             reason: dto.reason.trim(),
-            restrictionId: restriction.id,
+            restrictionId: created.id,
             timestamp: new Date().toISOString(),
           },
         },
@@ -124,7 +126,7 @@ export class AccountRestrictionService {
           actorUserId: appliedByUserId,
           action: 'ACCOUNT_RESTRICTION_APPLIED',
           entityType: 'AccountRestriction',
-          entityId: restriction.id,
+          entityId: created.id,
           details: {
             targetUserId: dto.userId,
             governanceDecisionId: dto.governanceDecisionId,
@@ -138,14 +140,17 @@ export class AccountRestrictionService {
         `Account restriction applied to user ${dto.userId} (Decision: ${decision.decisionNumber})`,
       );
 
-      return restriction;
+      return created;
     });
+
+    await this.sessionService?.revokeAllUserSessions?.(dto.userId, 'AccountRestricted');
+    return restriction;
   }
 
   /**
    * Submit an appeal against an active account restriction (WF-10)
    */
-  async submitAppeal(dto: SubmitAppealDto, appellantUserId: string) {
+  async submitAppeal(dto: SubmitAppealDto, appellantUserId: string, allowAdminOverride = false) {
     if (!dto.appealText || dto.appealText.trim().length < 15) {
       throw Errors.validation('Appeal submission text must be at least 15 characters.');
     }
@@ -156,6 +161,10 @@ export class AccountRestrictionService {
 
     if (!restriction) {
       throw Errors.notFound(`Account restriction ${dto.accountRestrictionId} not found.`);
+    }
+
+    if (!allowAdminOverride && restriction.userId !== appellantUserId) {
+      throw Errors.forbidden('You may only appeal an account restriction applied to your own account.');
     }
 
     if (restriction.status !== 'Active') {

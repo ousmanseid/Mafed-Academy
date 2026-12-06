@@ -1,3 +1,4 @@
+import { isAssignmentScopedActor, resolveOwnEmployeeId } from '../auth/teacher-assignment-scope.js';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
@@ -423,62 +424,144 @@ export class AcademicRecordsService {
    * Returns complete student academic history (Semester 1, Semester 2, Annual combined numerical summaries,
    * published exam results, and ranks). Enforces ACT_11/ACT_12 self/linked-child authorization.
    */
-  async getStudentAcademicHistory(studentIdentifier: string, session?: SmisSession) {
-    const student = await this.prisma.student.findFirst({
-      where: { OR: [{ id: studentIdentifier }, { studentCode: studentIdentifier }] },
-      include: {
-        person: { include: { userAccount: { select: { id: true, username: true } } } },
-        enrollments: { orderBy: { enrolledAt: 'desc' } },
-      },
-    });
+  async getStudentAcademicHistory(
+    studentIdentifier: string,
+    session?: SmisSession,
+    prefetched?: {
+      student?: any;
+      rawRecords?: any[];
+      years?: any[];
+      grades?: any[];
+      sections?: any[];
+      streams?: any[];
+      authorized?: boolean;
+    },
+  ) {
+    const student =
+      prefetched?.student ??
+      (await this.prisma.student.findFirst({
+        where: { OR: [{ id: studentIdentifier }, { studentCode: studentIdentifier }] },
+        include: {
+          person: { include: { userAccount: { select: { id: true, username: true } } } },
+          enrollments: { orderBy: { enrolledAt: 'desc' } },
+        },
+      }));
 
     if (!student) {
       throw Errors.notFound(`Student '${studentIdentifier}' not found.`);
     }
 
-    if (session?.actorCode === ActorCode.ACT_11 && student.person.userAccount?.id !== session.userId) {
-      throw Errors.forbidden('Students may only inspect their own academic history.');
-    }
+    if (!prefetched?.authorized) {
+      if (session?.actorCode === ActorCode.ACT_11 && student.person.userAccount?.id !== session.userId) {
+        throw Errors.forbidden('Students may only inspect their own academic history.');
+      }
 
-    if (session?.actorCode === ActorCode.ACT_12) {
-      const link = await this.prisma.parentStudentLink.findFirst({
-        where: {
-          studentId: student.id,
-          verificationStatus: 'Verified',
-          academicAccess: true,
-          guardian: { person: { userAccount: { id: session.userId } } },
-        },
-      });
-      if (!link) {
-        throw Errors.forbidden('Parents may only view academic history for verified linked children.');
+      if (session && isAssignmentScopedActor(session)) {
+        // Teachers and department heads see only students they teach (BR-017); a wrong id answers
+        // like any other out-of-scope record.
+        const sectionIds = [...new Set((student.enrollments ?? []).map((e: any) => e.sectionId).filter(Boolean))];
+        const employeeId = await resolveOwnEmployeeId(this.prisma, session);
+        const teaches =
+          sectionIds.length > 0 &&
+          (await this.prisma.teacherAssignment.findFirst({
+            where: { employeeId, sectionId: { in: sectionIds as string[] }, isActive: true },
+            select: { id: true },
+          }));
+        if (!teaches) {
+          throw Errors.forbidden('Teachers may only view academic history for students they teach (BR-017).');
+        }
+      }
+
+      if (session?.actorCode === ActorCode.ACT_12) {
+        const link = await this.prisma.parentStudentLink.findFirst({
+          where: {
+            studentId: student.id,
+            verificationStatus: 'Verified',
+            academicAccess: true,
+            guardian: { person: { userAccount: { id: session.userId } } },
+          },
+        });
+        if (!link) {
+          throw Errors.forbidden('Parents may only view academic history for verified linked children.');
+        }
       }
     }
 
     const [rawRecords, years, grades, sections, streams] = await runWithConcurrency([
-      () => this.prisma.studentAcademicRecord.findMany({
-        where: { studentId: student.id },
-        orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
-      }),
-      () => this.prisma.academicYear.findMany(),
-      () => this.prisma.grade.findMany(),
-      () => this.prisma.section.findMany(),
-      () => this.prisma.stream.findMany(),
-    ], 3);
+      () =>
+        prefetched?.rawRecords
+          ? Promise.resolve(prefetched.rawRecords)
+          : this.prisma.studentAcademicRecord.findMany({
+              where: { studentId: student.id },
+              orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
+            }),
+      () => prefetched?.years ? Promise.resolve(prefetched.years) : this.prisma.academicYear.findMany(),
+      () => prefetched?.grades ? Promise.resolve(prefetched.grades) : this.prisma.grade.findMany(),
+      () => prefetched?.sections ? Promise.resolve(prefetched.sections) : this.prisma.section.findMany(),
+      () => prefetched?.streams ? Promise.resolve(prefetched.streams) : this.prisma.stream.findMany(),
+    ], 5);
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
     const gradeMap = new Map(grades.map((g) => [g.id, g]));
     const sectionMap = new Map(sections.map((s) => [s.id, s]));
     const streamMap = new Map(streams.map((st) => [st.id, st]));
 
-    const cohortCounts = new Map<string, number>();
+    // Distinct (year, grade, semester) cohorts for rank/size lookups in one batch phase.
+    const cohorts = new Map<string, { academicYear: string; grade: string; semester: any }>();
+    const yearGradePairs = new Map<string, { academicYear: string; grade: string }>();
     for (const r of rawRecords) {
       const key = `${r.academicYear}||${r.grade}||${r.semester}`;
-      if (!cohortCounts.has(key)) {
-        const count = await this.prisma.studentAcademicRecord.count({
-          where: { academicYear: r.academicYear, grade: r.grade, semester: r.semester },
-        });
-        cohortCounts.set(key, count);
+      if (!cohorts.has(key)) {
+        cohorts.set(key, { academicYear: r.academicYear, grade: r.grade, semester: r.semester });
       }
+      const ygKey = `${r.academicYear}||${r.grade}`;
+      if (!yearGradePairs.has(ygKey)) {
+        yearGradePairs.set(ygKey, { academicYear: r.academicYear, grade: r.grade });
+      }
+    }
+
+    let cohortCounts: Map<string, number>;
+    let allCohortYearRecords: Array<{ academicYear?: string; grade?: string; studentId: string; averageMarks: any }> | null = null;
+
+    if (
+      cohorts.size > 0 &&
+      typeof (this.prisma.studentAcademicRecord as any).groupBy === 'function'
+    ) {
+      const cohortOrFilters = Array.from(cohorts.values());
+      const ygOrFilters = Array.from(yearGradePairs.values()).map((p) => ({
+        academicYear: p.academicYear,
+        grade: p.grade,
+        semester: { in: ['Semester 1', 'Semester 2'] },
+      }));
+      const [groupedCounts, fetchedCohortRecords] = await Promise.all([
+        (this.prisma.studentAcademicRecord as any).groupBy({
+          by: ['academicYear', 'grade', 'semester'],
+          where: { OR: cohortOrFilters },
+          _count: { _all: true },
+        }),
+        ygOrFilters.length > 0
+          ? this.prisma.studentAcademicRecord.findMany({
+              where: { OR: ygOrFilters },
+              select: { academicYear: true, grade: true, studentId: true, averageMarks: true },
+            })
+          : Promise.resolve([]),
+      ]);
+      cohortCounts = new Map<string, number>(
+        (groupedCounts || []).map((row: any) => [
+          `${row.academicYear}||${row.grade}||${row.semester}`,
+          Number(row._count?._all ?? 0),
+        ]),
+      );
+      allCohortYearRecords = fetchedCohortRecords as any[];
+    } else {
+      cohortCounts = new Map<string, number>(
+        await Promise.all(
+          Array.from(cohorts.entries()).map(
+            async ([key, where]) =>
+              [key, await this.prisma.studentAcademicRecord.count({ where })] as [string, number],
+          ),
+        ),
+      );
     }
 
     const grouped = new Map<
@@ -581,14 +664,18 @@ export class AcademicRecordsService {
         const annualAverage =
           avgs.length > 0 ? Math.round((avgs.reduce((a, b) => a + b, 0) / avgs.length) * 100) / 100 : 0;
 
-        const allCohortYear = await this.prisma.studentAcademicRecord.findMany({
-          where: {
-            academicYear: entry.academicYear,
-            grade: entry.gradeLevel,
-            semester: { in: ['Semester 1', 'Semester 2'] },
-          },
-          select: { studentId: true, averageMarks: true },
-        });
+        const allCohortYear = allCohortYearRecords
+          ? allCohortYearRecords.filter(
+              (r) => r.academicYear === entry.academicYear && r.grade === entry.gradeLevel,
+            )
+          : await this.prisma.studentAcademicRecord.findMany({
+              where: {
+                academicYear: entry.academicYear,
+                grade: entry.gradeLevel,
+                semester: { in: ['Semester 1', 'Semester 2'] },
+              },
+              select: { studentId: true, averageMarks: true },
+            });
         const studentAvgMap = new Map<string, number[]>();
         for (const r of allCohortYear) {
           const list = studentAvgMap.get(r.studentId) || [];
@@ -622,7 +709,7 @@ export class AcademicRecordsService {
         studentCode: student.studentCode,
         fullName: this.formatPersonName(student.person),
         currentLifecycleStatus: student.currentLifecycleStatus,
-        enrollments: student.enrollments.map((e) => ({
+        enrollments: (student.enrollments || []).map((e: any) => ({
           id: e.id,
           academicYearId: e.academicYearId,
           academicYear: yearMap.get(e.academicYearId)?.code || '',
@@ -775,9 +862,9 @@ export class AcademicRecordsService {
         where: whereClause,
         include: {
           person: true,
-          enrollments: { orderBy: { enrolledAt: 'desc' } },
-          withdrawals: { orderBy: { createdAt: 'desc' } },
-          academicRecords: { orderBy: [{ academicYear: 'desc' }, { semester: 'asc' }] },
+          enrollments: { orderBy: { enrolledAt: 'desc' }, take: 1 },
+          withdrawals: { orderBy: { createdAt: 'desc' }, take: 1 },
+          _count: { select: { academicRecords: true } },
         },
         orderBy: { createdAt: 'desc' },
         take: 80,
@@ -812,7 +899,7 @@ export class AcademicRecordsService {
               status: latestEnr.status,
             }
           : null,
-        academicRecordsCount: s.academicRecords.length,
+        academicRecordsCount: (s as any)._count?.academicRecords ?? (s as any).academicRecords?.length ?? 0,
       };
     });
   }

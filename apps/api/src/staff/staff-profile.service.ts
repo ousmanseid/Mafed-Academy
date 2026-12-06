@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -917,6 +918,151 @@ export class StaffProfileService {
     search?: string;
   }) {
     const search = filter?.search?.trim();
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const deptFilter =
+        filter?.departmentId && filter.departmentId !== 'ALL' ? filter.departmentId : null;
+      const statusFilter =
+        filter?.employmentStatus && filter.employmentStatus !== 'ALL'
+          ? filter.employmentStatus
+          : null;
+      const searchPattern = search ? `%${search}%` : null;
+
+      const rows = await this.prisma.$queryRaw<Array<Record<string, any>>>`
+        SELECT
+          e.id, e.person_id AS "personId", e.employee_code AS "employeeCode",
+          e.department_id AS "departmentId", e.job_title AS "jobTitle",
+          e.employment_status AS "employmentStatus", e.registration_source AS "registrationSource",
+          e.teaching_major AS "teachingMajor", e.qualified_subject_ids_json AS "qualifiedSubjectIdsJson",
+          e.hire_date AS "hireDate", e.created_at AS "createdAt", e.updated_at AS "updatedAt",
+          d.name AS "departmentName",
+          p.first_name AS "firstName", p.middle_name AS "middleName", p.last_name AS "lastName",
+          p.primary_email AS "primaryEmail", p.primary_phone AS "primaryPhone",
+          p.gender, p.address_json AS "addressJson",
+          ua.id AS "accountId", ua.username AS "accountUsername",
+          ua.status AS "accountStatus", ua.activated_at AS "accountActivatedAt",
+          ua.email AS "accountEmail",
+          COALESCE(
+            (
+              SELECT json_agg(json_build_object('code', r.code, 'name', r.name) ORDER BY ur.assigned_at ASC)
+                FROM user_role ur
+                JOIN role r ON r.id = ur.role_id
+               WHERE ur.user_id = ua.id AND ur.revoked_at IS NULL
+            ),
+            '[]'::json
+          ) AS roles,
+          (
+            SELECT json_build_object(
+              'id', ec.id, 'versionNo', ec.version_no, 'contractType', ec.contract_type,
+              'startDate', ec.start_date, 'endDate', ec.end_date,
+              'salaryEtb', ec.salary_etb::double precision, 'status', ec.status
+            )
+            FROM employment_contract ec
+            WHERE ec.employee_id = e.id AND ec.status = 'Active'
+            ORDER BY ec.version_no DESC
+            LIMIT 1
+          ) AS "activeContract",
+          COALESCE(
+            (
+              SELECT json_agg(json_build_object('id', cr.id, 'status', cr.status, 'moeEquivalenceCertified', cr.moe_equivalence_certified, 'qualificationName', cr.qualification_name))
+                FROM employee_credential cr
+               WHERE cr.employee_id = e.id
+            ),
+            '[]'::json
+          ) AS credentials,
+          COALESCE(
+            (
+              SELECT json_agg(json_build_object('id', a.id, 'appointmentType', a.appointment_type, 'status', a.status))
+                FROM appointment a
+               WHERE a.employee_id = e.id
+            ),
+            '[]'::json
+          ) AS appointments
+        FROM employee e
+        JOIN person p ON p.id = e.person_id
+        LEFT JOIN department d ON d.id = e.department_id
+        LEFT JOIN user_account ua ON ua.person_id = p.id
+        WHERE 1 = 1
+          ${deptFilter ? Prisma.sql`AND e.department_id = ${deptFilter}::uuid` : Prisma.empty}
+          ${statusFilter ? Prisma.sql`AND e.employment_status = ${statusFilter}` : Prisma.empty}
+          ${searchPattern ? Prisma.sql`AND (e.employee_code ILIKE ${searchPattern} OR e.job_title ILIKE ${searchPattern} OR COALESCE(e.teaching_major,'') ILIKE ${searchPattern} OR p.first_name ILIKE ${searchPattern} OR p.last_name ILIKE ${searchPattern} OR COALESCE(p.primary_email,'') ILIKE ${searchPattern})` : Prisma.empty}
+        ORDER BY e.employee_code ASC`;
+
+      return rows.map((emp) => {
+        const address = (emp.addressJson as Record<string, unknown> | null) || {};
+        const creds = Array.isArray(emp.credentials) ? emp.credentials : [];
+        const verifiedCreds = creds.filter((c: any) => c.status === 'Verified');
+        const fullName =
+          `${emp.firstName ?? ''} ${emp.middleName ?? ''} ${emp.lastName ?? ''}`
+            .replace(/\s+/g, ' ')
+            .trim() || emp.employeeCode;
+        const tenureYears = emp.hireDate
+          ? Math.max(0, Math.floor((Date.now() - new Date(emp.hireDate).getTime()) / (365.25 * 86400000)))
+          : 0;
+        const activeContract = emp.activeContract || null;
+
+        return {
+          id: emp.id,
+          personId: emp.personId,
+          employeeCode: emp.employeeCode,
+          departmentId: emp.departmentId,
+          jobTitle: emp.jobTitle,
+          employmentStatus: emp.employmentStatus,
+          registrationSource: emp.registrationSource || 'DirectHR',
+          teachingMajor: emp.teachingMajor || null,
+          qualifiedSubjectIds: parseStringList(emp.qualifiedSubjectIdsJson),
+          qualifiedSubjectIdsJson: emp.qualifiedSubjectIdsJson,
+          hireDate: emp.hireDate,
+          createdAt: emp.createdAt,
+          updatedAt: emp.updatedAt,
+          person: {
+            id: emp.personId,
+            firstName: emp.firstName,
+            middleName: emp.middleName,
+            lastName: emp.lastName,
+            primaryEmail: emp.primaryEmail,
+            primaryPhone: emp.primaryPhone,
+            gender: emp.gender,
+            addressJson: emp.addressJson,
+            userAccount: emp.accountId
+              ? {
+                  id: emp.accountId,
+                  username: emp.accountUsername,
+                  email: emp.accountEmail,
+                  status: emp.accountStatus,
+                  activatedAt: emp.accountActivatedAt,
+                }
+              : null,
+          },
+          employmentContracts: activeContract ? [activeContract] : [],
+          credentials: creds,
+          appointments: Array.isArray(emp.appointments) ? emp.appointments : [],
+          fullName,
+          departmentName: emp.departmentId
+            ? emp.departmentName || 'Academic Department'
+            : 'Unassigned Department',
+          tenureYears,
+          nationalIdOrKebele:
+            typeof address.nationalIdOrKebele === 'string' ? address.nationalIdOrKebele : '',
+          campusAllocation:
+            typeof address.campusAllocation === 'string'
+              ? address.campusAllocation
+              : 'MAFED Academy Campus',
+          accountStatus: emp.accountStatus || null,
+          username: emp.accountUsername || null,
+          roles: Array.isArray(emp.roles) ? emp.roles : [],
+          activeContract: activeContract
+            ? { ...activeContract, salaryEtb: Number(activeContract.salaryEtb) }
+            : null,
+          credentialStatus:
+            creds.length === 0
+              ? 'Pending Document'
+              : verifiedCreds.length === creds.length
+                ? 'Verified'
+                : 'Pending Document',
+        };
+      });
+    }
+
     const employees = await this.prisma.employee.findMany({
       where: {
         ...(filter?.departmentId && filter.departmentId !== 'ALL'

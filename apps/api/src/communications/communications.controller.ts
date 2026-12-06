@@ -15,7 +15,18 @@ import {
   RequireActor,
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
+
+/** Actors who draft and approve announcements (same list as POST announcements). */
+const ANNOUNCEMENT_MANAGERS = [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04];
+
+/** Actors who work the institutional request queue (same list as GET requests/queue). */
+const REQUEST_HANDLERS: ReadonlySet<string> = new Set([
+  ActorCode.ACT_01,
+  ActorCode.ACT_03,
+  ActorCode.ACT_04,
+  ActorCode.ACT_07,
+]);
 import {
   AnnouncementService,
   type CreateAnnouncementDto,
@@ -101,8 +112,15 @@ export class CommunicationsController {
 
   @Get('announcements/:id')
   @PublicRoute()
-  async getAnnouncementById(@Param('id', ParseUUIDPipe) id: string) {
-    return await this.announcementService.getAnnouncementById(id);
+  async getAnnouncementById(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session?: SmisSession) {
+    const announcement: any = await this.announcementService.getAnnouncementById(id);
+    const held = new Set<string>([session?.actorCode ?? '', ...(session?.roles ?? [])]);
+    if (ANNOUNCEMENT_MANAGERS.some((a) => held.has(a))) return announcement;
+    // Everyone else: published only; non-public audiences require a signed-in account.
+    const visible =
+      announcement?.status === 'Published' && (announcement.audienceScope === 'Public' || !!session?.userId);
+    if (!visible) throw Errors.notFound(`Announcement ${id} not found.`);
+    return announcement;
   }
 
   // ==========================================
@@ -147,7 +165,13 @@ export class CommunicationsController {
     @Body() dto: AddCommentDto,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.requestService.addComment(id, dto, session.userId);
+    const { canSeeInternal } = await this.loadRequestForViewer(id, session);
+    // Only request handlers and the assigned owner may write internal notes.
+    return await this.requestService.addComment(
+      id,
+      { ...dto, isInternalNote: canSeeInternal ? (dto?.isInternalNote ?? false) : false },
+      session.userId,
+    );
   }
 
   @Post('requests/:id/resolve')
@@ -211,20 +235,24 @@ export class CommunicationsController {
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentSession() session: SmisSession,
   ) {
-    const isStaff = [
-      'ACT-01',
-      'ACT-02',
-      'ACT-03',
-      'ACT-04',
-      'ACT-06',
-      'ACT-07',
-      'ACT-08',
-      'ACT-09',
-      'ACT-10',
-      'ACT-14',
-    ].includes(session.actorCode);
+    const { request, canSeeInternal } = await this.loadRequestForViewer(id, session);
+    if (canSeeInternal) return request;
+    return { ...request, comments: (request.comments ?? []).filter((c: any) => !c.isInternalNote) };
+  }
 
-    return await this.requestService.getRequestById(id, isStaff);
+  /**
+   * A request is visible to the queue handlers, its assigned owner and its submitter only; anyone
+   * else gets the same 404 as for a missing request. Internal notes: handlers and assigned owner.
+   */
+  private async loadRequestForViewer(id: string, session: SmisSession) {
+    const request: any = await this.requestService.getRequestById(id, true);
+    const isHandler = REQUEST_HANDLERS.has(session?.actorCode);
+    const isAssignee = !!request.ownerUserId && request.ownerUserId === session?.userId;
+    const isSubmitter = request.submittedByUserId === session?.userId;
+    if (!isHandler && !isAssignee && !isSubmitter) {
+      throw Errors.notFound(`Institutional request ${id} not found.`);
+    }
+    return { request, canSeeInternal: isHandler || isAssignee };
   }
 
   // ==========================================

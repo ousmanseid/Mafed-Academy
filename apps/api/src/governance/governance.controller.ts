@@ -1,4 +1,5 @@
 import {
+  Optional,
   Controller,
   Get,
   Post,
@@ -11,7 +12,8 @@ import {
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
+import { PrismaService } from '../database/prisma.service.js';
 import {
   InstitutionalPolicyService,
   type ScheduleMeetingDto,
@@ -41,6 +43,7 @@ export class GovernanceController {
     private readonly policyService: InstitutionalPolicyService,
     private readonly disciplinaryService: DisciplinaryCaseService,
     private readonly restrictionService: AccountRestrictionService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {}
 
   // ==========================================
@@ -167,8 +170,38 @@ export class GovernanceController {
     ActorCode.ACT_12,
     ActorCode.ACT_01,
   )
-  async getDisciplinaryCaseById(@Param('id', ParseUUIDPipe) id: string) {
-    return await this.disciplinaryService.getCaseById(id);
+  async getDisciplinaryCaseById(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentSession() session?: SmisSession,
+  ) {
+    const found: any = await this.disciplinaryService.getCaseById(id);
+    const held = new Set<string>([session?.actorCode ?? '', ...(session?.roles ?? [])]);
+    const isStaff = [ActorCode.ACT_01, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_09, ActorCode.ACT_10].some((a) =>
+      held.has(a),
+    );
+    if (!isStaff) {
+      // Students see only their own case; parents only a verified, academically-linked child's.
+      if (!this.prisma || !session) throw Errors.notFound(`Disciplinary case ${id} not found.`);
+      const studentId = found?.studentId;
+      const owns =
+        !!studentId &&
+        ((held.has(ActorCode.ACT_11) &&
+          (await this.prisma.student.count({
+            where: { id: studentId, person: { userAccount: { is: { id: session.userId } } } },
+          })) > 0) ||
+          (held.has(ActorCode.ACT_12) &&
+            (await this.prisma.parentStudentLink.count({
+              where: {
+                studentId,
+                verificationStatus: 'Verified',
+                academicAccess: true,
+                isActive: true,
+                guardian: { person: { userAccount: { is: { id: session.userId } } } },
+              },
+            })) > 0));
+      if (!owns) throw Errors.notFound(`Disciplinary case ${id} not found.`);
+    }
+    return found;
   }
 
   @Get('disciplinary-cases')

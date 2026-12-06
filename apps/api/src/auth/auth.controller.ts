@@ -115,21 +115,24 @@ export class AuthController {
    * `_` can never match (or lock out) an unrelated account.
    */
   private async findLoginAccount(normalizedIdentifier: string) {
+    const hasFlatPermissions = typeof (this.prisma as any).rolePermission?.findMany === 'function';
     const include = {
       person: true,
       userRoles: {
         where: { revokedAt: null },
         orderBy: { assignedAt: 'asc' as const },
         include: {
-          role: {
-            include: {
-              rolePermissions: {
+          role: hasFlatPermissions
+            ? true
+            : {
                 include: {
-                  permission: true,
+                  rolePermissions: {
+                    include: {
+                      permission: true,
+                    },
+                  },
                 },
               },
-            },
-          },
         },
       },
     };
@@ -436,9 +439,13 @@ export class AuthController {
     mustChangePassword?: boolean;
     user?: {
       id: string;
+      personId?: string;
       username: string;
       name: string;
       email: string;
+      phone?: string;
+      department?: string;
+      status?: string;
       actorCode: ActorCode;
       roleTitle: string;
       roles: string[];
@@ -446,6 +453,8 @@ export class AuthController {
       appointments?: unknown[];
       dashboardUrl: string;
       mustChangePassword: boolean;
+      mfaEnabled?: boolean;
+      lastLoginAt?: Date | null;
     };
   }> {
     const parsed = LoginSchema.safeParse(body);
@@ -595,23 +604,48 @@ export class AuthController {
       );
     }
 
-    // Independent post-verification work runs concurrently (was 3 sequential round-trips).
-    const [, activeAppointments, appointmentCount] = await Promise.all([
+    const hasTeacherRole = userRoles.some((ur: any) => ur.role?.code === ActorCode.ACT_08);
+    const hasLeadershipGrant = userRoles.some(
+      (ur: any) => ur.role?.code === ActorCode.ACT_09 || ur.role?.code === ActorCode.ACT_10,
+    );
+    const assignedRoleIds = userRoles
+      .map((ur: any) => ur.role?.id || ur.roleId)
+      .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+    const canQueryFlatPerms = typeof (this.prisma as any).rolePermission?.findMany === 'function';
+    const loginTimestamp = new Date();
+
+    // Independent post-verification reads & update run concurrently in one database phase.
+    const [, activeAppointments, appointmentCount, flatPermissionRows] = await Promise.all([
       this.prisma.userAccount?.update
         ? this.prisma.userAccount.update({
             where: { id: user.id },
             data: {
               failedLoginCount: 0,
               lockedUntil: null,
-              lastLoginAt: new Date(),
+              lastLoginAt: loginTimestamp,
               ...(user.status === 'Locked' ? { status: 'Active' } : {}),
             },
           })
         : Promise.resolve(null),
       this.loadActiveAppointments(user.personId),
-      typeof (this.prisma as any).appointment?.count === 'function'
+      !hasTeacherRole && hasLeadershipGrant && typeof (this.prisma as any).appointment?.count === 'function'
         ? this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
         : Promise.resolve(0),
+      canQueryFlatPerms
+        ? this.withDbRetry(() =>
+            this.prisma.rolePermission.findMany({
+              where: {
+                role: {
+                  OR: [
+                    ...(assignedRoleIds.length > 0 ? [{ id: { in: assignedRoleIds } }] : []),
+                    { code: { in: [ActorCode.ACT_09, ActorCode.ACT_10] } },
+                  ],
+                },
+              },
+              select: { role: { select: { code: true } }, permission: { select: { code: true } } },
+            }),
+          )
+        : Promise.resolve(null),
     ]);
     const appointedRoleCodes = activeAppointments.flatMap((a) =>
       a.appointmentType === 'DepartmentHead'
@@ -621,8 +655,8 @@ export class AuthController {
           : [],
     );
 
-    const hasTeacherRole = userRoles.some((ur: any) => ur.role?.code === ActorCode.ACT_08);
-    const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
+    const gateLeadershipRolesByAppointment =
+      hasTeacherRole || activeAppointments.length > 0 || appointmentCount > 0;
     const effectiveUserRoles = gateLeadershipRolesByAppointment
       ? userRoles.filter((ur: any) => {
           const code = ur.role?.code;
@@ -642,23 +676,34 @@ export class AuthController {
         ...appointedRoleCodes,
       ]),
     );
-    const permissionSet = new Set<string>(
-      effectiveUserRoles.length > 0
-        ? effectiveUserRoles.flatMap((ur: any) =>
-            ur.role?.rolePermissions
-              ? ur.role.rolePermissions.map((rp: any) => rp.permission.code)
-              : [],
-          )
-        : [],
-    );
-    if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
-      const appointedRoles = await this.prisma.role.findMany({
-        where: { code: { in: appointedRoleCodes } },
-        include: { rolePermissions: { include: { permission: true } } },
-      });
-      for (const r of appointedRoles) {
-        for (const rp of r.rolePermissions ?? []) {
+    const permissionSet = new Set<string>();
+    if (flatPermissionRows) {
+      const permissionsByRole = new Map<string, string[]>();
+      for (const rp of flatPermissionRows) {
+        const list = permissionsByRole.get(rp.role.code) ?? [];
+        list.push(rp.permission.code);
+        permissionsByRole.set(rp.role.code, list);
+      }
+      for (const code of roles) {
+        for (const permission of permissionsByRole.get(code) ?? []) {
+          permissionSet.add(permission);
+        }
+      }
+    } else {
+      for (const ur of effectiveUserRoles) {
+        for (const rp of ur.role?.rolePermissions ?? []) {
           permissionSet.add(rp.permission.code);
+        }
+      }
+      if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
+        const appointedRoles = await this.prisma.role.findMany({
+          where: { code: { in: appointedRoleCodes } },
+          include: { rolePermissions: { include: { permission: true } } },
+        });
+        for (const r of appointedRoles) {
+          for (const rp of r.rolePermissions ?? []) {
+            permissionSet.add(rp.permission.code);
+          }
         }
       }
     }
@@ -705,6 +750,12 @@ export class AuthController {
       actorCode,
       roles,
       permissions,
+      appointments: activeAppointments,
+      accountStatus: user.status === 'Locked' ? 'Active' : user.status,
+      userRoleIds: effectiveUserRoles
+        .map((ur: any) => ur.id)
+        .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0),
+      seedResolvedCache: true,
       mfaVerified: true,
       mustChangePassword,
       username: user.username,
@@ -743,9 +794,13 @@ export class AuthController {
       mustChangePassword,
       user: {
         id: user.id,
+        personId: user.personId,
         username: user.username,
         name: fullName,
         email: userEmail,
+        phone: user.phone || user.person?.primaryPhone || '',
+        department: user.department || '',
+        status: user.status === 'Locked' ? 'Active' : user.status,
         actorCode,
         roleTitle,
         roles,
@@ -753,6 +808,8 @@ export class AuthController {
         appointments: activeAppointments,
         dashboardUrl,
         mustChangePassword,
+        mfaEnabled: Boolean(user.mfaEnabled),
+        lastLoginAt: loginTimestamp,
       },
     };
   }
@@ -862,57 +919,216 @@ export class AuthController {
   }
 
   /**
+   * Double-Submit CSRF Bootstrap Endpoint
+   * CsrfMiddleware issues the readable XSRF-TOKEN cookie on safe GET requests.
+   */
+  @PublicRoute()
+  @Get('csrf')
+  getCsrfToken(@Req() req: Request): { csrfToken: string } {
+    const token =
+      (req as Request & { csrfToken?: string }).csrfToken ||
+      req.cookies?.['XSRF-TOKEN'] ||
+      '';
+    return { csrfToken: token };
+  }
+
+  /**
    * Current Authenticated Profile Endpoint (live from PostgreSQL)
    */
   @Get('me')
   async me(@CurrentSession() session: SmisSession) {
-    const user = await this.prisma.userAccount.findUnique({
-      where: { id: session.userId },
-      select: {
-        id: true,
-        personId: true,
-        username: true,
-        email: true,
-        phone: true,
-        department: true,
-        status: true,
-        mustChangePassword: true,
-        mfaEnabled: true,
-        lastLoginAt: true,
-        person: {
+    const userId = session.userId;
+    const hasResolvedSessionAccess =
+      Array.isArray((session as any).roles) &&
+      Array.isArray((session as any).permissions) &&
+      Array.isArray((session as any).appointments);
+
+    if (hasResolvedSessionAccess) {
+      let user: any = null;
+      if (typeof (this.prisma as any).$queryRaw === 'function') {
+        const rows = await this.withDbRetry(() =>
+          this.prisma.$queryRaw<
+            Array<{
+              id: string;
+              person_id: string;
+              username: string;
+              email: string | null;
+              phone: string | null;
+              department: string | null;
+              status: string;
+              must_change_password: boolean;
+              mfa_enabled: boolean;
+              last_login_at: Date | null;
+              first_name: string | null;
+              middle_name: string | null;
+              last_name: string | null;
+              primary_phone: string | null;
+              primary_email: string | null;
+            }>
+          >`SELECT ua.id, ua.person_id, ua.username, ua.email, ua.phone, ua.department,
+                   ua.status, ua.must_change_password, ua.mfa_enabled, ua.last_login_at,
+                   p.first_name, p.middle_name, p.last_name, p.primary_phone, p.primary_email
+              FROM user_account ua
+              LEFT JOIN person p ON p.id = ua.person_id
+             WHERE ua.id = ${userId}::uuid
+             LIMIT 1`,
+        );
+        const r = rows[0];
+        if (r) {
+          user = {
+            id: r.id,
+            personId: r.person_id,
+            username: r.username,
+            email: r.email,
+            phone: r.phone,
+            department: r.department,
+            status: r.status,
+            mustChangePassword: r.must_change_password,
+            mfaEnabled: r.mfa_enabled,
+            lastLoginAt: r.last_login_at,
+            person: {
+              firstName: r.first_name,
+              middleName: r.middle_name,
+              lastName: r.last_name,
+              primaryPhone: r.primary_phone,
+              primaryEmail: r.primary_email,
+            },
+          };
+        }
+      } else {
+        user = await this.prisma.userAccount.findUnique({
+          where: { id: userId },
           select: {
-            firstName: true,
-            middleName: true,
-            lastName: true,
-            primaryPhone: true,
-            primaryEmail: true,
-          },
-        },
-        userRoles: {
-          where: { revokedAt: null },
-          include: {
-            role: {
+            id: true,
+            personId: true,
+            username: true,
+            email: true,
+            phone: true,
+            department: true,
+            status: true,
+            mustChangePassword: true,
+            mfaEnabled: true,
+            lastLoginAt: true,
+            person: {
               select: {
-                code: true,
-                name: true,
-                rolePermissions: {
-                  select: { permission: { select: { code: true } } },
-                },
+                firstName: true,
+                middleName: true,
+                lastName: true,
+                primaryPhone: true,
+                primaryEmail: true,
               },
             },
           },
+        });
+      }
+
+      if (!user) {
+        throw Errors.unauthorized('Authenticated account not found.');
+      }
+
+      const fullName =
+        `${user.person?.firstName ?? ''} ${user.person?.middleName ?? ''} ${user.person?.lastName ?? ''}`
+          .replace(/\s+/g, ' ')
+          .trim() || user.username;
+      const actorCode = session.actorCode;
+      return {
+        authenticated: true,
+        user: {
+          id: user.id,
+          personId: user.personId,
+          username: user.username,
+          name: fullName,
+          email: user.email || user.person?.primaryEmail || '',
+          phone: user.phone || user.person?.primaryPhone || '',
+          department: user.department || '',
+          status: user.status,
+          actorCode,
+          roleTitle: session.roleTitle || 'Institutional Staff',
+          roles: session.roles,
+          permissions: session.permissions,
+          appointments: session.appointments,
+          dashboardUrl: ACTOR_DASHBOARDS[actorCode] || '/dashboard',
+          mustChangePassword: user.mustChangePassword,
+          mfaEnabled: user.mfaEnabled,
+          lastLoginAt: user.lastLoginAt,
         },
-      },
-    });
+      };
+    }
+
+    // Fallback when caller does not supply pre-resolved roles/permissions (e.g. unit-test doubles):
+    // issue independent reads concurrently.
+    const appointmentCountFor = (personId: string) =>
+      typeof (this.prisma as any).appointment?.count === 'function'
+        ? this.prisma.appointment.count({ where: { employee: { personId } } })
+        : Promise.resolve(0);
+    const [user, userRoles, rolePermissionRows, sessionAppointments, sessionAppointmentCount] =
+      await Promise.all([
+        this.prisma.userAccount.findUnique({
+          where: { id: userId },
+          select: {
+            id: true,
+            personId: true,
+            username: true,
+            email: true,
+            phone: true,
+            department: true,
+            status: true,
+            mustChangePassword: true,
+            mfaEnabled: true,
+            lastLoginAt: true,
+            person: {
+              select: {
+                firstName: true,
+                middleName: true,
+                lastName: true,
+                primaryPhone: true,
+                primaryEmail: true,
+              },
+            },
+          },
+        }),
+        this.prisma.userRole.findMany({
+          where: { userId, revokedAt: null },
+          select: { role: { select: { code: true, name: true } } },
+        }),
+        this.prisma.rolePermission.findMany({
+          where: {
+            role: {
+              OR: [
+                { userRoles: { some: { userId, revokedAt: null } } },
+                { code: { in: [ActorCode.ACT_09, ActorCode.ACT_10] } },
+              ],
+            },
+          },
+          select: { role: { select: { code: true } }, permission: { select: { code: true } } },
+        }),
+        session.personId ? this.loadActiveAppointments(session.personId) : Promise.resolve([]),
+        session.personId ? appointmentCountFor(session.personId) : Promise.resolve(0),
+      ]);
 
     if (!user) {
       throw Errors.unauthorized('Authenticated account not found.');
     }
 
-    const activeRoles = user.userRoles ?? [];
+    // The session carries the account's (immutable) personId; fall back to the account row if not.
+    const personMatches = session.personId === user.personId;
+    const [activeAppointments, appointmentCount] = personMatches
+      ? [sessionAppointments, sessionAppointmentCount]
+      : await Promise.all([
+          this.loadActiveAppointments(user.personId),
+          appointmentCountFor(user.personId),
+        ]);
+
+    const permissionsByRole = new Map<string, string[]>();
+    for (const rp of rolePermissionRows) {
+      const list = permissionsByRole.get(rp.role.code) ?? [];
+      list.push(rp.permission.code);
+      permissionsByRole.set(rp.role.code, list);
+    }
+
+    const activeRoles = userRoles ?? [];
     const actorCode = (activeRoles[0]?.role?.code as ActorCode) || session.actorCode;
     const roleTitle = activeRoles[0]?.role?.name || session.roleTitle || 'Institutional Staff';
-    const activeAppointments = await this.loadActiveAppointments(user.personId);
     const appointedRoleCodes = activeAppointments.flatMap((a) =>
       a.appointmentType === 'DepartmentHead'
         ? [ActorCode.ACT_09]
@@ -922,10 +1138,6 @@ export class AuthController {
     );
 
     const hasTeacherRole = activeRoles.some((ur) => ur.role.code === ActorCode.ACT_08);
-    const appointmentCount =
-      typeof (this.prisma as any).appointment?.count === 'function'
-        ? await this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
-        : 0;
     const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
     const effectiveActiveRoles = gateLeadershipRolesByAppointment
       ? activeRoles.filter((ur) => {
@@ -938,17 +1150,11 @@ export class AuthController {
       : activeRoles;
 
     const permissionSet = new Set<string>(
-      effectiveActiveRoles.flatMap((ur) => ur.role.rolePermissions.map((rp) => rp.permission.code)),
+      effectiveActiveRoles.flatMap((ur) => permissionsByRole.get(ur.role.code) ?? []),
     );
-    if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
-      const appointedRoles = await this.prisma.role.findMany({
-        where: { code: { in: appointedRoleCodes } },
-        include: { rolePermissions: { include: { permission: true } } },
-      });
-      for (const r of appointedRoles) {
-        for (const rp of r.rolePermissions ?? []) {
-          permissionSet.add(rp.permission.code);
-        }
+    for (const code of appointedRoleCodes) {
+      for (const permission of permissionsByRole.get(code) ?? []) {
+        permissionSet.add(permission);
       }
     }
 

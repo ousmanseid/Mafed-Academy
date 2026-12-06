@@ -79,45 +79,33 @@ export class PeriodAttendanceService {
     }
 
     const txResult = await this.prisma.$transaction(async (tx) => {
-      const records = [];
-
-      for (const entry of dto.entries) {
-        const existing = await tx.attendanceRecord.findFirst({
-          where: {
-            studentEnrollmentId: entry.studentEnrollmentId,
-            sectionId: dto.sectionId,
-            subjectId: dto.subjectId,
-            periodNo: dto.periodNo,
-            attendanceDate,
-          },
-        });
-
-        if (existing) {
-          const updated = await tx.attendanceRecord.update({
-            where: { id: existing.id },
-            data: {
-              status: entry.status,
-              recordedByUserId,
+      const records: any[] = [];
+      const enrollmentIds = dto.entries.map((e) => e.studentEnrollmentId);
+      const canBatchLookup = typeof (tx.attendanceRecord as any).findMany === 'function';
+      const existingRows = canBatchLookup
+        ? await (tx.attendanceRecord as any).findMany({
+            where: {
+              sectionId: dto.sectionId,
+              subjectId: dto.subjectId,
+              periodNo: dto.periodNo,
+              attendanceDate,
+              studentEnrollmentId: { in: enrollmentIds },
             },
-          });
-          if (
-            existing.status !== entry.status &&
-            typeof (tx as any).attendanceCorrection?.create === 'function'
-          ) {
-            await (tx as any).attendanceCorrection.create({
-              data: {
-                attendanceRecordId: existing.id,
-                previousStatus: existing.status,
-                correctedStatus: entry.status,
-                reason: 'Updated via period attendance roll-call session',
-                approvedByUserId: recordedByUserId,
-              },
-            });
-          }
-          records.push(updated);
-        } else {
-          const created = await tx.attendanceRecord.create({
-            data: {
+          })
+        : null;
+      const existingByEnrollment = Array.isArray(existingRows)
+        ? new Map<string, any>(existingRows.map((r: any) => [r.studentEnrollmentId, r]))
+        : null;
+
+      if (existingByEnrollment) {
+        const toCreate: Array<Record<string, any>> = [];
+        const toUpdate: Array<{ existing: any; entry: any }> = [];
+        for (const entry of dto.entries) {
+          const existing = existingByEnrollment.get(entry.studentEnrollmentId);
+          if (existing) {
+            toUpdate.push({ existing, entry });
+          } else {
+            toCreate.push({
               studentEnrollmentId: entry.studentEnrollmentId,
               sectionId: dto.sectionId,
               subjectId: dto.subjectId,
@@ -125,9 +113,99 @@ export class PeriodAttendanceService {
               attendanceDate,
               status: entry.status,
               recordedByUserId,
+            });
+          }
+        }
+
+        if (toCreate.length > 0) {
+          if (typeof (tx.attendanceRecord as any).createManyAndReturn === 'function') {
+            const createdRows = await (tx.attendanceRecord as any).createManyAndReturn({
+              data: toCreate,
+            });
+            records.push(...createdRows);
+          } else {
+            const createdRows = await Promise.all(
+              toCreate.map((data) => tx.attendanceRecord.create({ data: data as any })),
+            );
+            records.push(...createdRows);
+          }
+        }
+
+        if (toUpdate.length > 0) {
+          const updatedRows = await Promise.all(
+            toUpdate.map(async ({ existing, entry }) => {
+              const updated = await tx.attendanceRecord.update({
+                where: { id: existing.id },
+                data: { status: entry.status, recordedByUserId },
+              });
+              if (
+                existing.status !== entry.status &&
+                typeof (tx as any).attendanceCorrection?.create === 'function'
+              ) {
+                await (tx as any).attendanceCorrection.create({
+                  data: {
+                    attendanceRecordId: existing.id,
+                    previousStatus: existing.status,
+                    correctedStatus: entry.status,
+                    reason: 'Updated via period attendance roll-call session',
+                    approvedByUserId: recordedByUserId,
+                  },
+                });
+              }
+              return updated;
+            }),
+          );
+          records.push(...updatedRows);
+        }
+      } else {
+        for (const entry of dto.entries) {
+          const existing = await tx.attendanceRecord.findFirst({
+            where: {
+              studentEnrollmentId: entry.studentEnrollmentId,
+              sectionId: dto.sectionId,
+              subjectId: dto.subjectId,
+              periodNo: dto.periodNo,
+              attendanceDate,
             },
           });
-          records.push(created);
+
+          if (existing) {
+            const updated = await tx.attendanceRecord.update({
+              where: { id: existing.id },
+              data: {
+                status: entry.status,
+                recordedByUserId,
+              },
+            });
+            if (
+              existing.status !== entry.status &&
+              typeof (tx as any).attendanceCorrection?.create === 'function'
+            ) {
+              await (tx as any).attendanceCorrection.create({
+                data: {
+                  attendanceRecordId: existing.id,
+                  previousStatus: existing.status,
+                  correctedStatus: entry.status,
+                  reason: 'Updated via period attendance roll-call session',
+                  approvedByUserId: recordedByUserId,
+                },
+              });
+            }
+            records.push(updated);
+          } else {
+            const created = await tx.attendanceRecord.create({
+              data: {
+                studentEnrollmentId: entry.studentEnrollmentId,
+                sectionId: dto.sectionId,
+                subjectId: dto.subjectId,
+                periodNo: dto.periodNo,
+                attendanceDate,
+                status: entry.status,
+                recordedByUserId,
+              },
+            });
+            records.push(created);
+          }
         }
       }
 
@@ -194,43 +272,57 @@ export class PeriodAttendanceService {
       txResult._absentIds.length > 0 &&
       typeof (this.prisma as any).studentEnrollment?.findMany === 'function'
     ) {
-      try {
-        const enrollments = await this.prisma.studentEnrollment.findMany({
-          where: { id: { in: txResult._absentIds } },
-          include: {
-            student: {
-              include: {
-                person: { select: { firstName: true, lastName: true, primaryEmail: true } },
-                parentStudentLinks: {
-                  where: { verificationStatus: 'Verified', notificationAccess: true },
-                  include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+      const mailer = this.mailer;
+      const absentIds = txResult._absentIds;
+      const dateStr = txResult.date;
+      const periodNo = txResult.periodNo;
+      const sectionName = section.name;
+      // Non-blocking background dispatch (outbox event already durably queued inside transaction).
+      void (async () => {
+        try {
+          const enrollments = await this.prisma.studentEnrollment.findMany({
+            where: { id: { in: absentIds } },
+            include: {
+              student: {
+                include: {
+                  person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+                  parentStudentLinks: {
+                    where: { verificationStatus: 'Verified', notificationAccess: true },
+                    include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+                  },
                 },
               },
             },
-          },
-        });
-        for (const enr of enrollments) {
-          const sName =
-            `${enr.student?.person?.firstName ?? ''} ${enr.student?.person?.lastName ?? ''}`.trim() ||
-            enr.student?.studentCode ||
-            'Student';
-          for (const l of enr.student?.parentStudentLinks || []) {
-            const gEmail = l.guardian?.person?.primaryEmail?.trim();
-            if (!gEmail) continue;
-            const gName =
-              `${l.guardian?.person?.firstName ?? ''} ${l.guardian?.person?.lastName ?? ''}`.trim() || 'Parent/Guardian';
-            await this.mailer.sendAttendanceAbsenceEmail({
-              toEmail: gEmail,
-              recipientName: gName,
-              studentName: sName,
-              studentCode: enr.student?.studentCode,
-              details: `Absent recorded on ${txResult.date} during Period ${txResult.periodNo} in Section ${section.name}.`,
-            });
+          });
+          const tasks: Promise<unknown>[] = [];
+          for (const enr of enrollments) {
+            const sName =
+              `${enr.student?.person?.firstName ?? ''} ${enr.student?.person?.lastName ?? ''}`.trim() ||
+              enr.student?.studentCode ||
+              'Student';
+            for (const l of enr.student?.parentStudentLinks || []) {
+              const gEmail = l.guardian?.person?.primaryEmail?.trim();
+              if (!gEmail) continue;
+              const gName =
+                `${l.guardian?.person?.firstName ?? ''} ${l.guardian?.person?.lastName ?? ''}`.trim() || 'Parent/Guardian';
+              tasks.push(
+                mailer.sendAttendanceAbsenceEmail({
+                  toEmail: gEmail,
+                  recipientName: gName,
+                  studentName: sName,
+                  studentCode: enr.student?.studentCode,
+                  details: `Absent recorded on ${dateStr} during Period ${periodNo} in Section ${sectionName}.`,
+                }),
+              );
+            }
           }
+          if (tasks.length > 0) {
+            await Promise.allSettled(tasks);
+          }
+        } catch (err: any) {
+          this.logger.warn(`Non-blocking attendance email failed: ${err?.message || err}`);
         }
-      } catch (err: any) {
-        this.logger.warn(`Non-blocking attendance email failed: ${err?.message || err}`);
-      }
+      })();
     }
 
     const { _absentIds, ...res } = txResult;

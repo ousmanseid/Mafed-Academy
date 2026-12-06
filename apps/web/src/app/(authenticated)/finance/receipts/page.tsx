@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 interface ReceiptRow {
   id: string;
@@ -25,17 +26,25 @@ interface ReceiptRow {
 }
 
 export default function OfficialReceiptsRegisterPage() {
-  const [receipts, setReceipts] = useState<ReceiptRow[]>([]);
+  const [receipts, setReceipts] = useState<ReceiptRow[]>(() => {
+    const cached = getCachedSnapshot<ReceiptRow[]>('/api/v1/finance/receipts');
+    return Array.isArray(cached) ? cached : [];
+  });
   const [search, setSearch] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !Array.isArray(getCachedSnapshot<ReceiptRow[]>('/api/v1/finance/receipts')),
+  );
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptRow | null>(null);
 
-  const loadReceipts = useCallback(async (silent = false) => {
+  const loadReceipts = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/finance/receipts', { credentials: 'include' });
-      const data = await res.json().catch(() => null);
-      if (res.ok && Array.isArray(data)) {
+      if (force) invalidateClientCache('/api/v1/finance/receipts');
+      const { ok, data } = await cachedJsonFetch<ReceiptRow[]>('/api/v1/finance/receipts', {
+        ttlMs: 15_000,
+        force,
+      });
+      if (ok && Array.isArray(data)) {
         setReceipts(data);
       }
     } finally {
@@ -47,7 +56,7 @@ export default function OfficialReceiptsRegisterPage() {
     void loadReceipts();
   }, [loadReceipts]);
 
-  useRealtimeSync(['finance'], () => void loadReceipts(true));
+  useRealtimeSync(['finance'], () => void loadReceipts(true, true));
 
   const filtered = receipts.filter((r) => {
     const q = search.trim().toLowerCase();
@@ -90,7 +99,7 @@ export default function OfficialReceiptsRegisterPage() {
               className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg w-64"
             />
           </div>
-          <Button variant="outline" size="sm" onClick={() => void loadReceipts(false)} className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => void loadReceipts(false, true)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           </Button>
         </div>

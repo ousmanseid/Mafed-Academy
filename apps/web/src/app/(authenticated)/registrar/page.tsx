@@ -28,11 +28,13 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { fetchAuthMe } from '@/lib/auth-me';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   AcademicYearDto,
   GradeDto,
@@ -124,14 +126,17 @@ export default function RegistrarConsolePage() {
   const [copiedUsername, setCopiedUsername] = useState(false);
   const [isResending, setIsResending] = useState(false);
 
-  const loadRegistrarData = useCallback(async (silent = false) => {
-    if (!silent) setIsLoading(true);
+  const loadRegistrarData = useCallback(async (silent = false, force = silent) => {
+    if (!silent && !getCachedSnapshot('/api/v1/registrar/enrollments')) setIsLoading(true);
     try {
-      const [regRes, deptRes, meRes] = await Promise.all([
-        fetch('/api/v1/registrar/enrollments', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/v1/academics/departments', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/v1/auth/me', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      if (force) invalidateClientCache('/api/v1/registrar/enrollments');
+      const [regOut, deptOut, meRes] = await Promise.all([
+        cachedJsonFetch<any>('/api/v1/registrar/enrollments', { ttlMs: 15_000, force }).catch(() => null),
+        cachedJsonFetch<any>('/api/v1/academics/departments', { ttlMs: 60_000, force }).catch(() => null),
+        fetchAuthMe().then((r) => (r.ok ? r.data : null)).catch(() => null),
       ]);
+      const regRes = regOut?.ok ? regOut.data : null;
+      const deptRes = deptOut?.ok ? deptOut.data : null;
 
       const meUser = meRes?.user || meRes?.data?.user || meRes;
       if (meUser?.fullName || meUser?.username) {
@@ -329,7 +334,7 @@ export default function RegistrarConsolePage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void loadRegistrarData(false)}
+            onClick={() => void loadRegistrarData(false, true)}
             disabled={isLoading}
             className="text-xs flex items-center gap-1.5"
           >

@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { clearAuthMeCache, primeAuthMeCache } from '@/lib/auth-me';
 import {
   Lock,
   User,
@@ -109,6 +110,11 @@ export default function PortalLoginPage() {
           ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
           : displayName.substring(0, 2).toUpperCase();
 
+      if (data.user?.actorCode) {
+        primeAuthMeCache(data.user);
+      } else {
+        clearAuthMeCache();
+      }
       localStorage.setItem(
         'mafed_user_session',
         JSON.stringify({

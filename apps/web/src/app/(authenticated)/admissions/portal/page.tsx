@@ -29,6 +29,7 @@ import { useAdmissionStatus } from '@/lib/admissions';
 import { useAdmissionsStore } from '@/lib/use-admissions-store';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -41,8 +42,15 @@ export default function AdmissionOfficerConsolePage() {
   const { isOpen: isAdmissionOpen, setAdmissionStatus, refresh: refreshAdmissionStatus } = useAdmissionStatus();
   const [isTogglingCampaign, setIsTogglingCampaign] = useState(false);
   const { profile } = useAdmissionsStore();
-  const [applications, setApplications] = useState<NormalizedApplicationRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [applications, setApplications] = useState<NormalizedApplicationRecord[]>(() => {
+    const cached = getCachedSnapshot<{ success?: boolean; data?: any[] }>(
+      '/api/v1/admissions/applications',
+    );
+    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
+  });
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
+  );
   const [filterText, setFilterText] = useState('');
   const [pathwayFilter, setPathwayFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -60,12 +68,15 @@ export default function AdmissionOfficerConsolePage() {
   // In-System Document Viewer Modal
   const [viewerDoc, setViewerDoc] = useState<NormalizedApplicationDocument | null>(null);
 
-  const fetchApplications = useCallback(async (silent = false) => {
+  const fetchApplications = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/admissions/applications', { credentials: 'include' });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success !== false && Array.isArray(data?.data)) {
+      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      const { ok, data } = await cachedJsonFetch<{ success?: boolean; data?: any[] }>(
+        '/api/v1/admissions/applications',
+        { ttlMs: 15_000, force },
+      );
+      if (ok && data?.success !== false && Array.isArray(data?.data)) {
         const mapped = data.data.map(normalizeApplicationRecord);
         setApplications(mapped);
         setSelectedApp((prev) =>
@@ -84,7 +95,7 @@ export default function AdmissionOfficerConsolePage() {
   }, [fetchApplications]);
 
   useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
-    void fetchApplications(true);
+    void fetchApplications(true, true);
     void refreshAdmissionStatus();
   });
 
@@ -126,12 +137,13 @@ export default function AdmissionOfficerConsolePage() {
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
+        invalidateClientCache('/api/v1/admissions/');
         setActionFeedback(successMessage);
         if (closeModal) closeModal();
         setModalReason('');
         setInternalRemark('');
         if (clearSelected) setSelectedApp(null);
-        await fetchApplications(true);
+        await fetchApplications(true, true);
       } else {
         const msg =
           typeof data?.error === 'string'

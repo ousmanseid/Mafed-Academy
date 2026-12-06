@@ -91,28 +91,110 @@ export class OperationsPortalService {
   }
 
   async listHrCandidates() {
-    const [vacancies, candidates, applications, departments] = await Promise.all([
-      this.prisma.vacancy.findMany({
-        orderBy: { createdAt: 'desc' },
-        include: { _count: { select: { recruitmentApplications: true } } },
-      }),
-      this.prisma.candidate.findMany({ orderBy: { createdAt: 'desc' }, include: { person: true } }),
-      this.prisma.recruitmentApplication.findMany({
-        orderBy: { submittedAt: 'desc' },
-        include: {
-          vacancy: true,
-          candidate: { include: { person: true } },
-          interviews: {
-            include: { evaluations: true },
-            orderBy: { scheduledAt: 'desc' },
-          },
-          hiringDecisions: {
-            orderBy: { decidedAt: 'desc' },
-          },
+    const prismaAny = this.prisma as any;
+    const hasFlatSupport =
+      typeof prismaAny.$queryRaw === 'function' &&
+      typeof prismaAny.interview?.findMany === 'function' &&
+      typeof prismaAny.evaluation?.findMany === 'function' &&
+      typeof prismaAny.hiringDecision?.findMany === 'function';
+
+    let vacancies: any[];
+    let departments: any[];
+    let candidates: any[];
+    let applications: any[];
+
+    if (hasFlatSupport) {
+      const [rawVacancies, rawCandidates, rawApps, rawInterviews, rawEvaluations, rawDecisions, rawDepartments, rawPersons] =
+        await Promise.all([
+          this.prisma.vacancy.findMany({
+            orderBy: { createdAt: 'desc' },
+            include: { _count: { select: { recruitmentApplications: true } } },
+          }),
+          this.prisma.candidate.findMany({ orderBy: { createdAt: 'desc' } }),
+          this.prisma.recruitmentApplication.findMany({ orderBy: { submittedAt: 'desc' } }),
+          this.prisma.interview.findMany({ orderBy: { scheduledAt: 'desc' } }),
+          this.prisma.evaluation.findMany(),
+          this.prisma.hiringDecision.findMany({ orderBy: { decidedAt: 'desc' } }),
+          this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
+          this.prisma.$queryRaw<Array<Record<string, any>>>`
+            SELECT p.id,
+                   p.first_name AS "firstName",
+                   p.last_name AS "lastName",
+                   p.primary_email AS "primaryEmail",
+                   p.primary_phone AS "primaryPhone"
+              FROM person p
+             WHERE p.id IN (SELECT c.person_id FROM candidate c)`,
+        ]);
+
+      const personMap = new Map(rawPersons.map((p) => [p.id, p]));
+      const vacancyMap = new Map(rawVacancies.map((v) => [v.id, v]));
+      const evalsByInterview = new Map<string, any[]>();
+      for (const ev of rawEvaluations) {
+        const list = evalsByInterview.get(ev.interviewId) || [];
+        list.push(ev);
+        evalsByInterview.set(ev.interviewId, list);
+      }
+      const interviewsByApp = new Map<string, any[]>();
+      for (const iv of rawInterviews) {
+        const list = interviewsByApp.get(iv.recruitmentApplicationId) || [];
+        list.push({ ...iv, evaluations: evalsByInterview.get(iv.id) || [] });
+        interviewsByApp.set(iv.recruitmentApplicationId, list);
+      }
+      const decisionsByApp = new Map<string, any[]>();
+      for (const hd of rawDecisions) {
+        const list = decisionsByApp.get(hd.recruitmentApplicationId) || [];
+        list.push(hd);
+        decisionsByApp.set(hd.recruitmentApplicationId, list);
+      }
+
+      vacancies = rawVacancies;
+      departments = rawDepartments;
+      candidates = rawCandidates.map((c) => ({
+        ...c,
+        person: personMap.get(c.personId) || {
+          id: c.personId,
+          firstName: '',
+          lastName: '',
+          primaryEmail: null,
+          primaryPhone: null,
         },
-      }),
-      this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
-    ]);
+      }));
+      const candidateMap = new Map(candidates.map((c) => [c.id, c]));
+      applications = rawApps.map((app) => ({
+        ...app,
+        vacancy: vacancyMap.get(app.vacancyId),
+        candidate: candidateMap.get(app.candidateId),
+        interviews: interviewsByApp.get(app.id) || [],
+        hiringDecisions: decisionsByApp.get(app.id) || [],
+      }));
+    } else {
+      const [fallbackVacancies, fallbackCandidates, fallbackApps, fallbackDepts] = await Promise.all([
+        this.prisma.vacancy.findMany({
+          orderBy: { createdAt: 'desc' },
+          include: { _count: { select: { recruitmentApplications: true } } },
+        }),
+        this.prisma.candidate.findMany({ orderBy: { createdAt: 'desc' }, include: { person: true } }),
+        this.prisma.recruitmentApplication.findMany({
+          orderBy: { submittedAt: 'desc' },
+          include: {
+            vacancy: true,
+            candidate: { include: { person: true } },
+            interviews: {
+              include: { evaluations: true },
+              orderBy: { scheduledAt: 'desc' },
+            },
+            hiringDecisions: {
+              orderBy: { decidedAt: 'desc' },
+            },
+          },
+        }),
+        this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
+      ]);
+      vacancies = fallbackVacancies;
+      candidates = fallbackCandidates;
+      applications = fallbackApps;
+      departments = fallbackDepts;
+    }
 
     const deptMap = new Map(departments.map((d) => [d.id, d.name]));
 
@@ -134,10 +216,10 @@ export class OperationsPortalService {
         createdAt: c.createdAt,
       })),
       applications: applications.map((app) => {
-        const evals = app.interviews.flatMap((i) => i.evaluations);
+        const evals = (app.interviews || []).flatMap((i: any) => i.evaluations || []);
         const interviewScore =
           evals.length > 0
-            ? Math.round(evals.reduce((s, e) => s + Number(e.score), 0) / evals.length)
+            ? Math.round(evals.reduce((s: number, e: any) => s + Number(e.score), 0) / evals.length)
             : undefined;
         const latestDecision = app.hiringDecisions[0];
         return {

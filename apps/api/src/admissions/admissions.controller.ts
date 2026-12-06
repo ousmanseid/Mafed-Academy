@@ -287,11 +287,18 @@ export class AdmissionsController {
    * Accept admission offer (UC-10, UC-11, BR-009)
    */
   @Post('offers/:id/accept')
+  @RequireActor(ActorCode.ACT_13, ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   @HttpCode(HttpStatus.OK)
   async acceptOffer(
     @Param('id') offerId: string,
     @CurrentSession() session: SmisSession,
   ) {
+    const isStaff = (
+      [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01] as string[]
+    ).includes(session.actorCode);
+    if (isStaff) {
+      return await this.offerAcceptanceService.acceptOffer(offerId, session.userId, true);
+    }
     return await this.offerAcceptanceService.acceptOffer(offerId, session.userId);
   }
 
@@ -299,11 +306,24 @@ export class AdmissionsController {
    * Decline admission offer & release reserved seat (UC-10, IC-10)
    */
   @Post('offers/:id/decline')
+  @RequireActor(ActorCode.ACT_13, ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
   @HttpCode(HttpStatus.OK)
   async declineOffer(
     @Param('id') offerId: string,
     @Body() body: any,
+    @CurrentSession() session?: SmisSession,
   ) {
-    return await this.offerAcceptanceService.declineOffer(offerId, body?.reason);
+    if (!session) {
+      return await this.offerAcceptanceService.declineOffer(offerId, body?.reason);
+    }
+    const isStaff = (
+      [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01] as string[]
+    ).includes(session.actorCode);
+    return await this.offerAcceptanceService.declineOffer(
+      offerId,
+      body?.reason,
+      session.userId,
+      isStaff,
+    );
   }
 }

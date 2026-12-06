@@ -67,46 +67,33 @@ export class DailyAttendanceService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
-      const records = [];
-
-      for (const entry of dto.entries) {
-        // Upsert daily attendance record (subjectId is null, periodNo is null)
-        const existing = await tx.attendanceRecord.findFirst({
-          where: {
-            studentEnrollmentId: entry.studentEnrollmentId,
-            sectionId: dto.sectionId,
-            attendanceDate,
-            periodNo: null,
-            subjectId: null,
-          },
-        });
-
-        if (existing) {
-          const updated = await tx.attendanceRecord.update({
-            where: { id: existing.id },
-            data: {
-              status: entry.status,
-              recordedByUserId,
+      const records: any[] = [];
+      const enrollmentIds = dto.entries.map((e) => e.studentEnrollmentId);
+      const canBatchLookup = typeof (tx.attendanceRecord as any).findMany === 'function';
+      const existingRows = canBatchLookup
+        ? await (tx.attendanceRecord as any).findMany({
+            where: {
+              sectionId: dto.sectionId,
+              attendanceDate,
+              periodNo: null,
+              subjectId: null,
+              studentEnrollmentId: { in: enrollmentIds },
             },
-          });
-          if (
-            existing.status !== entry.status &&
-            typeof (tx as any).attendanceCorrection?.create === 'function'
-          ) {
-            await (tx as any).attendanceCorrection.create({
-              data: {
-                attendanceRecordId: existing.id,
-                previousStatus: existing.status,
-                correctedStatus: entry.status,
-                reason: 'Updated via daily attendance roll-call session',
-                approvedByUserId: recordedByUserId,
-              },
-            });
-          }
-          records.push(updated);
-        } else {
-          const created = await tx.attendanceRecord.create({
-            data: {
+          })
+        : null;
+      const existingByEnrollment = Array.isArray(existingRows)
+        ? new Map<string, any>(existingRows.map((r: any) => [r.studentEnrollmentId, r]))
+        : null;
+
+      if (existingByEnrollment) {
+        const toCreate: Array<Record<string, any>> = [];
+        const toUpdate: Array<{ existing: any; entry: any }> = [];
+        for (const entry of dto.entries) {
+          const existing = existingByEnrollment.get(entry.studentEnrollmentId);
+          if (existing) {
+            toUpdate.push({ existing, entry });
+          } else {
+            toCreate.push({
               studentEnrollmentId: entry.studentEnrollmentId,
               sectionId: dto.sectionId,
               attendanceDate,
@@ -114,9 +101,99 @@ export class DailyAttendanceService {
               recordedByUserId,
               periodNo: null,
               subjectId: null,
+            });
+          }
+        }
+
+        if (toCreate.length > 0) {
+          if (typeof (tx.attendanceRecord as any).createManyAndReturn === 'function') {
+            const createdRows = await (tx.attendanceRecord as any).createManyAndReturn({
+              data: toCreate,
+            });
+            records.push(...createdRows);
+          } else {
+            const createdRows = await Promise.all(
+              toCreate.map((data) => tx.attendanceRecord.create({ data: data as any })),
+            );
+            records.push(...createdRows);
+          }
+        }
+
+        if (toUpdate.length > 0) {
+          const updatedRows = await Promise.all(
+            toUpdate.map(async ({ existing, entry }) => {
+              const updated = await tx.attendanceRecord.update({
+                where: { id: existing.id },
+                data: { status: entry.status, recordedByUserId },
+              });
+              if (
+                existing.status !== entry.status &&
+                typeof (tx as any).attendanceCorrection?.create === 'function'
+              ) {
+                await (tx as any).attendanceCorrection.create({
+                  data: {
+                    attendanceRecordId: existing.id,
+                    previousStatus: existing.status,
+                    correctedStatus: entry.status,
+                    reason: 'Updated via daily attendance roll-call session',
+                    approvedByUserId: recordedByUserId,
+                  },
+                });
+              }
+              return updated;
+            }),
+          );
+          records.push(...updatedRows);
+        }
+      } else {
+        for (const entry of dto.entries) {
+          const existing = await tx.attendanceRecord.findFirst({
+            where: {
+              studentEnrollmentId: entry.studentEnrollmentId,
+              sectionId: dto.sectionId,
+              attendanceDate,
+              periodNo: null,
+              subjectId: null,
             },
           });
-          records.push(created);
+
+          if (existing) {
+            const updated = await tx.attendanceRecord.update({
+              where: { id: existing.id },
+              data: {
+                status: entry.status,
+                recordedByUserId,
+              },
+            });
+            if (
+              existing.status !== entry.status &&
+              typeof (tx as any).attendanceCorrection?.create === 'function'
+            ) {
+              await (tx as any).attendanceCorrection.create({
+                data: {
+                  attendanceRecordId: existing.id,
+                  previousStatus: existing.status,
+                  correctedStatus: entry.status,
+                  reason: 'Updated via daily attendance roll-call session',
+                  approvedByUserId: recordedByUserId,
+                },
+              });
+            }
+            records.push(updated);
+          } else {
+            const created = await tx.attendanceRecord.create({
+              data: {
+                studentEnrollmentId: entry.studentEnrollmentId,
+                sectionId: dto.sectionId,
+                attendanceDate,
+                status: entry.status,
+                recordedByUserId,
+                periodNo: null,
+                subjectId: null,
+              },
+            });
+            records.push(created);
+          }
         }
       }
 

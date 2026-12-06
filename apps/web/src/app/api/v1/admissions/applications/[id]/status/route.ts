@@ -1,4 +1,5 @@
 import { proxyApiResponse } from '@/lib/server/api-proxy';
+import { applicantEmailHeader } from '@/lib/server/applicant-email-header';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,7 +9,7 @@ export async function GET(
 ) {
   return proxyApiResponse(
     `/admissions/applications/${encodeURIComponent(context.params.id)}/status`,
-    {},
+    { headers: applicantEmailHeader(request) },
     request,
   );
 }

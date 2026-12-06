@@ -1,11 +1,12 @@
 import { proxyApiResponse } from '@/lib/server/api-proxy';
+import { applicantEmailHeader } from '@/lib/server/applicant-email-header';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = searchParams.toString();
-  return proxyApiResponse(`/admissions/applications${q ? `?${q}` : ''}`, {}, request);
+  return proxyApiResponse(`/admissions/applications${q ? `?${q}` : ''}`, { headers: applicantEmailHeader(request) }, request);
 }
 
 export async function POST(request: Request) {

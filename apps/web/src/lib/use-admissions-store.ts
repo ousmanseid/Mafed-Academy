@@ -3,6 +3,7 @@
 // ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
 
 import { useState, useCallback } from 'react';
+import { createSharedRoleStore } from './shared-role-store';
 import {
   AdmissionsOfficerProfile,
   AdmissionCampaignItem,
@@ -61,7 +62,7 @@ function setStored<T>(key: string, val: T): void {
   }
 }
 
-export function useAdmissionsStore() {
+function useAdmissionsStoreState() {
   const [profile, setProfileState] = useState<AdmissionsOfficerProfile>(() =>
     getStored('profile', EMPTY_ADMISSIONS_OFFICER_PROFILE)
   );
@@ -219,11 +220,11 @@ export function useAdmissionsStore() {
         prev.map((app) =>
           app.id === applicantId || app.applicationNumber === applicantId
             ? {
-                ...app,
-                entranceExamScore: examScore,
-                interviewScore: interviewScore ?? app.interviewScore,
-                status: app.documentsVerified ? 'ReadyForDecision' : app.status,
-              }
+              ...app,
+              entranceExamScore: examScore,
+              interviewScore: interviewScore ?? app.interviewScore,
+              status: app.documentsVerified ? 'ReadyForDecision' : app.status,
+            }
             : app
         )
       );
@@ -262,8 +263,8 @@ export function useAdmissionsStore() {
                 outcome === 'Accepted'
                   ? 'OfferExtended'
                   : outcome === 'WaitingList'
-                  ? 'WaitingList'
-                  : 'Rejected',
+                    ? 'WaitingList'
+                    : 'Rejected',
               decisionReason: reason || (outcome === 'Accepted' ? 'Academic eligibility and capacity confirmed.' : undefined),
             };
           }
@@ -297,11 +298,11 @@ export function useAdmissionsStore() {
         prev.map((tr) =>
           tr.id === recordId || tr.transferRecordRef === recordId
             ? {
-                ...tr,
-                status,
-                verifiedDate: today,
-                verifiedByOfficer: profile.fullName,
-              }
+              ...tr,
+              status,
+              verifiedDate: today,
+              verifiedByOfficer: profile.fullName,
+            }
             : tr
         )
       );
@@ -392,3 +393,8 @@ export function useAdmissionsStore() {
     updateProfile,
   };
 }
+
+const sharedAdmissionsStore = createSharedRoleStore(useAdmissionsStoreState, () => undefined);
+
+export const AdmissionsStoreProvider = sharedAdmissionsStore.Provider;
+export const useAdmissionsStore = sharedAdmissionsStore.useStore;

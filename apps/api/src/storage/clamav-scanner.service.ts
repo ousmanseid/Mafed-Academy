@@ -27,8 +27,12 @@ export class ClamavScannerService {
 
   constructor(config: ConfigService) {
     this.host = config.get<string>('CLAMAV_HOST', 'localhost');
-    this.port = config.get<number>('CLAMAV_PORT', 3310);
-    this.enabled = config.get<boolean>('CLAMAV_ENABLED', false);
+    this.port = Number(config.get<number | string>('CLAMAV_PORT', 3310)) || 3310;
+    const rawEnabled = config.get<boolean | string>('CLAMAV_ENABLED', false);
+    this.enabled =
+      typeof rawEnabled === 'boolean'
+        ? rawEnabled
+        : String(rawEnabled ?? '').trim().toLowerCase() === 'true';
   }
 
   /**
@@ -65,8 +69,10 @@ export class ClamavScannerService {
         throw err;
       }
       this.logger.error(`ClamAV socket communication failed: ${(err as Error).message}`);
-      // In production, fail closed or fallback based on system config
-      return { isInfected: false };
+      throw Errors.fileValidation(
+        'Antivirus scanner is temporarily unavailable. Upload rejected cleanly (fail-closed security policy).',
+        'ANTIVIRUS_UNAVAILABLE',
+      );
     }
   }
 

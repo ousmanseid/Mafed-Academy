@@ -12,6 +12,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
 
 interface AuditorOverviewData {
   compliance: {
@@ -52,18 +53,21 @@ interface AuditorOverviewData {
 }
 
 export default function AuditorDashboard() {
-  const [data, setData] = useState<AuditorOverviewData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<AuditorOverviewData | null>(
+    () => getCachedSnapshot<AuditorOverviewData>('/api/v1/auditor/overview') ?? null,
+  );
+  const [loading, setLoading] = useState(
+    () => !getCachedSnapshot<AuditorOverviewData>('/api/v1/auditor/overview'),
+  );
   const [error, setError] = useState<string | null>(null);
   const [filterText, setFilterText] = useState('');
 
   useEffect(() => {
-    fetch('/api/v1/auditor/overview', { cache: 'no-store' })
-      .then((res) => {
-        if (!res.ok) throw new Error('Unable to load live auditor telemetry from backend.');
-        return res.json();
+    cachedJsonFetch<AuditorOverviewData>('/api/v1/auditor/overview', { ttlMs: 15_000 })
+      .then(({ ok, data: json }) => {
+        if (!ok || !json) throw new Error('Unable to load live auditor telemetry from backend.');
+        setData(json);
       })
-      .then((json) => setData(json))
       .catch((err: any) => setError(err?.message || 'Audit telemetry load error'))
       .finally(() => setLoading(false));
   }, []);

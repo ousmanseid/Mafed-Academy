@@ -13,6 +13,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 interface FeeVersionRow {
   id: string;
@@ -29,10 +30,21 @@ interface FeeVersionRow {
 }
 
 export default function FeeTariffsPage() {
-  const [feeVersions, setFeeVersions] = useState<FeeVersionRow[]>([]);
-  const [grades, setGrades] = useState<Array<{ id: string; name: string }>>([]);
-  const [years, setYears] = useState<Array<{ id: string; name: string }>>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [feeVersions, setFeeVersions] = useState<FeeVersionRow[]>(() => {
+    const cached = getCachedSnapshot<FeeVersionRow[]>('/api/v1/finance/tariffs');
+    return Array.isArray(cached) ? cached : [];
+  });
+  const [grades, setGrades] = useState<Array<{ id: string; name: string }>>(() => {
+    const gRes = getCachedSnapshot<any>('/api/v1/academics/grades');
+    return Array.isArray(gRes?.data) ? gRes.data : Array.isArray(gRes) ? gRes : [];
+  });
+  const [years, setYears] = useState<Array<{ id: string; name: string }>>(() => {
+    const yRes = getCachedSnapshot<any>('/api/v1/academics/years');
+    return Array.isArray(yRes?.data) ? yRes.data : Array.isArray(yRes) ? yRes : [];
+  });
+  const [isLoading, setIsLoading] = useState(
+    () => !Array.isArray(getCachedSnapshot<FeeVersionRow[]>('/api/v1/finance/tariffs')),
+  );
   const [showModal, setShowModal] = useState(false);
   const [academicYearId, setAcademicYearId] = useState('');
   const [gradeId, setGradeId] = useState('');
@@ -40,14 +52,18 @@ export default function FeeTariffsPage() {
   const [amountEtb, setAmountEtb] = useState(500);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const loadTariffs = useCallback(async (silent = false) => {
+  const loadTariffs = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [fvRes, gRes, yRes] = await Promise.all([
-        fetch('/api/v1/finance/tariffs', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/v1/academics/grades', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/v1/academics/years', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      if (force) invalidateClientCache('/api/v1/finance/tariffs');
+      const [fvOut, gOut, yOut] = await Promise.all([
+        cachedJsonFetch<FeeVersionRow[]>('/api/v1/finance/tariffs', { ttlMs: 15_000, force }).catch(() => null),
+        cachedJsonFetch<any>('/api/v1/academics/grades', { ttlMs: 60_000, force }).catch(() => null),
+        cachedJsonFetch<any>('/api/v1/academics/years', { ttlMs: 60_000, force }).catch(() => null),
       ]);
+      const fvRes = fvOut?.ok ? fvOut.data : null;
+      const gRes = gOut?.ok ? gOut.data : null;
+      const yRes = yOut?.ok ? yOut.data : null;
       if (Array.isArray(fvRes)) setFeeVersions(fvRes);
       const gList = Array.isArray(gRes?.data) ? gRes.data : Array.isArray(gRes) ? gRes : [];
       setGrades(gList);
@@ -63,7 +79,7 @@ export default function FeeTariffsPage() {
     void loadTariffs();
   }, [loadTariffs]);
 
-  useRealtimeSync(['finance'], () => void loadTariffs(true));
+  useRealtimeSync(['finance'], () => void loadTariffs(true, true));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,8 +108,9 @@ export default function FeeTariffsPage() {
     const data = await res.json().catch(() => null);
     if (res.ok && data?.success !== false) {
       setShowModal(false);
+      invalidateClientCache('/api/v1/finance/tariffs');
       setFeedback('Fee tariff proposal saved to PostgreSQL (Pending Director Approval).');
-      await loadTariffs(true);
+      await loadTariffs(true, true);
     } else {
       setFeedback(`Error: ${data?.error?.message || data?.error || 'Could not create tariff proposal'}`);
     }
@@ -120,7 +137,7 @@ export default function FeeTariffsPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void loadTariffs(false)} className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => void loadTariffs(false, true)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
           <button

@@ -12,6 +12,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -20,18 +21,27 @@ import {
 } from '@/lib/admissions-normalize';
 
 export default function AdmissionsTransfersPage() {
-  const [transfers, setTransfers] = useState<NormalizedApplicationRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [transfers, setTransfers] = useState<NormalizedApplicationRecord[]>(() => {
+    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications?pathway=Transfer');
+    return Array.isArray(cached?.data)
+      ? cached.data.map(normalizeApplicationRecord).filter((a) => a.pathway.toLowerCase() === 'transfer')
+      : [];
+  });
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications?pathway=Transfer')?.data,
+  );
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const loadTransfers = useCallback(async (silent = false) => {
+  const loadTransfers = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/admissions/applications?pathway=Transfer', {
-        credentials: 'include',
+      const url = '/api/v1/admissions/applications?pathway=Transfer';
+      if (force) invalidateClientCache(url);
+      const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(url, {
+        ttlMs: 15_000,
+        force,
       });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.data) {
+      if (ok && json?.data) {
         const list = (json.data as any[])
           .map(normalizeApplicationRecord)
           .filter((a) => a.pathway.toLowerCase() === 'transfer');
@@ -46,7 +56,7 @@ export default function AdmissionsTransfersPage() {
     void loadTransfers();
   }, [loadTransfers]);
 
-  useRealtimeSync(['admissions'], () => void loadTransfers(true));
+  useRealtimeSync(['admissions'], () => void loadTransfers(true, true));
 
   const runAction = async (appNumber: string, payload: Record<string, any>, msg: string) => {
     const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appNumber)}`, {
@@ -57,8 +67,9 @@ export default function AdmissionsTransfersPage() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
+      invalidateClientCache('/api/v1/admissions/');
       setFeedback(msg);
-      await loadTransfers(true);
+      await loadTransfers(true, true);
     } else {
       setFeedback(`Error: ${json?.error?.message || json?.error || 'Action failed'}`);
     }
@@ -78,7 +89,7 @@ export default function AdmissionsTransfersPage() {
             Inspect Grade 8 Ministry certificates, prior secondary transcripts, and inter-school transfer clearance documents.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadTransfers(false)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadTransfers(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>

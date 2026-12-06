@@ -46,7 +46,7 @@ export class TeacherMaterialsService {
 
   private buildSignedDownloadUrl(documentFileId: string): string {
     const signed = this.fileDownload.generateSignedToken(documentFileId);
-    return `/api/v1/files/${documentFileId}/download?token=${signed.token}&expires=${signed.expiresAt}`;
+    return `/api/v1/files/${documentFileId}/download?token=${signed.token}&expiresAt=${signed.expiresAt}`;
   }
 
   private async getEmployeeOrThrow(personId: string) {

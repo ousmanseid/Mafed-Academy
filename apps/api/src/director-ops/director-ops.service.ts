@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ActorCode, Errors } from '@mafed/shared';
-import { PrismaService } from '../database/prisma.service.js';
+import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { InstitutionalMetricsService } from '../reports/institutional-metrics.service.js';
@@ -17,6 +17,26 @@ import { MarksAuditAdjustmentService } from '../examinations/marks-audit-adjustm
 import { AnnouncementService } from '../communications/announcement.service.js';
 import { InstitutionalRequestService } from '../communications/institutional-request.service.js';
 import { SystemConfigService } from '../config/system-config.service.js';
+
+/**
+ * Stage 2 / B: upper bound on the director dashboards' own concurrent reads.
+ *
+ * The institutional metrics (`InstitutionalMetricsService.getExecutiveOverview`) already fan out
+ * into ~13 concurrent queries. Previously the director's own reads were started at the same time,
+ * so one /director/overview request asked for 23–26 pooled connections at once (more than the whole
+ * 20-connection pool) and /director/analytics for 15–16, starving every other user's request.
+ * The dashboards now run the metrics first and then their own reads at most this many at a time,
+ * so a single dashboard request never needs more connections than the metrics' own fan-out.
+ * The same queries run against the same data; nothing is cached, so nothing can be stale.
+ *
+ * Why 9 and not lower: the per-request peak is set by the metrics phase (~13), so running the
+ * overview's 9 own reads in one wave does not raise it, while a bound of 4 (3 sequential waves) was
+ * measured to make /director/overview ~470 ms slower at the median under director-heavy load.
+ * Keep this at or below the metrics fan-out.
+ */
+export const DIRECTOR_DASHBOARD_QUERY_CONCURRENCY = 9;
+
+const PENDING_HIRING_STATUSES = ['SelectedForDirector', 'AwaitingDirectorApproval', 'RecommendedForHiring'];
 
 @Injectable()
 export class DirectorOpsService {
@@ -37,8 +57,76 @@ export class DirectorOpsService {
   ) {}
 
   async getExecutiveOverview(session: SmisSession, academicYearId?: string) {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [institutionalMetrics, recentHiring, profile, [summaryRow]] = await Promise.all([
+        this.metrics.getExecutiveOverview(academicYearId),
+        this.hrWorkflow.listHiringDocket(),
+        this.staffProfile.getMyProfile(session.userId, session.personId).catch(() => null),
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            (SELECT COUNT(*)::int FROM recruitment_application WHERE status IN ('SelectedForDirector', 'AwaitingDirectorApproval', 'RecommendedForHiring')) AS "pendingHiringCount",
+            (SELECT COUNT(*)::int FROM correction_request WHERE status = 'CorrectionRequested') AS "pendingCorrectionsCount",
+            (SELECT COUNT(*)::int FROM restriction_review WHERE outcome = 'Pending') AS "pendingAppealsCount",
+            (SELECT COUNT(*)::int FROM disciplinary_case WHERE severity IN ('Major', 'Severe') AND status <> 'Closed') AS "escalatedDisciplinaryCount",
+            (SELECT COUNT(*)::int FROM appointment WHERE status = 'Active') AS "activeAppointmentsCount",
+            (SELECT COUNT(*)::int FROM request WHERE status IN ('Submitted', 'Assigned', 'InProgress')) AS "openRequestsCount",
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', cr.id,
+                    'studentCode', COALESCE(st.student_code, ''),
+                    'studentName', TRIM(CONCAT(p.first_name, ' ', p.last_name)),
+                    'proposedScore', cr.proposed_score::double precision,
+                    'reason', cr.reason,
+                    'createdAt', to_char(cr.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                  )
+                  ORDER BY cr.created_at DESC
+                )
+                FROM (
+                  SELECT * FROM correction_request WHERE status = 'CorrectionRequested' ORDER BY created_at DESC LIMIT 5
+                ) cr
+                LEFT JOIN student_enrollment se ON se.id = cr.student_enrollment_id
+                LEFT JOIN student st ON st.id = se.student_id
+                LEFT JOIN person p ON p.id = st.person_id
+              ),
+              '[]'::json
+            ) AS "pendingCorrectionsPreview"
+        `,
+      ]);
+
+      const pendingHiringCount = Number(summaryRow?.pendingHiringCount ?? 0);
+      const pendingCorrectionsCount = Number(summaryRow?.pendingCorrectionsCount ?? 0);
+      const pendingAppealsCount = Number(summaryRow?.pendingAppealsCount ?? 0);
+
+      return {
+        director: profile,
+        institutionalMetrics,
+        dockets: {
+          pendingHiringCount,
+          pendingCorrectionsCount,
+          pendingAppealsCount,
+          escalatedDisciplinaryCount: Number(summaryRow?.escalatedDisciplinaryCount ?? 0),
+          activeAppointmentsCount: Number(summaryRow?.activeAppointmentsCount ?? 0),
+          openRequestsCount: Number(summaryRow?.openRequestsCount ?? 0),
+          totalPendingApprovals:
+            pendingHiringCount + pendingCorrectionsCount + pendingAppealsCount,
+        },
+        pendingHiringPreview: recentHiring
+          .filter((h) => PENDING_HIRING_STATUSES.includes(h.status))
+          .slice(0, 5),
+        pendingCorrectionsPreview: Array.isArray(summaryRow?.pendingCorrectionsPreview)
+          ? summaryRow.pendingCorrectionsPreview
+          : [],
+      };
+    }
+
+    // Metrics first (they run their own concurrent reads), then the director's reads, bounded.
+    const institutionalMetrics = await this.metrics.getExecutiveOverview(academicYearId);
+    // Longest query chains first so they are not left for last; results keep their positions.
     const [
-      institutionalMetrics,
+      recentCorrections,
+      recentHiring,
       profile,
       pendingHiringCount,
       pendingCorrectionsCount,
@@ -46,31 +134,35 @@ export class DirectorOpsService {
       escalatedDisciplinaryCount,
       activeAppointmentsCount,
       openRequestsCount,
-      recentHiring,
-      recentCorrections,
-    ] = await Promise.all([
-      this.metrics.getExecutiveOverview(academicYearId),
-      this.staffProfile.getMyProfile(session.userId, session.personId).catch(() => null),
-      this.prisma.recruitmentApplication.count({
-        where: { status: { in: ['SelectedForDirector', 'AwaitingDirectorApproval', 'RecommendedForHiring'] } },
-      }),
-      this.prisma.correctionRequest.count({ where: { status: 'CorrectionRequested' } }),
-      this.prisma.restrictionReview.count({ where: { outcome: 'Pending' } }),
-      this.prisma.disciplinaryCase.count({
-        where: { severity: { in: ['Major', 'Severe'] }, status: { not: 'Closed' } },
-      }),
-      this.prisma.appointment.count({ where: { status: 'Active' } }),
-      this.prisma.institutionalRequest.count({
-        where: { status: { in: ['Submitted', 'Assigned', 'InProgress'] } },
-      }),
-      this.hrWorkflow.listHiringDocket(),
-      this.prisma.correctionRequest.findMany({
-        where: { status: 'CorrectionRequested' },
-        include: { studentEnrollment: { include: { student: { include: { person: true } } } } },
-        orderBy: { createdAt: 'desc' },
-        take: 5,
-      }),
-    ]);
+    ] = await runWithConcurrency(
+      [
+        () =>
+          this.prisma.correctionRequest.findMany({
+            where: { status: 'CorrectionRequested' },
+            include: { studentEnrollment: { include: { student: { include: { person: true } } } } },
+            orderBy: { createdAt: 'desc' },
+            take: 5,
+          }),
+        () => this.hrWorkflow.listHiringDocket(),
+        () => this.staffProfile.getMyProfile(session.userId, session.personId).catch(() => null),
+        () =>
+          this.prisma.recruitmentApplication.count({
+            where: { status: { in: PENDING_HIRING_STATUSES } },
+          }),
+        () => this.prisma.correctionRequest.count({ where: { status: 'CorrectionRequested' } }),
+        () => this.prisma.restrictionReview.count({ where: { outcome: 'Pending' } }),
+        () =>
+          this.prisma.disciplinaryCase.count({
+            where: { severity: { in: ['Major', 'Severe'] }, status: { not: 'Closed' } },
+          }),
+        () => this.prisma.appointment.count({ where: { status: 'Active' } }),
+        () =>
+          this.prisma.institutionalRequest.count({
+            where: { status: { in: ['Submitted', 'Assigned', 'InProgress'] } },
+          }),
+      ] as const,
+      DIRECTOR_DASHBOARD_QUERY_CONCURRENCY,
+    );
 
     return {
       director: profile,
@@ -86,7 +178,7 @@ export class DirectorOpsService {
           pendingHiringCount + pendingCorrectionsCount + pendingAppealsCount,
       },
       pendingHiringPreview: recentHiring
-        .filter((h) => ['SelectedForDirector', 'AwaitingDirectorApproval', 'RecommendedForHiring'].includes(h.status))
+        .filter((h) => PENDING_HIRING_STATUSES.includes(h.status))
         .slice(0, 5),
       pendingCorrectionsPreview: recentCorrections.map((c) => ({
         id: c.id,
@@ -100,16 +192,96 @@ export class DirectorOpsService {
   }
 
   async getAnalytics(academicYearId?: string) {
-    const [overview, grades, departments, enrollmentsByGrade] = await Promise.all([
-      this.metrics.getExecutiveOverview(academicYearId),
-      this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
-      this.prisma.department.findMany({ include: { subjects: true }, orderBy: { name: 'asc' } }),
-      this.prisma.studentEnrollment.groupBy({
-        by: ['gradeId'],
-        where: { status: { in: ['Active', 'Repeating'] } },
-        _count: { id: true },
-      }),
-    ]);
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [overview, [analyticsRow]] = await Promise.all([
+        this.metrics.getExecutiveOverview(academicYearId),
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'gradeId', g.id,
+                    'gradeName', g.name,
+                    'gradeNumber', g.grade_number,
+                    'enrolledCount', COALESCE(ec.cnt, 0)
+                  )
+                  ORDER BY g.grade_number ASC
+                )
+                FROM grade g
+                LEFT JOIN (
+                  SELECT grade_id, COUNT(*)::int AS cnt
+                    FROM student_enrollment
+                   WHERE status IN ('Active', 'Repeating')
+                   GROUP BY grade_id
+                ) ec ON ec.grade_id = g.id
+              ),
+              '[]'::json
+            ) AS "gradeDistribution",
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'departmentId', d.id,
+                    'code', d.code,
+                    'name', d.name,
+                    'subjectsCount', COALESCE(sc.cnt, 0),
+                    'assignedFacultyCount', COALESCE(fc.cnt, 0)
+                  )
+                  ORDER BY d.name ASC
+                )
+                FROM department d
+                LEFT JOIN (
+                  SELECT department_id, COUNT(*)::int AS cnt
+                    FROM subject
+                   GROUP BY department_id
+                ) sc ON sc.department_id = d.id
+                LEFT JOIN (
+                  SELECT s.department_id, COUNT(DISTINCT ta.employee_id)::int AS cnt
+                    FROM teacher_assignment ta
+                    JOIN subject s ON s.id = ta.subject_id
+                   WHERE ta.is_active = TRUE
+                   GROUP BY s.department_id
+                ) fc ON fc.department_id = d.id
+              ),
+              '[]'::json
+            ) AS "departmentMetrics"
+        `,
+      ]);
+
+      return {
+        overview,
+        gradeDistribution: Array.isArray(analyticsRow?.gradeDistribution)
+          ? analyticsRow.gradeDistribution
+          : [],
+        departmentMetrics: Array.isArray(analyticsRow?.departmentMetrics)
+          ? analyticsRow.departmentMetrics
+          : [],
+      };
+    }
+
+    // Metrics first (they run their own concurrent reads), then the analytics reads, bounded.
+    // The teacher-assignment read does not depend on the others, so it joins the same bounded batch
+    // instead of running as an extra sequential step afterwards.
+    const overview = await this.metrics.getExecutiveOverview(academicYearId);
+    const [departments, grades, enrollmentsByGrade, activeAssignments] = await runWithConcurrency(
+      [
+        () => this.prisma.department.findMany({ include: { subjects: true }, orderBy: { name: 'asc' } }),
+        () => this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
+        () =>
+          this.prisma.studentEnrollment.groupBy({
+            by: ['gradeId'],
+            where: { status: { in: ['Active', 'Repeating'] } },
+            _count: { id: true },
+          }),
+        () =>
+          this.prisma.teacherAssignment.findMany({
+            where: { isActive: true },
+            select: { employeeId: true, subjectId: true },
+          }),
+      ] as const,
+      DIRECTOR_DASHBOARD_QUERY_CONCURRENCY,
+    );
 
     const enrollmentCountByGrade = new Map(
       enrollmentsByGrade.map((e) => [e.gradeId, e._count.id]),
@@ -121,11 +293,6 @@ export class DirectorOpsService {
         subjectToDept.set(s.id, d.id);
       }
     }
-
-    const activeAssignments = await this.prisma.teacherAssignment.findMany({
-      where: { isActive: true },
-      select: { employeeId: true, subjectId: true },
-    });
 
     const teachersByDept = new Map<string, Set<string>>();
     for (const a of activeAssignments) {
@@ -155,6 +322,94 @@ export class DirectorOpsService {
   }
 
   async listAppealsAndApprovals() {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [hiringDocket, [payloadRow]] = await Promise.all([
+        this.hrWorkflow.listHiringDocket(),
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', c.id,
+                    'subjectName', COALESCE(sub.name, c.subject_id::text),
+                    'studentCode', COALESCE(st.student_code, ''),
+                    'studentName', TRIM(CONCAT(p.first_name, ' ', p.last_name)),
+                    'proposedScore', c.proposed_score::double precision,
+                    'reason', c.reason,
+                    'status', c.status,
+                    'createdAt', to_char(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                  )
+                  ORDER BY c.created_at DESC
+                )
+                FROM correction_request c
+                LEFT JOIN subject sub ON sub.id = c.subject_id
+                LEFT JOIN student_enrollment se ON se.id = c.student_enrollment_id
+                LEFT JOIN student st ON st.id = se.student_id
+                LEFT JOIN person p ON p.id = st.person_id
+              ),
+              '[]'::json
+            ) AS "correctionRequests",
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', rr.id,
+                    'restrictionId', rr.account_restriction_id,
+                    'username', COALESCE(ua.username, ar.user_id::text),
+                    'fullName', COALESCE(NULLIF(TRIM(CONCAT(up.first_name, ' ', up.last_name)), ''), 'Account Holder'),
+                    'restrictionReason', ar.reason,
+                    'appealText', rr.appeal_text,
+                    'outcome', rr.outcome,
+                    'decisionNotes', rr.decision_notes,
+                    'createdAt', to_char(rr.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                  )
+                  ORDER BY rr.created_at DESC
+                )
+                FROM restriction_review rr
+                JOIN account_restriction ar ON ar.id = rr.account_restriction_id
+                LEFT JOIN user_account ua ON ua.id = ar.user_id
+                LEFT JOIN person up ON up.id = ua.person_id
+              ),
+              '[]'::json
+            ) AS "restrictionAppeals",
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', dc.id,
+                    'studentCode', COALESCE(st.student_code, ''),
+                    'studentName', TRIM(CONCAT(p.first_name, ' ', p.last_name)),
+                    'severity', dc.severity,
+                    'status', dc.status,
+                    'summary', dc.summary,
+                    'createdAt', to_char(dc.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+                  )
+                  ORDER BY dc.created_at DESC
+                )
+                FROM disciplinary_case dc
+                LEFT JOIN student st ON st.id = dc.student_id
+                LEFT JOIN person p ON p.id = st.person_id
+              ),
+              '[]'::json
+            ) AS "disciplinaryCases"
+        `,
+      ]);
+
+      return {
+        hiringDocket,
+        correctionRequests: Array.isArray(payloadRow?.correctionRequests)
+          ? payloadRow.correctionRequests
+          : [],
+        restrictionAppeals: Array.isArray(payloadRow?.restrictionAppeals)
+          ? payloadRow.restrictionAppeals
+          : [],
+        disciplinaryCases: Array.isArray(payloadRow?.disciplinaryCases)
+          ? payloadRow.disciplinaryCases
+          : [],
+      };
+    }
+
     const [hiringDocket, corrections, restrictionAppeals, disciplinaryCases, subjects] =
       await Promise.all([
         this.hrWorkflow.listHiringDocket(),

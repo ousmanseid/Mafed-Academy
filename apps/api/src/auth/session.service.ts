@@ -42,6 +42,19 @@ export interface SmisSession {
   userAgent?: string;
 }
 
+/** Appointment columns carried on a resolved session. */
+const SESSION_APPOINTMENT_SELECT = {
+  id: true,
+  employeeId: true,
+  appointmentType: true,
+  departmentId: true,
+  gradeId: true,
+  sectionId: true,
+  startDate: true,
+  endDate: true,
+  status: true,
+} as const;
+
 const ROLE_DASHBOARD_MAP: Record<string, string> = {
   [ActorCode.ACT_01]: '/admin/super',
   [ActorCode.ACT_02]: '/admin',
@@ -86,7 +99,7 @@ export class SessionService {
    * this process clear the cache immediately; account status is still re-checked by the guard
    * on every request.
    */
-  private readonly resolvedCacheTtlMs = 5_000;
+  private readonly resolvedCacheTtlMs = 30_000;
   /** lastActivityAt is persisted at most once per interval (idle timeout granularity: 30 min). */
   private readonly activityTouchIntervalMs = 60_000;
   private readonly resolvedCache = new Map<
@@ -94,6 +107,20 @@ export class SessionService {
     { session: SmisSession; cachedAt: number; roleFingerprint: string }
   >();
   private readonly inFlight = new Map<string, Promise<{ session: SmisSession; roleFingerprint: string }>>();
+  private readonly liveCheckInFlight = new Map<
+    string,
+    Promise<{
+      sessionId: string;
+      revokedAt: Date | null;
+      revokeReason: string | null;
+      expiresAt: Date | null;
+      createdAt: Date | null;
+      lastActivityAt: Date | null;
+      status: string;
+      mustChangePassword: boolean;
+      roleFingerprint: string;
+    } | null>
+  >();
   /** Bumped on every revocation so results resolved before it are never cached afterwards. */
   private invalidationEpoch = 0;
 
@@ -137,6 +164,10 @@ export class SessionService {
     actorCode: ActorCode;
     roles: string[];
     permissions: string[];
+    appointments?: ActiveAppointmentSummary[];
+    accountStatus?: string;
+    userRoleIds?: string[];
+    seedResolvedCache?: boolean;
     mfaVerified?: boolean;
     ipAddress?: string;
     userAgent?: string;
@@ -165,7 +196,7 @@ export class SessionService {
       }),
     );
 
-    return {
+    const createdSession: SmisSession = {
       id: sessionToken,
       sessionRecordId: record.id,
       userId: params.userId,
@@ -177,8 +208,10 @@ export class SessionService {
       roleTitle: params.roleTitle,
       roles: params.roles,
       permissions: params.permissions,
+      appointments: params.appointments,
       dashboardUrl: ROLE_DASHBOARD_MAP[params.actorCode] || '/dashboard',
       mustChangePassword: params.mustChangePassword ?? false,
+      accountStatus: params.accountStatus,
       mfaVerified: params.mfaVerified ?? true,
       createdAt: record.createdAt,
       lastActivityAt: record.lastActivityAt,
@@ -186,6 +219,21 @@ export class SessionService {
       ipAddress: record.ipAddress ?? undefined,
       userAgent: record.userAgent ?? undefined,
     };
+
+    if (params.seedResolvedCache && Array.isArray(params.userRoleIds)) {
+      const nowMs = now.getTime();
+      this.pruneResolvedCache(nowMs);
+      this.resolvedCache.set(tokenHash, {
+        session: createdSession,
+        roleFingerprint: this.accessFingerprintOf(
+          params.userRoleIds.map((id) => ({ id })),
+          params.appointments ?? [],
+        ),
+        cachedAt: nowMs,
+      });
+    }
+
+    return { ...createdSession };
   }
 
   /**
@@ -203,15 +251,51 @@ export class SessionService {
     if (cached) {
       const expiresAtMs = cached.session.expiresAt?.getTime() ?? 0;
       if (nowMs - cached.cachedAt <= this.resolvedCacheTtlMs && nowMs < expiresAtMs) {
-        // Cross-instance consistency: one indexed query confirms the session is still live in
-        // PostgreSQL (logout / revocation / password-rotation / suspension / role change on ANY
-        // API instance takes effect immediately) without re-resolving the whole session.
+        // Cross-instance consistency: coalesced single-roundtrip SQL confirms live session
+        // revocation, expiry, idle timeout, account status, and role/appointment fingerprints.
         const live = await this.readLiveSessionState(tokenHash);
         if (!live || live.revokedAt) {
           this.resolvedCache.delete(tokenHash);
           throw Errors.unauthorized('Invalid or expired session. Please log in.');
         }
+        if (
+          live.expiresAt &&
+          (nowMs > live.expiresAt.getTime() ||
+            (live.createdAt && nowMs - live.createdAt.getTime() > this.maxAgeMs))
+        ) {
+          this.resolvedCache.delete(tokenHash);
+          await this.withDbRetry(() =>
+            this.prisma.session.update({
+              where: { id: live.sessionId },
+              data: { revokedAt: new Date(nowMs), revokeReason: 'ExpiredMaxAge' },
+            }),
+          );
+          throw Errors.unauthorized('Session has exceeded maximum allowable duration (8 hours).');
+        }
+        if (live.lastActivityAt && nowMs - live.lastActivityAt.getTime() > this.idleTimeoutMs) {
+          this.resolvedCache.delete(tokenHash);
+          await this.withDbRetry(() =>
+            this.prisma.session.update({
+              where: { id: live.sessionId },
+              data: { revokedAt: new Date(nowMs), revokeReason: 'IdleTimeout' },
+            }),
+          );
+          throw Errors.unauthorized('Session expired due to inactivity (30 minutes).');
+        }
         if (live.roleFingerprint === cached.roleFingerprint) {
+          if (
+            live.sessionId &&
+            live.lastActivityAt &&
+            nowMs - live.lastActivityAt.getTime() >= this.activityTouchIntervalMs
+          ) {
+            live.lastActivityAt = new Date(nowMs);
+            void this.withDbRetry(() =>
+              this.prisma.session.update({
+                where: { id: live.sessionId },
+                data: { lastActivityAt: new Date(nowMs) },
+              }),
+            ).catch(() => undefined);
+          }
           return {
             ...cached.session,
             accountStatus: live.status,
@@ -220,7 +304,7 @@ export class SessionService {
             lastActivityAt: new Date(nowMs),
           };
         }
-        // Role assignments changed: fall through to a full re-resolution.
+        // Role or appointment assignments changed: fall through to a full re-resolution.
       }
       this.resolvedCache.delete(tokenHash);
     }
@@ -257,6 +341,7 @@ export class SessionService {
   private invalidateResolvedSessions(predicate: (tokenHash: string, session: SmisSession) => boolean): void {
     this.invalidationEpoch++;
     this.inFlight.clear();
+    this.liveCheckInFlight.clear();
     for (const [key, entry] of this.resolvedCache) {
       if (predicate(key, entry.session)) this.resolvedCache.delete(key);
     }
@@ -268,98 +353,205 @@ export class SessionService {
   }
 
   /**
-   * Single-round-trip live check used on cache hits: session revocation/MFA state, account status
-   * and a fingerprint of the user's active role assignments.
+   * Coalesced single-round-trip live check used on cache hits: session revocation/expiry/idle/MFA
+   * state, account status, and a fingerprint of active roles + active temporal appointments.
    */
   private async readLiveSessionState(tokenHash: string): Promise<{
+    sessionId: string;
     revokedAt: Date | null;
     revokeReason: string | null;
+    expiresAt: Date | null;
+    createdAt: Date | null;
+    lastActivityAt: Date | null;
     status: string;
     mustChangePassword: boolean;
     roleFingerprint: string;
   } | null> {
-    if (typeof (this.prisma as any).$queryRaw === 'function') {
-      const rows = await this.withDbRetry(() =>
-        this.prisma.$queryRaw<
-          Array<{
-            revoked_at: Date | null;
-            revoke_reason: string | null;
-            status: string;
-            must_change_password: boolean;
-            role_fingerprint: string | null;
-          }>
-        >`SELECT s.revoked_at, s.revoke_reason, u.status, u.must_change_password,
-                 (SELECT string_agg(ur.id::text, ',' ORDER BY ur.id)
-                    FROM user_role ur
-                   WHERE ur.user_id = u.id AND ur.revoked_at IS NULL) AS role_fingerprint
-            FROM session s
-            JOIN user_account u ON u.id = s.user_id
-           WHERE s.token_hash = ${tokenHash}
-           LIMIT 1`,
-      );
-      const row = rows[0];
-      if (!row) return null;
-      return {
-        revokedAt: row.revoked_at,
-        revokeReason: row.revoke_reason,
-        status: row.status,
-        mustChangePassword: Boolean(row.must_change_password),
-        roleFingerprint: row.role_fingerprint ?? '',
-      };
+    const existing = this.liveCheckInFlight.get(tokenHash);
+    if (existing) {
+      return existing;
     }
-    // Fallback for clients without raw query support (e.g. unit-test doubles).
-    const record: any = await this.withDbRetry(() =>
-      this.prisma.session.findUnique({
-        where: { tokenHash },
-        include: { user: { include: { userRoles: { where: { revokedAt: null } } } } },
-      }),
-    );
-    if (!record) return null;
-    return {
-      revokedAt: record.revokedAt ?? null,
-      revokeReason: record.revokeReason ?? null,
-      status: record.user?.status ?? 'Active',
-      mustChangePassword: Boolean(record.user?.mustChangePassword),
-      roleFingerprint: this.roleFingerprintOf(record.user?.userRoles),
-    };
+
+    const epochAtStart = this.invalidationEpoch;
+    const check = (async () => {
+      if (typeof (this.prisma as any).$queryRaw === 'function') {
+        const rows = await this.withDbRetry(() =>
+          this.prisma.$queryRaw<
+            Array<{
+              session_id: string;
+              revoked_at: Date | null;
+              revoke_reason: string | null;
+              expires_at: Date | null;
+              created_at: Date | null;
+              last_activity_at: Date | null;
+              status: string;
+              must_change_password: boolean;
+              roles_fp: string | null;
+              apts_fp: string | null;
+            }>
+          >`SELECT s.id AS session_id, s.revoked_at, s.revoke_reason,
+                   s.expires_at, s.created_at, s.last_activity_at,
+                   u.status, u.must_change_password,
+                   (SELECT COALESCE(string_agg(ur.id::text, ',' ORDER BY ur.id::text), '')
+                      FROM user_role ur
+                     WHERE ur.user_id = u.id AND ur.revoked_at IS NULL) AS roles_fp,
+                   (SELECT COALESCE(string_agg(a.id::text, ',' ORDER BY a.id::text), '')
+                      FROM appointment a
+                      JOIN employee e ON e.id = a.employee_id
+                     WHERE e.person_id = u.person_id
+                       AND a.status = 'Active'
+                       AND a.start_date <= NOW()
+                       AND a.end_date >= NOW()) AS apts_fp
+              FROM session s
+              JOIN user_account u ON u.id = s.user_id
+             WHERE s.token_hash = ${tokenHash}
+             LIMIT 1`,
+        );
+        const row = rows[0];
+        if (!row) return null;
+        return {
+          sessionId: row.session_id,
+          revokedAt: row.revoked_at,
+          revokeReason: row.revoke_reason,
+          expiresAt: row.expires_at,
+          createdAt: row.created_at,
+          lastActivityAt: row.last_activity_at,
+          status: row.status,
+          mustChangePassword: Boolean(row.must_change_password),
+          roleFingerprint: `${row.roles_fp ?? ''}|${row.apts_fp ?? ''}`,
+        };
+      }
+      // Fallback for clients without raw query support (e.g. unit-test doubles).
+      const record: any = await this.withDbRetry(() =>
+        this.prisma.session.findUnique({
+          where: { tokenHash },
+          include: { user: { include: { userRoles: { where: { revokedAt: null } } } } },
+        }),
+      );
+      if (!record) return null;
+      return {
+        sessionId: record.id ?? '',
+        revokedAt: record.revokedAt ?? null,
+        revokeReason: record.revokeReason ?? null,
+        expiresAt: record.expiresAt ?? null,
+        createdAt: record.createdAt ?? null,
+        lastActivityAt: record.lastActivityAt ?? null,
+        status: record.user?.status ?? 'Active',
+        mustChangePassword: Boolean(record.user?.mustChangePassword),
+        roleFingerprint: this.accessFingerprintOf(record.user?.userRoles, []),
+      };
+    })();
+
+    this.liveCheckInFlight.set(tokenHash, check);
+    try {
+      const result = await check;
+      if (epochAtStart !== this.invalidationEpoch) {
+        return null;
+      }
+      return result;
+    } finally {
+      if (this.liveCheckInFlight.get(tokenHash) === check) {
+        this.liveCheckInFlight.delete(tokenHash);
+      }
+    }
   }
 
-  private roleFingerprintOf(userRoles: Array<{ id?: string }> | undefined): string {
-    return (userRoles ?? [])
+  private accessFingerprintOf(
+    userRoles: Array<{ id?: string }> | undefined,
+    appointments: Array<{ id?: string }> | undefined = [],
+  ): string {
+    const rolesPart = (userRoles ?? [])
       .map((ur) => String(ur.id ?? ''))
+      .filter(Boolean)
       .sort()
       .join(',');
+    const aptsPart = (appointments ?? [])
+      .map((apt) => String(apt.id ?? ''))
+      .filter(Boolean)
+      .sort()
+      .join(',');
+    return `${rolesPart}|${aptsPart}`;
   }
 
   private async resolveSessionFromDatabase(
     sessionToken: string,
     tokenHash: string,
   ): Promise<{ session: SmisSession; roleFingerprint: string }> {
+    // Full resolution runs on the first request after the short resolved-session cache lapses, so it
+    // is on the critical path of most navigations. Prisma resolves a nested include one relation level
+    // at a time (session -> user -> person -> user_role -> role -> role_permission -> permission, then
+    // appointments and appointed-role permissions): ~10 sequential round trips. The role grants, the
+    // permissions of those roles (plus the appointment-gated ACT-09/ACT-10 roles) and the person's
+    // appointments are all reachable from the token hash, so they are read concurrently with the
+    // session itself (~3 sequential round trips). Validation below is unchanged: nothing read here is
+    // used unless the session row is live, unexpired and not idle.
+    const prismaAny = this.prisma as any;
+    const parallel =
+      typeof prismaAny.userRole?.findMany === 'function' &&
+      typeof prismaAny.rolePermission?.findMany === 'function';
+    const ownedBySession = { sessions: { some: { tokenHash } } };
+
     const lookupSession = () =>
       this.prisma.session.findUnique({
         where: { tokenHash },
         include: {
           user: {
-            include: {
-              person: true,
-              userRoles: {
-                where: { revokedAt: null },
-                orderBy: { assignedAt: 'asc' },
-                include: {
-                  role: {
+            include: parallel
+              ? { person: true }
+              : {
+                  person: true,
+                  userRoles: {
+                    where: { revokedAt: null },
+                    orderBy: { assignedAt: 'asc' },
                     include: {
-                      rolePermissions: {
-                        include: { permission: true },
+                      role: {
+                        include: {
+                          rolePermissions: {
+                            include: { permission: true },
+                          },
+                        },
                       },
                     },
                   },
                 },
-              },
-            },
           },
         },
       });
-    const record = await this.withDbRetry(lookupSession);
+    const [record, parallelRoles, parallelPermissionRows, parallelAppointments] = await Promise.all([
+      this.withDbRetry(lookupSession),
+      parallel
+        ? this.withDbRetry(() =>
+            this.prisma.userRole.findMany({
+              where: { revokedAt: null, user: ownedBySession },
+              orderBy: { assignedAt: 'asc' },
+              include: { role: { select: { id: true, code: true, name: true } } },
+            }),
+          )
+        : Promise.resolve(null),
+      parallel
+        ? this.withDbRetry(() =>
+            this.prisma.rolePermission.findMany({
+              where: {
+                role: {
+                  OR: [
+                    { userRoles: { some: { revokedAt: null, user: ownedBySession } } },
+                    { code: { in: [ActorCode.ACT_09, ActorCode.ACT_10] } },
+                  ],
+                },
+              },
+              select: { role: { select: { code: true } }, permission: { select: { code: true } } },
+            }),
+          )
+        : Promise.resolve(null),
+      parallel && this.prisma.appointment?.findMany
+        ? this.withDbRetry(() =>
+            this.prisma.appointment.findMany({
+              where: { employee: { person: { userAccount: { is: ownedBySession } } } },
+              select: SESSION_APPOINTMENT_SELECT,
+            }),
+          )
+        : Promise.resolve(null),
+    ]);
 
     if (!record || record.revokedAt) {
       throw Errors.unauthorized('Invalid or expired session. Please log in.');
@@ -400,36 +592,51 @@ export class SessionService {
       );
     }
 
-    const user = record.user;
-    const activeRoles = user.userRoles ?? [];
+    const user = record.user as typeof record.user & {
+      userRoles?: Array<{
+        id?: string;
+        role: { code: string; name: string; rolePermissions?: Array<{ permission: { code: string } }> };
+      }>;
+    };
+    const activeRoles: Array<{ id?: string; role: { code: string; name: string } }> =
+      (parallel ? parallelRoles : user.userRoles) ?? [];
     const primaryRole = activeRoles[0]?.role;
     const actorCode = primaryRole?.code as ActorCode | undefined;
     if (!actorCode) {
       throw Errors.forbidden('User account has no active institutional role.', 'NO_ACTIVE_ROLE');
     }
 
+    // Permission codes per role code: from the concurrent read, or from the nested include.
+    const permissionsByRole = new Map<string, string[]>();
+    if (parallel) {
+      for (const rp of parallelPermissionRows ?? []) {
+        const list = permissionsByRole.get(rp.role.code) ?? [];
+        list.push(rp.permission.code);
+        permissionsByRole.set(rp.role.code, list);
+      }
+    } else {
+      for (const ur of user.userRoles ?? []) {
+        permissionsByRole.set(
+          ur.role.code,
+          (ur.role?.rolePermissions ?? []).map((rp) => rp.permission.code),
+        );
+      }
+    }
+
     // One query for all of the person's appointments (usually 0–3 rows): yields both the active
     // set and the "has any appointment" gate that previously needed a second COUNT round-trip.
-    const allAppointments: ActiveAppointmentSummary[] = this.prisma.appointment?.findMany
-      ? await this.withDbRetry(() =>
-          this.prisma.appointment.findMany({
-            where: {
-              employee: { personId: user.personId },
-            },
-            select: {
-              id: true,
-              employeeId: true,
-              appointmentType: true,
-              departmentId: true,
-              gradeId: true,
-              sectionId: true,
-              startDate: true,
-              endDate: true,
-              status: true,
-            },
-          }),
-        )
-      : [];
+    const allAppointments: ActiveAppointmentSummary[] = parallel
+      ? parallelAppointments ?? []
+      : this.prisma.appointment?.findMany
+        ? await this.withDbRetry(() =>
+            this.prisma.appointment.findMany({
+              where: {
+                employee: { personId: user.personId },
+              },
+              select: SESSION_APPOINTMENT_SELECT,
+            }),
+          )
+        : [];
     const activeAppointments = allAppointments.filter(
       (apt) =>
         apt.status === 'Active' &&
@@ -469,12 +676,16 @@ export class SessionService {
     ]);
 
     const permissionSet = new Set<string>(
-      effectiveUserRoles.flatMap((ur) =>
-        (ur.role?.rolePermissions ?? []).map((rp) => rp.permission.code),
-      ),
+      effectiveUserRoles.flatMap((ur) => permissionsByRole.get(ur.role.code) ?? []),
     );
 
-    if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
+    if (parallel) {
+      for (const code of appointedRoleCodes) {
+        for (const permission of permissionsByRole.get(code) ?? []) {
+          permissionSet.add(permission);
+        }
+      }
+    } else if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
       const appointedRoles = await this.withDbRetry(() =>
         this.prisma.role.findMany({
           where: { code: { in: appointedRoleCodes } },
@@ -516,7 +727,13 @@ export class SessionService {
       ipAddress: record.ipAddress ?? undefined,
       userAgent: record.userAgent ?? undefined,
     };
-    return { session, roleFingerprint: this.roleFingerprintOf(activeRoles as Array<{ id?: string }>) };
+    return {
+      session,
+      roleFingerprint: this.accessFingerprintOf(
+        activeRoles as Array<{ id?: string }>,
+        activeAppointments,
+      ),
+    };
   }
 
   /**
@@ -549,6 +766,61 @@ export class SessionService {
   async listActiveSessions() {
     const now = new Date();
     const idleCutoff = new Date(now.getTime() - this.idleTimeoutMs);
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const rows = await this.withDbRetry(() =>
+        this.prisma.$queryRaw<
+          Array<{
+            id: string;
+            user_id: string;
+            username: string;
+            first_name: string | null;
+            last_name: string | null;
+            email: string | null;
+            actor_code: string | null;
+            role_name: string | null;
+            ip_address: string | null;
+            user_agent: string | null;
+            created_at: Date;
+            last_activity_at: Date;
+            expires_at: Date;
+          }>
+        >`SELECT s.id, s.user_id, u.username, p.first_name, p.last_name, u.email,
+                 r.code AS actor_code, r.name AS role_name,
+                 s.ip_address, s.user_agent, s.created_at, s.last_activity_at, s.expires_at
+            FROM session s
+            JOIN user_account u ON u.id = s.user_id
+            LEFT JOIN person p ON p.id = u.person_id
+            LEFT JOIN LATERAL (
+              SELECT role.code, role.name
+                FROM user_role ur
+                JOIN role ON role.id = ur.role_id
+               WHERE ur.user_id = u.id AND ur.revoked_at IS NULL
+               ORDER BY ur.assigned_at ASC
+               LIMIT 1
+            ) r ON true
+           WHERE s.revoked_at IS NULL
+             AND s.expires_at > ${now}
+             AND s.last_activity_at > ${idleCutoff}
+           ORDER BY s.last_activity_at DESC
+           LIMIT 200`,
+      );
+      return rows.map((row) => ({
+        id: row.id,
+        userId: row.user_id,
+        username: row.username,
+        fullName:
+          `${row.first_name ?? ''} ${row.last_name ?? ''}`.trim() || row.username,
+        email: row.email,
+        actorCode: row.actor_code,
+        roleName: row.role_name,
+        ipAddress: row.ip_address,
+        userAgent: row.user_agent,
+        createdAt: row.created_at,
+        lastActivityAt: row.last_activity_at,
+        expiresAt: row.expires_at,
+      }));
+    }
+
     const rows = await this.prisma.session.findMany({
       where: {
         revokedAt: null,

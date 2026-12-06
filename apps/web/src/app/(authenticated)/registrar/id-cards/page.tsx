@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
 import {
   AcademicYearDto,
@@ -88,7 +89,7 @@ export default function RegistrarIdCardsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
-  const loadCards = useCallback(async (silent = false) => {
+  const loadCards = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
       const qs = new URLSearchParams();
@@ -99,12 +100,10 @@ export default function RegistrarIdCardsPage() {
       if (statusFilter !== 'ALL') qs.set('registrationStatus', statusFilter);
       if (cardStatusFilter !== 'ALL') qs.set('cardStatus', cardStatusFilter);
 
-      const res = await fetch(`/api/v1/registrar/id-cards?${qs.toString()}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success) {
+      const url = `/api/v1/registrar/id-cards?${qs.toString()}`;
+      if (force) invalidateClientCache('/api/v1/registrar/id-cards');
+      const { ok, data: json } = await cachedJsonFetch<any>(url, { ttlMs: 15_000, force });
+      if (ok && json?.success) {
         const rows: IdCardRegistryItem[] = json.items || [];
         setItems(rows);
         setStats(json.stats || { totalEligible: rows.length, activeCards: 0, unissuedCards: 0, revokedCards: 0 });
@@ -124,7 +123,7 @@ export default function RegistrarIdCardsPage() {
     void loadCards();
   }, [loadCards]);
 
-  useRealtimeSync(['registrar', 'students'], () => void loadCards(true));
+  useRealtimeSync(['registrar', 'students'], () => void loadCards(true, true));
 
   const selectedItem = items.find((i) => i.enrollmentId === selectedId) || items[0] || null;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -148,7 +147,8 @@ export default function RegistrarIdCardsPage() {
         `Digital ID Card ${json.cardSerial} issued for ${item.fullName} (${item.studentCode}).`,
       );
       setSelectedId(item.enrollmentId);
-      await loadCards(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadCards(true, true);
     } finally {
       setBusyId(null);
     }
@@ -181,7 +181,8 @@ export default function RegistrarIdCardsPage() {
         `Replaced old card and issued new Digital ID ${json.cardSerial} for ${item.fullName}.`,
       );
       setSelectedId(item.enrollmentId);
-      await loadCards(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadCards(true, true);
     } finally {
       setBusyId(null);
     }
@@ -208,7 +209,8 @@ export default function RegistrarIdCardsPage() {
         return;
       }
       setFeedbackNotice(`Card ${item.card.cardSerial} has been revoked in PostgreSQL.`);
-      await loadCards(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadCards(true, true);
     } finally {
       setBusyId(null);
     }
@@ -259,7 +261,7 @@ export default function RegistrarIdCardsPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void loadCards(false)} className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => void loadCards(false, true)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
           <Button

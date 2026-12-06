@@ -30,6 +30,17 @@ function generateTemporaryPassword(): string {
 
 const ANONYMOUS_UPLOAD_USER_ID = '00000000-0000-0000-0000-000000000000';
 
+/**
+ * Applicant proof for callers who do not own the application through their account
+ * (anonymous tracking-page visitors). Application numbers are sequential, so the
+ * number alone is not a secret: the email given on the application is also required.
+ */
+export function applicantEmailMatches(onFile: string | null | undefined, supplied: string | null | undefined): boolean {
+  const a = String(onFile ?? '').trim().toLowerCase();
+  const b = String(supplied ?? '').trim().toLowerCase();
+  return a.length > 0 && a === b;
+}
+
 @Injectable()
 export class EnrollmentWorkflowService {
   private readonly logger = new Logger(EnrollmentWorkflowService.name);
@@ -218,6 +229,22 @@ export class EnrollmentWorkflowService {
     return candidate;
   }
 
+  private mayAttachExistingFile(
+    file: {
+      uploadedByUserId: string;
+      createdAt: Date;
+      _count?: { applicationDocuments?: number; transferRecords?: number };
+    },
+    uploaderUserId: string,
+  ): boolean {
+    if (uploaderUserId && uploaderUserId !== ANONYMOUS_UPLOAD_USER_ID && file.uploadedByUserId === uploaderUserId) {
+      return true;
+    }
+    const unattached = (file._count?.applicationDocuments ?? 0) === 0 && (file._count?.transferRecords ?? 0) === 0;
+    const fresh = Date.now() - new Date(file.createdAt).getTime() <= 24 * 60 * 60 * 1000;
+    return file.uploadedByUserId === ANONYMOUS_UPLOAD_USER_ID && unattached && fresh;
+  }
+
   private async persistIncomingFile(
     doc: {
       documentFileId?: string;
@@ -234,8 +261,14 @@ export class EnrollmentWorkflowService {
     const reqCode = String(doc.docRequirementCode || doc.type || 'MinistryExamResult').slice(0, 60);
 
     if (doc.documentFileId) {
-      const existing = await this.prisma.documentFile.findUnique({ where: { id: doc.documentFileId } });
-      if (!existing) {
+      const existing = await this.prisma.documentFile.findUnique({
+        where: { id: doc.documentFileId },
+        include: { _count: { select: { applicationDocuments: true, transferRecords: true } } },
+      });
+      // A caller may attach only a file they uploaded themselves, or a fresh anonymous wizard upload
+      // that is not yet attached anywhere. Anything else answers like a missing file, so another
+      // person's document can never be pulled into (and then read through) this application.
+      if (!existing || !this.mayAttachExistingFile(existing as any, uploaderUserId)) {
         throw Errors.notFound(`Uploaded file ${doc.documentFileId} was not found.`);
       }
       return {
@@ -303,6 +336,190 @@ export class EnrollmentWorkflowService {
     });
 
     return { documentFileId: saved.id, docRequirementCode: reqCode, fileName };
+  }
+
+  /**
+   * Single-roundtrip PostgreSQL query returning hydrated Application rows with campaign,
+   * documents (+ document_file), subject_marks, transfer_records, status_history and payments
+   * (+ receipt) in 1 WAN RTT instead of ~16 nested Prisma queries.
+   */
+  private async fetchHydratedApplicationsSql(options?: {
+    statusIn?: string[];
+    searchQuery?: string;
+    applicantUserId?: string;
+    orderByUpdated?: boolean;
+    limit?: number;
+  }): Promise<any[] | null> {
+    if (typeof (this.prisma as any).$queryRaw !== 'function') {
+      return null;
+    }
+
+    const clauses: Prisma.Sql[] = [];
+    if (options?.applicantUserId) {
+      clauses.push(Prisma.sql`a.applicant_user_id = ${options.applicantUserId}::uuid`);
+    }
+    if (options?.statusIn && options.statusIn.length > 0) {
+      clauses.push(Prisma.sql`a.status = ANY(${options.statusIn}::text[])`);
+    }
+    const cleanQ = options?.searchQuery?.trim();
+    if (cleanQ) {
+      const pattern = `%${cleanQ}%`;
+      clauses.push(
+        Prisma.sql`(a.application_number ILIKE ${pattern} OR a.student_name ILIKE ${pattern} OR a.applicant_email ILIKE ${pattern} OR a.applicant_phone ILIKE ${pattern})`,
+      );
+    }
+
+    const whereSql =
+      clauses.length > 0 ? Prisma.sql`WHERE ${Prisma.join(clauses, ' AND ')}` : Prisma.empty;
+    const orderSql = options?.orderByUpdated
+      ? Prisma.sql`ORDER BY a.updated_at DESC`
+      : Prisma.sql`ORDER BY a.created_at DESC`;
+    const limitVal = options?.limit ?? 500;
+
+    return this.prisma.$queryRaw<Array<Record<string, any>>>`
+      SELECT
+        a.id,
+        a.application_number AS "applicationNumber",
+        a.campaign_id AS "campaignId",
+        a.applicant_person_id AS "applicantPersonId",
+        a.submitted_by_user_id AS "submittedByUserId",
+        a.pathway,
+        a.target_grade_id AS "targetGradeId",
+        a.target_stream_id AS "targetStreamId",
+        a.status,
+        a.student_name AS "studentName",
+        a.applicant_email AS "applicantEmail",
+        a.applicant_phone AS "applicantPhone",
+        a.admission_cycle AS "admissionCycle",
+        a.grade_level AS "gradeLevel",
+        a.stream_name AS "streamName",
+        a.personal_info_json AS "personalInfoJson",
+        a.parent_contact_json AS "parentContactJson",
+        a.payment_info_json AS "paymentInfoJson",
+        a.previous_school AS "previousSchool",
+        a.academic_average AS "academicAverage",
+        a.admission_notes AS "admissionNotes",
+        a.rejection_reason AS "rejectionReason",
+        a.correction_reason AS "correctionReason",
+        a.finance_status AS "financeStatus",
+        a.finance_verified_by AS "financeVerifiedBy",
+        a.finance_verified_at AS "financeVerifiedAt",
+        a.finance_notes AS "financeNotes",
+        a.applicant_user_id AS "applicantUserId",
+        a.registrar_status AS "registrarStatus",
+        a.enrolled_student_id AS "enrolledStudentId",
+        a.submitted_at AS "submittedAt",
+        a.created_at AS "createdAt",
+        a.updated_at AS "updatedAt",
+        json_build_object('id', c.id, 'name', c.name) AS "campaign",
+        COALESCE(
+          (
+            SELECT json_agg(
+              json_build_object(
+                'id', ad.id,
+                'documentFileId', ad.document_file_id,
+                'docRequirementCode', ad.doc_requirement_code,
+                'verificationStatus', ad.verification_status,
+                'createdAt', ad.created_at,
+                'documentFile', json_build_object(
+                  'id', df.id,
+                  'originalFilename', df.original_filename,
+                  'mimeType', df.mime_type,
+                  'byteSize', df.byte_size::double precision
+                )
+              )
+              ORDER BY ad.created_at ASC
+            )
+            FROM application_document ad
+            JOIN document_file df ON df.id = ad.document_file_id
+            WHERE ad.application_id = a.id
+          ),
+          '[]'::json
+        ) AS "applicationDocuments",
+        COALESCE(
+          (
+            SELECT json_agg(
+              json_build_object(
+                'id', sm.id,
+                'subjectName', sm.subject_name,
+                'marks', sm.marks::double precision,
+                'maxMarks', sm.max_marks::double precision,
+                'semester', sm.semester
+              )
+              ORDER BY sm.created_at ASC
+            )
+            FROM application_subject_mark sm
+            WHERE sm.application_id = a.id
+          ),
+          '[]'::json
+        ) AS "subjectMarks",
+        COALESCE(
+          (
+            SELECT json_agg(
+              json_build_object(
+                'id', tr.id,
+                'previousSchoolName', tr.previous_school_name,
+                'lastGradeCompleted', tr.last_grade_completed,
+                'transcriptFileId', tr.transcript_file_id,
+                'verificationStatus', tr.verification_status
+              )
+              ORDER BY tr.created_at ASC
+            )
+            FROM transfer_record tr
+            WHERE tr.application_id = a.id
+          ),
+          '[]'::json
+        ) AS "transferRecords",
+        COALESCE(
+          (
+            SELECT json_agg(
+              json_build_object(
+                'id', sh.id,
+                'fromStatus', sh.from_status,
+                'toStatus', sh.to_status,
+                'reason', sh.reason,
+                'createdAt', sh.created_at
+              )
+              ORDER BY sh.created_at ASC
+            )
+            FROM application_status_history sh
+            WHERE sh.application_id = a.id
+          ),
+          '[]'::json
+        ) AS "statusHistory",
+        COALESCE(
+          (
+            SELECT json_agg(
+              json_build_object(
+                'id', p.id,
+                'provider', p.provider,
+                'providerReference', p.provider_reference,
+                'amount', p.amount::double precision,
+                'status', p.status,
+                'evidenceFileId', p.evidence_file_id,
+                'notes', p.notes,
+                'rejectedReason', p.rejected_reason,
+                'createdAt', p.created_at,
+                'verifiedAt', p.verified_at,
+                'receipt', CASE
+                  WHEN rc.id IS NOT NULL THEN json_build_object('receiptNumber', rc.receipt_number)
+                  ELSE NULL
+                END
+              )
+              ORDER BY p.created_at DESC
+            )
+            FROM payment p
+            LEFT JOIN receipt rc ON rc.payment_id = p.id
+            WHERE p.application_id = a.id
+          ),
+          '[]'::json
+        ) AS "paymentRows"
+      FROM application a
+      LEFT JOIN admission_campaign c ON c.id = a.campaign_id
+      ${whereSql}
+      ${orderSql}
+      LIMIT ${limitVal}
+    `;
   }
 
   private mapApplicationRow(row: any, paymentRows?: any[]) {
@@ -533,6 +750,15 @@ export class EnrollmentWorkflowService {
 
     let bankSlipFileId: string | undefined =
       body.payment?.evidenceFileId || body.bankSlipFile?.documentFileId;
+    if (bankSlipFileId) {
+      // Same attach rule as the documents: only the caller's own (or a fresh anonymous) upload.
+      bankSlipFileId = (
+        await this.persistIncomingFile(
+          { documentFileId: bankSlipFileId, docRequirementCode: 'BANK_DEPOSIT_SLIP' },
+          uploaderId,
+        )
+      ).documentFileId;
+    }
     if (!bankSlipFileId && (body.payment?.evidenceDataUrl || body.bankSlipFile?.fileDataUrl)) {
       const savedSlip = await this.persistIncomingFile(
         {
@@ -784,7 +1010,7 @@ export class EnrollmentWorkflowService {
     };
   }
 
-  async trackByApplicationNumber(searchCode: string, session?: SmisSession) {
+  async trackByApplicationNumber(searchCode: string, session?: SmisSession, verificationEmail?: string) {
     const clean = (searchCode || '').trim();
     if (!clean) {
       throw Errors.validation('Application reference number is required.');
@@ -831,6 +1057,13 @@ export class EnrollmentWorkflowService {
         ].includes(session.actorCode as ActorCode),
     );
 
+    // Without account ownership or staff access, the applicant's email is required; a wrong or
+    // missing email answers exactly like an unknown number (no existence oracle).
+    const proven = isOwner || isStaff || applicantEmailMatches(found.applicantEmail, verificationEmail);
+    if (!proven) {
+      throw Errors.notFound(`No application record matching '${clean}' was found.`);
+    }
+
     const mapped = this.mapApplicationRow(found, payments);
     if (!isOwner && !isStaff) {
       return {
@@ -868,6 +1101,23 @@ export class EnrollmentWorkflowService {
     filters?: { status?: string; search?: string; pathway?: string },
     session?: SmisSession,
   ) {
+    const rawRows = await this.fetchHydratedApplicationsSql({
+      applicantUserId: session?.actorCode === ActorCode.ACT_13 ? session.userId : undefined,
+      statusIn: filters?.status && filters.status !== 'ALL' ? [filters.status] : undefined,
+      searchQuery: filters?.search,
+      limit: 250,
+    });
+    if (rawRows) {
+      const filtered =
+        filters?.pathway && filters.pathway !== 'ALL'
+          ? rawRows.filter((r) => r.pathway === filters.pathway)
+          : rawRows;
+      return {
+        success: true,
+        data: filtered.map((r) => this.mapApplicationRow(r, r.paymentRows || [])),
+      };
+    }
+
     const where: Prisma.ApplicationWhereInput = {};
     if (session?.actorCode === ActorCode.ACT_13) {
       where.applicantUserId = session.userId;
@@ -977,8 +1227,10 @@ export class EnrollmentWorkflowService {
       reason?: string;
       documentId?: string;
       updatedData?: Record<string, any>;
+      /** Applicant email; required for RESUBMIT by a caller who does not own the application. */
+      verificationEmail?: string;
     },
-    caller: { userId?: string; actorCode?: string; ipAddress?: string },
+    caller: { userId?: string; actorCode?: string; ipAddress?: string; email?: string },
   ) {
     const app = await this.prisma.application.findFirst({
       where: {
@@ -1007,8 +1259,17 @@ export class EnrollmentWorkflowService {
     }
 
     if (action === 'RESUBMIT') {
-      if (caller.userId && caller.actorCode === ActorCode.ACT_13 && app.applicantUserId && app.applicantUserId !== caller.userId) {
-        throw Errors.forbidden('You are only allowed to resubmit corrections for your own application.');
+      const ownsByAccount = Boolean(
+        caller.userId && caller.actorCode === ActorCode.ACT_13 && app.applicantUserId && app.applicantUserId === caller.userId,
+      );
+      const ownsByEmail =
+        applicantEmailMatches(app.applicantEmail, body.verificationEmail) ||
+        (caller.actorCode === ActorCode.ACT_13 && !app.applicantUserId && applicantEmailMatches(app.applicantEmail, caller.email));
+      if (!ownsByAccount && !ownsByEmail) {
+        throw Errors.forbidden(
+          'You are only allowed to resubmit corrections for your own application. Provide the email address used on the application.',
+          'APPLICANT_OWNERSHIP_REQUIRED',
+        );
       }
       if (app.status !== 'NeedsCorrection') {
         throw Errors.illegalState(
@@ -1478,6 +1739,57 @@ export class EnrollmentWorkflowService {
   }
 
   async listFinanceApplications() {
+    const financeStatuses = [
+      'ApprovedByAdmissions',
+      'FinancePending',
+      'FinanceRejected',
+      'PaymentVerified',
+      'Enrolled',
+    ];
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [rawApps, rawPayments] = await Promise.all([
+        this.fetchHydratedApplicationsSql({
+          statusIn: financeStatuses,
+          orderByUpdated: true,
+          limit: 500,
+        }),
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT p.id, p.application_id AS "applicationId", p.student_id AS "studentId",
+                 p.provider, p.provider_reference AS "providerReference",
+                 p.amount::double precision AS amount, p.status,
+                 p.evidence_file_id AS "evidenceFileId", p.notes,
+                 p.rejected_reason AS "rejectedReason",
+                 rc.receipt_number AS "receiptNumber", rc.issued_to_name AS "issuedToName",
+                 p.verified_at AS "verifiedAt", p.created_at AS "createdAt"
+            FROM payment p
+            LEFT JOIN receipt rc ON rc.payment_id = p.id
+           ORDER BY p.created_at DESC
+           LIMIT 150`,
+      ]);
+      if (rawApps) {
+        return {
+          success: true,
+          data: rawApps.map((a) => this.mapApplicationRow(a, a.paymentRows || [])),
+          payments: rawPayments.map((p) => ({
+            id: p.id,
+            applicationId: p.applicationId,
+            studentId: p.studentId,
+            provider: p.provider,
+            providerReference: p.providerReference,
+            amount: Number(p.amount),
+            status: p.status,
+            evidenceFileId: p.evidenceFileId,
+            notes: p.notes,
+            rejectedReason: p.rejectedReason,
+            receiptNumber: p.receiptNumber ?? null,
+            issuedToName: p.issuedToName ?? null,
+            verifiedAt: p.verifiedAt,
+            createdAt: p.createdAt,
+          })),
+        };
+      }
+    }
+
     const [applications, payments] = await Promise.all([
       this.prisma.application.findMany({
         where: {
@@ -1918,6 +2230,401 @@ export class EnrollmentWorkflowService {
     pathway?: string;
     accountManagementMode?: string;
   }) {
+    const hasRaw = typeof (this.prisma as any).$queryRaw === 'function';
+    if (hasRaw) {
+      const [
+        readyAppsRaw,
+        enrolledStudentsRaw,
+        years,
+        terms,
+        grades,
+        sectionsRaw,
+        streams,
+        departments,
+        subjectsRaw,
+        curriculaRaw,
+        sectionCounts,
+      ] = await runWithConcurrency([
+        () =>
+          this.fetchHydratedApplicationsSql({
+            statusIn: ['PaymentVerified', 'Enrolled'],
+            orderByUpdated: true,
+            limit: 500,
+          }),
+        () => this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            s.id,
+            s.student_code AS "studentCode",
+            s.account_management_mode AS "accountManagementMode",
+            s.current_lifecycle_status AS "currentLifecycleStatus",
+            s.withdrawal_date AS "withdrawalDate",
+            s.withdrawal_reason AS "withdrawalReason",
+            json_build_object(
+              'firstName', p.first_name,
+              'middleName', p.middle_name,
+              'lastName', p.last_name,
+              'primaryEmail', p.primary_email,
+              'primaryPhone', p.primary_phone,
+              'gender', p.gender,
+              'dateOfBirth', p.date_of_birth,
+              'addressJson', p.address_json,
+              'userAccount', CASE
+                WHEN ua.id IS NOT NULL THEN json_build_object(
+                  'id', ua.id,
+                  'username', ua.username,
+                  'email', ua.email,
+                  'status', ua.status,
+                  'mustChangePassword', ua.must_change_password,
+                  'activatedAt', ua.activated_at
+                )
+                ELSE NULL
+              END
+            ) AS person,
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', se.id,
+                    'academicYearId', se.academic_year_id,
+                    'gradeId', se.grade_id,
+                    'sectionId', se.section_id,
+                    'streamId', se.stream_id,
+                    'pathway', se.pathway,
+                    'status', se.status,
+                    'enrolledAt', se.enrolled_at
+                  )
+                  ORDER BY se.enrolled_at DESC
+                )
+                FROM student_enrollment se
+                WHERE se.student_id = s.id
+              ),
+              '[]'::json
+            ) AS enrollments,
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object('detailsJson', ra."detailsJson")
+                  ORDER BY ra.registered_at DESC
+                )
+                FROM (
+                  SELECT "detailsJson", registered_at
+                    FROM registration_audit
+                   WHERE student_id = s.id
+                   ORDER BY registered_at DESC
+                   LIMIT 3
+                ) ra
+              ),
+              '[]'::json
+            ) AS "registrationAudits",
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', psl.id,
+                    'guardianId', psl.guardian_id,
+                    'relationshipType', psl.relationship_type,
+                    'verificationStatus', psl.verification_status,
+                    'isPrimary', psl.is_primary,
+                    'academicAccess', psl.academic_access,
+                    'financialAccess', psl.financial_access,
+                    'notificationAccess', psl.notification_access,
+                    'guardian', json_build_object(
+                      'person', json_build_object(
+                        'firstName', gp.first_name,
+                        'middleName', gp.middle_name,
+                        'lastName', gp.last_name,
+                        'primaryEmail', gp.primary_email,
+                        'primaryPhone', gp.primary_phone,
+                        'userAccount', CASE
+                          WHEN gua.id IS NOT NULL THEN json_build_object(
+                            'username', gua.username,
+                            'email', gua.email,
+                            'status', gua.status
+                          )
+                          ELSE NULL
+                        END
+                      )
+                    )
+                  )
+                  ORDER BY psl.is_primary DESC, psl.created_at ASC
+                )
+                FROM parent_student_link psl
+                JOIN guardian g ON g.id = psl.guardian_id
+                JOIN person gp ON gp.id = g.person_id
+                LEFT JOIN user_account gua ON gua.person_id = gp.id
+                WHERE psl.student_id = s.id AND psl.is_active = TRUE
+              ),
+              '[]'::json
+            ) AS "parentStudentLinks",
+            (
+              SELECT COUNT(*)::int
+                FROM student_academic_record sar
+               WHERE sar.student_id = s.id
+            ) AS "_recordsCount",
+            (
+              SELECT json_build_object(
+                'id', d.id,
+                'cardSerial', d.card_serial,
+                'status', d.status,
+                'issuedAt', d.issued_at
+              )
+              FROM digital_id_card d
+              JOIN student_enrollment se ON se.id = d.student_enrollment_id
+              WHERE se.student_id = s.id
+              ORDER BY (CASE WHEN d.status = 'Active' THEN 0 ELSE 1 END), d.issued_at DESC
+              LIMIT 1
+            ) AS "_activeIdCard",
+            COALESCE(
+              (
+                SELECT json_agg(DISTINCT cr.semester)
+                  FROM course_registration cr
+                 WHERE cr.student_id = s.id
+              ),
+              '[]'::json
+            ) AS "_semesters"
+          FROM student s
+          JOIN person p ON p.id = s.person_id
+          LEFT JOIN user_account ua ON ua.person_id = p.id
+          ORDER BY s.created_at DESC
+          LIMIT 500`,
+        () => this.prisma.academicYear.findMany({ orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }] }),
+        () => this.prisma.term.findMany({ orderBy: { sequenceNo: 'asc' } }),
+        () => this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
+        () => this.prisma.section.findMany({ where: { isActive: true }, orderBy: [{ name: 'asc' }] }),
+        () => this.prisma.stream.findMany({ orderBy: { name: 'asc' } }),
+        () => this.prisma.department.findMany({ select: { id: true, name: true, code: true } }),
+        () => this.prisma.subject.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
+        () => this.prisma.curriculum.findMany(),
+        () =>
+          this.prisma.studentEnrollment.groupBy({
+            by: ['sectionId'],
+            where: { status: 'Active', sectionId: { not: null } },
+            _count: { _all: true },
+          }),
+      ], 11);
+
+      const currentYear = years.find((y) => y.isCurrent) ?? years[0] ?? (await this.ensureActiveCampaignAndYear()).year;
+      const yearById = new Map(years.map((y) => [y.id, y]));
+      const gradeById = new Map(grades.map((g) => [g.id, g]));
+      const streamById = new Map(streams.map((st) => [st.id, st]));
+      const deptById = new Map(departments.map((d) => [d.id, d]));
+
+      const termsByYearId = new Map<string, any[]>();
+      for (const t of terms) {
+        const arr = termsByYearId.get(t.academicYearId) ?? [];
+        arr.push(t);
+        termsByYearId.set(t.academicYearId, arr);
+      }
+      const hydratedYears = years.map((y) => ({ ...y, terms: termsByYearId.get(y.id) ?? [] }));
+      const hydratedYear = hydratedYears.find((y) => y.id === currentYear.id) ?? currentYear;
+
+      const hydratedSections = sectionsRaw
+        .map((sec) => ({
+          ...sec,
+          academicYear: yearById.get(sec.academicYearId)
+            ? {
+                id: yearById.get(sec.academicYearId)!.id,
+                code: yearById.get(sec.academicYearId)!.code,
+                name: yearById.get(sec.academicYearId)!.name,
+              }
+            : null,
+          grade: gradeById.get(sec.gradeId)
+            ? {
+                id: gradeById.get(sec.gradeId)!.id,
+                gradeNumber: gradeById.get(sec.gradeId)!.gradeNumber,
+                name: gradeById.get(sec.gradeId)!.name,
+              }
+            : null,
+          stream: sec.streamId && streamById.get(sec.streamId)
+            ? {
+                id: streamById.get(sec.streamId)!.id,
+                code: streamById.get(sec.streamId)!.code,
+                name: streamById.get(sec.streamId)!.name,
+              }
+            : null,
+        }))
+        .sort((a, b) => (a.grade?.gradeNumber ?? 0) - (b.grade?.gradeNumber ?? 0) || a.name.localeCompare(b.name));
+
+      const hydratedSubjects = subjectsRaw.map((sub) => ({
+        ...sub,
+        department: sub.departmentId ? deptById.get(sub.departmentId) ?? null : null,
+      }));
+      const subjectById = new Map(hydratedSubjects.map((sub) => [sub.id, sub]));
+
+      const hydratedCurricula = curriculaRaw
+        .filter((c) => c.academicYearId === currentYear.id)
+        .map((c) => ({
+          ...c,
+          subject: subjectById.get(c.subjectId) ?? null,
+          grade: gradeById.get(c.gradeId) ?? null,
+          stream: c.streamId ? streamById.get(c.streamId) ?? null : null,
+        }));
+
+      const sectionById = new Map(hydratedSections.map((s) => [s.id, s]));
+      const secCountMap = new Map(sectionCounts.map((c) => [c.sectionId as string, c._count._all]));
+      const cleanQ = String(filters?.q || '').trim().toLowerCase();
+
+      const mappedStudents = enrolledStudentsRaw
+        .map((s) => {
+          const latestAudit = s.registrationAudits?.[0]?.detailsJson as Record<string, any> | null;
+          const latestEnr = s.enrollments?.[0] ?? null;
+          const addressStreet = (s.person?.addressJson as Record<string, any> | null)?.street || '';
+          const dob = s.person?.dateOfBirth ? new Date(s.person.dateOfBirth).toISOString().slice(0, 10) : '';
+          const latestCard = s._activeIdCard || null;
+
+          return {
+            id: s.id,
+            studentCode: s.studentCode,
+            accountManagementMode: s.accountManagementMode || 'Self',
+            fullName: this.formatPersonName(s.person),
+            firstName: s.person?.firstName || '',
+            middleName: s.person?.middleName || '',
+            lastName: s.person?.lastName || '',
+            email: s.person?.userAccount?.email || s.person?.primaryEmail || '',
+            phone: s.person?.primaryPhone || '',
+            gender: s.person?.gender || '',
+            dateOfBirth: dob,
+            address: addressStreet,
+            username: s.person?.userAccount?.username || '',
+            accountStatus: s.person?.userAccount?.status || 'Unknown',
+            mustChangePassword: Boolean(s.person?.userAccount?.mustChangePassword),
+            registrationStatus: latestAudit?.registrationStatus || 'Registration Completed',
+            accountProvisioningStatus: latestAudit?.accountProvisioningStatus || 'Student Account Created',
+            credentialsDeliveryStatus:
+              latestAudit?.credentialsDeliveryStatus ||
+              (latestAudit?.emailSent === true ? 'Credentials Sent' : 'Delivery Status Unknown'),
+            studentActivationStatus: s.person?.userAccount?.mustChangePassword
+              ? 'Awaiting First Login'
+              : 'Student Activated',
+            lifecycleStatus: s.currentLifecycleStatus,
+            withdrawalDate: s.withdrawalDate,
+            withdrawalReason: s.withdrawalReason,
+            emailSent: latestAudit?.emailSent ?? null,
+            emailError: latestAudit?.emailError ?? null,
+            academicRecordsCount: Number(s._recordsCount ?? 0),
+            semesters: Array.isArray(s._semesters) ? s._semesters : [],
+            activeIdCard: latestCard
+              ? {
+                  id: latestCard.id,
+                  cardSerial: latestCard.cardSerial,
+                  status: latestCard.status,
+                  issuedAt: latestCard.issuedAt,
+                }
+              : null,
+            guardians: (s.parentStudentLinks || []).map((l: any) => ({
+              linkId: l.id,
+              guardianId: l.guardianId,
+              fullName: this.formatPersonName(l.guardian.person),
+              email: l.guardian.person.userAccount?.email || l.guardian.person.primaryEmail || '',
+              phone: l.guardian.person.primaryPhone || '',
+              relationshipType: l.relationshipType,
+              verificationStatus: l.verificationStatus,
+              isPrimary: l.isPrimary,
+              academicAccess: l.academicAccess,
+              financialAccess: l.financialAccess,
+              notificationAccess: l.notificationAccess,
+            })),
+            enrollments: (s.enrollments || []).map((enr: any) => ({
+              id: enr.id,
+              academicYearId: enr.academicYearId,
+              academicYear: yearById.get(enr.academicYearId)?.code || '',
+              academicYearName: yearById.get(enr.academicYearId)?.name || '',
+              gradeId: enr.gradeId,
+              gradeName: gradeById.get(enr.gradeId)?.name || '',
+              sectionId: enr.sectionId,
+              sectionName: enr.sectionId ? sectionById.get(enr.sectionId)?.name || null : null,
+              streamId: enr.streamId,
+              streamName: enr.streamId ? streamById.get(enr.streamId)?.name || null : null,
+              pathway: enr.pathway,
+              status: enr.status,
+              enrolledAt: enr.enrolledAt,
+            })),
+            latestEnrollment: latestEnr
+              ? {
+                  id: latestEnr.id,
+                  academicYearId: latestEnr.academicYearId,
+                  academicYear: yearById.get(latestEnr.academicYearId)?.code || '',
+                  academicYearName: yearById.get(latestEnr.academicYearId)?.name || '',
+                  gradeId: latestEnr.gradeId,
+                  gradeName: gradeById.get(latestEnr.gradeId)?.name || '',
+                  sectionId: latestEnr.sectionId,
+                  sectionName: latestEnr.sectionId ? sectionById.get(latestEnr.sectionId)?.name || null : null,
+                  streamId: latestEnr.streamId,
+                  streamName: latestEnr.streamId ? streamById.get(latestEnr.streamId)?.name || null : null,
+                  pathway: latestEnr.pathway,
+                  status: latestEnr.status,
+                }
+              : null,
+          };
+        })
+        .filter((st) => {
+          if (cleanQ) {
+            const matchesText =
+              st.fullName.toLowerCase().includes(cleanQ) ||
+              st.studentCode.toLowerCase().includes(cleanQ) ||
+              st.email.toLowerCase().includes(cleanQ) ||
+              st.phone.toLowerCase().includes(cleanQ) ||
+              st.username.toLowerCase().includes(cleanQ) ||
+              (st.latestEnrollment?.sectionName || '').toLowerCase().includes(cleanQ);
+            if (!matchesText) return false;
+          }
+          if (filters?.academicYearId && filters.academicYearId !== 'ALL') {
+            if (!st.enrollments.some((e: any) => e.academicYearId === filters.academicYearId)) return false;
+          }
+          if (filters?.gradeId && filters.gradeId !== 'ALL') {
+            if (!st.enrollments.some((e: any) => e.gradeId === filters.gradeId)) return false;
+          }
+          if (filters?.sectionId && filters.sectionId !== 'ALL') {
+            if (!st.enrollments.some((e: any) => e.sectionId === filters.sectionId)) return false;
+          }
+          if (filters?.semester && filters.semester !== 'ALL') {
+            if (!st.semesters.includes(filters.semester)) return false;
+          }
+          if (filters?.registrationStatus && filters.registrationStatus !== 'ALL') {
+            const sMatch =
+              st.lifecycleStatus.toLowerCase() === filters.registrationStatus.toLowerCase() ||
+              st.enrollments.some(
+                (e: any) => e.status.toLowerCase() === filters.registrationStatus!.toLowerCase(),
+              );
+            if (!sMatch) return false;
+          }
+          if (filters?.pathway && filters.pathway !== 'ALL') {
+            if (
+              !st.enrollments.some(
+                (e: any) => e.pathway.toLowerCase() === filters.pathway!.toLowerCase(),
+              )
+            ) {
+              return false;
+            }
+          }
+          if (filters?.accountManagementMode && filters.accountManagementMode !== 'ALL') {
+            if (
+              st.accountManagementMode.toLowerCase() !==
+              filters.accountManagementMode.toLowerCase()
+            ) {
+              return false;
+            }
+          }
+          return true;
+        });
+
+      return {
+        success: true,
+        currentAcademicYear: hydratedYear,
+        academicYears: hydratedYears,
+        grades,
+        sections: hydratedSections.map((sec) => ({
+          ...sec,
+          occupied: secCountMap.get(sec.id) ?? 0,
+        })),
+        streams,
+        subjects: hydratedSubjects,
+        curricula: hydratedCurricula,
+        readyApplications: (readyAppsRaw || []).map((a) => this.mapApplicationRow(a)),
+        students: mappedStudents,
+      };
+    }
+
     const { year } = await this.ensureActiveCampaignAndYear();
     const [readyApps, enrolledStudents, years, grades, sections, streams, subjects, curricula, sectionCounts, activeCards, recordCounts, courseRegs] =
       await runWithConcurrency([
@@ -3457,8 +4164,132 @@ export class EnrollmentWorkflowService {
 
   async getMyStudentProfile(session: SmisSession, requestedIdentifier?: string) {
     let student: any = null;
+    const hasRaw = typeof (this.prisma as any).$queryRaw === 'function';
 
-    if (session.actorCode === ActorCode.ACT_11) {
+    if (hasRaw) {
+      const studentSelect = Prisma.sql`
+        SELECT
+          s.id,
+          s.person_id AS "personId",
+          s.student_code AS "studentCode",
+          s.account_management_mode AS "accountManagementMode",
+          s.current_lifecycle_status AS "currentLifecycleStatus",
+          s.withdrawal_date AS "withdrawalDate",
+          s.withdrawal_reason AS "withdrawalReason",
+          s.created_at AS "createdAt",
+          json_build_object(
+            'firstName', p.first_name,
+            'middleName', p.middle_name,
+            'lastName', p.last_name,
+            'primaryEmail', p.primary_email,
+            'primaryPhone', p.primary_phone,
+            'gender', p.gender,
+            'addressJson', p.address_json,
+            'userAccount', CASE
+              WHEN ua.id IS NOT NULL THEN json_build_object(
+                'username', ua.username,
+                'email', ua.email,
+                'mustChangePassword', ua.must_change_password
+              )
+              ELSE NULL
+            END
+          ) AS person,
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', se.id,
+                  'academicYearId', se.academic_year_id,
+                  'gradeId', se.grade_id,
+                  'sectionId', se.section_id,
+                  'streamId', se.stream_id,
+                  'pathway', se.pathway,
+                  'status', se.status,
+                  'enrolledAt', se.enrolled_at
+                )
+                ORDER BY se.enrolled_at DESC
+              )
+              FROM student_enrollment se
+              WHERE se.student_id = s.id
+            ),
+            '[]'::json
+          ) AS enrollments,
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', sar.id,
+                  'studentId', sar.student_id,
+                  'academicYear', sar.academic_year,
+                  'grade', sar.grade,
+                  'semester', sar.semester,
+                  'subjectsJson', sar.subjects_json,
+                  'totalMarks', sar.total_marks,
+                  'averageMarks', sar.average_marks,
+                  'semesterRank', sar.semester_rank,
+                  'annualAverage', sar.annual_average,
+                  'overallRank', sar.overall_rank,
+                  'maxTotalMarks', sar.max_total_marks,
+                  'sectionName', sar.section_name,
+                  'schoolName', sar.school_name,
+                  'sourceType', sar.source_type,
+                  'promotionStatus', sar.promotion_status,
+                  'createdAt', sar.created_at
+                )
+                ORDER BY sar.academic_year DESC, sar.semester ASC
+              )
+              FROM student_academic_record sar
+              WHERE sar.student_id = s.id
+            ),
+            '[]'::json
+          ) AS "academicRecords"
+        FROM student s
+        JOIN person p ON p.id = s.person_id
+        LEFT JOIN user_account ua ON ua.person_id = p.id
+      `;
+
+      if (session.actorCode === ActorCode.ACT_11) {
+        const [row] = await this.prisma.$queryRaw<Array<Record<string, any>>>`
+          ${studentSelect}
+          WHERE s.person_id::text = ${session.personId}
+          LIMIT 1`;
+        student = row || null;
+        const cleanReq = requestedIdentifier?.trim();
+        if (student && cleanReq && cleanReq !== student.id && cleanReq !== student.studentCode) {
+          throw Errors.forbidden('Students may only access their own academic profile and records.');
+        }
+      } else if (
+        [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_12].includes(
+          session.actorCode as ActorCode,
+        )
+      ) {
+        const cleanId = requestedIdentifier?.trim() || null;
+        if (session.actorCode === ActorCode.ACT_12) {
+          const [row] = await this.prisma.$queryRaw<Array<Record<string, any>>>`
+            ${studentSelect}
+            WHERE EXISTS (
+              SELECT 1
+                FROM parent_student_link psl
+                JOIN guardian g ON g.id = psl.guardian_id
+                JOIN user_account gua ON gua.person_id = g.person_id
+               WHERE psl.student_id = s.id
+                 AND psl.verification_status = 'Verified'
+                 AND gua.id::text = ${session.userId}
+            )
+            ${cleanId ? Prisma.sql`AND (s.id::text = ${cleanId} OR s.student_code = ${cleanId})` : Prisma.empty}
+            ORDER BY s.created_at DESC
+            LIMIT 1`;
+          student = row || null;
+        } else {
+          const [row] = await this.prisma.$queryRaw<Array<Record<string, any>>>`
+            ${studentSelect}
+            ${cleanId ? Prisma.sql`WHERE (s.id::text = ${cleanId} OR s.student_code = ${cleanId})` : Prisma.empty}
+            ORDER BY s.created_at DESC
+            LIMIT 1`;
+          student = row || null;
+        }
+      }
+    } else if (session.actorCode === ActorCode.ACT_11) {
       student = await this.prisma.student.findUnique({
         where: { personId: session.personId },
         include: {
@@ -3515,120 +4346,376 @@ export class EnrollmentWorkflowService {
 
     const enrollmentIds = student.enrollments.map((e: any) => e.id);
     const activeEnrollment = student.enrollments.find((e: any) => e.status === 'Active') || student.enrollments[0];
+    const sectionIds = Array.from(
+      new Set(student.enrollments.map((e: any) => e.sectionId).filter(Boolean)),
+    ) as string[];
 
-    const [
-      years,
-      grades,
-      sections,
-      streams,
-      allSubjects,
-      publishedResults,
-      attendanceRows,
-      invoices,
-      payments,
-      courseRegistrations,
-      idCards,
-      announcements,
-      guardianLinks,
-    ] = await runWithConcurrency([
-      () => this.prisma.academicYear.findMany(),
-      () => this.prisma.grade.findMany(),
-      () => {
-        const sectionIds = Array.from(
-          new Set(student.enrollments.map((e: any) => e.sectionId).filter(Boolean)),
-        ) as string[];
-        return sectionIds.length
-          ? this.prisma.section.findMany({ where: { id: { in: sectionIds } } })
-          : Promise.resolve([] as any[]);
-      },
-      () => this.prisma.stream.findMany(),
-      () => this.prisma.subject.findMany({ select: { id: true, code: true, name: true } }),
-      () => enrollmentIds.length
-        ? this.prisma.publishedResult.findMany({
-            where: { studentEnrollmentId: { in: enrollmentIds } },
-            include: {
-              resultPublication: { include: { examination: true } },
-            },
-            orderBy: { publishedAt: 'desc' },
-          })
-        : Promise.resolve([]),
-      () => enrollmentIds.length
-        ? this.prisma.attendanceRecord.findMany({
-            where: { studentEnrollmentId: { in: enrollmentIds } },
-            orderBy: { attendanceDate: 'desc' },
-            take: 60,
-          })
-        : Promise.resolve([]),
-      () => enrollmentIds.length
-        ? this.prisma.invoice.findMany({
-            where: { studentEnrollmentId: { in: enrollmentIds } },
-            orderBy: { issuedAt: 'desc' },
+    let years: any[];
+    let grades: any[];
+    let sections: any[];
+    let streams: any[];
+    let allSubjects: any[];
+    let allDepartments: any[];
+    let publishedResults: any[];
+    let attendanceRows: any[];
+    let invoices: any[];
+    let payments: any[];
+    let courseRegistrations: any[];
+    let idCards: any[];
+    let announcements: any[];
+    let guardianLinks: any[];
+    let sectionTeacherAssignments: any[];
+    let currentCurriculum: any[];
+    let historyData: any;
+
+    if (hasRaw) {
+      const [bundleRows, resolvedHistory] = await Promise.all([
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            COALESCE((SELECT json_agg(json_build_object('id', ay.id, 'code', ay.code, 'name', ay.name, 'status', ay.status)) FROM academic_year ay), '[]'::json) AS years,
+            COALESCE((SELECT json_agg(json_build_object('id', g.id, 'gradeNumber', g.grade_number, 'name', g.name)) FROM grade g), '[]'::json) AS grades,
+            COALESCE(
+              ${
+                sectionIds.length
+                  ? Prisma.sql`(SELECT json_agg(json_build_object('id', sec.id, 'name', sec.name, 'gradeId', sec.grade_id, 'academicYearId', sec.academic_year_id)) FROM section sec WHERE sec.id = ANY(${sectionIds}::uuid[]))`
+                  : Prisma.sql`'[]'::json`
+              },
+              '[]'::json
+            ) AS sections,
+            COALESCE((SELECT json_agg(json_build_object('id', st.id, 'code', st.code, 'name', st.name)) FROM stream st), '[]'::json) AS streams,
+            COALESCE(
+              (
+                SELECT json_agg(json_build_object('id', sub.id, 'code', sub.code, 'name', sub.name, 'departmentId', sub.department_id, 'department', json_build_object('name', COALESCE(d.name, 'General'))))
+                  FROM subject sub
+                  LEFT JOIN department d ON d.id = sub.department_id
+              ),
+              '[]'::json
+            ) AS "allSubjects",
+            COALESCE(
+              ${
+                enrollmentIds.length
+                  ? Prisma.sql`(
+                      SELECT json_agg(
+                        json_build_object(
+                          'id', pr.id,
+                          'studentEnrollmentId', pr.student_enrollment_id,
+                          'subjectId', pr.subject_id,
+                          'finalScore', pr.final_score::double precision,
+                          'publishedAt', pr.published_at,
+                          'resultPublication', json_build_object('versionNo', rp.version_no, 'examination', json_build_object('name', ex.name))
+                        )
+                        ORDER BY pr.published_at DESC
+                      )
+                      FROM published_result pr
+                      LEFT JOIN result_publication rp ON rp.id = pr.result_publication_id
+                      LEFT JOIN examination ex ON ex.id = rp.examination_id
+                      WHERE pr.student_enrollment_id = ANY(${enrollmentIds}::uuid[])
+                    )`
+                  : Prisma.sql`'[]'::json`
+              },
+              '[]'::json
+            ) AS "publishedResults",
+            COALESCE(
+              ${
+                enrollmentIds.length
+                  ? Prisma.sql`(
+                      SELECT json_agg(json_build_object('id', ar.id, 'attendanceDate', ar.attendance_date, 'status', ar.status, 'periodNo', ar.period_no) ORDER BY ar.attendance_date DESC)
+                      FROM (SELECT id, attendance_date, status, period_no FROM attendance_record WHERE student_enrollment_id = ANY(${enrollmentIds}::uuid[]) ORDER BY attendance_date DESC LIMIT 60) ar
+                    )`
+                  : Prisma.sql`'[]'::json`
+              },
+              '[]'::json
+            ) AS "attendanceRows",
+            COALESCE(
+              ${
+                enrollmentIds.length
+                  ? Prisma.sql`(
+                      SELECT json_agg(json_build_object('id', inv.id, 'invoiceNumber', inv.invoice_number, 'totalAmountEtb', inv.total_amount_etb::double precision, 'status', inv.status, 'issuedAt', inv.issued_at) ORDER BY inv.issued_at DESC)
+                      FROM (SELECT id, invoice_number, total_amount_etb, status, issued_at FROM invoice WHERE student_enrollment_id = ANY(${enrollmentIds}::uuid[]) ORDER BY issued_at DESC LIMIT 25) inv
+                    )`
+                  : Prisma.sql`'[]'::json`
+              },
+              '[]'::json
+            ) AS invoices,
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', py.id, 'provider', py.provider, 'providerReference', py.provider_reference,
+                    'amount', py.amount::double precision, 'status', py.status, 'createdAt', py.created_at,
+                    'receipt', CASE WHEN py.receipt_number IS NOT NULL THEN json_build_object('receiptNumber', py.receipt_number) ELSE NULL END
+                  )
+                  ORDER BY py.created_at DESC
+                )
+                FROM (
+                  SELECT p.id, p.provider, p.provider_reference, p.amount, p.status, p.created_at, rc.receipt_number
+                    FROM payment p
+                    LEFT JOIN receipt rc ON rc.payment_id = p.id
+                   WHERE p.student_id = ${student.id}::uuid
+                   ORDER BY p.created_at DESC
+                   LIMIT 25
+                ) py
+              ),
+              '[]'::json
+            ) AS payments,
+            COALESCE(
+              ${
+                enrollmentIds.length
+                  ? Prisma.sql`(
+                      SELECT json_agg(
+                        json_build_object(
+                          'id', cr.id, 'subjectId', cr.subject_id, 'semester', cr.semester,
+                          'maxMarks', cr.max_marks::double precision, 'status', cr.status,
+                          'studentEnrollmentId', cr.student_enrollment_id, 'academicYearId', cr.academic_year_id
+                        )
+                        ORDER BY cr.semester ASC
+                      )
+                      FROM course_registration cr
+                      WHERE cr.student_enrollment_id = ANY(${enrollmentIds}::uuid[])
+                    )`
+                  : Prisma.sql`'[]'::json`
+              },
+              '[]'::json
+            ) AS "courseRegistrations",
+            COALESCE(
+              ${
+                enrollmentIds.length
+                  ? Prisma.sql`(
+                      SELECT json_agg(json_build_object('id', dc.id, 'cardSerial', dc.card_serial, 'qrTokenHash', dc.qr_token_hash, 'status', dc.status, 'issuedAt', dc.issued_at))
+                      FROM (
+                        SELECT id, card_serial, qr_token_hash, status, issued_at
+                          FROM digital_id_card
+                         WHERE student_enrollment_id = ANY(${enrollmentIds}::uuid[]) AND status = 'Active'
+                         ORDER BY issued_at DESC
+                         LIMIT 1
+                      ) dc
+                    )`
+                  : Prisma.sql`'[]'::json`
+              },
+              '[]'::json
+            ) AS "idCards",
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', a.id, 'title', a.title, 'bodySanitized', a.body_sanitized,
+                    'audienceScope', a.audience_scope, 'status', a.status,
+                    'publishedAt', a.published_at, 'createdAt', a.created_at
+                  )
+                  ORDER BY a.published_at DESC
+                )
+                FROM (
+                  SELECT id, title, body_sanitized, audience_scope, status, published_at, created_at
+                    FROM announcement
+                   WHERE status = 'Published'
+                   ORDER BY published_at DESC
+                   LIMIT 10
+                ) a
+              ),
+              '[]'::json
+            ) AS announcements,
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', psl.id, 'guardianId', psl.guardian_id, 'relationshipType', psl.relationship_type,
+                    'isPrimary', psl.is_primary, 'verificationStatus', psl.verification_status,
+                    'guardian', json_build_object(
+                      'person', json_build_object(
+                        'firstName', gp.first_name, 'middleName', gp.middle_name, 'lastName', gp.last_name,
+                        'primaryEmail', gp.primary_email, 'primaryPhone', gp.primary_phone,
+                        'userAccount', CASE WHEN gua.id IS NOT NULL THEN json_build_object('status', gua.status) ELSE NULL END
+                      )
+                    )
+                  )
+                  ORDER BY psl.is_primary DESC, psl.created_at ASC
+                )
+                FROM parent_student_link psl
+                JOIN guardian g ON g.id = psl.guardian_id
+                JOIN person gp ON gp.id = g.person_id
+                LEFT JOIN user_account gua ON gua.person_id = gp.id
+                WHERE psl.student_id = ${student.id}::uuid AND psl.is_active = TRUE
+              ),
+              '[]'::json
+            ) AS "guardianLinks",
+            COALESCE(
+              ${
+                activeEnrollment?.sectionId
+                  ? Prisma.sql`(
+                      SELECT json_agg(
+                        json_build_object(
+                          'subjectId', ta.subject_id,
+                          'assignmentRole', ta.assignment_role,
+                          'employee', json_build_object('person', json_build_object('firstName', tp.first_name, 'middleName', tp.middle_name, 'lastName', tp.last_name))
+                        )
+                        ORDER BY ta.assignment_role DESC
+                      )
+                      FROM teacher_assignment ta
+                      JOIN employee emp ON emp.id = ta.employee_id
+                      JOIN person tp ON tp.id = emp.person_id
+                      WHERE ta.academic_year_id = ${activeEnrollment.academicYearId}::uuid
+                        AND ta.section_id = ${activeEnrollment.sectionId}::uuid
+                        AND ta.is_active = TRUE
+                    )`
+                  : Prisma.sql`'[]'::json`
+              },
+              '[]'::json
+            ) AS "sectionTeacherAssignments",
+            COALESCE(
+              ${
+                activeEnrollment
+                  ? Prisma.sql`(
+                      SELECT json_agg(
+                        json_build_object(
+                          'id', c.id, 'subjectId', c.subject_id, 'weeklyPeriods', c.weekly_periods,
+                          'maxMarks', c.max_marks::double precision, 'semester', c.semester, 'streamId', c.stream_id
+                        )
+                      )
+                      FROM curriculum c
+                      WHERE c.academic_year_id = ${activeEnrollment.academicYearId}::uuid
+                        AND c.grade_id = ${activeEnrollment.gradeId}::uuid
+                    )`
+                  : Prisma.sql`'[]'::json`
+              },
+              '[]'::json
+            ) AS "currentCurriculum"
+        `,
+        this.academicRecords
+          ? (this.academicRecords as any).getStudentAcademicHistory(student.id, session, {
+              student,
+              rawRecords: student.academicRecords,
+              years: [],
+              grades: [],
+              sections: [],
+              streams: [],
+              authorized: true,
+            })
+          : Promise.resolve({ groupedYears: [], records: [] }),
+      ]);
+      const b = bundleRows[0] || {};
+      years = Array.isArray(b.years) ? b.years : [];
+      grades = Array.isArray(b.grades) ? b.grades : [];
+      sections = Array.isArray(b.sections) ? b.sections : [];
+      streams = Array.isArray(b.streams) ? b.streams : [];
+      allSubjects = Array.isArray(b.allSubjects) ? b.allSubjects : [];
+      allDepartments = [];
+      publishedResults = Array.isArray(b.publishedResults) ? b.publishedResults : [];
+      attendanceRows = Array.isArray(b.attendanceRows) ? b.attendanceRows : [];
+      invoices = Array.isArray(b.invoices) ? b.invoices : [];
+      payments = Array.isArray(b.payments) ? b.payments : [];
+      courseRegistrations = Array.isArray(b.courseRegistrations) ? b.courseRegistrations : [];
+      idCards = Array.isArray(b.idCards) ? b.idCards : [];
+      announcements = Array.isArray(b.announcements) ? b.announcements : [];
+      guardianLinks = Array.isArray(b.guardianLinks) ? b.guardianLinks : [];
+      sectionTeacherAssignments = Array.isArray(b.sectionTeacherAssignments) ? b.sectionTeacherAssignments : [];
+      currentCurriculum = Array.isArray(b.currentCurriculum) ? b.currentCurriculum : [];
+      historyData = resolvedHistory;
+    } else {
+      [
+        years,
+        grades,
+        sections,
+        streams,
+        allSubjects,
+        allDepartments,
+        publishedResults,
+        attendanceRows,
+        invoices,
+        payments,
+        courseRegistrations,
+        idCards,
+        announcements,
+        guardianLinks,
+        sectionTeacherAssignments,
+        currentCurriculum,
+      ] = await runWithConcurrency([
+        () => this.prisma.academicYear.findMany(),
+        () => this.prisma.grade.findMany(),
+        () =>
+          sectionIds.length
+            ? this.prisma.section.findMany({ where: { id: { in: sectionIds } } })
+            : Promise.resolve([] as any[]),
+        () => this.prisma.stream.findMany(),
+        () => this.prisma.subject.findMany({ select: { id: true, code: true, name: true, departmentId: true } }),
+        () =>
+          typeof (this.prisma as any).department?.findMany === 'function'
+            ? this.prisma.department.findMany({ select: { id: true, name: true } })
+            : Promise.resolve([] as any[]),
+        () =>
+          enrollmentIds.length
+            ? this.prisma.publishedResult.findMany({
+                where: { studentEnrollmentId: { in: enrollmentIds } },
+                include: { resultPublication: { include: { examination: true } } },
+                orderBy: { publishedAt: 'desc' },
+              })
+            : Promise.resolve([]),
+        () =>
+          enrollmentIds.length
+            ? this.prisma.attendanceRecord.findMany({
+                where: { studentEnrollmentId: { in: enrollmentIds } },
+                orderBy: { attendanceDate: 'desc' },
+                take: 60,
+              })
+            : Promise.resolve([]),
+        () =>
+          enrollmentIds.length
+            ? this.prisma.invoice.findMany({
+                where: { studentEnrollmentId: { in: enrollmentIds } },
+                orderBy: { issuedAt: 'desc' },
+                take: 25,
+              })
+            : Promise.resolve([]),
+        () =>
+          this.prisma.payment.findMany({
+            where: { studentId: student.id },
+            include: { receipt: true },
+            orderBy: { createdAt: 'desc' },
             take: 25,
-          })
-        : Promise.resolve([]),
-      () => this.prisma.payment.findMany({
-        where: { studentId: student.id },
-        include: { receipt: true },
-        orderBy: { createdAt: 'desc' },
-        take: 25,
-      }),
-      () => enrollmentIds.length
-        ? this.prisma.studentCourseRegistration.findMany({
-            where: { studentEnrollmentId: { in: enrollmentIds } },
-            include: { subject: { include: { department: true } } },
-            orderBy: [{ semester: 'asc' }, { subject: { name: 'asc' } }],
-          })
-        : Promise.resolve([]),
-      () => enrollmentIds.length
-        ? this.prisma.digitalIdCard.findMany({
-            where: { studentEnrollmentId: { in: enrollmentIds }, status: 'Active' },
-            orderBy: { issuedAt: 'desc' },
-            take: 1,
-          })
-        : Promise.resolve([]),
-      () => this.prisma.announcement.findMany({
-        where: { status: 'Published' },
-        orderBy: { publishedAt: 'desc' },
-        take: 10,
-      }),
-      () => this.prisma.parentStudentLink.findMany({
-        where: { studentId: student.id, isActive: true },
-        orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
-        include: {
-          guardian: {
+          }),
+        () =>
+          enrollmentIds.length
+            ? this.prisma.studentCourseRegistration.findMany({
+                where: { studentEnrollmentId: { in: enrollmentIds } },
+                orderBy: [{ semester: 'asc' }],
+              })
+            : Promise.resolve([]),
+        () =>
+          enrollmentIds.length
+            ? this.prisma.digitalIdCard.findMany({
+                where: { studentEnrollmentId: { in: enrollmentIds }, status: 'Active' },
+                orderBy: { issuedAt: 'desc' },
+                take: 1,
+              })
+            : Promise.resolve([]),
+        () =>
+          this.prisma.announcement.findMany({
+            where: { status: 'Published' },
+            orderBy: { publishedAt: 'desc' },
+            take: 10,
+          }),
+        () =>
+          this.prisma.parentStudentLink.findMany({
+            where: { studentId: student.id, isActive: true },
+            orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
             include: {
-              person: {
-                include: { userAccount: { select: { status: true } } },
+              guardian: {
+                include: {
+                  person: {
+                    include: { userAccount: { select: { status: true } } },
+                  },
+                },
               },
             },
-          },
-        },
-      }),
-    ], 3);
-
-    const yearMap = new Map(years.map((y) => [y.id, y]));
-    const gradeMap = new Map(grades.map((g) => [g.id, g]));
-    const sectionMap = new Map(sections.map((s) => [s.id, s]));
-    const streamMap = new Map(streams.map((st) => [st.id, st]));
-    const subjectMap = new Map(allSubjects.map((s) => [s.id, s]));
-
-    // ---- Current academic-year courses vs. historical course enrollments -------------------
-    const currentRegistrations = activeEnrollment
-      ? courseRegistrations.filter((cr: any) => cr.studentEnrollmentId === activeEnrollment.id)
-      : [];
-    const currentSubjectIds = Array.from(new Set(currentRegistrations.map((cr: any) => cr.subjectId))) as string[];
-
-    const [currentTeacherAssignments, currentCurriculum] = activeEnrollment
-      ? await Promise.all([
-          activeEnrollment.sectionId && currentSubjectIds.length
+          }),
+        () =>
+          activeEnrollment?.sectionId
             ? this.prisma.teacherAssignment.findMany({
                 where: {
                   academicYearId: activeEnrollment.academicYearId,
                   sectionId: activeEnrollment.sectionId,
-                  subjectId: { in: currentSubjectIds },
                   isActive: true,
                 },
-                orderBy: { assignmentRole: 'desc' }, // 'Primary' before 'CoTeacher'
+                orderBy: { assignmentRole: 'desc' },
                 select: {
                   subjectId: true,
                   assignmentRole: true,
@@ -3638,12 +4725,54 @@ export class EnrollmentWorkflowService {
                 },
               })
             : Promise.resolve([] as any[]),
-          this.prisma.curriculum.findMany({
-            where: { academicYearId: activeEnrollment.academicYearId, gradeId: activeEnrollment.gradeId },
-            select: { subjectId: true, weeklyPeriods: true },
-          }),
-        ])
-      : [[] as any[], [] as any[]];
+        () =>
+          activeEnrollment
+            ? this.prisma.curriculum.findMany({
+                where: { academicYearId: activeEnrollment.academicYearId, gradeId: activeEnrollment.gradeId },
+                select: { subjectId: true, weeklyPeriods: true },
+              })
+            : Promise.resolve([] as any[]),
+      ], 8);
+
+      historyData = this.academicRecords
+        ? await (this.academicRecords as any).getStudentAcademicHistory(student.id, session, {
+            student,
+            years,
+            grades,
+            sections,
+            streams,
+            authorized: true,
+          })
+        : { groupedYears: [], records: [] };
+    }
+
+    const yearMap = new Map(years.map((y) => [y.id, y]));
+    const gradeMap = new Map(grades.map((g) => [g.id, g]));
+    const sectionMap = new Map(sections.map((s) => [s.id, s]));
+    const streamMap = new Map(streams.map((st) => [st.id, st]));
+    const deptNameById = new Map(allDepartments.map((d: any) => [d.id, d.name]));
+    const subjectMap = new Map(
+      allSubjects.map((s: any) => [
+        s.id,
+        {
+          ...s,
+          department:
+            s.department ??
+            (s.departmentId ? { name: deptNameById.get(s.departmentId) || 'General' } : undefined),
+        },
+      ]),
+    );
+
+    // ---- Current academic-year courses vs. historical course enrollments -------------------
+    const currentRegistrations = activeEnrollment
+      ? courseRegistrations.filter((cr: any) => cr.studentEnrollmentId === activeEnrollment.id)
+      : [];
+    const currentSubjectIds = Array.from(new Set(currentRegistrations.map((cr: any) => cr.subjectId))) as string[];
+
+    const registeredSubjectIds = new Set(currentSubjectIds);
+    const currentTeacherAssignments = (sectionTeacherAssignments as any[]).filter((ta) =>
+      registeredSubjectIds.has(ta.subjectId),
+    );
 
     const teacherBySubject = new Map<string, string>();
     for (const ta of currentTeacherAssignments as any[]) {
@@ -3664,14 +4793,18 @@ export class EnrollmentWorkflowService {
           if (!existing.semesters.includes(cr.semester)) existing.semesters.push(cr.semester);
           continue;
         }
+        const subInfo = cr.subject ?? subjectMap.get(cr.subjectId);
+        const subCode = subInfo?.code ?? '';
+        const subName = subInfo?.name ?? 'Subject';
+        const deptName = subInfo?.department?.name || 'General';
         bySubject.set(cr.subjectId, {
           id: cr.id,
           subjectId: cr.subjectId,
-          code: cr.subject.code,
-          subjectCode: cr.subject.code,
-          name: cr.subject.name,
-          subjectName: cr.subject.name,
-          departmentName: cr.subject.department?.name || 'General',
+          code: subCode,
+          subjectCode: subCode,
+          name: subName,
+          subjectName: subName,
+          departmentName: deptName,
           semester: cr.semester,
           semesters: [cr.semester],
           maxMarks: Number(cr.maxMarks || 100),
@@ -3692,30 +4825,36 @@ export class EnrollmentWorkflowService {
 
     if (enrolledSubjects.length === 0 && activeEnrollment) {
       // Display-only fallback for legacy enrollments created before course registration existed.
-      const curr = await this.prisma.curriculum.findMany({
-        where: {
-          academicYearId: activeEnrollment.academicYearId,
-          gradeId: activeEnrollment.gradeId,
-          streamId: activeEnrollment.streamId || null,
-        },
-        include: { subject: { include: { department: true } } },
-      });
-      enrolledSubjects = curr.map((c) => ({
-        id: c.id,
-        subjectId: c.subjectId,
-        code: c.subject.code,
-        subjectCode: c.subject.code,
-        name: c.subject.name,
-        subjectName: c.subject.name,
-        departmentName: c.subject.department?.name || 'General',
-        semester: c.semester,
-        semesters: [c.semester],
-        maxMarks: Number(c.maxMarks || 100),
-        status: 'CurriculumMapped',
-        category: 'CORE',
-        periodsPerWeek: c.weeklyPeriods || 0,
-        instructorName: null,
-      }));
+      const curr = hasRaw
+        ? currentCurriculum
+            .filter((c: any) => (c.streamId || null) === (activeEnrollment.streamId || null))
+            .map((c: any) => ({ ...c, subject: subjectMap.get(c.subjectId) }))
+        : await this.prisma.curriculum.findMany({
+            where: {
+              academicYearId: activeEnrollment.academicYearId,
+              gradeId: activeEnrollment.gradeId,
+              streamId: activeEnrollment.streamId || null,
+            },
+            include: { subject: { include: { department: true } } },
+          });
+      enrolledSubjects = curr
+        .filter((c: any) => c.subject)
+        .map((c: any) => ({
+          id: c.id,
+          subjectId: c.subjectId,
+          code: c.subject.code,
+          subjectCode: c.subject.code,
+          name: c.subject.name,
+          subjectName: c.subject.name,
+          departmentName: c.subject.department?.name || 'General',
+          semester: c.semester,
+          semesters: [c.semester],
+          maxMarks: Number(c.maxMarks || 100),
+          status: 'CurriculumMapped',
+          category: 'CORE',
+          periodsPerWeek: c.weeklyPeriods || 0,
+          instructorName: null,
+        }));
     }
 
     const enrollmentById = new Map<string, any>(student.enrollments.map((e: any) => [e.id, e]));
@@ -3735,10 +4874,6 @@ export class EnrollmentWorkflowService {
         };
       })
       .filter((h: any) => h.courses.length > 0);
-
-    const historyData = this.academicRecords
-      ? await this.academicRecords.getStudentAcademicHistory(student.id, session)
-      : { groupedYears: [], records: [] };
 
     const addressStreet = (student.person.addressJson as Record<string, any> | null)?.street || '';
     const activeAy = activeEnrollment ? yearMap.get(activeEnrollment.academicYearId) : undefined;

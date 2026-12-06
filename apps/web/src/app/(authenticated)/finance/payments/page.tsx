@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -44,26 +45,35 @@ interface PaymentRecord {
 }
 
 export default function PaymentVerificationDeskPage() {
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [apps, setApps] = useState<NormalizedApplicationRecord[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>(() => {
+    const cached = getCachedSnapshot<PaymentRecord[]>('/api/v1/finance/payments/verify');
+    return Array.isArray(cached) ? cached : [];
+  });
+  const [apps, setApps] = useState<NormalizedApplicationRecord[]>(() => {
+    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/finance/applications');
+    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
+  });
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !Array.isArray(getCachedSnapshot<PaymentRecord[]>('/api/v1/finance/payments/verify')),
+  );
   const [feedback, setFeedback] = useState<string | null>(null);
   const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
-  const loadPayments = useCallback(async (silent = false) => {
+  const loadPayments = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [payRes, appRes] = await Promise.all([
-        fetch('/api/v1/finance/payments/verify', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/v1/finance/applications', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      if (force) invalidateClientCache('/api/v1/finance/');
+      const [payOut, appOut] = await Promise.all([
+        cachedJsonFetch<PaymentRecord[]>('/api/v1/finance/payments/verify', { ttlMs: 15_000, force }).catch(() => null),
+        cachedJsonFetch<{ data?: any[] }>('/api/v1/finance/applications', { ttlMs: 15_000, force }).catch(() => null),
       ]);
-      if (Array.isArray(payRes)) {
-        setPayments(payRes);
+      if (payOut?.ok && Array.isArray(payOut.data)) {
+        setPayments(payOut.data);
       }
-      if (Array.isArray(appRes?.data)) {
-        setApps(appRes.data.map(normalizeApplicationRecord));
+      if (appOut?.ok && Array.isArray(appOut.data?.data)) {
+        setApps(appOut.data.data.map(normalizeApplicationRecord));
       }
     } finally {
       setIsLoading(false);
@@ -74,7 +84,7 @@ export default function PaymentVerificationDeskPage() {
     void loadPayments();
   }, [loadPayments]);
 
-  useRealtimeSync(['finance', 'admissions', 'registrar'], () => void loadPayments(true));
+  useRealtimeSync(['finance', 'admissions', 'registrar'], () => void loadPayments(true, true));
 
   const appById = new Map(apps.map((a) => [a.id, a]));
 
@@ -107,12 +117,14 @@ export default function PaymentVerificationDeskPage() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
+      invalidateClientCache('/api/v1/finance/');
+      invalidateClientCache('/api/v1/registrar/');
       setFeedback(
         action === 'VERIFY'
           ? `Payment ${pay.providerReference} verified and forwarded to Registrar.`
           : `Payment ${pay.providerReference} rejected in PostgreSQL.`,
       );
-      await loadPayments(true);
+      await loadPayments(true, true);
     } else {
       setFeedback(`Error: ${json?.error?.message || json?.error || 'Action failed'}`);
     }
@@ -152,7 +164,7 @@ export default function PaymentVerificationDeskPage() {
           </p>
         </div>
 
-        <Button variant="outline" size="sm" onClick={() => void loadPayments(false)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadPayments(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>

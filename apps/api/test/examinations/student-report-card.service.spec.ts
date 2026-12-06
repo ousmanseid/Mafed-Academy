@@ -14,9 +14,11 @@ describe('StudentReportCardService (MOD-08, UC-33, TC-036, FR-014)', () => {
 
   const enrId = 'enr-100';
   const examId = 'exam-200';
+  let peerScores: Record<string, number[]>;
   const secId = 'sec-300';
 
   beforeEach(() => {
+    peerScores = { [enrId]: [88, 82], 'enr-peer-2': [75, 80] };
     gradeScale = new GradeScaleService();
 
     mockThresholdService = {
@@ -79,13 +81,17 @@ describe('StudentReportCardService (MOD-08, UC-33, TC-036, FR-014)', () => {
                 subject: { name: 'English', code: 'ENG-09' },
               },
             ]);
-          } else {
-            // Peer results for ranking
-            return Promise.resolve([
-              { finalScore: new Prisma.Decimal(75) },
-              { finalScore: new Prisma.Decimal(80) },
-            ]);
           }
+          // Section ranking: one batched query for every classmate's current published results
+          const ids: string[] = args.where.studentEnrollmentId?.in ?? [];
+          return Promise.resolve(
+            ids.flatMap((id) =>
+              (peerScores[id] ?? []).map((score) => ({
+                studentEnrollmentId: id,
+                finalScore: new Prisma.Decimal(score),
+              })),
+            ),
+          );
         }),
       },
     };
@@ -119,6 +125,20 @@ describe('StudentReportCardService (MOD-08, UC-33, TC-036, FR-014)', () => {
     expect(card.summary.isPromotedEligible).toBe(true);
     expect(card.attendance.totalSessions).toBe(20);
     expect(card.attendance.presentCount).toBe(19);
+  });
+
+  it('ranks below a classmate with a higher average using a single batched peer query', async () => {
+    peerScores['enr-peer-2'] = [95, 90];
+
+    const card = await service.generateReportCard(enrId, examId);
+
+    expect(card.summary.sectionRank).toBe(2);
+    expect(card.summary.totalStudentsInSection).toBe(2);
+    const peerQueries = mockPrisma.publishedResult.findMany.mock.calls.filter(
+      ([args]: any[]) => typeof args.where.studentEnrollmentId === 'object',
+    );
+    expect(peerQueries).toHaveLength(1);
+    expect(peerQueries[0][0].where.studentEnrollmentId.in).toEqual([enrId, 'enr-peer-2']);
   });
 
   it('should throw notFound if no published results exist for the student (P-8, TC-036)', async () => {

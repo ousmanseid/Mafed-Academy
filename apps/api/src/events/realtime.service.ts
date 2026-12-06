@@ -51,6 +51,7 @@ const ROLE_SUBSCRIPTIONS: Record<string, Set<RealtimeDomain>> = {
   [ActorCode.ACT_11]: new Set(['students', 'results', 'academics', 'finance']),
   [ActorCode.ACT_12]: new Set(['parents', 'students', 'results', 'finance']),
   [ActorCode.ACT_13]: new Set(['admissions', 'finance']),
+  [ActorCode.ACT_14]: new Set(['academics', 'registrar']),
   [ActorCode.ACT_15]: new Set(['director', 'results', 'students']),
   [ActorCode.ACT_16]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director']),
 };
@@ -83,7 +84,11 @@ export class RealtimeService {
         if (student) scope.studentIds.add(student.id);
       } else if (session.actorCode === ActorCode.ACT_12) {
         const links = await this.prisma.parentStudentLink.findMany({
-          where: { isActive: true, guardian: { personId: session.personId } },
+          where: {
+            verificationStatus: 'Verified',
+            isActive: true,
+            guardian: { personId: session.personId },
+          },
           select: { studentId: true },
         });
         for (const l of links) scope.studentIds.add(l.studentId);
@@ -123,7 +128,7 @@ export class RealtimeService {
         this.subject.asObservable().pipe(
           filter((evt) => {
             const domainAllowed =
-              evt.domain === 'academics' || evt.domain === 'director' || allowedDomains.has(evt.domain);
+              evt.domain === 'academics' || allowedDomains.has(evt.domain);
             return domainAllowed && this.isDeliverable(evt, scope);
           }),
         ),

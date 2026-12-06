@@ -566,8 +566,10 @@ export class DigitalStudentCardService {
       };
     }
 
-    // If token hash prefix provided, verify match
-    if (tokenHashPrefix && !card.qrTokenHash.startsWith(tokenHashPrefix)) {
+    // The QR code carries the first 16 hex characters of the token hash. Card serials are
+    // sequential, so the serial alone must never reveal who holds the card: the prefix is required.
+    const prefix = String(tokenHashPrefix ?? '').trim().toLowerCase();
+    if (prefix.length < 16 || !card.qrTokenHash.toLowerCase().startsWith(prefix)) {
       return {
         valid: false,
         message: 'Cryptographic token hash verification failed. Tampered or counterfeit QR code.',

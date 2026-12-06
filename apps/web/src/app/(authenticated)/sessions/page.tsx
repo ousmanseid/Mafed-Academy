@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Activity, ShieldAlert, Unlock, PowerOff, Loader2, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 export default function SessionsAndLockoutsPage() {
   const [sessions, setSessions] = useState<any[]>([]);
@@ -12,21 +13,20 @@ export default function SessionsAndLockoutsPage() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (force = false) => {
+    if (force || !getCachedSnapshot('/api/v1/superadmin/sessions')) setLoading(true);
     try {
-      const [sessRes, lockRes] = await Promise.all([
-        fetch('/api/v1/superadmin/sessions', { cache: 'no-store' }),
-        fetch('/api/v1/superadmin/lockouts', { cache: 'no-store' }),
+      if (force) invalidateClientCache('/api/v1/superadmin/');
+      const [sessOut, lockOut] = await Promise.all([
+        cachedJsonFetch<any>('/api/v1/superadmin/sessions', { ttlMs: 15_000, force }),
+        cachedJsonFetch<any>('/api/v1/superadmin/lockouts', { ttlMs: 15_000, force }),
       ]);
-      if (sessRes.ok) {
-        const sData = await sessRes.json();
-        setSessions(sData.sessions || []);
+      if (sessOut.ok && sessOut.data) {
+        setSessions(sessOut.data.sessions || []);
       }
-      if (lockRes.ok) {
-        const lData = await lockRes.json();
-        setLockedAccounts(lData.lockedAccounts || []);
-        setRecentFailures(lData.recentFailures || []);
+      if (lockOut.ok && lockOut.data) {
+        setLockedAccounts(lockOut.data.lockedAccounts || []);
+        setRecentFailures(lockOut.data.recentFailures || []);
       }
     } finally {
       setLoading(false);
@@ -42,8 +42,9 @@ export default function SessionsAndLockoutsPage() {
       method: 'POST',
     });
     if (res.ok) {
+      invalidateClientCache('/api/v1/superadmin/');
       setMessage('Active session revoked immediately.');
-      await loadData();
+      await loadData(true);
     }
   };
 
@@ -52,8 +53,9 @@ export default function SessionsAndLockoutsPage() {
       method: 'POST',
     });
     if (res.ok) {
+      invalidateClientCache('/api/v1/superadmin/');
       setMessage('Account brute-force lock cleared and restored to Active.');
-      await loadData();
+      await loadData(true);
     }
   };
 
@@ -66,7 +68,7 @@ export default function SessionsAndLockoutsPage() {
             Live PostgreSQL session table and BR-032 brute-force lockout controls.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={loadData} className="text-xs flex items-center gap-1.5">
+        <Button variant="outline" size="sm" onClick={() => void loadData(true)} className="text-xs flex items-center gap-1.5">
           <RefreshCw className="w-3.5 h-3.5" />
           <span>Refresh</span>
         </Button>

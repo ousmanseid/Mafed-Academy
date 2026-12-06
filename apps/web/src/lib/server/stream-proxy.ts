@@ -50,6 +50,9 @@ export async function proxyStreamResponse(
       method: 'GET',
       headers: outboundHeaders,
       cache: 'no-store',
+      signal: backendPath.includes('/realtime/stream')
+        ? incomingRequest?.signal
+        : AbortSignal.timeout(45_000),
     });
 
     const responseHeaders = new Headers();

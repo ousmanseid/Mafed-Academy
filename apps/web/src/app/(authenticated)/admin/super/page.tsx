@@ -37,6 +37,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ActorCode } from '@mafed/shared';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 export interface ActorAccount {
   id: string;
@@ -174,14 +175,18 @@ export default function SuperAdminConsolePage() {
   };
 
   // Fetch real actors and telemetry from API
-  const fetchActorsAndMetrics = useCallback(async () => {
-    setIsLoading(true);
+  const fetchActorsAndMetrics = useCallback(async (force = false) => {
+    const cached = !force ? getCachedSnapshot<any>('/api/v1/superadmin/actors') : undefined;
+    if (!cached) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/superadmin/actors', { cache: 'no-store' });
-      const data = await res.json();
+      if (force) invalidateClientCache('/api/v1/superadmin/actors');
+      const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/actors', {
+        ttlMs: 15_000,
+        force,
+      });
       const rawActors = data?.actors || data?.data?.actors || [];
       const summary = data?.summary || data?.data?.metrics;
-      if (res.ok) {
+      if (ok) {
         setActors(rawActors);
         if (summary) {
           setMetrics((prev) => ({
@@ -203,11 +208,14 @@ export default function SuperAdminConsolePage() {
   }, []);
 
   // Fetch real audit logs
-  const fetchAuditLogs = useCallback(async () => {
+  const fetchAuditLogs = useCallback(async (force = false) => {
     try {
-      const res = await fetch('/api/v1/superadmin/audit?limit=100', { cache: 'no-store' });
-      const data = await res.json();
-      if (res.ok) {
+      if (force) invalidateClientCache('/api/v1/superadmin/audit');
+      const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/audit?limit=100', {
+        ttlMs: 15_000,
+        force,
+      });
+      if (ok && data) {
         setAuditLogs(data.logs || data.data || []);
       }
     } catch {
@@ -240,14 +248,14 @@ export default function SuperAdminConsolePage() {
           createRoleCode === ActorCode.ACT_04
             ? 'registrar'
             : createRoleCode === ActorCode.ACT_07
-            ? 'finance'
-            : createRoleCode === ActorCode.ACT_08
-            ? 'teacher'
-            : createRoleCode === ActorCode.ACT_09
-            ? 'dept'
-            : createRoleCode === ActorCode.ACT_05
-            ? 'admission'
-            : 'staff';
+              ? 'finance'
+              : createRoleCode === ActorCode.ACT_08
+                ? 'teacher'
+                : createRoleCode === ActorCode.ACT_09
+                  ? 'dept'
+                  : createRoleCode === ActorCode.ACT_05
+                    ? 'admission'
+                    : 'staff';
         const cleanName = parts[0].replace(/[^a-z0-9]/g, '');
         setCreateUsername(`${rolePrefix}.${cleanName}`);
       }
@@ -304,8 +312,8 @@ export default function SuperAdminConsolePage() {
         setCreateEmail('');
         setCreatePhone('');
         setCreateDepartment('');
-        await fetchActorsAndMetrics();
-        await fetchAuditLogs();
+        invalidateClientCache('/api/v1/superadmin/');
+        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
         setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to create actor account.') });
       }
@@ -349,8 +357,8 @@ export default function SuperAdminConsolePage() {
       if (res.ok && data.success) {
         setNotice({ type: 'success', message: `Actor "${editFullName}" updated successfully.` });
         setIsEditModalOpen(false);
-        await fetchActorsAndMetrics();
-        await fetchAuditLogs();
+        invalidateClientCache('/api/v1/superadmin/');
+        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
         setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update actor.') });
       }
@@ -390,8 +398,8 @@ export default function SuperAdminConsolePage() {
           type: 'success',
           message: `Actor account "${actor.fullName}" status updated to ${mappedStatus}.`,
         });
-        await fetchActorsAndMetrics();
-        await fetchAuditLogs();
+        invalidateClientCache('/api/v1/superadmin/');
+        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
         setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update actor status.') });
       }
@@ -434,8 +442,8 @@ export default function SuperAdminConsolePage() {
         });
 
         setIsResetPasswordModalOpen(false);
-        await fetchActorsAndMetrics();
-        await fetchAuditLogs();
+        invalidateClientCache('/api/v1/superadmin/');
+        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
         setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to issue password recovery.') });
       }
@@ -469,8 +477,8 @@ export default function SuperAdminConsolePage() {
         });
         setIsDeleteModalOpen(false);
         setActiveActor(null);
-        await fetchActorsAndMetrics();
-        await fetchAuditLogs();
+        invalidateClientCache('/api/v1/superadmin/');
+        await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
         setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to delete actor.') });
       }
@@ -529,7 +537,10 @@ export default function SuperAdminConsolePage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchActorsAndMetrics}
+            onClick={() => {
+              void fetchActorsAndMetrics(true);
+              void fetchAuditLogs(true);
+            }}
             disabled={isLoading}
             className="text-xs flex items-center gap-1.5 border-slate-300 bg-white"
           >
@@ -548,13 +559,12 @@ export default function SuperAdminConsolePage() {
       {/* Action Notification */}
       {notice && (
         <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between shadow-xs ${
-            notice.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : notice.type === 'error'
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between shadow-xs ${notice.type === 'success'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : notice.type === 'error'
               ? 'bg-rose-50 border-rose-200 text-rose-800'
               : 'bg-blue-50 border-blue-200 text-blue-800'
-          }`}
+            }`}
         >
           <span className="flex items-center gap-2 font-semibold">
             {notice.type === 'success' ? (
@@ -705,11 +715,10 @@ export default function SuperAdminConsolePage() {
       <div className="flex border-b border-slate-200 gap-2">
         <button
           onClick={() => setActiveTab('actors')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${
-            activeTab === 'actors'
-              ? 'border-stitch-primary text-stitch-primary'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${activeTab === 'actors'
+            ? 'border-stitch-primary text-stitch-primary'
+            : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
         >
           <Users className="w-4 h-4" />
           <span>Actor Management ({actors.length})</span>
@@ -717,11 +726,10 @@ export default function SuperAdminConsolePage() {
 
         <button
           onClick={() => setActiveTab('audit')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${
-            activeTab === 'audit'
-              ? 'border-stitch-primary text-stitch-primary'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${activeTab === 'audit'
+            ? 'border-stitch-primary text-stitch-primary'
+            : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
         >
           <FileText className="w-4 h-4" />
           <span>Forensic Audit Trail ({auditLogs.length})</span>
@@ -729,11 +737,10 @@ export default function SuperAdminConsolePage() {
 
         <button
           onClick={() => setActiveTab('roles')}
-          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${
-            activeTab === 'roles'
-              ? 'border-stitch-primary text-stitch-primary'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
+          className={`pb-3 px-4 text-xs font-bold border-b-2 flex items-center gap-2 transition-colors ${activeTab === 'roles'
+            ? 'border-stitch-primary text-stitch-primary'
+            : 'border-transparent text-slate-500 hover:text-slate-800'
+            }`}
         >
           <Shield className="w-4 h-4" />
           <span>Role &amp; Authority Matrix</span>

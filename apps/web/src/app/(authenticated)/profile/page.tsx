@@ -4,14 +4,15 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { UserCheck, ShieldCheck, KeyRound, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { fetchAuthMe } from '@/lib/auth-me';
 
 export default function UserProfilePage() {
   const [user, setUser] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch('/api/v1/auth/me', { cache: 'no-store', credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
+    fetchAuthMe()
+      .then((res) => (res.ok ? res.data : null))
       .then((data) => {
         if (data?.user) setUser(data.user);
       })

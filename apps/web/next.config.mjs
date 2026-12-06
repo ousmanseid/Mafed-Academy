@@ -7,6 +7,9 @@ const __dirname = path.dirname(__filename);
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   transpilePackages: ['@mafed/shared'],
+  experimental: {
+    optimizePackageImports: ['lucide-react', '@mafed/shared'],
+  },
   async rewrites() {
     const rawTarget =
       process.env.NEXT_PUBLIC_API_URL ||

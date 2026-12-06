@@ -104,11 +104,20 @@ export class PaymentAllocationService {
 
       const results: AllocationDetail[] = [];
 
-      // 2. Process each obligation allocation with IC-09 check
+      // 2. Fetch all referenced monthly obligations in one query when supported, validate IC-09
+      const obligationIds = Array.from(new Set(items.map((i) => i.obligationId)));
+      const prefetchedObligations =
+        typeof tx.monthlyObligation.findMany === 'function'
+          ? await tx.monthlyObligation.findMany({ where: { id: { in: obligationIds } } })
+          : null;
+      const obligationById = Array.isArray(prefetchedObligations)
+        ? new Map(prefetchedObligations.map((ob) => [ob.id, ob]))
+        : null;
+
       for (const item of items) {
-        const obligation = await tx.monthlyObligation.findUnique({
-          where: { id: item.obligationId },
-        });
+        const obligation = obligationById
+          ? obligationById.get(item.obligationId) ?? null
+          : await tx.monthlyObligation.findUnique({ where: { id: item.obligationId } });
 
         if (!obligation) {
           throw Errors.notFound(`Monthly obligation ${item.obligationId} not found.`);
@@ -130,24 +139,27 @@ export class PaymentAllocationService {
         const isFullyPaid = Math.abs(newObligationAllocated - dueAmount) < 0.01;
         const newObligationStatus = isFullyPaid ? 'Paid' : 'PartiallyPaid';
 
-        // Update obligation
-        await tx.monthlyObligation.update({
-          where: { id: obligation.id },
-          data: {
-            amountAllocated: new Prisma.Decimal(newObligationAllocated),
-            status: newObligationStatus,
-          },
-        });
+        // Update cached in-memory amountAllocated in case multiple items touch the same obligation
+        obligation.amountAllocated = new Prisma.Decimal(newObligationAllocated);
 
-        // Create PaymentAllocation record
-        const allocationRecord = await tx.paymentAllocation.create({
-          data: {
-            paymentId: payment.id,
-            obligationId: obligation.id,
-            amount: new Prisma.Decimal(item.amountEtb),
-            allocatedByUserId: actorUserId || null,
-          },
-        });
+        // Update obligation & create PaymentAllocation record
+        const [, allocationRecord] = await Promise.all([
+          tx.monthlyObligation.update({
+            where: { id: obligation.id },
+            data: {
+              amountAllocated: new Prisma.Decimal(newObligationAllocated),
+              status: newObligationStatus,
+            },
+          }),
+          tx.paymentAllocation.create({
+            data: {
+              paymentId: payment.id,
+              obligationId: obligation.id,
+              amount: new Prisma.Decimal(item.amountEtb),
+              allocatedByUserId: actorUserId || null,
+            },
+          }),
+        ]);
 
         results.push({
           allocationId: allocationRecord.id,

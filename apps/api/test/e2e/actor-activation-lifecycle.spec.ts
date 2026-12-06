@@ -8,6 +8,11 @@ import { SessionService } from '../../src/auth/session.service.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
 import { AuditLogService } from '../../src/audit/audit-log.service.js';
 import { SmisDomainError } from '@mafed/shared';
+import { requireLocalTestDatabase } from '../support/local-test-database.js';
+
+// Writes to a real database: refuse anything but an explicitly configured local test database,
+// before any setup or cleanup runs (never DATABASE_URL / .env, which point at production).
+const TEST_DATABASE_URL = requireLocalTestDatabase();
 
 describe('Real PostgreSQL Actor Activation Lifecycle E2E Suite', () => {
   let prisma: PrismaService;
@@ -22,13 +27,14 @@ describe('Real PostgreSQL Actor Activation Lifecycle E2E Suite', () => {
 
   beforeAll(async () => {
     const mockConfig = {
-      get: (key: string) => (key === 'NODE_ENV' ? 'test' : undefined),
+      get: (key: string) =>
+        key === 'NODE_ENV' ? 'test' : key === 'DATABASE_URL' ? TEST_DATABASE_URL : undefined,
     } as any;
     prisma = new PrismaService(mockConfig);
     await prisma.withRetry(() => prisma.$connect(), 3);
     accountService = new AccountService();
     passwordService = new PasswordService();
-    sessionService = new SessionService(prisma);
+    sessionService = new SessionService({ get: () => undefined } as any, prisma);
     auditService = new AuditLogService(prisma);
     accountController = new AccountController(
       accountService,

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { fetchAuthMe } from '@/lib/auth-me';
 import {
   User,
   Award,
@@ -28,8 +29,8 @@ export default function RegistrarProfilePage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
+    fetchAuthMe()
+      .then((r) => (r.ok ? r.data : null))
       .then((j) => {
         if (j?.user) setUser(j.user);
       })

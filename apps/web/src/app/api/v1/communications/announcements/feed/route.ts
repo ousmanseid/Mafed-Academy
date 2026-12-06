@@ -7,5 +7,5 @@ import { proxyApiResponse } from '@/lib/server/api-proxy';
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const query = searchParams.toString();
-  return proxyApiResponse(`/communications/announcements/feed${query ? `?${query}` : ''}`);
+  return proxyApiResponse(`/communications/announcements/feed${query ? `?${query}` : ''}`, {}, request);
 }

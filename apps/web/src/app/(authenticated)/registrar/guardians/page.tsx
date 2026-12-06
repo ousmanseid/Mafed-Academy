@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import { DocumentViewer, type ViewableDocumentItem } from '@/components/documents/document-viewer';
 import {
   GuardianDirectoryRow,
@@ -37,20 +38,36 @@ import {
 export default function RegistrarGuardiansPage() {
   const [activeTab, setActiveTab] = useState<'VERIFICATION' | 'DIRECTORY' | 'LINK_BUILDER'>('VERIFICATION');
   const [searchQuery, setSearchQuery] = useState('');
-  const [stats, setStats] = useState({
-    totalGuardians: 0,
-    pendingCount: 0,
-    verifiedCount: 0,
-    rejectedCount: 0,
-    revokedCount: 0,
+  const [stats, setStats] = useState(() => {
+    return (
+      getCachedSnapshot<any>('/api/v1/registrar/guardians')?.stats || {
+        totalGuardians: 0,
+        pendingCount: 0,
+        verifiedCount: 0,
+        rejectedCount: 0,
+        revokedCount: 0,
+      }
+    );
   });
-  const [pendingLinks, setPendingLinks] = useState<GuardianLinkRow[]>([]);
-  const [historyLinks, setHistoryLinks] = useState<GuardianLinkRow[]>([]);
-  const [allLinks, setAllLinks] = useState<GuardianLinkRow[]>([]);
-  const [guardians, setGuardians] = useState<GuardianDirectoryRow[]>([]);
-  const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
+  const [pendingLinks, setPendingLinks] = useState<GuardianLinkRow[]>(
+    () => getCachedSnapshot<any>('/api/v1/registrar/guardians')?.pendingLinks || [],
+  );
+  const [historyLinks, setHistoryLinks] = useState<GuardianLinkRow[]>(
+    () => getCachedSnapshot<any>('/api/v1/registrar/guardians')?.historyLinks || [],
+  );
+  const [allLinks, setAllLinks] = useState<GuardianLinkRow[]>(
+    () => getCachedSnapshot<any>('/api/v1/registrar/guardians')?.allLinks || [],
+  );
+  const [guardians, setGuardians] = useState<GuardianDirectoryRow[]>(
+    () => getCachedSnapshot<any>('/api/v1/registrar/guardians')?.guardians || [],
+  );
+  const [students, setStudents] = useState<RegistrarStudentRow[]>(
+    () => getCachedSnapshot<any>('/api/v1/registrar/students')?.students || [],
+  );
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<any>('/api/v1/registrar/guardians')?.success,
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -90,24 +107,30 @@ export default function RegistrarGuardiansPage() {
   const [linkDocFileName, setLinkDocFileName] = useState('');
   const [uploadingDoc, setUploadingDoc] = useState(false);
 
-  const loadData = useCallback(async (silent = false) => {
+  const loadData = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
       const qs = searchQuery.trim() ? `?q=${encodeURIComponent(searchQuery.trim())}` : '';
-      const [gRes, sRes] = await Promise.all([
-        fetch(`/api/v1/registrar/guardians${qs}`, { credentials: 'include', cache: 'no-store' }),
-        fetch('/api/v1/registrar/students', { credentials: 'include', cache: 'no-store' }),
+      const guardiansUrl = `/api/v1/registrar/guardians${qs}`;
+      const studentsUrl = '/api/v1/registrar/students';
+      if (force) {
+        invalidateClientCache('/api/v1/registrar/guardians');
+        invalidateClientCache(studentsUrl);
+      }
+      const [gOut, sOut] = await Promise.all([
+        cachedJsonFetch<any>(guardiansUrl, { ttlMs: 15_000, force }),
+        cachedJsonFetch<any>(studentsUrl, { ttlMs: 15_000, force }),
       ]);
-      const gJson = await gRes.json().catch(() => null);
-      const sJson = await sRes.json().catch(() => null);
-      if (gRes.ok && gJson?.success) {
+      const gJson = gOut.data;
+      const sJson = sOut.data;
+      if (gOut.ok && gJson?.success) {
         setStats(gJson.stats || { totalGuardians: 0, pendingCount: 0, verifiedCount: 0, rejectedCount: 0, revokedCount: 0 });
         setPendingLinks(gJson.pendingLinks || []);
         setHistoryLinks(gJson.historyLinks || []);
         setAllLinks(gJson.allLinks || []);
         setGuardians(gJson.guardians || []);
       }
-      if (sRes.ok && sJson?.success) {
+      if (sOut.ok && sJson?.success) {
         setStudents(sJson.students || []);
       }
     } finally {
@@ -119,7 +142,7 @@ export default function RegistrarGuardiansPage() {
     void loadData();
   }, [loadData]);
 
-  useRealtimeSync(['registrar', 'parents', 'students'], () => void loadData(true));
+  useRealtimeSync(['registrar', 'parents', 'students'], () => void loadData(true, true));
 
   const openInspectionModal = (link: GuardianLinkRow) => {
     setSelectedLink(link);
@@ -167,7 +190,8 @@ export default function RegistrarGuardiansPage() {
           : 'Guardian relationship request rejected with recorded audit reason.',
       );
       setSelectedLink(null);
-      await loadData(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadData(true, true);
     } finally {
       setBusyKey(null);
     }
@@ -215,7 +239,8 @@ export default function RegistrarGuardiansPage() {
       }
       setCreateGuardianOpen(false);
       setEditingGuardian(null);
-      await loadData(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadData(true, true);
     } finally {
       setBusyKey(null);
     }
@@ -238,7 +263,8 @@ export default function RegistrarGuardiansPage() {
           ? `Activation email sent to ${json.toEmail} (username: ${json.username}).`
           : `Activation email NOT delivered to ${json.toEmail} (${json.emailStatus}: ${json.emailError || 'SMTP failure'}).`,
       );
-      await loadData(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadData(true, true);
     } finally {
       setBusyKey(null);
     }
@@ -309,7 +335,8 @@ export default function RegistrarGuardiansPage() {
       setLinkDocFileId('');
       setLinkDocFileName('');
       setLinkRemarks('');
-      await loadData(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadData(true, true);
     } finally {
       setBusyKey(null);
     }

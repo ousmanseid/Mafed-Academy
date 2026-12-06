@@ -3,6 +3,7 @@
 // ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
 
 import { useState, useEffect, useCallback } from 'react';
+import { createSharedRoleStore } from './shared-role-store';
 import {
   FiduciaryQuarterSummary,
   AcademicStrategicBenchmark,
@@ -34,7 +35,7 @@ interface BoardStoreState {
   accreditation: AccreditationComplianceItem;
 }
 
-export function useBoardStore() {
+function useBoardStoreState() {
   const [state, setState] = useState<BoardStoreState>({
     fiduciary: [],
     benchmarks: [],
@@ -170,3 +171,8 @@ export function useBoardStore() {
     exportBoardPack,
   };
 }
+
+const sharedBoardStore = createSharedRoleStore(useBoardStoreState, () => undefined);
+
+export const BoardStoreProvider = sharedBoardStore.Provider;
+export const useBoardStore = sharedBoardStore.useStore;

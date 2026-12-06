@@ -157,4 +157,41 @@ describe('IdempotencyInterceptor (PR-03, TC-082)', () => {
       },
     });
   });
+
+  it('scopes idempotency cache keys per HTTP endpoint so different endpoints do not collide', () => {
+    const reqA = {
+      method: 'POST',
+      originalUrl: '/api/v1/finance/payments',
+      headers: { [IDEMPOTENCY_HEADER]: 'shared_client_key' },
+      ip: '127.0.0.1',
+      userSession: { userId: 'user_99' },
+    };
+    const reqB = {
+      method: 'POST',
+      originalUrl: '/api/v1/admissions/applications',
+      headers: { [IDEMPOTENCY_HEADER]: 'shared_client_key' },
+      ip: '127.0.0.1',
+      userSession: { userId: 'user_99' },
+    };
+    const res = { statusCode: 201, setHeader: vi.fn(), status: vi.fn() };
+    const ctxA = {
+      switchToHttp: () => ({ getRequest: () => reqA, getResponse: () => res }),
+    } as unknown as ExecutionContext;
+    const ctxB = {
+      switchToHttp: () => ({ getRequest: () => reqB, getResponse: () => res }),
+    } as unknown as ExecutionContext;
+
+    const hA: CallHandler = { handle: vi.fn(() => of({ route: 'A' })) };
+    const hB: CallHandler = { handle: vi.fn(() => of({ route: 'B' })) };
+
+    let outA: unknown;
+    let outB: unknown;
+    interceptor.intercept(ctxA, hA).subscribe((v) => (outA = v));
+    interceptor.intercept(ctxB, hB).subscribe((v) => (outB = v));
+
+    expect(outA).toEqual({ route: 'A' });
+    expect(outB).toEqual({ route: 'B' });
+    expect(hA.handle).toHaveBeenCalledTimes(1);
+    expect(hB.handle).toHaveBeenCalledTimes(1);
+  });
 });

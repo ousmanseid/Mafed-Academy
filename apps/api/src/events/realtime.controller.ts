@@ -26,6 +26,7 @@ export class RealtimeController {
     ActorCode.ACT_11,
     ActorCode.ACT_12,
     ActorCode.ACT_13,
+    ActorCode.ACT_14,
     ActorCode.ACT_15,
     ActorCode.ACT_16,
   )

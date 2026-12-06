@@ -150,22 +150,39 @@ describe('ReceiptService (IC-13, EV-08, TC-045)', () => {
     );
   });
 
-  it('verifies existing receipt correctly', async () => {
-    mockPrisma.receipt.findUnique.mockResolvedValue({
+  it('verifies existing receipt: details only with the QR seal code', async () => {
+    const row = {
       id: 'rct-1',
       receiptNumber: 'RCT-2026-000001',
+      paymentId: 'pay-1',
       issuedToName: 'Dawit Abebe',
       amountEtb: new Prisma.Decimal(3000),
       issuedAt: new Date('2026-10-01T09:00:00Z'),
       payment: {
         status: 'Receipted',
       },
-    });
+    };
+    mockPrisma.receipt.findUnique.mockResolvedValue(row);
+    const crypto = await import('crypto');
+    const seal = crypto
+      .createHash('sha256')
+      .update(`RCT-2026-000001:pay-1:3000:${row.issuedAt.toISOString()}:MAFED_ACADEMY`)
+      .digest('hex');
 
-    const verification = await service.verifyReceipt('RCT-2026-000001');
+    // Sequential number alone: exists and status, but no payer name or amount.
+    const bare: any = await service.verifyReceipt('RCT-2026-000001');
+    expect(bare.valid).toBe(true);
+    expect(bare.institution).toBe('MAFED Academy');
+    expect(bare.detailsWithheld).toBe(true);
+    expect(bare.issuedToName).toBeUndefined();
+    expect(bare.amountEtb).toBeUndefined();
 
-    expect(verification.valid).toBe(true);
-    expect(verification.amountEtb).toBe(3000);
-    expect(verification.institution).toBe('MAFED Academy');
+    const wrong: any = await service.verifyReceipt('RCT-2026-000001', 'ffffffffffffffff');
+    expect(wrong.issuedToName).toBeUndefined();
+
+    const sealed: any = await service.verifyReceipt('RCT-2026-000001', seal.slice(0, 16));
+    expect(sealed.sealVerified).toBe(true);
+    expect(sealed.amountEtb).toBe(3000);
+    expect(sealed.issuedToName).toBe('Dawit Abebe');
   });
 });

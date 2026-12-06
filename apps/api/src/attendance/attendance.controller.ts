@@ -8,13 +8,20 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
   CurrentSession,
   RequireActor,
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
+import { assertEnrollmentAccess } from '../auth/enrollment-access.js';
+import { PrismaService } from '../database/prisma.service.js';
+import {
+  assertTeacherSectionScope,
+  isAssignmentScopedActor,
+  resolveOwnEmployeeId,
+} from '../auth/teacher-assignment-scope.js';
 import { DailyAttendanceService, type RecordDailyAttendanceDto } from './daily-attendance.service.js';
 import { PeriodAttendanceService, type RecordPeriodAttendanceDto } from './period-attendance.service.js';
 import { AttendanceAbsenceThresholdService } from './attendance-absence-threshold.service.js';
@@ -25,6 +32,16 @@ import {
   type ReviewAbsenceExplanationDto,
 } from './attendance-correction.service.js';
 
+/** Staff who read any student's absence thresholds (unchanged); students/parents are ownership-checked. */
+const THRESHOLD_READ_STAFF = [
+  ActorCode.ACT_08,
+  ActorCode.ACT_09,
+  ActorCode.ACT_10,
+  ActorCode.ACT_04,
+  ActorCode.ACT_03,
+  ActorCode.ACT_01,
+] as const;
+
 @Controller('attendance')
 @UseGuards(SmisAuthzGuard)
 export class AttendanceController {
@@ -33,6 +50,7 @@ export class AttendanceController {
     private readonly periodAttendanceService: PeriodAttendanceService,
     private readonly thresholdService: AttendanceAbsenceThresholdService,
     private readonly correctionService: AttendanceCorrectionService,
+    private readonly prisma: PrismaService,
   ) {}
 
   /**
@@ -51,6 +69,7 @@ export class AttendanceController {
     @Body() dto: RecordDailyAttendanceDto,
     @CurrentSession() session: SmisSession,
   ) {
+    await assertTeacherSectionScope(this.prisma, session, { sectionId: dto?.sectionId });
     return await this.dailyAttendanceService.recordDailyAttendance(dto, session.userId);
   }
 
@@ -69,7 +88,9 @@ export class AttendanceController {
   async getDailyAttendance(
     @Query('sectionId') sectionId: string,
     @Query('date') date: string,
+    @CurrentSession() session?: SmisSession,
   ) {
+    await assertTeacherSectionScope(this.prisma, session, { sectionId });
     return await this.dailyAttendanceService.getDailyAttendance(sectionId, date);
   }
 
@@ -88,6 +109,17 @@ export class AttendanceController {
     @Body() dto: RecordPeriodAttendanceDto,
     @CurrentSession() session: SmisSession,
   ) {
+    if (isAssignmentScopedActor(session)) {
+      // A teacher records only as themself: never trust a client-supplied employeeId (BR-017).
+      const ownEmployeeId = await resolveOwnEmployeeId(this.prisma, session);
+      if (dto?.employeeId && dto.employeeId !== ownEmployeeId) {
+        throw Errors.forbidden(
+          'Teachers may record attendance only under their own employee record (BR-017).',
+          'ATTENDANCE_EMPLOYEE_MISMATCH',
+        );
+      }
+      dto = { ...dto, employeeId: ownEmployeeId };
+    }
     return await this.periodAttendanceService.recordPeriodAttendance(dto, session.userId);
   }
 
@@ -107,7 +139,9 @@ export class AttendanceController {
     @Query('date') date: string,
     @Query('periodNo') periodNo: string,
     @Query('subjectId') subjectId: string,
+    @CurrentSession() session?: SmisSession,
   ) {
+    await assertTeacherSectionScope(this.prisma, session, { sectionId, subjectId });
     return await this.periodAttendanceService.getPeriodAttendance(
       sectionId,
       subjectId,
@@ -145,19 +179,12 @@ export class AttendanceController {
   }
 
   /**
-   * Evaluate absence rates and consecutive absences for a student (BR-008, TC-026..TC-029)
+   * Evaluate absence rates and consecutive absences for a student (BR-008, TC-026..TC-029).
+   * Read-only: never records alerts or notifies anyone. Students and parents only for their own /
+   * their verified linked child's enrollment.
    */
   @Get('thresholds/student/:enrollmentId')
-  @RequireActor(
-    ActorCode.ACT_08,
-    ActorCode.ACT_09,
-    ActorCode.ACT_10,
-    ActorCode.ACT_04,
-    ActorCode.ACT_03,
-    ActorCode.ACT_01,
-    ActorCode.ACT_11,
-    ActorCode.ACT_12,
-  )
+  @RequireActor(...THRESHOLD_READ_STAFF, ActorCode.ACT_11, ActorCode.ACT_12)
   async evaluateStudentAbsences(
     @Param('enrollmentId') enrollmentId: string,
     @Query('startDate') startDate?: string,
@@ -165,27 +192,55 @@ export class AttendanceController {
     @Query('subjectId') subjectId?: string,
     @CurrentSession() session?: SmisSession,
   ) {
-    return await this.thresholdService.evaluateStudentAbsences(
-      enrollmentId,
-      {
-        startDate: startDate ? new Date(startDate) : undefined,
-        endDate: endDate ? new Date(endDate) : undefined,
-        subjectId,
-      },
-      session?.userId,
-    );
+    await assertEnrollmentAccess(this.prisma, enrollmentId, session, {
+      staffActors: THRESHOLD_READ_STAFF,
+      resourceLabel: 'attendance records',
+    });
+    return await this.thresholdService.evaluateStudentAbsences(enrollmentId, {
+      startDate: startDate ? new Date(startDate) : undefined,
+      endDate: endDate ? new Date(endDate) : undefined,
+      subjectId,
+    });
   }
 
   /**
-   * Scan section for students exceeding absence thresholds (15% warning, 20% critical)
+   * Scan section for students exceeding absence thresholds (15% warning, 20% critical). Read-only.
    */
   @Get('thresholds/section/:sectionId')
   @RequireActor(ActorCode.ACT_08, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
-  async scanSectionAbsenceThresholds(
+  async scanSectionAbsenceThresholds(@Param('sectionId') sectionId: string) {
+    return await this.thresholdService.scanSectionAbsenceThresholds(sectionId);
+  }
+
+  /**
+   * Explicit alert workflow (BR-008, EV-11): record an absence alert for one student and notify the
+   * verified guardians, at most once per threshold per school day. Staff only.
+   */
+  @Post('thresholds/student/:enrollmentId/alerts')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
+  async generateStudentAbsenceAlerts(
+    @Param('enrollmentId') enrollmentId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.thresholdService.generateStudentAbsenceAlerts(enrollmentId, {
+      userId: session.userId,
+      actorCode: session.actorCode,
+    });
+  }
+
+  /**
+   * Explicit alert workflow for every flagged student of a section (same once-per-day rule). Staff only.
+   */
+  @Post('thresholds/section/:sectionId/alerts')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
+  async generateSectionAbsenceAlerts(
     @Param('sectionId') sectionId: string,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.thresholdService.scanSectionAbsenceThresholds(sectionId, session.userId);
+    return await this.thresholdService.generateSectionAbsenceAlerts(sectionId, {
+      userId: session.userId,
+      actorCode: session.actorCode,
+    });
   }
 
   /**
@@ -212,7 +267,18 @@ export class AttendanceController {
     ActorCode.ACT_03,
     ActorCode.ACT_01,
   )
-  async getRecordCorrections(@Param('recordId') recordId: string) {
+  async getRecordCorrections(
+    @Param('recordId') recordId: string,
+    @CurrentSession() session?: SmisSession,
+  ) {
+    if (isAssignmentScopedActor(session)) {
+      const record = await this.prisma.attendanceRecord.findUnique({
+        where: { id: recordId },
+        select: { sectionId: true },
+      });
+      if (!record) throw Errors.notFound(`Attendance record ${recordId} not found.`);
+      await assertTeacherSectionScope(this.prisma, session, { sectionId: record.sectionId });
+    }
     return await this.correctionService.getRecordCorrections(recordId);
   }
 

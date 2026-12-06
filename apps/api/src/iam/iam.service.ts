@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { Prisma } from '@prisma/client';
 import { ActorCode, CreateStaffActorSchema, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -56,7 +57,7 @@ export class IamService {
     private readonly rateLimiter: RateLimiterService,
     private readonly mailer: IamMailerService,
     @Optional() private readonly kelemeLlm?: LlmAdapterService,
-  ) {}
+  ) { }
 
   private sanitizeUsernameBase(fullName: string): string {
     const cleaned = fullName
@@ -93,6 +94,113 @@ export class IamService {
   }
 
   async listActors(filters?: { search?: string; roleCode?: string; status?: string }) {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const search = filters?.search?.trim() || null;
+      const roleCode = filters?.roleCode && filters.roleCode !== 'ALL' ? filters.roleCode : null;
+      const status = filters?.status && filters.status !== 'ALL' ? filters.status : null;
+      const pattern = search ? `%${search}%` : null;
+
+      const [users, summaryRows] = await Promise.all([
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            u.id, u.person_id AS "personId", u.username, u.email, u.phone,
+            u.status, u.department, u.is_protected AS "isProtected",
+            u.must_change_password AS "mustChangePassword",
+            u.failed_login_count AS "failedLoginCount",
+            u.locked_until AS "lockedUntil",
+            u.activated_at AS "activatedAt",
+            u.last_login_at AS "lastLoginAt", u.created_at AS "createdAt",
+            p.first_name AS "firstName", p.middle_name AS "middleName", p.last_name AS "lastName",
+            p.primary_email AS "primaryEmail", p.primary_phone AS "primaryPhone",
+            ar.code AS "roleCode",
+            ar.name AS "roleTitle",
+            pt.purpose AS "pendingTokenPurpose",
+            e.employee_code AS "employeeCode",
+            s.student_code AS "studentCode"
+          FROM user_account u
+          LEFT JOIN person p ON p.id = u.person_id
+          LEFT JOIN employee e ON e.person_id = u.person_id
+          LEFT JOIN student s ON s.person_id = u.person_id
+          LEFT JOIN LATERAL (
+            SELECT r.code, r.name
+            FROM user_role ur
+            JOIN role r ON r.id = ur.role_id
+            WHERE ur.user_id = u.id AND ur.revoked_at IS NULL
+            ORDER BY ur.assigned_at ASC
+            LIMIT 1
+          ) ar ON true
+          LEFT JOIN LATERAL (
+            SELECT at.purpose
+            FROM activation_token at
+            WHERE at.user_id = u.id AND at.consumed_at IS NULL AND at.expires_at > NOW()
+            ORDER BY at.created_at DESC
+            LIMIT 1
+          ) pt ON true
+          WHERE 1 = 1
+            ${status ? Prisma.sql`AND u.status = ${status}` : Prisma.empty}
+            ${roleCode ? Prisma.sql`AND EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = u.id AND ur.revoked_at IS NULL AND r.code = ${roleCode})` : Prisma.empty}
+            ${pattern ? Prisma.sql`AND (u.username ILIKE ${pattern} OR COALESCE(u.email,'') ILIKE ${pattern} OR COALESCE(u.department,'') ILIKE ${pattern} OR COALESCE(p.first_name,'') ILIKE ${pattern} OR COALESCE(p.last_name,'') ILIKE ${pattern} OR COALESCE(p.primary_email,'') ILIKE ${pattern})` : Prisma.empty}
+          ORDER BY u.created_at DESC`,
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            COUNT(*)::int AS "totalActors",
+            COUNT(*) FILTER (WHERE status = 'Active')::int AS "activeActors",
+            COUNT(*) FILTER (WHERE status IN ('PendingActivation', 'Invited'))::int AS "pendingActivation",
+            COUNT(*) FILTER (WHERE status = 'Suspended')::int AS "suspendedActors",
+            COUNT(*) FILTER (WHERE status = 'Locked')::int AS "lockedActors",
+            COUNT(*) FILTER (WHERE status = 'Archived')::int AS "archivedActors",
+            (SELECT COUNT(*)::int FROM session WHERE revoked_at IS NULL AND expires_at > NOW()) AS "activeSessions",
+            (SELECT COUNT(*)::int FROM login_history WHERE outcome IN ('FailedCredentials', 'Locked') AND created_at >= NOW() - INTERVAL '24 hours') AS "failedLogins24h"
+          FROM user_account`,
+      ]);
+
+      const actors = users.map((u) => {
+        const fullName =
+          `${u.firstName ?? ''} ${u.middleName ?? ''} ${u.lastName ?? ''}`
+            .replace(/\s+/g, ' ')
+            .trim() || u.username;
+        return {
+          id: u.id,
+          personId: u.personId,
+          username: u.username,
+          fullName,
+          email: u.email || u.primaryEmail || '',
+          phone: u.phone || u.primaryPhone || '',
+          department: u.department || '',
+          roleCode: u.roleCode ?? null,
+          roleTitle: u.roleTitle ?? 'Unassigned',
+          employeeCode: u.employeeCode ?? null,
+          studentCode: u.studentCode ?? null,
+          status: u.status,
+          isProtected: Boolean(u.isProtected),
+          mustChangePassword: Boolean(u.mustChangePassword),
+          failedLoginCount: Number(u.failedLoginCount ?? 0),
+          lockedUntil: u.lockedUntil ?? null,
+          activatedAt: u.activatedAt ?? null,
+          lastLoginAt: u.lastLoginAt ?? null,
+          createdAt: u.createdAt,
+          hasPendingToken: Boolean(u.pendingTokenPurpose),
+          pendingTokenPurpose: u.pendingTokenPurpose ?? null,
+        };
+      });
+
+      const summaryRow = summaryRows[0] ?? {};
+      return {
+        actors,
+        mailerConfigured: this.mailer.isConfigured(),
+        summary: {
+          totalActors: Number(summaryRow.totalActors ?? 0),
+          activeActors: Number(summaryRow.activeActors ?? 0),
+          pendingActivation: Number(summaryRow.pendingActivation ?? 0),
+          suspendedActors: Number(summaryRow.suspendedActors ?? 0),
+          lockedActors: Number(summaryRow.lockedActors ?? 0),
+          archivedActors: Number(summaryRow.archivedActors ?? 0),
+          activeSessions: Number(summaryRow.activeSessions ?? 0),
+          failedLogins24h: Number(summaryRow.failedLogins24h ?? 0),
+        },
+      };
+    }
+
     const where: any = {};
     if (filters?.status && filters.status !== 'ALL') {
       where.status = filters.status;
@@ -345,14 +453,14 @@ export class IamService {
 
     const emailResult = sendInviteEmail
       ? await this.mailer.sendActivationInvite({
-          toEmail: cleanEmail,
-          fullName: fullName.trim(),
-          username: requestedUsername,
-          roleTitle: role.name,
-          activationToken: rawToken,
-          expiresAt,
-          purpose: 'Activation',
-        })
+        toEmail: cleanEmail,
+        fullName: fullName.trim(),
+        username: requestedUsername,
+        roleTitle: role.name,
+        activationToken: rawToken,
+        expiresAt,
+        purpose: 'Activation',
+      })
       : { sent: false, status: 'SMTP_NOT_CONFIGURED' as const, error: 'Invite email disabled by caller' };
 
     return {
@@ -464,9 +572,9 @@ export class IamService {
           data: {
             ...(parts
               ? {
-                  firstName: parts[0] || existing.person.firstName,
-                  lastName: parts.slice(1).join(' ') || existing.person.lastName,
-                }
+                firstName: parts[0] || existing.person.firstName,
+                lastName: parts.slice(1).join(' ') || existing.person.lastName,
+              }
               : {}),
             ...(cleanEmail ? { primaryEmail: cleanEmail } : {}),
             ...(body.phone !== undefined ? { primaryPhone: body.phone.trim() } : {}),
@@ -723,6 +831,41 @@ export class IamService {
   }
 
   async listRolesWithPermissions() {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [roles, allPermissions] = await Promise.all([
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            r.id, r.code, r.name,
+            r.is_system_role AS "isSystemRole",
+            r.authority_boundary AS "authorityBoundary",
+            (SELECT COUNT(*)::int FROM user_role ur WHERE ur.role_id = r.id AND ur.revoked_at IS NULL) AS "assignedUsers",
+            COALESCE(
+              (
+                SELECT json_agg(p.code ORDER BY p.code)
+                  FROM role_permission rp
+                  JOIN permission p ON p.id = rp.permission_id
+                 WHERE rp.role_id = r.id
+              ),
+              '[]'::json
+            ) AS permissions
+          FROM role r
+          ORDER BY r.code ASC`,
+        this.prisma.permission.findMany({ orderBy: { code: 'asc' } }),
+      ]);
+      return {
+        roles: roles.map((r) => ({
+          id: r.id,
+          code: r.code,
+          name: r.name,
+          isSystemRole: r.isSystemRole,
+          authorityBoundary: r.authorityBoundary,
+          assignedUsers: Number(r.assignedUsers ?? 0),
+          permissions: Array.isArray(r.permissions) ? r.permissions : [],
+        })),
+        permissions: allPermissions,
+      };
+    }
+
     const [roles, allPermissions, activeAssignments] = await Promise.all([
       this.prisma.role.findMany({
         orderBy: { code: 'asc' },
@@ -814,6 +957,64 @@ export class IamService {
   }
 
   async listLockouts() {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const now = new Date();
+      const [lockedAccounts, recentFailures] = await Promise.all([
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            u.id AS "userId",
+            u.username,
+            u.email,
+            u.status,
+            u.failed_login_count AS "failedLoginCount",
+            u.locked_until AS "lockedUntil",
+            p.first_name AS "firstName",
+            p.last_name AS "lastName",
+            p.primary_email AS "primaryEmail",
+            (
+              SELECT r.code
+                FROM user_role ur
+                JOIN role r ON r.id = ur.role_id
+               WHERE ur.user_id = u.id AND ur.revoked_at IS NULL
+               ORDER BY ur.assigned_at ASC
+               LIMIT 1
+            ) AS "roleCode"
+          FROM user_account u
+          LEFT JOIN person p ON p.id = u.person_id
+          WHERE u.status = 'Locked'
+             OR u.failed_login_count >= 1
+             OR u.locked_until > ${now}
+          ORDER BY u.updated_at DESC`,
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            lh.id, lh.user_id AS "userId", lh.identifier_hash AS "identifierHash",
+            lh.outcome, lh.ip_address AS "ipAddress", lh.user_agent AS "userAgent",
+            lh.created_at AS "createdAt",
+            CASE
+              WHEN ua.id IS NOT NULL THEN json_build_object('id', ua.id, 'username', ua.username, 'email', ua.email)
+              ELSE NULL
+            END AS "user"
+          FROM login_history lh
+          LEFT JOIN user_account ua ON ua.id = lh.user_id
+          WHERE lh.outcome IN ('FailedCredentials', 'Locked', 'Suspended')
+          ORDER BY lh.created_at DESC
+          LIMIT 100`,
+      ]);
+      return {
+        lockedAccounts: lockedAccounts.map((u) => ({
+          userId: u.userId,
+          username: u.username,
+          fullName: `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim() || u.username,
+          email: u.email || u.primaryEmail || '',
+          roleCode: u.roleCode ?? null,
+          status: u.status,
+          failedLoginCount: u.failedLoginCount,
+          lockedUntil: u.lockedUntil,
+        })),
+        recentFailures,
+      };
+    }
+
     const [lockedAccounts, recentFailures] = await Promise.all([
       this.prisma.userAccount.findMany({
         where: {
@@ -997,6 +1198,7 @@ export class IamService {
       pendingOutbox,
       latestBackup,
       triggerCheck,
+      kelemeHealth,
     ] = await Promise.all([
       this.prisma.userAccount.count(),
       this.prisma.session.count({ where: { revokedAt: null, expiresAt: { gt: new Date() } } }),
@@ -1009,11 +1211,10 @@ export class IamService {
       this.prisma.$queryRaw<Array<{ tgname: string }>>`
         SELECT tgname FROM pg_trigger WHERE tgname = 'trg_ic_14_audit_immutable' AND tgisinternal = false
       `,
+      this.kelemeLlm
+        ? this.kelemeLlm.probeProviderHealth(1200).catch(() => null)
+        : Promise.resolve(null),
     ]);
-
-    const kelemeHealth = this.kelemeLlm
-      ? await this.kelemeLlm.probeProviderHealth(1200).catch(() => null)
-      : null;
 
     return {
       databaseConnected: true,
@@ -1023,18 +1224,18 @@ export class IamService {
       kelemeAiConfigured: kelemeHealth
         ? kelemeHealth.healthy
         : Boolean(
-            process.env.KELEME_AI_API_KEY?.trim() &&
-              (process.env.KELEME_AI_PROVIDER === 'google_gemini' || process.env.KELEME_AI_PROVIDER === 'openai_compatible'),
-          ),
+          process.env.KELEME_AI_API_KEY?.trim() &&
+          (process.env.KELEME_AI_PROVIDER === 'google_gemini' || process.env.KELEME_AI_PROVIDER === 'openai_compatible'),
+        ),
       kelemeStatus: kelemeHealth
         ? {
-            status: kelemeHealth.status,
-            provider: kelemeHealth.provider,
-            model: kelemeHealth.model,
-            detail: kelemeHealth.detail,
-            latencyMs: kelemeHealth.latencyMs,
-            missingEnvVars: kelemeHealth.missingEnvVars,
-          }
+          status: kelemeHealth.status,
+          provider: kelemeHealth.provider,
+          model: kelemeHealth.model,
+          detail: kelemeHealth.detail,
+          latencyMs: kelemeHealth.latencyMs,
+          missingEnvVars: kelemeHealth.missingEnvVars,
+        }
         : null,
       counts: {
         users: usersCount,
@@ -1047,12 +1248,12 @@ export class IamService {
       },
       latestBackup: latestBackup
         ? {
-            id: latestBackup.id,
-            status: latestBackup.status,
-            byteSize: Number(latestBackup.byteSize),
-            createdAt: latestBackup.createdAt,
-            restoreVerifiedAt: latestBackup.restoreVerifiedAt,
-          }
+          id: latestBackup.id,
+          status: latestBackup.status,
+          byteSize: Number(latestBackup.byteSize),
+          createdAt: latestBackup.createdAt,
+          restoreVerifiedAt: latestBackup.restoreVerifiedAt,
+        }
         : null,
     };
   }

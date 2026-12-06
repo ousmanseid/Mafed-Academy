@@ -13,6 +13,8 @@ import {
   INITIAL_HR_METRICS,
 } from './hr-data';
 import { extractApiError } from './api-error';
+import { createSectionLoader, onDataRetry } from './section-loader';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface DepartmentOption {
   id: string;
@@ -140,7 +142,7 @@ export interface HrCredentialRecord extends CredentialAuditItem {
   downloadUrl?: string | null;
 }
 
-export function useHrStore() {
+function useHrStoreState(enabled = true) {
   const [profile, setProfile] = useState<HrOfficerProfile>(INITIAL_HR_OFFICER_PROFILE);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [subjects, setSubjects] = useState<SubjectOption[]>([]);
@@ -164,6 +166,7 @@ export function useHrStore() {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const sections = createSectionLoader('hr');
     try {
       const [
         overviewRes,
@@ -178,17 +181,17 @@ export function useHrStore() {
         contractRes,
         profileRes,
       ] = await Promise.all([
-        fetch('/api/v1/hr/overview', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/departments', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/subjects', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/employees', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/vacancies', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/candidates', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/hiring-docket', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/leaves', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/credentials', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/contracts', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/hr/profile', { cache: 'no-store', credentials: 'include' }),
+        sections.fetch('/api/v1/hr/overview', 'Overview'),
+        sections.fetch('/api/v1/hr/departments', 'Departments'),
+        sections.fetch('/api/v1/hr/subjects', 'Subjects'),
+        sections.fetch('/api/v1/hr/employees', 'Employees'),
+        sections.fetch('/api/v1/hr/vacancies', 'Vacancies'),
+        sections.fetch('/api/v1/hr/candidates', 'Candidates'),
+        sections.fetch('/api/v1/hr/hiring-docket', 'Hiring docket'),
+        sections.fetch('/api/v1/hr/leaves', 'Leaves'),
+        sections.fetch('/api/v1/hr/credentials', 'Credentials'),
+        sections.fetch('/api/v1/hr/contracts', 'Contracts'),
+        sections.fetch('/api/v1/hr/profile', 'Profile'),
       ]);
 
       if (overviewRes.ok) {
@@ -344,13 +347,16 @@ export function useHrStore() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to synchronize HR records.');
     } finally {
+      await sections.report();
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
-  }, [refresh]);
+    return onDataRetry('hr', () => void refresh());
+  }, [refresh, enabled]);
 
   const postJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PUT' = 'POST') => {
@@ -782,3 +788,8 @@ export function useHrStore() {
     updateProfile,
   };
 }
+
+// One store per role section (mounted by the role's layout); see shared-role-store.tsx.
+const sharedHrStore = createSharedRoleStore(useHrStoreState, (store) => void store.refresh());
+export const HrStoreProvider = sharedHrStore.Provider;
+export const useHrStore = sharedHrStore.useStore;

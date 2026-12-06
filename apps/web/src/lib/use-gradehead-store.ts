@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { extractApiError } from './api-error';
+import { createSectionLoader, onDataRetry } from './section-loader';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface GradeHeadOverviewData {
   appointment: {
@@ -64,7 +66,7 @@ export interface GradeHouseLeaderboard {
   sections: { id: string; name: string }[];
 }
 
-export function useGradeHeadStore() {
+function useGradeHeadStoreState(enabled = true) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<GradeHeadOverviewData | null>(null);
@@ -213,17 +215,18 @@ export function useGradeHeadStore() {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const sections = createSectionLoader('gradehead');
     try {
       const [ovRes, caseRes, acadRes, probRes, attRes, secRes, houseRes, confRes] =
         await Promise.all([
-          fetch('/api/v1/gradehead/overview', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/cases', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/academics', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/probation', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/attendance', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/sections', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/houses', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/conferences', { cache: 'no-store', credentials: 'include' }),
+          sections.fetch('/api/v1/gradehead/overview', 'Overview'),
+          sections.fetch('/api/v1/gradehead/cases', 'Cases'),
+          sections.fetch('/api/v1/gradehead/academics', 'Academics'),
+          sections.fetch('/api/v1/gradehead/probation', 'Probation'),
+          sections.fetch('/api/v1/gradehead/attendance', 'Attendance'),
+          sections.fetch('/api/v1/gradehead/sections', 'Sections'),
+          sections.fetch('/api/v1/gradehead/houses', 'Houses'),
+          sections.fetch('/api/v1/gradehead/conferences', 'Conferences'),
         ]);
 
       if (!ovRes.ok) {
@@ -247,13 +250,16 @@ export function useGradeHeadStore() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to synchronize Head of Grade desk.');
     } finally {
+      await sections.report();
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
-  }, [refresh]);
+    return onDataRetry('gradehead', () => void refresh());
+  }, [refresh, enabled]);
 
   const sendJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PATCH' = 'POST') => {
@@ -352,3 +358,8 @@ export function useGradeHeadStore() {
     updateConferenceStatus,
   };
 }
+
+// One store per role section (mounted by the role's layout); see shared-role-store.tsx.
+const sharedGradeHeadStore = createSharedRoleStore(useGradeHeadStoreState, (store) => void store.refresh());
+export const GradeHeadStoreProvider = sharedGradeHeadStore.Provider;
+export const useGradeHeadStore = sharedGradeHeadStore.useStore;

@@ -11,22 +11,26 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 export default function RegistrarRequestsPage() {
-  const [requests, setRequests] = useState<any[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [requests, setRequests] = useState<any[]>(() => {
+    const cached = getCachedSnapshot<any>('/api/v1/student-services/documents');
+    return Array.isArray(cached) ? cached : Array.isArray(cached?.data) ? cached.data : [];
+  });
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<any>('/api/v1/student-services/documents'),
+  );
 
-  const loadRequests = useCallback(async (silent = false) => {
+  const loadRequests = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/student-services/documents', {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && Array.isArray(json)) {
+      const url = '/api/v1/student-services/documents';
+      if (force) invalidateClientCache(url);
+      const { ok, data: json } = await cachedJsonFetch<any>(url, { ttlMs: 15_000, force });
+      if (ok && Array.isArray(json)) {
         setRequests(json);
-      } else if (res.ok && Array.isArray(json?.data)) {
+      } else if (ok && Array.isArray(json?.data)) {
         setRequests(json.data);
       }
     } finally {
@@ -38,7 +42,7 @@ export default function RegistrarRequestsPage() {
     void loadRequests();
   }, [loadRequests]);
 
-  useRealtimeSync(['registrar', 'students'], () => void loadRequests(true));
+  useRealtimeSync(['registrar', 'students'], () => void loadRequests(true, true));
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -56,7 +60,7 @@ export default function RegistrarRequestsPage() {
           </p>
         </div>
 
-        <Button variant="outline" size="sm" onClick={() => void loadRequests(false)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadRequests(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>

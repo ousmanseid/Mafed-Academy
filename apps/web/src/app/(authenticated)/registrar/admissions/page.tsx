@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   AcademicYearDto,
   GradeDto,
@@ -31,27 +32,46 @@ import {
 } from '@/components/registrar/enrollment-and-import-panels';
 
 export default function RegistrarAdmissionsPage() {
-  const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>([]);
-  const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
-  const [years, setYears] = useState<AcademicYearDto[]>([]);
-  const [grades, setGrades] = useState<GradeDto[]>([]);
-  const [sections, setSections] = useState<SectionDto[]>([]);
-  const [streams, setStreams] = useState<StreamDto[]>([]);
-  const [curricula, setCurricula] = useState<CurriculumItemDto[]>([]);
+  const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.readyApplications || [];
+  });
+  const [students, setStudents] = useState<RegistrarStudentRow[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.students || [];
+  });
+  const [years, setYears] = useState<AcademicYearDto[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.academicYears || [];
+  });
+  const [grades, setGrades] = useState<GradeDto[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.grades || [];
+  });
+  const [sections, setSections] = useState<SectionDto[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.sections || [];
+  });
+  const [streams, setStreams] = useState<StreamDto[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.streams || [];
+  });
+  const [curricula, setCurricula] = useState<CurriculumItemDto[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.curricula || [];
+  });
   const [notice, setNotice] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.success,
+  );
   const [modalState, setModalState] = useState<{
     mode: 'APPLICANT' | 'DIRECT';
     applicant?: ReadyApplicationRow | null;
   } | null>(null);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
 
-  const loadQueue = useCallback(async (silent = false) => {
+  const loadQueue = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/registrar/enrollments', { credentials: 'include' });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success) {
+      if (force) invalidateClientCache('/api/v1/registrar/enrollments');
+      const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments', {
+        ttlMs: 15_000,
+        force,
+      });
+      if (ok && json?.success) {
         setReadyApplications(json.readyApplications || []);
         setStudents(json.students || []);
         setYears(json.academicYears || []);
@@ -69,7 +89,7 @@ export default function RegistrarAdmissionsPage() {
     void loadQueue();
   }, [loadQueue]);
 
-  useRealtimeSync(['registrar', 'finance', 'admissions'], () => void loadQueue(true));
+  useRealtimeSync(['registrar', 'finance', 'admissions'], () => void loadQueue(true, true));
 
   const awaiting = readyApplications.filter((a) => a.status === 'PaymentVerified');
   const enrolled = readyApplications.filter((a) => a.status === 'Enrolled');
@@ -100,7 +120,7 @@ export default function RegistrarAdmissionsPage() {
           <Button variant="outline" onClick={() => setExcelModalOpen(true)} className="text-xs font-bold">
             <FileSpreadsheet className="w-4 h-4 mr-1 text-emerald-700" /> Excel Import
           </Button>
-          <Button variant="outline" size="sm" onClick={() => void loadQueue(false)} className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => void loadQueue(false, true)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
         </div>
@@ -199,7 +219,8 @@ export default function RegistrarAdmissionsPage() {
               `${res.registrationStatus || 'Registration Completed'} for ${res.fullName} (Student ID: ${res.studentId}, Mode: ${res.accountManagementMode || 'Self'}, Username: ${res.username}). ${res.credentialsDeliveryStatus || (res.emailSent ? 'Credentials Sent' : 'Credential Delivery Failed')} (${res.recipientEmail}${res.emailError ? `; ${res.emailError}` : ''}).${guardianNote}`,
             );
             setModalState(null);
-            void loadQueue(true);
+            invalidateClientCache('/api/v1/registrar/');
+            void loadQueue(true, true);
           }}
         />
       )}
@@ -209,7 +230,8 @@ export default function RegistrarAdmissionsPage() {
           onClose={() => setExcelModalOpen(false)}
           onImported={async (msg) => {
             setNotice(msg);
-            await loadQueue(true);
+            invalidateClientCache('/api/v1/registrar/');
+            await loadQueue(true, true);
           }}
         />
       )}

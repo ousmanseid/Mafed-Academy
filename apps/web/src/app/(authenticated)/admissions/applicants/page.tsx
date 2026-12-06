@@ -12,6 +12,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -20,18 +21,26 @@ import {
 } from '@/lib/admissions-normalize';
 
 export default function AdmissionsApplicantsPage() {
-  const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>(() => {
+    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications');
+    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
+  });
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
+  );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
 
-  const fetchApplicants = useCallback(async (silent = false) => {
+  const fetchApplicants = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/admissions/applications', { credentials: 'include' });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.data) {
+      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
+        '/api/v1/admissions/applications',
+        { ttlMs: 15_000, force },
+      );
+      if (ok && json?.data) {
         setApplicants((json.data as any[]).map(normalizeApplicationRecord));
       }
     } finally {
@@ -44,7 +53,7 @@ export default function AdmissionsApplicantsPage() {
   }, [fetchApplicants]);
 
   useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
-    void fetchApplicants(true);
+    void fetchApplicants(true, true);
   });
 
   const filteredApplicants = applicants.filter((app) => {
@@ -76,7 +85,7 @@ export default function AdmissionsApplicantsPage() {
         </div>
         <button
           type="button"
-          onClick={() => void fetchApplicants(false)}
+          onClick={() => void fetchApplicants(false, true)}
           className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 self-start cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh

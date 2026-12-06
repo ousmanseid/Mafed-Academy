@@ -78,6 +78,12 @@ export const envSchema = z.object({
   RATE_LIMIT_GLOBAL_MAX: z.coerce.number().int().positive().default(100),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(5),
   RATE_LIMIT_WINDOW_SECONDS: z.coerce.number().int().positive().default(60),
+  // Per-client-IP cap on auth endpoints (a whole school can share one NAT address). The per
+  // account+IP limit above (RATE_LIMIT_AUTH_MAX) and the per-account lockout still apply.
+  RATE_LIMIT_AUTH_IP_MAX: z.coerce.number().int().positive().default(100),
+  // Express "trust proxy": which proxy hops may set X-Forwarded-For (e.g. the Next.js server and
+  // Nginx/Caddy on loopback or a private network). Anything else is treated as the client.
+  TRUST_PROXY: z.string().default('loopback, linklocal, uniquelocal'),
   SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
 
   // Backup (SC-32)

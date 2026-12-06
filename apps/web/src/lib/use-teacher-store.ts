@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { extractApiError } from './api-error';
+import { createSectionLoader, onDataRetry } from './section-loader';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface TeacherAssignmentSummary {
   id: string;
@@ -254,7 +256,7 @@ export interface TeacherGradebookData {
   }[];
 }
 
-export function useTeacherStore() {
+function useTeacherStoreState(enabled = true) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<TeacherOverviewData | null>(null);
@@ -294,16 +296,17 @@ export function useTeacherStore() {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const sections = createSectionLoader('teacher');
     try {
       const [ovRes, ttRes, asgRes, subRes, lpRes, matRes, stuRes, profRes] = await Promise.all([
-        fetch('/api/v1/teacher/overview', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/teacher/timetable', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/teacher/assignments', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/teacher/submissions', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/teacher/lessons', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/teacher/materials', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/teacher/students', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/teacher/profile', { cache: 'no-store', credentials: 'include' }),
+        sections.fetch('/api/v1/teacher/overview', 'Overview'),
+        sections.fetch('/api/v1/teacher/timetable', 'Timetable'),
+        sections.fetch('/api/v1/teacher/assignments', 'Assignments'),
+        sections.fetch('/api/v1/teacher/submissions', 'Submissions'),
+        sections.fetch('/api/v1/teacher/lessons', 'Lessons'),
+        sections.fetch('/api/v1/teacher/materials', 'Materials'),
+        sections.fetch('/api/v1/teacher/students', 'Students'),
+        sections.fetch('/api/v1/teacher/profile', 'Profile'),
       ]);
 
       if (!ovRes.ok) {
@@ -361,13 +364,16 @@ export function useTeacherStore() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to synchronize Teacher portal.');
     } finally {
+      await sections.report();
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
-  }, [refresh]);
+    return onDataRetry('teacher', () => void refresh());
+  }, [refresh, enabled]);
 
   const postJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PUT' = 'POST') => {
@@ -611,3 +617,8 @@ export function useTeacherStore() {
     updateProfileContact,
   };
 }
+
+// One store per role section (mounted by the role's layout); see shared-role-store.tsx.
+const sharedTeacherStore = createSharedRoleStore(useTeacherStoreState, (store) => void store.refresh());
+export const TeacherStoreProvider = sharedTeacherStore.Provider;
+export const useTeacherStore = sharedTeacherStore.useStore;

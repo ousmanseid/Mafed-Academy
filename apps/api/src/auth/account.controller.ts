@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Query, Req, HttpCode, HttpStatus, Optional } from '@nestjs/common';
+import { Controller, Get, Post, Body, Query, Req, HttpCode, HttpStatus, Optional, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { AccountService, AccountStatus } from './account.service.js';
 import { PasswordService } from './password.service.js';
@@ -6,6 +6,7 @@ import { SessionService } from './session.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
+import { RateLimiterGuard, AuthRateLimit } from '../common/guards/rate-limiter.guard.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { PublicRoute } from './decorators/auth.decorators.js';
 import {
@@ -34,7 +35,12 @@ export class AccountController {
    */
   @PublicRoute()
   @Get('activate')
-  async inspectToken(@Query('token') token?: string) {
+  async inspectToken(@Query('token') token?: string, @Req() req?: Request) {
+    const clientIp = req?.ip || 'unknown';
+    const rateCheck = this.rateLimiter?.checkLimit(`activate-inspect:${clientIp}`, 20, 60);
+    if (rateCheck && !rateCheck.isAllowed) {
+      throw Errors.rateLimitExceeded(rateCheck.resetSeconds);
+    }
     if (!token || token.trim().length < 16) {
       return { valid: false, reason: 'Invalid activation token format.' };
     }
@@ -91,6 +97,8 @@ export class AccountController {
    * One-time user account activation (UC-01, UC-02, SR-09, WF-10)
    */
   @PublicRoute()
+  @UseGuards(RateLimiterGuard)
+  @AuthRateLimit()
   @Post('activate')
   @HttpCode(HttpStatus.OK)
   async activate(@Body() body: ActivateAccountDto): Promise<{ success: boolean; message: string }> {
@@ -155,6 +163,10 @@ export class AccountController {
       });
     }
 
+    if (typeof (this.sessionService as any)?.revokeAllUserSessions === 'function') {
+      await this.sessionService.revokeAllUserSessions(user.id, 'AccountActivated');
+    }
+
     await this.audit.log({
       entityType: 'UserAccount',
       entityId: user.id,
@@ -173,6 +185,8 @@ export class AccountController {
    * Dispatches a one-time recovery link to the verified institutional email via IAM mailer.
    */
   @PublicRoute()
+  @UseGuards(RateLimiterGuard)
+  @AuthRateLimit()
   @Post('forgot-password')
   @HttpCode(HttpStatus.OK)
   async forgotPassword(
@@ -279,6 +293,8 @@ export class AccountController {
    * Password reset completion endpoint (UC-02)
    */
   @PublicRoute()
+  @UseGuards(RateLimiterGuard)
+  @AuthRateLimit()
   @Post('reset-password')
   @HttpCode(HttpStatus.OK)
   async resetPassword(@Body() body: ResetPasswordDto): Promise<{ success: boolean; message: string }> {

@@ -99,8 +99,21 @@ export class KelemeRbacGuard implements CanActivate {
     if (!token) return undefined;
 
     try {
-      return await this.sessionService.getSession(token);
-    } catch {
+      const session = await this.sessionService.getSession(token);
+      if (session.accountStatus && session.accountStatus !== 'Active') {
+        throw new ForbiddenException('User account is not in an active state.');
+      }
+      if (session.mustChangePassword) {
+        throw new ForbiddenException('Mandatory password change required before accessing Keleme AI.');
+      }
+      if (session.mfaVerified === false) {
+        throw new ForbiddenException('Multi-factor authentication verification required.');
+      }
+      return session;
+    } catch (err) {
+      if (err instanceof ForbiddenException) {
+        throw err;
+      }
       return undefined;
     }
   }
@@ -144,7 +157,12 @@ export class KelemeRbacGuard implements CanActivate {
         if ((roles.includes(ActorCode.ACT_12) || actor === ActorCode.ACT_12) && linkedChildIds.length === 0 && (this.prisma as any).guardian?.findUnique) {
           const guardian = await this.prisma.guardian.findUnique({
             where: { personId: identity.personId },
-            include: { parentStudentLinks: { select: { studentId: true } } },
+            include: {
+              parentStudentLinks: {
+                where: { verificationStatus: 'Verified', isActive: true },
+                select: { studentId: true },
+              },
+            },
           });
           linkedChildIds = guardian?.parentStudentLinks?.map((sg: { studentId: string }) => sg.studentId) ?? [];
         }

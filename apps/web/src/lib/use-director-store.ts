@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { extractApiError } from './api-error';
+import { createSectionLoader, onDataRetry } from './section-loader';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface DirectorOverviewData {
   director: {
@@ -91,7 +93,7 @@ export interface DirectorAppointmentsWorkbench {
   grades: { id: string; gradeNumber: number; name: string }[];
 }
 
-export function useDirectorStore() {
+function useDirectorStoreState(enabled = true) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -167,18 +169,19 @@ export function useDirectorStore() {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const sections = createSectionLoader('director');
     try {
       const [ovRes, anaRes, appRes, aptRes, curRes, facRes, cirRes, reqRes, profRes] =
         await Promise.all([
-          fetch('/api/v1/director/overview', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/director/analytics', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/director/appeals', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/director/appointments', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/director/curriculum', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/director/faculty', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/director/circulars', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/director/requests', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/director/profile', { cache: 'no-store', credentials: 'include' }),
+          sections.fetch('/api/v1/director/overview', 'Executive overview'),
+          sections.fetch('/api/v1/director/analytics', 'Analytics'),
+          sections.fetch('/api/v1/director/appeals', 'Appeals'),
+          sections.fetch('/api/v1/director/appointments', 'Appointments'),
+          sections.fetch('/api/v1/director/curriculum', 'Curriculum'),
+          sections.fetch('/api/v1/director/faculty', 'Faculty'),
+          sections.fetch('/api/v1/director/circulars', 'Circulars'),
+          sections.fetch('/api/v1/director/requests', 'Requests'),
+          sections.fetch('/api/v1/director/profile', 'Profile'),
         ]);
 
       if (!ovRes.ok) {
@@ -204,13 +207,16 @@ export function useDirectorStore() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to synchronize Director console.');
     } finally {
+      await sections.report();
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
-  }, [refresh]);
+    return onDataRetry('director', () => void refresh());
+  }, [refresh, enabled]);
 
   const sendJson = useCallback(
     async (url: string, body: unknown = {}, method: 'POST' | 'PUT' = 'POST') => {
@@ -287,3 +293,8 @@ export function useDirectorStore() {
       sendJson('/api/v1/director/profile', { phone, officeLocation }, 'PUT'),
   };
 }
+
+// One store per role section (mounted by the role's layout); see shared-role-store.tsx.
+const sharedDirectorStore = createSharedRoleStore(useDirectorStoreState, (store) => void store.refresh());
+export const DirectorStoreProvider = sharedDirectorStore.Provider;
+export const useDirectorStore = sharedDirectorStore.useStore;

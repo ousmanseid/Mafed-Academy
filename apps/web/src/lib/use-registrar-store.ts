@@ -3,6 +3,7 @@
 // ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
 
 import { useState, useCallback } from 'react';
+import { createSharedRoleStore } from './shared-role-store';
 import {
   RegistrarProfile,
   RegistrarStudent,
@@ -48,7 +49,7 @@ function setStored<T>(key: string, val: T): void {
   }
 }
 
-export function useRegistrarStore() {
+function useRegistrarStoreState() {
   const [profile, setProfileState] = useState<RegistrarProfile>(() =>
     getStored('profile', EMPTY_REGISTRAR_PROFILE)
   );
@@ -450,3 +451,8 @@ export function useRegistrarStore() {
     updateProfile,
   };
 }
+
+const sharedRegistrarStore = createSharedRoleStore(useRegistrarStoreState, () => undefined);
+
+export const RegistrarStoreProvider = sharedRegistrarStore.Provider;
+export const useRegistrarStore = sharedRegistrarStore.useStore;

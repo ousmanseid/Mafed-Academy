@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { clearAllStudentState } from '@/lib/use-student-store';
+import { clearAuthMeCache } from '@/lib/auth-me';
 
 export interface PublicHeaderProps {
   currentLang?: 'en' | 'am';
@@ -248,6 +249,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
     try {
       await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
     } catch {}
+    clearAuthMeCache();
     if (typeof window !== 'undefined') {
       localStorage.removeItem('mafed_user_session');
       localStorage.removeItem('mafed_saved_identifier');

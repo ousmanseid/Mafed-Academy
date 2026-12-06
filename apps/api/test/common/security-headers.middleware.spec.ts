@@ -44,4 +44,25 @@ describe('SecurityHeadersMiddleware (SC-10, SC-22, TC-095)', () => {
     expect(headers['Content-Security-Policy']).toContain("frame-ancestors 'none'");
     expect(headers['Strict-Transport-Security']).toBe('max-age=63072000; includeSubDomains; preload');
   });
+
+  it('omits Strict-Transport-Security on non-TLS non-production requests', () => {
+    const devConfig = {
+      get: vi.fn((key: string) => (key === 'NODE_ENV' ? 'development' : undefined)),
+    } as unknown as ConfigService;
+    const devMiddleware = new SecurityHeadersMiddleware(devConfig);
+    const headers: Record<string, string> = {};
+    const req = { secure: false, headers: {} } as unknown as Request;
+    const res = {
+      setHeader: (name: string, val: string) => {
+        headers[name] = val;
+      },
+    } as unknown as Response;
+    const next = vi.fn();
+
+    devMiddleware.use(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(headers['X-Frame-Options']).toBe('DENY');
+    expect(headers['Strict-Transport-Security']).toBeUndefined();
+  });
 });

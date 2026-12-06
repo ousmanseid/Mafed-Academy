@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import { clearAuthMeCache, fetchAuthMe } from '@/lib/auth-me';
 import { KeyRound, AlertCircle, CheckCircle2, Loader2, ArrowRight } from 'lucide-react';
 
 export default function MandatoryChangePasswordPage() {
@@ -18,15 +19,13 @@ export default function MandatoryChangePasswordPage() {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/auth/me', { cache: 'no-store' })
+    fetchAuthMe()
       .then((res) => {
         if (!res.ok) {
           router.replace('/login');
-          return null;
+          return;
         }
-        return res.json();
-      })
-      .then((data) => {
+        const data = res.data;
         if (data?.user) {
           setUserName(data.user.name || data.user.username);
           setDashboardUrl(data.user.dashboardUrl || '/dashboard');
@@ -59,6 +58,7 @@ export default function MandatoryChangePasswordPage() {
         setErrorMsg(data.message || data.error || 'Could not update password.');
         return;
       }
+      clearAuthMeCache();
       setDone(true);
       setTimeout(() => router.replace(data.dashboardUrl || dashboardUrl), 1200);
     } catch {

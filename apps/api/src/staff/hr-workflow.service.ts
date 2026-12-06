@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
+import { Prisma } from '@prisma/client';
 import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -139,7 +140,7 @@ export class HrWorkflowService {
             label: String((raw as any).label || (raw as any).originalFilename || 'Document'),
             originalFilename: String((raw as any).originalFilename || 'document'),
             mimeType: String((raw as any).mimeType || 'application/octet-stream'),
-            downloadUrl: `/api/v1/files/${docId}/download?token=${signed.token}&expires=${signed.expiresAt}`,
+            downloadUrl: `/api/v1/files/${docId}/download?token=${signed.token}&expiresAt=${signed.expiresAt}`,
           });
         }
       }
@@ -152,7 +153,7 @@ export class HrWorkflowService {
         label: 'Curriculum Vitae (CV)',
         originalFilename: 'cv-document',
         mimeType: 'application/pdf',
-        downloadUrl: `/api/v1/files/${fallbackCvFileId}/download?token=${signed.token}&expires=${signed.expiresAt}`,
+        downloadUrl: `/api/v1/files/${fallbackCvFileId}/download?token=${signed.token}&expiresAt=${signed.expiresAt}`,
       });
     }
 
@@ -160,6 +161,66 @@ export class HrWorkflowService {
   }
 
   async getOverview() {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [row] = await this.prisma.$queryRaw<Array<Record<string, any>>>`
+        SELECT
+          (SELECT COUNT(*)::int FROM employee WHERE employment_status <> 'Exited') AS "activeEmployees",
+          (SELECT COUNT(*)::int FROM employee WHERE employment_status = 'Exited') AS "exitedEmployees",
+          (SELECT COUNT(*)::int FROM employee WHERE registration_source = 'ExistingTeacher' AND employment_status <> 'Exited') AS "existingTeachersCount",
+          (SELECT COUNT(*)::int FROM employment_contract WHERE status = 'Active' AND contract_type = 'Permanent') AS "fullTimeCount",
+          (SELECT COUNT(*)::int FROM employment_contract WHERE status = 'Active' AND contract_type <> 'Permanent') AS "contractCount",
+          (SELECT COALESCE(SUM(salary_etb), 0)::double precision FROM employment_contract WHERE status = 'Active') AS "monthlyPayrollEtb",
+          (SELECT COUNT(*)::int FROM vacancy WHERE status IN ('Published', 'Open', 'Reviewing')) AS "activeVacanciesCount",
+          (SELECT COUNT(*)::int FROM vacancy WHERE status = 'Draft') AS "draftVacanciesCount",
+          (SELECT COUNT(*)::int FROM vacancy WHERE status = 'Closed') AS "closedVacanciesCount",
+          (SELECT COUNT(*)::int FROM leave_request WHERE status IN ('Submitted', 'Pending')) AS "pendingLeavesCount",
+          (SELECT COUNT(*)::int FROM recruitment_application WHERE status IN ('SelectedForDirector', 'AwaitingDirectorApproval')) AS "pendingDirectorHiringCount",
+          (SELECT COUNT(*)::int FROM interview WHERE status = 'Scheduled') AS "interviewsScheduledCount",
+          COALESCE(
+            (SELECT json_agg(json_build_object('status', ra.status, 'cnt', ra.cnt))
+               FROM (SELECT status, COUNT(*)::int AS cnt FROM recruitment_application GROUP BY status) ra),
+            '[]'::json
+          ) AS "appGroups"
+      `;
+
+      const applicationsByStage: Record<string, number> = {};
+      let totalApplicationsCount = 0;
+      const appGroups = Array.isArray(row?.appGroups) ? row.appGroups : [];
+      for (const g of appGroups) {
+        const cnt = Number(g.cnt || 0);
+        totalApplicationsCount += cnt;
+        const normalized = normalizeStage(g.status);
+        applicationsByStage[normalized] = (applicationsByStage[normalized] || 0) + cnt;
+      }
+      const activeEmployees = Number(row?.activeEmployees ?? 0);
+      const exitedEmployees = Number(row?.exitedEmployees ?? 0);
+      const totalEver = activeEmployees + exitedEmployees;
+      const facultyRetentionPct =
+        totalEver > 0 ? Math.round((activeEmployees / totalEver) * 1000) / 10 : 0;
+      const activeVacanciesCount = Number(row?.activeVacanciesCount ?? 0);
+
+      return {
+        totalStaffCount: activeEmployees,
+        fullTimeCount: Number(row?.fullTimeCount ?? 0),
+        contractCount: Number(row?.contractCount ?? 0),
+        activeVacanciesCount,
+        openVacanciesCount: activeVacanciesCount,
+        draftVacanciesCount: Number(row?.draftVacanciesCount ?? 0),
+        closedVacanciesCount: Number(row?.closedVacanciesCount ?? 0),
+        totalApplicationsCount,
+        applicationsByStage,
+        interviewsScheduledCount: Number(row?.interviewsScheduledCount ?? 0),
+        pendingLeavesCount: Number(row?.pendingLeavesCount ?? 0),
+        pendingDirectorHiringCount: Number(row?.pendingDirectorHiringCount ?? 0),
+        hiredTeachersCount: applicationsByStage['Hired'] || 0,
+        existingTeachersRegisteredCount: Number(row?.existingTeachersCount ?? 0),
+        facultyRetentionPct,
+        monthlyPayrollEtb: Number(row?.monthlyPayrollEtb ?? 0),
+        smtpConfigured: this.mailer?.isConfigured() ?? false,
+        missingSmtpConfig: getMissingSmtpConfigKeys(),
+      };
+    }
+
     const [
       activeEmployees,
       exitedEmployees,
@@ -167,6 +228,10 @@ export class HrWorkflowService {
       activeVacanciesCount,
       pendingLeavesCount,
       pendingDirectorHiringCount,
+      extraVacancies,
+      allApps,
+      interviewsScheduledCount,
+      existingTeacherRows,
     ] = await Promise.all([
       this.prisma.employee.count({ where: { employmentStatus: { not: 'Exited' } } }),
       this.prisma.employee.count({ where: { employmentStatus: 'Exited' } }),
@@ -179,30 +244,25 @@ export class HrWorkflowService {
       this.prisma.recruitmentApplication.count({
         where: { status: { in: ['SelectedForDirector', 'AwaitingDirectorApproval'] } },
       }),
-    ]);
-
-    const extraVacancies =
-      (typeof this.prisma.vacancy?.findMany === 'function'
-        ? await this.prisma.vacancy.findMany({ select: { status: true } })
-        : undefined) ?? [];
-    const allApps =
-      (typeof this.prisma.recruitmentApplication?.findMany === 'function'
-        ? await this.prisma.recruitmentApplication.findMany({ select: { status: true } })
-        : undefined) ?? [];
-    const interviewsScheduledCount =
-      (typeof (this.prisma as any).interview?.count === 'function'
-        ? await (this.prisma as any).interview.count({ where: { status: 'Scheduled' } })
-        : 0) ?? 0;
-    const existingTeacherRows =
-      (typeof this.prisma.employee?.findMany === 'function'
-        ? await this.prisma.employee.findMany({
+      typeof this.prisma.vacancy?.findMany === 'function'
+        ? this.prisma.vacancy.findMany({ select: { status: true } })
+        : Promise.resolve([]),
+      typeof this.prisma.recruitmentApplication?.findMany === 'function'
+        ? this.prisma.recruitmentApplication.findMany({ select: { status: true } })
+        : Promise.resolve([]),
+      typeof (this.prisma as any).interview?.count === 'function'
+        ? (this.prisma as any).interview.count({ where: { status: 'Scheduled' } })
+        : Promise.resolve(0),
+      typeof this.prisma.employee?.findMany === 'function'
+        ? this.prisma.employee.findMany({
             where: { registrationSource: 'ExistingTeacher', employmentStatus: { not: 'Exited' } },
             select: { id: true },
           })
-        : undefined) ?? [];
+        : Promise.resolve([]),
+    ]);
 
     const applicationsByStage: Record<string, number> = {};
-    for (const app of allApps) {
+    for (const app of allApps ?? []) {
       const normalized = normalizeStage(app.status);
       applicationsByStage[normalized] = (applicationsByStage[normalized] || 0) + 1;
     }
@@ -220,15 +280,15 @@ export class HrWorkflowService {
       contractCount,
       activeVacanciesCount,
       openVacanciesCount: activeVacanciesCount,
-      draftVacanciesCount: extraVacancies.filter((v) => v.status === 'Draft').length,
-      closedVacanciesCount: extraVacancies.filter((v) => v.status === 'Closed').length,
-      totalApplicationsCount: allApps.length,
+      draftVacanciesCount: (extraVacancies ?? []).filter((v) => v.status === 'Draft').length,
+      closedVacanciesCount: (extraVacancies ?? []).filter((v) => v.status === 'Closed').length,
+      totalApplicationsCount: (allApps ?? []).length,
       applicationsByStage,
-      interviewsScheduledCount,
+      interviewsScheduledCount: interviewsScheduledCount ?? 0,
       pendingLeavesCount,
       pendingDirectorHiringCount,
       hiredTeachersCount: applicationsByStage['Hired'] || 0,
-      existingTeachersRegisteredCount: existingTeacherRows.length,
+      existingTeachersRegisteredCount: (existingTeacherRows ?? []).length,
       facultyRetentionPct,
       monthlyPayrollEtb,
       smtpConfigured: this.mailer?.isConfigured() ?? false,
@@ -301,7 +361,7 @@ export class HrWorkflowService {
       originalFilename: doc.originalFilename,
       mimeType: doc.mimeType,
       sizeBytes: stored.sizeBytes,
-      downloadUrl: `/api/v1/files/${doc.id}/download?token=${signed.token}&expires=${signed.expiresAt}`,
+      downloadUrl: `/api/v1/files/${doc.id}/download?token=${signed.token}&expiresAt=${signed.expiresAt}`,
     };
   }
 
@@ -809,6 +869,7 @@ export class HrWorkflowService {
     search?: string;
     submittedFrom?: string;
     submittedTo?: string;
+    statusIn?: string[];
   }) {
     const normalizedFilterStatus = filter?.status?.trim();
     const search = filter?.search?.trim().toLowerCase();
@@ -818,6 +879,312 @@ export class HrWorkflowService {
     const submittedToDate = filter?.submittedTo?.trim()
       ? new Date(`${filter.submittedTo.trim()}T23:59:59.999Z`)
       : null;
+
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const hrContactEmail = this.mailer?.getHrRecruitmentEmail?.() || getHrRecruitmentEmail();
+      const hasVacancyFilter = Boolean(filter?.vacancyId && filter.vacancyId !== 'ALL');
+      const hasStatusIn = Boolean(filter?.statusIn && filter.statusIn.length > 0);
+      const rawApps = await this.prisma.$queryRaw<Array<Record<string, any>>>`
+        SELECT
+          ra.id,
+          ra.application_code AS "applicationCode",
+          ra.candidate_id AS "candidateId",
+          ra.vacancy_id AS "vacancyId",
+          ra.status,
+          ra.experience_years AS "experienceYears",
+          ra.teaching_major AS "teachingMajor",
+          ra.personal_summary AS "personalSummary",
+          ra.attachments_json AS "attachmentsJson",
+          ra.qualifications_verified AS "qualificationsVerified",
+          ra.internal_notes AS "internalNotes",
+          ra.rejection_reason AS "rejectionReason",
+          ra.offer_salary_etb::double precision AS "offerSalaryEtb",
+          ra.offer_contract_type AS "offerContractType",
+          ra.offer_start_date AS "offerStartDate",
+          ra.offer_issued_at AS "offerIssuedAt",
+          ra.offer_expires_at AS "offerExpiresAt",
+          ra.offer_responded_at AS "offerRespondedAt",
+          ra.offer_response_note AS "offerResponseNote",
+          ra.hired_employee_id AS "hiredEmployeeId",
+          he.employee_code AS "hiredEmployeeCode",
+          ra.submitted_at AS "submittedAt",
+          ra.updated_at AS "updatedAt",
+          p.first_name AS "firstName",
+          p.last_name AS "lastName",
+          p.primary_email AS "primaryEmail",
+          p.primary_phone AS "primaryPhone",
+          c.cv_file_id AS "cvFileId",
+          c.qualification_summary AS "qualificationSummary",
+          v.vacancy_code AS "vacancyCode",
+          v.title AS "vacancyTitle",
+          v.department_id AS "departmentId",
+          v.required_major AS "vacancyRequiredMajor",
+          d.name AS "departmentName",
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', iv.id,
+                  'scheduledAt', iv.scheduled_at,
+                  'locationOrLink', iv.location_or_link,
+                  'interviewNotes', iv.interview_notes,
+                  'outcomeSummary', iv.outcome_summary,
+                  'status', iv.status,
+                  'evaluations', COALESCE(
+                    (
+                      SELECT json_agg(
+                        json_build_object(
+                          'id', ev.id,
+                          'score', ev.score::double precision,
+                          'recommendation', ev.recommendation,
+                          'notes', ev.notes
+                        )
+                      )
+                      FROM evaluation ev
+                      WHERE ev.interview_id = iv.id
+                    ),
+                    '[]'::json
+                  )
+                )
+                ORDER BY iv.scheduled_at DESC
+              )
+              FROM interview iv
+              WHERE iv.recruitment_application_id = ra.id
+            ),
+            '[]'::json
+          ) AS "interviews",
+          (
+            SELECT json_build_object('decision', hd.decision, 'reason', hd.reason)
+              FROM hiring_decision hd
+             WHERE hd.recruitment_application_id = ra.id
+             ORDER BY hd.decided_at DESC
+             LIMIT 1
+          ) AS "latestDecision",
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', sh.id,
+                  'fromStatus', sh.from_status,
+                  'toStatus', sh.to_status,
+                  'changedByUserId', sh.changed_by_user_id,
+                  'changedByActorCode', sh.changed_by_actor_code,
+                  'comment', sh.comment,
+                  'createdAt', sh.created_at,
+                  'actorFirstName', shp.first_name,
+                  'actorLastName', shp.last_name,
+                  'actorUsername', shu.username,
+                  'actorEmail', shu.email
+                )
+                ORDER BY sh.created_at DESC
+              )
+              FROM recruitment_status_history sh
+              LEFT JOIN user_account shu ON shu.id = sh.changed_by_user_id
+              LEFT JOIN person shp ON shp.id = shu.person_id
+              WHERE sh.recruitment_application_id = ra.id
+            ),
+            '[]'::json
+          ) AS "statusHistory",
+          COALESCE(
+            (
+              SELECT json_agg(
+                json_build_object(
+                  'id', el.id,
+                  'recipientEmail', el.recipient_email,
+                  'recipientType', el.recipient_type,
+                  'senderEmail', el.sender_email,
+                  'replyToEmail', el.reply_to_email,
+                  'subject', el.subject,
+                  'bodyPreview', el.body_preview,
+                  'templateType', el.template_type,
+                  'stageAtDispatch', el.stage_at_dispatch,
+                  'deliveryStatus', el.delivery_status,
+                  'providerMessageId', el.provider_message_id,
+                  'errorMessage', el.error_message,
+                  'triggeredByUserId', el.triggered_by_user_id,
+                  'createdAt', el.created_at,
+                  'actorFirstName', elp.first_name,
+                  'actorLastName', elp.last_name,
+                  'actorUsername', elu.username
+                )
+                ORDER BY el.created_at DESC
+              )
+              FROM recruitment_email_log el
+              LEFT JOIN user_account elu ON elu.id = el.triggered_by_user_id
+              LEFT JOIN person elp ON elp.id = elu.person_id
+              WHERE el.recruitment_application_id = ra.id
+            ),
+            '[]'::json
+          ) AS "emailLogs"
+        FROM recruitment_application ra
+        JOIN candidate c ON c.id = ra.candidate_id
+        JOIN person p ON p.id = c.person_id
+        JOIN vacancy v ON v.id = ra.vacancy_id
+        LEFT JOIN department d ON d.id = v.department_id
+        LEFT JOIN employee he ON he.id = ra.hired_employee_id
+        WHERE 1 = 1
+          ${hasVacancyFilter ? Prisma.sql`AND ra.vacancy_id = ${filter!.vacancyId}::uuid` : Prisma.empty}
+          ${hasStatusIn ? Prisma.sql`AND ra.status = ANY(${filter!.statusIn}::text[])` : Prisma.empty}
+        ORDER BY ra.submitted_at DESC`;
+
+      return rawApps
+        .map((app) => {
+          const canonicalStatus = normalizeStage(app.status);
+          const interviews = Array.isArray(app.interviews) ? app.interviews : [];
+          const evals = interviews.flatMap((i: any) => i.evaluations || []);
+          const interviewScore =
+            evals.length > 0
+              ? Math.round(evals.reduce((s: number, e: any) => s + Number(e.score), 0) / evals.length)
+              : undefined;
+          const latestDecision = app.latestDecision || null;
+          const latestInterview = interviews[0] || null;
+          const candidateName = `${app.firstName} ${app.lastName}`.trim();
+          const email = app.primaryEmail || '';
+          const phone = app.primaryPhone || '';
+          const code = app.applicationCode || `APP-${String(app.id).slice(0, 8).toUpperCase()}`;
+          const historyList = Array.isArray(app.statusHistory) ? app.statusHistory : [];
+          const submittedAtDate = new Date(app.submittedAt);
+          const updatedAtDate = app.updatedAt ? new Date(app.updatedAt) : null;
+          const latestHistDate = historyList[0]?.createdAt ? new Date(historyList[0].createdAt) : null;
+          const candidateDates = [updatedAtDate, latestHistDate, submittedAtDate].filter(
+            (d): d is Date => d instanceof Date && !isNaN(d.getTime()),
+          );
+          const lastUpdatedDate =
+            candidateDates.length > 0
+              ? new Date(Math.max(...candidateDates.map((d) => d.getTime())))
+              : submittedAtDate;
+
+          return {
+            id: app.id,
+            applicationCode: code,
+            candidateId: app.candidateId,
+            candidateName,
+            email,
+            phone,
+            degree: app.qualificationSummary || 'Qualification on file',
+            teachingMajor: app.teachingMajor || app.vacancyRequiredMajor || null,
+            experienceYears: app.experienceYears,
+            personalSummary: app.personalSummary,
+            qualificationsVerified: app.qualificationsVerified,
+            internalNotes: app.internalNotes,
+            rejectionReason: app.rejectionReason,
+            hrContactEmail,
+            attachments: this.buildSignedAttachmentUrls(app.attachmentsJson, app.cvFileId),
+            vacancyId: app.vacancyId,
+            vacancyCode: app.vacancyCode || `VAC-${String(app.vacancyId).slice(0, 8).toUpperCase()}`,
+            vacancyTitle: app.vacancyTitle,
+            departmentId: app.departmentId,
+            department: app.departmentName || 'Academic Department',
+            status: canonicalStatus,
+            rawStatus: app.status,
+            interviewScore,
+            latestInterviewId: latestInterview?.id ?? null,
+            latestInterview: latestInterview
+              ? {
+                  id: latestInterview.id,
+                  scheduledAt: new Date(latestInterview.scheduledAt).toISOString(),
+                  locationOrLink: latestInterview.locationOrLink,
+                  interviewNotes: latestInterview.interviewNotes,
+                  outcomeSummary: latestInterview.outcomeSummary,
+                  status: latestInterview.status,
+                  evaluations: (latestInterview.evaluations || []).map((e: any) => ({
+                    id: e.id,
+                    score: Number(e.score),
+                    recommendation: e.recommendation,
+                    notes: e.notes,
+                  })),
+                }
+              : null,
+            directorApprovalStatus: latestDecision
+              ? String(latestDecision.decision).toUpperCase()
+              : 'PENDING',
+            decisionReason: latestDecision?.reason || null,
+            offer:
+              app.offerIssuedAt || app.offerSalaryEtb
+                ? {
+                    salaryEtb: app.offerSalaryEtb ? Number(app.offerSalaryEtb) : null,
+                    contractType: app.offerContractType,
+                    startDate: app.offerStartDate
+                      ? new Date(app.offerStartDate).toISOString().split('T')[0]
+                      : null,
+                    issuedAt: app.offerIssuedAt ? new Date(app.offerIssuedAt).toISOString() : null,
+                    expiresAt: app.offerExpiresAt ? new Date(app.offerExpiresAt).toISOString() : null,
+                    respondedAt: app.offerRespondedAt ? new Date(app.offerRespondedAt).toISOString() : null,
+                    responseNote: app.offerResponseNote,
+                  }
+                : null,
+            hiredEmployeeId: app.hiredEmployeeId,
+            hiredEmployeeCode: app.hiredEmployeeCode || null,
+            statusHistory: historyList.map((h: any) => {
+              const actorFullName =
+                h.actorFirstName || h.actorLastName
+                  ? `${h.actorFirstName ?? ''} ${h.actorLastName ?? ''}`.trim()
+                  : h.actorUsername || h.actorEmail;
+              return {
+                id: h.id,
+                fromStatus: h.fromStatus ? normalizeStage(h.fromStatus) : null,
+                toStatus: normalizeStage(h.toStatus),
+                changedByUserId: h.changedByUserId || null,
+                changedByName:
+                  actorFullName ||
+                  (h.changedByActorCode === 'PUBLIC_APPLICANT'
+                    ? candidateName
+                    : h.changedByActorCode || 'System'),
+                changedByEmail: h.actorEmail || null,
+                changedByActorCode: h.changedByActorCode,
+                comment: h.comment,
+                createdAt: new Date(h.createdAt).toISOString(),
+              };
+            }),
+            emailLogs: (Array.isArray(app.emailLogs) ? app.emailLogs : []).map((log: any) => {
+              const actorFullName =
+                log.actorFirstName || log.actorLastName
+                  ? `${log.actorFirstName ?? ''} ${log.actorLastName ?? ''}`.trim()
+                  : log.actorUsername;
+              return {
+                id: log.id,
+                recipientEmail: log.recipientEmail,
+                recipientType: log.recipientType,
+                senderEmail: log.senderEmail,
+                replyToEmail: log.replyToEmail,
+                subject: log.subject,
+                bodyPreview: log.bodyPreview,
+                templateType: log.templateType,
+                stageAtDispatch: log.stageAtDispatch,
+                deliveryStatus: log.deliveryStatus,
+                providerMessageId: log.providerMessageId,
+                errorMessage: log.errorMessage,
+                triggeredByName:
+                  actorFullName || (log.triggeredByUserId ? 'HR Admin' : 'Automated System'),
+                createdAt: new Date(log.createdAt).toISOString(),
+              };
+            }),
+            submittedAt: submittedAtDate.toISOString().split('T')[0],
+            submittedAtIso: submittedAtDate.toISOString(),
+            lastUpdatedAt: lastUpdatedDate.toISOString(),
+          };
+        })
+        .filter((item) => {
+          if (
+            normalizedFilterStatus &&
+            normalizedFilterStatus !== 'ALL' &&
+            item.status !== normalizeStage(normalizedFilterStatus)
+          ) {
+            return false;
+          }
+          if (submittedFromDate && !isNaN(submittedFromDate.getTime())) {
+            if (new Date(item.submittedAtIso) < submittedFromDate) return false;
+          }
+          if (submittedToDate && !isNaN(submittedToDate.getTime())) {
+            if (new Date(item.submittedAtIso) > submittedToDate) return false;
+          }
+          if (search) {
+            const hay = `${item.applicationCode} ${item.candidateName} ${item.email} ${item.degree} ${item.teachingMajor || ''} ${item.vacancyTitle}`.toLowerCase();
+            return hay.includes(search);
+          }
+          return true;
+        });
+    }
 
     const [applications, departments, employees] = await Promise.all([
       this.prisma.recruitmentApplication.findMany({
@@ -2969,19 +3336,18 @@ export class HrWorkflowService {
   }
 
   async listHiringDocket() {
-    const all = await this.listApplications();
-    return all.filter((app) =>
-      [
-        'RecommendedForHiring',
-        'AwaitingDirectorApproval',
-        'Approved',
-        'OfferIssued',
-        'OfferAccepted',
-        'OfferDeclined',
-        'Hired',
-        'Rejected',
-      ].includes(app.status),
-    );
+    const docketStatuses = [
+      'RecommendedForHiring',
+      'AwaitingDirectorApproval',
+      'Approved',
+      'OfferIssued',
+      'OfferAccepted',
+      'OfferDeclined',
+      'Hired',
+      'Rejected',
+    ];
+    const filtered = await this.listApplications({ statusIn: docketStatuses });
+    return filtered.filter((app) => docketStatuses.includes(app.status));
   }
 
   async decideLeave(
@@ -3103,7 +3469,7 @@ export class HrWorkflowService {
         moeEquivalenceCertified: c.moeEquivalenceCertified,
         documentFileId: c.documentFileId,
         downloadUrl: signed
-          ? `/api/v1/files/${c.documentFileId}/download?token=${signed.token}&expires=${signed.expiresAt}`
+          ? `/api/v1/files/${c.documentFileId}/download?token=${signed.token}&expiresAt=${signed.expiresAt}`
           : null,
         status: c.status === 'Verified' ? 'Verified' : 'Pending Verification',
         rawStatus: c.status,

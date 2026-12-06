@@ -31,6 +31,7 @@ export class OfferAcceptanceService {
   async acceptOffer(
     offerId: string,
     applicantUserId: string,
+    allowStaffOverride = false,
   ): Promise<{ success: boolean; registrationFeeAmount: number }> {
     const offer = await this.prisma.offer.findUnique({
       where: { id: offerId },
@@ -42,6 +43,14 @@ export class OfferAcceptanceService {
 
     if (!offer) {
       throw Errors.notFound('Admission offer not found.');
+    }
+
+    if (
+      !allowStaffOverride &&
+      offer.application?.applicantUserId &&
+      offer.application.applicantUserId !== applicantUserId
+    ) {
+      throw Errors.forbidden('You are only permitted to respond to your own admission offer.');
     }
 
     if (offer.status !== 'OfferIssued') {
@@ -98,7 +107,12 @@ export class OfferAcceptanceService {
   /**
    * Applicant declines admission offer (UC-10)
    */
-  async declineOffer(offerId: string, reason?: string): Promise<{ success: boolean }> {
+  async declineOffer(
+    offerId: string,
+    reason?: string,
+    callerUserId?: string,
+    allowStaffOverride = false,
+  ): Promise<{ success: boolean }> {
     const offer = await this.prisma.offer.findUnique({
       where: { id: offerId },
       include: {
@@ -109,6 +123,15 @@ export class OfferAcceptanceService {
 
     if (!offer) {
       throw Errors.notFound('Admission offer not found.');
+    }
+
+    if (
+      !allowStaffOverride &&
+      callerUserId &&
+      offer.application?.applicantUserId &&
+      offer.application.applicantUserId !== callerUserId
+    ) {
+      throw Errors.forbidden('You are only permitted to respond to your own admission offer.');
     }
 
     if (offer.status !== 'OfferIssued') {

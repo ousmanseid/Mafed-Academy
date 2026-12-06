@@ -17,6 +17,12 @@ import {
 
 export const SESSION_COOKIE_NAME = 'mafed_session';
 
+/** True for API routes under /finance (the request path, without the query string). */
+export function isFinanceRoute(req: { originalUrl?: string; url?: string; baseUrl?: string; path?: string }): boolean {
+  const path = String(req.originalUrl ?? req.url ?? `${req.baseUrl ?? ''}${req.path ?? ''}`).split('?')[0] ?? '';
+  return /(^|\/)finance(\/|$)/.test(path);
+}
+
 /**
  * 5-Layer SMIS Enterprise Authorization Guard
  * Source Authority: ARCHITECTURE.md Section 2.2, SC-04..SC-08, BR-030, IC-04, IC-11
@@ -102,6 +108,24 @@ export class SmisAuthzGuard implements CanActivate {
     }
 
     const requestPath = (request.originalUrl || request.url || '').split('?')[0] ?? '';
+    const allowedMfaPendingPaths = [
+      '/api/v1/auth/mfa/verify',
+      '/api/v1/auth/logout',
+      '/api/v1/auth/me',
+      '/auth/mfa/verify',
+      '/auth/logout',
+      '/auth/me',
+    ];
+    if (
+      session.mfaVerified === false &&
+      !allowedMfaPendingPaths.some((p) => requestPath.endsWith(p))
+    ) {
+      throw Errors.forbidden(
+        'Multi-factor authentication verification required before accessing system resources.',
+        'MFA_VERIFICATION_REQUIRED',
+      );
+    }
+
     const allowedPasswordFlowPaths = [
       '/api/v1/auth/me',
       '/api/v1/auth/logout',
@@ -191,17 +215,28 @@ export class SmisAuthzGuard implements CanActivate {
 
     if (requiredAppointment) {
       const now = new Date();
-      const activeAppointment = await this.withDbRetry(() =>
-        this.prisma.appointment.findFirst({
-          where: {
-            employee: { personId: session.personId },
-            appointmentType: requiredAppointment,
-            status: 'Active',
-            startDate: { lte: now },
-            endDate: { gte: now },
-          },
-        }),
-      );
+      const sessionAppointments = Array.isArray((session as any).appointments)
+        ? ((session as any).appointments as Array<Record<string, any>>)
+        : null;
+      const activeAppointment = sessionAppointments
+        ? sessionAppointments.find(
+            (apt) =>
+              apt.appointmentType === requiredAppointment &&
+              apt.status === 'Active' &&
+              (!apt.startDate || new Date(apt.startDate) <= now) &&
+              (!apt.endDate || new Date(apt.endDate) >= now),
+          ) ?? null
+        : await this.withDbRetry(() =>
+            this.prisma.appointment.findFirst({
+              where: {
+                employee: { personId: session.personId },
+                appointmentType: requiredAppointment,
+                status: 'Active',
+                startDate: { lte: now },
+                endDate: { gte: now },
+              },
+            }),
+          );
 
       if (!activeAppointment) {
         throw Errors.forbidden(
@@ -241,20 +276,34 @@ export class SmisAuthzGuard implements CanActivate {
    * Validates data ownership boundaries and enforces Uniform 404 (SC-08)
    */
   private async validateDataScope(session: SmisSession, req: Request): Promise<void> {
-    const targetStudentId = (req.params?.studentId || req.query?.studentId) as string | undefined;
+    const bodyStudentId =
+      req.body && typeof req.body === 'object'
+        ? (req.body as Record<string, unknown>).studentId
+        : undefined;
+    const targetStudentId = (req.params?.studentId ||
+      req.query?.studentId ||
+      (typeof bodyStudentId === 'string' && bodyStudentId.trim() ? bodyStudentId : undefined)) as
+      | string
+      | undefined;
 
     if (!targetStudentId) {
       return;
     }
 
-    // If caller is a Parent (ACT-12), verify that a 'Verified' parent_student_link exists (IC-04, BR-014)
-    if (session.actorCode === ActorCode.ACT_12) {
+    const roles = new Set<string>([session.actorCode, ...(session.roles ?? [])]);
+
+    // If caller is a Parent (ACT-12), verify that an active 'Verified' parent_student_link exists (IC-04, BR-014)
+    if (roles.has(ActorCode.ACT_12) && !roles.has(ActorCode.ACT_01) && !roles.has(ActorCode.ACT_04)) {
       const verifiedLink = await this.withDbRetry(() =>
         this.prisma.parentStudentLink.findFirst({
           where: {
             guardian: { personId: session.personId },
             studentId: targetStudentId,
             verificationStatus: 'Verified',
+            isActive: true,
+            // Finance routes additionally need the link's financial-access grant (IC-04): an
+            // academic-only guardian link must not expose a child's fees and payments.
+            ...(isFinanceRoute(req) ? { financialAccess: true } : {}),
           },
         }),
       );
@@ -266,7 +315,7 @@ export class SmisAuthzGuard implements CanActivate {
     }
 
     // If caller is a Student (ACT-11), verify caller's personId matches the target student record
-    if (session.actorCode === ActorCode.ACT_11) {
+    if (roles.has(ActorCode.ACT_11) && !roles.has(ActorCode.ACT_01) && !roles.has(ActorCode.ACT_04)) {
       const student = await this.withDbRetry(() =>
         this.prisma.student.findUnique({
           where: { id: targetStudentId },

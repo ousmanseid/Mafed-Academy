@@ -31,6 +31,8 @@ import {
 } from 'lucide-react';
 import { ConsoleHeader } from './console-header';
 import { CommandPalette } from './command-palette';
+import { clearAuthMeCache } from '@/lib/auth-me';
+import { cachedJsonFetch } from '@/lib/client-cache';
 
 export interface ActiveAppointmentClient {
   id: string;
@@ -337,17 +339,23 @@ export function AuthenticatedLayout({
   }, []);
 
   useEffect(() => {
-    fetch('/api/v1/notifications', { cache: 'no-store', credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (typeof data?.unreadCount === 'number') {
+    let active = true;
+    cachedJsonFetch<{ unreadCount?: number; notifications?: any[] }>('/api/v1/notifications', {
+      ttlMs: 30_000,
+    })
+      .then(({ ok, data }) => {
+        if (!active || !ok || !data) return;
+        if (typeof data.unreadCount === 'number') {
           setUnreadCount(data.unreadCount);
-        } else if (Array.isArray(data?.notifications)) {
+        } else if (Array.isArray(data.notifications)) {
           setUnreadCount(data.notifications.filter((n: any) => !n.readAt).length);
         }
       })
       .catch(() => {});
-  }, [pathname]);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const isAppointmentCurrentlyActive = (apt: NonNullable<AuthenticatedUser['appointments']>[number]) => {
     if (apt.status !== 'Active') return false;
@@ -428,6 +436,7 @@ export function AuthenticatedLayout({
     try {
       await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
     } catch {}
+    clearAuthMeCache();
     localStorage.removeItem('mafed_user_session');
     router.replace('/login');
   };

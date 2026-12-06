@@ -530,32 +530,35 @@ export class TeacherOpsService {
         sectionId: { in: sectionIds },
         status: { in: ['Active', 'Repeating'] },
       },
-      include: {
-        student: { include: { person: true } },
+      select: {
+        id: true,
+        studentId: true,
+        sectionId: true,
+        student: {
+          select: {
+            studentCode: true,
+            person: { select: { firstName: true, middleName: true, lastName: true, gender: true } },
+          },
+        },
       },
     });
 
     const enrollmentIds = enrollments.map((e) => e.id);
-    const [notes, absences, totals] = await Promise.all([
+    const [notes, attendanceByStatus] = await Promise.all([
       enrollmentIds.length > 0
         ? this.prisma.teacherPastoralNote.findMany({
-            where: { studentEnrollmentId: { in: enrollmentIds } },
+            where: {
+              studentEnrollmentId: { in: enrollmentIds },
+              // Confidential notes are visible only to the teacher who wrote them.
+              OR: [{ isConfidential: false }, { teacherEmployeeId: employee.id }],
+            },
             orderBy: { createdAt: 'desc' },
           })
         : Promise.resolve([]),
+      // One aggregate pass gives both total and absent counts per enrollment.
       enrollmentIds.length > 0
         ? this.prisma.attendanceRecord.groupBy({
-            by: ['studentEnrollmentId'],
-            where: {
-              studentEnrollmentId: { in: enrollmentIds },
-              status: { in: ['AbsentUnexcused', 'AbsentExcused'] },
-            },
-            _count: { id: true },
-          })
-        : Promise.resolve([]),
-      enrollmentIds.length > 0
-        ? this.prisma.attendanceRecord.groupBy({
-            by: ['studentEnrollmentId'],
+            by: ['studentEnrollmentId', 'status'],
             where: { studentEnrollmentId: { in: enrollmentIds } },
             _count: { id: true },
           })
@@ -563,8 +566,15 @@ export class TeacherOpsService {
     ]);
 
     const sectionNameMap = new Map(assignments.map((a) => [a.sectionId, a.sectionName]));
-    const absenceMap = new Map(absences.map((a) => [a.studentEnrollmentId, a._count.id]));
-    const totalAttMap = new Map(totals.map((a) => [a.studentEnrollmentId, a._count.id]));
+    const absenceMap = new Map<string, number>();
+    const totalAttMap = new Map<string, number>();
+    for (const row of attendanceByStatus as Array<{ studentEnrollmentId: string; status: string; _count: { id: number } }>) {
+      const n = row._count.id;
+      totalAttMap.set(row.studentEnrollmentId, (totalAttMap.get(row.studentEnrollmentId) || 0) + n);
+      if (row.status === 'AbsentUnexcused' || row.status === 'AbsentExcused') {
+        absenceMap.set(row.studentEnrollmentId, (absenceMap.get(row.studentEnrollmentId) || 0) + n);
+      }
+    }
     const notesByEnrollment = new Map<string, typeof notes>();
     for (const n of notes) {
       const arr = notesByEnrollment.get(n.studentEnrollmentId) || [];

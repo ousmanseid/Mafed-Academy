@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Errors } from '@mafed/shared';
 
 export interface SignedDownloadToken {
   token: string;
   expiresAt: number;
 }
+
+const PROCESS_EPHEMERAL_SECRET = randomBytes(32).toString('hex');
 
 /**
  * Enterprise Time-Limited Signed URL / Token Service
@@ -21,10 +23,14 @@ export class FileDownloadService {
   private readonly defaultValidityMinutes = 15;
 
   constructor(config: ConfigService) {
-    this.secretKey = config.get<string>(
-      'TOKEN_ENCRYPTION_KEY',
-      'aes256_encryption_key_dev_32_chars_min!',
-    );
+    const configured =
+      config.get<string>('TOKEN_ENCRYPTION_KEY') ||
+      config.get<string>('SESSION_SECRET');
+    const isProd = config.get<string>('NODE_ENV') === 'production';
+    if (!configured && isProd) {
+      throw new Error('FATAL: TOKEN_ENCRYPTION_KEY must be configured in production.');
+    }
+    this.secretKey = configured || PROCESS_EPHEMERAL_SECRET;
   }
 
   /**

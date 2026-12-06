@@ -64,6 +64,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       invoice: {
         findUnique: vi.fn(),
         findMany: vi.fn(),
+        aggregate: vi.fn(),
         create: vi.fn(),
       },
       invoiceItem: {
@@ -79,6 +80,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
         findUnique: vi.fn(),
         findFirst: vi.fn(),
         findMany: vi.fn(),
+        aggregate: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
       },
@@ -134,6 +136,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       },
       attendanceRecord: {
         findMany: vi.fn().mockResolvedValue([{ status: 'Present' }, { status: 'Present' }]),
+        groupBy: vi.fn().mockResolvedValue([{ status: 'Present', _count: { _all: 2 } }]),
       },
       seatCapacity: {
         findMany: vi.fn().mockResolvedValue([{ capacity: 45 }]),
@@ -399,9 +402,10 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
     // Step 3: Reporting & Board Pack Snapshot (MOD-12, TC-059, TC-068)
     // -------------------------------------------------------------
     mockPrisma.studentEnrollment.findMany.mockResolvedValue([]);
-    mockPrisma.attendanceRecord.findMany.mockResolvedValue([]);
-    mockPrisma.invoice.findMany.mockResolvedValue([{ totalAmountEtb: new Prisma.Decimal(20000) }]);
-    mockPrisma.payment.findMany.mockResolvedValue([{ amount: new Prisma.Decimal(3000) }]);
+    // Executive KPIs aggregate in PostgreSQL (groupBy / aggregate) rather than loading rows.
+    mockPrisma.attendanceRecord.groupBy.mockResolvedValue([]);
+    mockPrisma.invoice.aggregate.mockResolvedValue({ _sum: { totalAmountEtb: new Prisma.Decimal(20000) } });
+    mockPrisma.payment.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(3000) } });
 
     const metrics = await metricsService.getExecutiveOverview('ay-2026');
     expect(metrics.finance.totalCollectedEtb).toBe(3000);

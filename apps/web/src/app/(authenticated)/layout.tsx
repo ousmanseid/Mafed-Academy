@@ -1,10 +1,24 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { AuthenticatedLayout, AuthenticatedUser } from '@/components/layout/authenticated-layout';
 import { ActorCode } from '@mafed/shared';
-import { ShieldAlert, ArrowLeft, LogOut, Loader2 } from 'lucide-react';
+import { ShieldAlert, ArrowLeft, LogOut, Loader2, WifiOff, RefreshCw } from 'lucide-react';
+import { clearAuthMeCache, fetchAuthMe } from '@/lib/auth-me';
+
+/**
+ * Outcome of verifying the session with the server:
+ * - unauthenticated (401 / no user): the session is genuinely invalid or expired -> sign-in.
+ * - forbidden (403): authenticated, but the account may not use the console (e.g. ACCOUNT_INACTIVE).
+ * - unavailable (5xx, other statuses, network failure): the server could not answer. This says nothing
+ *   about the session, so it is NOT destroyed; the check is retried and nothing protected is rendered
+ *   until the server has verified the session at least once.
+ */
+type VerificationProblem = { kind: 'forbidden'; message: string } | { kind: 'unavailable'; status: number | null };
+
+/** Automatic re-verification delays while the server is unavailable: 3 s, 6 s, 12 s, then every 30 s. */
+const RETRY_DELAYS_MS = [3_000, 6_000, 12_000, 30_000];
 
 interface RouteAccessRule {
   pathPrefix: string;
@@ -50,26 +64,58 @@ export default function AuthenticatedGroupLayout({
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [problem, setProblem] = useState<VerificationProblem | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
+  const failedAttemptsRef = useRef(0);
 
   useEffect(() => {
     let active = true;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const markUnavailable = (status: number | null) => {
+      if (!active) return;
+      // Keep the session cookie and the cached profile: a server failure is not a sign-out.
+      setProblem({ kind: 'unavailable', status });
+      setIsLoaded(true);
+      const delay = RETRY_DELAYS_MS[Math.min(failedAttemptsRef.current, RETRY_DELAYS_MS.length - 1)];
+      failedAttemptsRef.current += 1;
+      retryTimer = setTimeout(() => setRetryNonce((n) => n + 1), delay);
+    };
 
     async function verifySessionWithServer() {
       try {
-        const res = await fetch('/api/v1/auth/me', {
-          cache: 'no-store',
-          credentials: 'include',
-        });
+        const res = await fetchAuthMe();
         if (!res.ok) {
-          localStorage.removeItem('mafed_user_session');
-          if (active) {
-            setCurrentUser(null);
-            setIsLoaded(true);
-            router.replace('/login');
+          if (res.status === 401) {
+            // Genuinely missing, invalid or expired session.
+            localStorage.removeItem('mafed_user_session');
+            if (active) {
+              setCurrentUser(null);
+              setProblem(null);
+              setIsLoaded(true);
+              router.replace('/login');
+            }
+            return;
           }
+          if (res.status === 403) {
+            // Authenticated but refused (e.g. inactive account): not the same as signed out.
+            localStorage.removeItem('mafed_user_session');
+            if (active) {
+              setCurrentUser(null);
+              setProblem({
+                kind: 'forbidden',
+                message:
+                  (typeof res.data?.error?.message === 'string' && res.data.error.message) ||
+                  'Your account is not permitted to access the institutional console.',
+              });
+              setIsLoaded(true);
+            }
+            return;
+          }
+          markUnavailable(res.status);
           return;
         }
-        const data = await res.json();
+        const data = res.data;
         const serverUser = data?.user;
         if (!serverUser?.actorCode) {
           localStorage.removeItem('mafed_user_session');
@@ -112,28 +158,34 @@ export default function AuthenticatedGroupLayout({
 
         localStorage.setItem('mafed_user_session', JSON.stringify(hydratedUser));
         if (active) {
+          failedAttemptsRef.current = 0;
+          setProblem(null);
           setCurrentUser(hydratedUser);
           setIsLoaded(true);
         }
       } catch {
-        if (active) {
-          setCurrentUser(null);
-          setIsLoaded(true);
-          router.replace('/login');
-        }
+        // Network failure (offline, proxy unreachable): recoverable, the session is kept.
+        markUnavailable(null);
       }
     }
 
     verifySessionWithServer();
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [pathname, router]);
+  }, [pathname, router, retryNonce]);
+
+  const retryNow = () => {
+    failedAttemptsRef.current = 0;
+    setRetryNonce((n) => n + 1);
+  };
 
   const handleSignOutAndSwitch = async () => {
     try {
       await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
     } catch { }
+    clearAuthMeCache();
     localStorage.removeItem('mafed_user_session');
     router.replace('/login');
   };
@@ -149,9 +201,73 @@ export default function AuthenticatedGroupLayout({
     );
   }
 
+  if (problem?.kind === 'forbidden') {
+    return (
+      <div className="min-h-screen bg-stitch-bg flex items-center justify-center px-4" role="alert">
+        <div className="max-w-md text-center flex flex-col items-center gap-3">
+          <div className="w-14 h-14 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center border border-red-200">
+            <ShieldAlert className="w-7 h-7" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900 font-heading">Account access restricted</h2>
+          <p className="text-sm text-slate-600 leading-relaxed">{problem.message}</p>
+          <p className="text-xs text-slate-500">Contact the school administration if you believe this is a mistake.</p>
+          <button
+            onClick={handleSignOutAndSwitch}
+            className="mt-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser && problem?.kind === 'unavailable') {
+    // Never verified in this page load: show nothing protected, only a recoverable error.
+    return (
+      <div className="min-h-screen bg-stitch-bg flex items-center justify-center px-4" role="alert">
+        <div className="max-w-md text-center flex flex-col items-center gap-3">
+          <div className="w-14 h-14 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-200">
+            <WifiOff className="w-7 h-7" />
+          </div>
+          <h2 className="text-xl font-bold text-slate-900 font-heading">Unable to reach the server</h2>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Your session could not be verified because the server is temporarily unavailable
+            {problem.status ? ` (HTTP ${problem.status})` : ''}. You have not been signed out. Retrying automatically…
+          </p>
+          <button
+            onClick={retryNow}
+            className="mt-2 px-4 py-2.5 rounded-xl bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Retry now</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!currentUser) {
     return null;
   }
+
+  const connectionBanner =
+    problem?.kind === 'unavailable' ? (
+      <div
+        role="status"
+        className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-800"
+      >
+        <span className="flex items-center gap-2">
+          <WifiOff className="w-3.5 h-3.5 shrink-0" />
+          Connection to the server was interrupted{problem.status ? ` (HTTP ${problem.status})` : ''}. You are still
+          signed in; retrying automatically…
+        </span>
+        <button onClick={retryNow} className="font-bold underline cursor-pointer shrink-0">
+          Retry now
+        </button>
+      </div>
+    ) : null;
 
   const matchedRule = ROUTE_ACCESS_RULES.find((r) => pathname.startsWith(r.pathPrefix));
   const nowMs = Date.now();
@@ -233,5 +349,10 @@ export default function AuthenticatedGroupLayout({
     );
   }
 
-  return <AuthenticatedLayout user={currentUser}>{children}</AuthenticatedLayout>;
+  return (
+    <AuthenticatedLayout user={currentUser}>
+      {connectionBanner}
+      {children}
+    </AuthenticatedLayout>
+  );
 }

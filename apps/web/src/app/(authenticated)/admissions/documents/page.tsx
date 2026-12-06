@@ -16,6 +16,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -23,19 +24,27 @@ import {
 } from '@/lib/admissions-normalize';
 
 export default function AdmissionsDocumentsPage() {
-  const [applications, setApplications] = useState<NormalizedApplicationRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [applications, setApplications] = useState<NormalizedApplicationRecord[]>(() => {
+    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications');
+    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
+  });
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
+  );
   const [viewerDoc, setViewerDoc] = useState<NormalizedApplicationDocument | null>(null);
   const [correctionAppNumber, setCorrectionAppNumber] = useState<string | null>(null);
   const [correctionNotes, setCorrectionNotes] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const loadData = useCallback(async (silent = false) => {
+  const loadData = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/admissions/applications', { credentials: 'include' });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.data) {
+      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
+        '/api/v1/admissions/applications',
+        { ttlMs: 15_000, force },
+      );
+      if (ok && json?.data) {
         setApplications((json.data as any[]).map(normalizeApplicationRecord));
       }
     } finally {
@@ -47,7 +56,7 @@ export default function AdmissionsDocumentsPage() {
     void loadData();
   }, [loadData]);
 
-  useRealtimeSync(['admissions'], () => void loadData(true));
+  useRealtimeSync(['admissions'], () => void loadData(true, true));
 
   const docRows = applications.flatMap((app) =>
     app.documents.map((doc) => ({ app, doc })),
@@ -66,8 +75,9 @@ export default function AdmissionsDocumentsPage() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
+      invalidateClientCache('/api/v1/admissions/');
       setFeedback(`Document "${fileName}" for ${appNumber} verified and recorded in PostgreSQL.`);
-      await loadData(true);
+      await loadData(true, true);
     } else {
       setFeedback(`Error: ${json?.error?.message || json?.error || 'Failed to verify document'}`);
     }
@@ -86,10 +96,11 @@ export default function AdmissionsDocumentsPage() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
+      invalidateClientCache('/api/v1/admissions/');
       setFeedback(`Correction request dispatched to applicant ${appNumber}.`);
       setCorrectionAppNumber(null);
       setCorrectionNotes('');
-      await loadData(true);
+      await loadData(true, true);
     } else {
       setFeedback(`Error: ${json?.error?.message || json?.error || 'Failed to request correction'}`);
     }

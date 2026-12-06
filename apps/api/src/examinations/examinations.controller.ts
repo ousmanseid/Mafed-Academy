@@ -18,6 +18,7 @@ import {
   RequireActor,
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
+import { assertTeacherSectionScope, isAssignmentScopedActor } from '../auth/teacher-assignment-scope.js';
 import {
   AssessmentWeightingService,
   type CreateAssessmentComponentDto,
@@ -76,8 +77,25 @@ export class ExaminationsController {
     return employee.id;
   }
 
+  /** Teachers reach a student's marks only through a section they actively teach (BR-017). */
+  private async assertTeacherEnrollmentScope(enrollmentId: string, session: SmisSession, subjectId?: string) {
+    if (!this.prisma || !isAssignmentScopedActor(session)) return;
+    const enrollment = await this.prisma.studentEnrollment.findUnique({
+      where: { id: enrollmentId },
+      select: { sectionId: true },
+    });
+    if (!enrollment?.sectionId) {
+      throw Errors.notFound('Enrollment not found.');
+    }
+    await assertTeacherSectionScope(this.prisma, session, { sectionId: enrollment.sectionId, subjectId });
+  }
+
   private async assertEnrollmentAccess(enrollmentId: string, session?: SmisSession) {
     if (!session || !this.prisma) return;
+    if (isAssignmentScopedActor(session)) {
+      await this.assertTeacherEnrollmentScope(enrollmentId, session);
+      return;
+    }
     if (session.actorCode === ActorCode.ACT_11) {
       const enrollment = await this.prisma.studentEnrollment.findUnique({
         where: { id: enrollmentId },
@@ -209,8 +227,25 @@ export class ExaminationsController {
    * Retrieve mark submission details and approval trail
    */
   @Get('marks/submissions/:id')
-  async getSubmissionDetails(@Param('id') id: string) {
-    return await this.markVerification.getSubmissionApprovals(id);
+  @RequireActor(
+    ActorCode.ACT_08,
+    ActorCode.ACT_09,
+    ActorCode.ACT_10,
+    ActorCode.ACT_04,
+    ActorCode.ACT_03,
+    ActorCode.ACT_02,
+    ActorCode.ACT_01,
+  )
+  async getSubmissionDetails(@Param('id') id: string, @CurrentSession() session?: SmisSession) {
+    // A whole section's marks: mark-approval staff, or a teacher assigned to that section and subject.
+    const submission = await this.markVerification.getSubmissionApprovals(id);
+    if (this.prisma && isAssignmentScopedActor(session)) {
+      await assertTeacherSectionScope(this.prisma, session, {
+        sectionId: (submission as any).sectionId,
+        subjectId: (submission as any).subjectId,
+      });
+    }
+    return submission;
   }
 
   /**
@@ -254,6 +289,8 @@ export class ExaminationsController {
     @Body() dto: CreateCorrectionRequestDto,
     @CurrentSession() session: SmisSession,
   ) {
+    // Teachers may petition only for students and subjects they teach (BR-017).
+    await this.assertTeacherEnrollmentScope(dto?.studentEnrollmentId, session, dto?.subjectId);
     return await this.marksAdjustment.requestCorrection(dto, session.userId);
   }
 

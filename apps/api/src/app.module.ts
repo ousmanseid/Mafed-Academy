@@ -1,5 +1,5 @@
-import { Module } from '@nestjs/common';
-import { APP_FILTER, APP_PIPE } from '@nestjs/core';
+import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
+import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AppConfigModule } from './config/config.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { AuditModule } from './audit/audit.module.js';
@@ -27,6 +27,9 @@ import { DirectorOpsModule } from './director-ops/director-ops.module.js';
 import { ItSupportModule } from './it-support/it-support.module.js';
 import { SmisExceptionFilter } from './common/filters/smis-exception.filter.js';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
+import { SecurityHeadersMiddleware } from './common/middleware/security-headers.middleware.js';
+import { CsrfMiddleware } from './common/middleware/csrf.middleware.js';
+import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor.js';
 
 @Module({
   imports: [
@@ -65,6 +68,14 @@ import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
       provide: APP_PIPE,
       useValue: new ZodValidationPipe(),
     },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: IdempotencyInterceptor,
+    },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(SecurityHeadersMiddleware, CsrfMiddleware).forRoutes('*');
+  }
+}

@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { extractApiError } from './api-error';
+import { createSectionLoader, onDataRetry } from './section-loader';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface DeptHeadOverviewData {
   appointment: {
@@ -193,7 +195,7 @@ export interface DeptDiscrepanciesData {
   }[];
 }
 
-export function useDeptHeadStore() {
+function useDeptHeadStoreState(enabled = true) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [overview, setOverview] = useState<DeptHeadOverviewData | null>(null);
@@ -217,17 +219,18 @@ export function useDeptHeadStore() {
   const refresh = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const sections = createSectionLoader('depthead');
     try {
       const [ovRes, modRes, lrRes, facRes, optRes, ttRes, curRes, anaRes, discRes] = await Promise.all([
-        fetch('/api/v1/depthead/overview', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/depthead/moderation', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/depthead/lesson-reviews', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/depthead/faculty', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/depthead/assignment-options', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/depthead/timetables', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/depthead/curriculum', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/depthead/analytics', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/v1/depthead/discrepancies', { cache: 'no-store', credentials: 'include' }),
+        sections.fetch('/api/v1/depthead/overview', 'Overview'),
+        sections.fetch('/api/v1/depthead/moderation', 'Moderation'),
+        sections.fetch('/api/v1/depthead/lesson-reviews', 'Lesson reviews'),
+        sections.fetch('/api/v1/depthead/faculty', 'Faculty'),
+        sections.fetch('/api/v1/depthead/assignment-options', 'Assignment options'),
+        sections.fetch('/api/v1/depthead/timetables', 'Timetables'),
+        sections.fetch('/api/v1/depthead/curriculum', 'Curriculum'),
+        sections.fetch('/api/v1/depthead/analytics', 'Analytics'),
+        sections.fetch('/api/v1/depthead/discrepancies', 'Discrepancies'),
       ]);
 
       if (!ovRes.ok) {
@@ -268,13 +271,16 @@ export function useDeptHeadStore() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to synchronize Department Head desk.');
     } finally {
+      await sections.report();
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void refresh();
-  }, [refresh]);
+    return onDataRetry('depthead', () => void refresh());
+  }, [refresh, enabled]);
 
   const postJson = useCallback(
     async (url: string, body: unknown) => {
@@ -356,3 +362,8 @@ export function useDeptHeadStore() {
     deactivateAssignment,
   };
 }
+
+// One store per role section (mounted by the role's layout); see shared-role-store.tsx.
+const sharedDeptHeadStore = createSharedRoleStore(useDeptHeadStoreState, (store) => void store.refresh());
+export const DeptHeadStoreProvider = sharedDeptHeadStore.Provider;
+export const useDeptHeadStore = sharedDeptHeadStore.useStore;
