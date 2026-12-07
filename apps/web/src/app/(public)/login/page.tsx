@@ -4,7 +4,8 @@ import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { clearAuthMeCache, primeAuthMeCache } from '@/lib/auth-me';
+import { clearAuthMeCache, fetchAuthMe, primeAuthMeCache } from '@/lib/auth-me';
+import { performClientLogoutCleanup } from '@/lib/logout-cleanup';
 import {
   Lock,
   User,
@@ -56,8 +57,8 @@ export default function PortalLoginPage() {
       })
       .catch(() => {});
 
-    fetch('/api/v1/auth/me', { cache: 'no-store', credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
+    fetchAuthMe()
+      .then((res) => (res.ok ? res.data : null))
       .then((data) => {
         if (data?.user?.mustChangePassword) {
           router.replace('/change-password');
@@ -79,6 +80,7 @@ export default function PortalLoginPage() {
 
     setIsLoading(true);
     try {
+      performClientLogoutCleanup();
       const response = await fetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -143,8 +145,15 @@ export default function PortalLoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#144D3D] flex flex-col justify-center items-center p-4 sm:p-6 relative overflow-hidden">
-      <div className="w-full max-w-md mb-4 flex justify-between items-center text-white/80 text-xs">
+    <div className="min-h-screen bg-[#0B1843] flex flex-col justify-center items-center p-4 sm:p-6 relative overflow-hidden">
+      <div
+        className="pointer-events-none absolute inset-0 opacity-40"
+        style={{
+          backgroundImage:
+            'radial-gradient(circle at 18% 15%, rgba(84, 5, 24, 0.55) 0%, transparent 45%), radial-gradient(circle at 82% 85%, rgba(223, 180, 120, 0.14) 0%, transparent 45%)',
+        }}
+      />
+      <div className="w-full max-w-md mb-4 flex justify-between items-center text-white/85 text-xs relative z-10">
         <Link href="/" className="hover:text-white font-semibold flex items-center gap-1.5">
           <span>← Back to Public Portal</span>
         </Link>
@@ -153,9 +162,9 @@ export default function PortalLoginPage() {
         </Link>
       </div>
 
-      <div className="w-full max-w-md bg-white rounded-[32px] sm:rounded-[36px] shadow-2xl p-7 sm:p-10 border border-white/40 relative z-10 backdrop-blur-xs animate-fade-in-up">
+      <div className="w-full max-w-md bg-white rounded-[28px] sm:rounded-[32px] shadow-2xl p-7 sm:p-10 border border-white/20 border-t-4 border-t-[#540518] relative z-10 animate-fade-in-up">
         <div className="flex justify-center mb-3">
-          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-b from-white to-slate-50 p-2 shadow-md border border-slate-100 flex items-center justify-center">
+          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl bg-gradient-to-b from-white to-[#F3F5F9] p-2 shadow-md border border-[#D4DCF0] flex items-center justify-center">
             <Image
               src="/images/mafed-crest.png"
               alt="MAFED Academy Official Logo"
@@ -167,13 +176,13 @@ export default function PortalLoginPage() {
         </div>
 
         <div className="text-center mb-6">
-          <h1 className="text-2xl sm:text-3xl font-black text-[#144D3D] tracking-tight font-heading">
+          <h1 className="text-2xl sm:text-3xl font-black text-[#0B1843] tracking-tight font-heading">
             MAFED ACADEMY
           </h1>
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest mt-1">
             School Management Information System
           </p>
-          <div className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-0.5 rounded-full bg-[#96C2AE]/20 text-[#144D3D] text-[11px] font-bold border border-[#96C2AE]/30">
+          <div className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-0.5 rounded-full bg-[#FBF3F5] text-[#540518] text-[11px] font-bold border border-[#EED3DA]">
             <span>Sign In to Workspace</span>
           </div>
         </div>
@@ -201,7 +210,7 @@ export default function PortalLoginPage() {
             </p>
             <Link
               href="/setup"
-              className="inline-flex items-center gap-1 font-bold text-[#144D3D] hover:underline"
+              className="inline-flex items-center gap-1 font-bold text-[#162A63] hover:underline"
             >
               <span>Open One-Time Setup Console</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -234,7 +243,7 @@ export default function PortalLoginPage() {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Enter your username or email"
-                className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all font-medium"
+                className="w-full pl-11 pr-4 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#162A63]/30 focus:border-[#162A63] transition-all font-medium"
               />
             </div>
           </div>
@@ -247,7 +256,7 @@ export default function PortalLoginPage() {
               <button
                 type="button"
                 onClick={() => setShowRecoveryInfo((prev) => !prev)}
-                className="text-xs font-semibold text-slate-500 hover:text-[#144D3D] transition-colors cursor-pointer"
+                className="text-xs font-semibold text-slate-500 hover:text-[#162A63] transition-colors cursor-pointer"
               >
                 Forgot Password?
               </button>
@@ -262,7 +271,7 @@ export default function PortalLoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Enter your password"
-                className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all font-medium"
+                className="w-full pl-11 pr-11 py-3.5 rounded-2xl bg-white border border-slate-200 shadow-[0_2px_12px_rgba(0,0,0,0.04)] text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#162A63]/30 focus:border-[#162A63] transition-all font-medium"
               />
               <button
                 type="button"
@@ -280,7 +289,7 @@ export default function PortalLoginPage() {
               <p className="font-bold text-slate-900">Self-Service Password Recovery</p>
               <p className="leading-relaxed text-slate-600">
                 Enter your MAFED Academy username or registered email address to receive a one-time recovery link from{' '}
-                <span className="font-semibold text-[#0C3B2E]">mafedacademyteam@gmail.com</span>.
+                <span className="font-semibold text-[#0B1843]">mafedacademysupport@gmail.com</span>.
               </p>
               {recoveryMessage && (
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
@@ -298,7 +307,7 @@ export default function PortalLoginPage() {
                   value={recoveryIdentifier}
                   onChange={(e) => setRecoveryIdentifier(e.target.value)}
                   placeholder="Username or registered email"
-                  className="flex-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30"
+                  className="flex-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#162A63]/30"
                 />
                 <button
                   type="button"
@@ -333,7 +342,7 @@ export default function PortalLoginPage() {
                       setRecoverySending(false);
                     }
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-[#0C3B2E] hover:bg-[#144D3D] text-white font-bold text-xs cursor-pointer disabled:opacity-60"
+                  className="px-3.5 py-2 rounded-xl bg-[#0B1843] hover:bg-[#162A63] text-white font-bold text-xs cursor-pointer disabled:opacity-60"
                 >
                   {recoverySending ? 'Sending...' : 'Send Reset Link'}
                 </button>
@@ -347,7 +356,7 @@ export default function PortalLoginPage() {
                 type="checkbox"
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
-                className="w-4 h-4 rounded text-[#144D3D] focus:ring-[#144D3D] border-slate-300 accent-[#144D3D]"
+                className="w-4 h-4 rounded text-[#162A63] focus:ring-[#162A63] border-slate-300 accent-[#162A63]"
               />
               <span>Keep me signed in</span>
             </label>
@@ -357,7 +366,7 @@ export default function PortalLoginPage() {
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-4 rounded-2xl bg-[#144D3D] hover:bg-[#0C3B2E] text-white font-bold text-sm shadow-md hover:shadow-lg transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed group"
+              className="w-full py-4 rounded-2xl bg-[#0B1843] hover:bg-[#07102E] text-white font-bold text-sm shadow-md hover:shadow-lg transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed group"
             >
               {isLoading ? (
                 <>
@@ -380,7 +389,7 @@ export default function PortalLoginPage() {
             <span>PostgreSQL Authenticated · HttpOnly Session Cookie</span>
           </div>
           <p className="text-[11px] text-slate-400">
-            MAFED Academy • Bole Bulbula &amp; Saris Campuses • Addis Ababa
+            MAFED Academy • Bole Bulbula, Addis Ababa, Ethiopia
           </p>
         </div>
       </div>

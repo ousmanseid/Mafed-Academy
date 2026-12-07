@@ -58,7 +58,7 @@ export default function KelemeSecurityCopilotPage() {
               className={`flex gap-3 ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               {msg.sender === 'keleme' && (
-                <div className="w-8 h-8 rounded-full bg-stitch-primary text-[#D99B26] flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-full bg-stitch-primary text-[#DFB478] flex items-center justify-center shrink-0">
                   <Sparkles className="w-4 h-4" />
                 </div>
               )}

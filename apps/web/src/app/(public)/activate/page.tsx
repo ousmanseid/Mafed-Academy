@@ -11,7 +11,6 @@ import {
   CheckCircle2,
   AlertCircle,
   UserCheck,
-  Sparkles,
   Check,
   X,
   ArrowRight,
@@ -153,14 +152,14 @@ function AccountActivationContent() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAF9] flex flex-col justify-center items-center p-4 sm:p-6 font-sans">
+    <div className="min-h-screen bg-[#F3F5F9] flex flex-col justify-center items-center p-4 sm:p-6 font-sans">
       <div className="w-full max-w-md space-y-6">
         {/* Header */}
         <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-[#144D3D] text-white flex items-center justify-center mx-auto shadow-md">
+          <div className="w-14 h-14 rounded-2xl bg-[#162A63] text-white flex items-center justify-center mx-auto shadow-md">
             <Lock className="w-7 h-7 text-[#C5A572]" />
           </div>
-          <h1 className="text-2xl font-serif font-black text-[#144D3D] tracking-tight">MAFED Academy</h1>
+          <h1 className="text-2xl font-serif font-black text-[#162A63] tracking-tight">MAFED Academy</h1>
           <p className="text-xs text-slate-500 font-medium">
             {isResetFlow ? 'Secure Password Recovery Verification' : 'Institutional Actor Account Activation'}
           </p>
@@ -169,7 +168,7 @@ function AccountActivationContent() {
         {/* Loading state */}
         {isLoading && (
           <Card className="p-8 bg-white border border-slate-200/80 text-center space-y-3 shadow-lg rounded-3xl">
-            <RefreshCw className="w-8 h-8 text-[#144D3D] animate-spin mx-auto" />
+            <RefreshCw className="w-8 h-8 text-[#162A63] animate-spin mx-auto" />
             <p className="text-xs font-semibold text-slate-600">Verifying one-time security token with database...</p>
           </Card>
         )}
@@ -187,7 +186,7 @@ function AccountActivationContent() {
             <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
               <Link
                 href="/login"
-                className="w-full py-3 bg-[#144D3D] hover:bg-[#0f3d30] text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
+                className="w-full py-3 bg-[#162A63] hover:bg-[#122359] text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2"
               >
                 <span>Return to Portal Login</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -212,7 +211,7 @@ function AccountActivationContent() {
               </h2>
               <p className="text-xs text-slate-600 leading-relaxed max-w-sm mx-auto">
                 Your new password has been hashed with Argon2id and committed to the database. You may now sign in using username{' '}
-                <strong className="font-mono text-[#144D3D] bg-slate-100 px-1.5 py-0.5 rounded text-xs">{tokenData?.username}</strong>.
+                <strong className="font-mono text-[#162A63] bg-slate-100 px-1.5 py-0.5 rounded text-xs">{tokenData?.username}</strong>.
               </p>
             </div>
 
@@ -223,7 +222,7 @@ function AccountActivationContent() {
                   : '/login?activated=true';
                 router.push(target);
               }}
-              className="w-full py-3.5 bg-[#144D3D] hover:bg-[#0f3d30] text-white font-bold text-xs rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3.5 bg-[#162A63] hover:bg-[#122359] text-white font-bold text-xs rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>Sign In to Workspace</span>
               <ArrowRight className="w-4 h-4 text-[#C5A572]" />
@@ -235,8 +234,8 @@ function AccountActivationContent() {
         {!isLoading && !tokenError && !isSuccess && tokenData && (
           <Card className="p-8 bg-white border border-slate-200/80 shadow-2xl rounded-3xl space-y-6">
             <div className="space-y-1 text-center">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#C5A572]/20 text-[#8c6b2d]">
-                <Sparkles className="w-3 h-3 text-[#C5A572]" />
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
+                <ShieldCheck className="w-3 h-3 text-[#540518]" />
                 <span>Identity Verified</span>
               </span>
               <h2 className="text-xl font-serif font-black text-slate-900 mt-2">
@@ -248,15 +247,15 @@ function AccountActivationContent() {
             </div>
 
             {/* Actor identity verification summary card */}
-            <div className="bg-[#F8FAF9] p-4 rounded-2xl border border-slate-200/60 space-y-2 text-xs">
+            <div className="bg-[#F3F5F9] p-4 rounded-2xl border border-slate-200/60 space-y-2 text-xs">
               <div className="flex items-center gap-2 font-bold text-slate-800">
-                <UserCheck className="w-4 h-4 text-[#144D3D]" />
+                <UserCheck className="w-4 h-4 text-[#162A63]" />
                 <span>{tokenData.fullName}</span>
               </div>
               <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600 pt-2 border-t border-slate-200/60 font-mono">
                 <div>
                   <span className="text-slate-400 block text-[9px] uppercase font-sans font-bold">Username:</span>
-                  <span className="font-bold text-[#144D3D]">{tokenData.username}</span>
+                  <span className="font-bold text-[#162A63]">{tokenData.username}</span>
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[9px] uppercase font-sans font-bold">Role:</span>
@@ -285,7 +284,7 @@ function AccountActivationContent() {
                     placeholder="Enter strong password"
                     required
                     autoFocus
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs pr-10 focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs pr-10 focus:outline-none focus:ring-2 focus:ring-[#162A63]/30 focus:border-[#162A63] transition-all"
                   />
                   <button
                     type="button"
@@ -306,7 +305,7 @@ function AccountActivationContent() {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter password"
                   required
-                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#144D3D]/30 focus:border-[#144D3D] transition-all"
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-[#162A63]/30 focus:border-[#162A63] transition-all"
                 />
               </div>
 
@@ -346,7 +345,7 @@ function AccountActivationContent() {
               <Button
                 type="submit"
                 disabled={isSubmitting || !allChecksMet}
-                className="w-full py-3.5 bg-[#144D3D] hover:bg-[#0f3d30] disabled:opacity-50 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md mt-2"
+                className="w-full py-3.5 bg-[#162A63] hover:bg-[#122359] disabled:opacity-50 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md mt-2"
               >
                 {isSubmitting ? (
                   <>
@@ -370,7 +369,7 @@ function AccountActivationContent() {
 
 export default function AccountActivationPage() {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[#F8FAF9]" />}>
+    <Suspense fallback={<div className="min-h-screen bg-[#F3F5F9]" />}>
       <AccountActivationContent />
     </Suspense>
   );

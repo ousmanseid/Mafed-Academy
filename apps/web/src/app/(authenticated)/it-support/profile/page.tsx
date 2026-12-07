@@ -40,7 +40,7 @@ export default function ItSupportProfilePage() {
   return (
     <div className="space-y-8 max-w-4xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
           IT Support Officer · ACT-14
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -49,7 +49,7 @@ export default function ItSupportProfilePage() {
       </div>
 
       {saved && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>IT Officer contact details saved in PostgreSQL.</span>
         </div>
@@ -65,7 +65,7 @@ export default function ItSupportProfilePage() {
       <Card className="p-6 bg-white border-slate-200 shadow-sm">
         {loading && !profile ? (
           <div className="flex items-center gap-2 text-xs text-slate-500">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading IT officer profile...</span>
           </div>
         ) : (
@@ -85,7 +85,7 @@ export default function ItSupportProfilePage() {
 
       <Card className="p-6 bg-white border-slate-200 shadow-sm">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-4">
-          <User className="w-4 h-4 text-[#0C3B2E]" />
+          <User className="w-4 h-4 text-[#0B1843]" />
           <span>Helpdesk Contact Info</span>
         </h3>
         <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -108,7 +108,7 @@ export default function ItSupportProfilePage() {
             <Input value={officeLocation} onChange={(e) => setOfficeLocation(e.target.value)} />
           </div>
           <div className="md:col-span-2">
-            <Button type="submit" disabled={saving} className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+            <Button type="submit" disabled={saving} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
               {saving ? 'Updating...' : 'Update Contact Details'}
             </Button>
           </div>
@@ -117,7 +117,7 @@ export default function ItSupportProfilePage() {
 
       <Card className="p-6 bg-slate-50 border-slate-200">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-2">
-          <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+          <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
           <span>SC-05 Technical Authority Boundaries</span>
         </h3>
         <ul className="text-xs text-slate-600 list-disc pl-5 space-y-1">

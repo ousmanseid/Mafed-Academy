@@ -141,7 +141,7 @@ export default function ParentChildrenPage() {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-base font-bold text-slate-900">{ward.fullName}</h3>
-                      <span className="font-mono font-bold text-xs text-[#0C3B2E]">{ward.studentCode}</span>
+                      <span className="font-mono font-bold text-xs text-[#0B1843]">{ward.studentCode}</span>
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           isVerified
@@ -166,7 +166,7 @@ export default function ParentChildrenPage() {
                     <Link
                       href="/parent"
                       onClick={() => selectChild(ward.studentCode)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white text-xs font-bold shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1843] text-white text-xs font-bold shrink-0"
                     >
                       <span>Open Student Portal View</span>
                       <ArrowRight className="w-3.5 h-3.5" />

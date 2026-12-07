@@ -81,7 +81,7 @@ export default function HrContractsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Contracts &amp; Payroll Registry · MOD-11
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -94,15 +94,15 @@ export default function HrContractsPage() {
 
         <Button
           onClick={() => setIsIssuing((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
-          <Plus className="w-4 h-4 text-[#D99B26]" />
+          <Plus className="w-4 h-4 text-[#B07D4F]" />
           <span>{isIssuing ? 'Cancel' : 'Issue / Renew Contract'}</span>
         </Button>
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -119,7 +119,7 @@ export default function HrContractsPage() {
       {isIssuing && (
         <Card className="p-6 bg-white border-emerald-200 shadow-sm">
           <h2 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#0C3B2E]" />
+            <FileText className="w-4 h-4 text-[#0B1843]" />
             <span>Issue Versioned Employment Contract</span>
           </h2>
           <form onSubmit={handleIssueContract} className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -171,7 +171,7 @@ export default function HrContractsPage() {
               <Button
                 type="submit"
                 disabled={submitting || !employeeId}
-                className="w-full h-10 bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl cursor-pointer"
+                className="w-full h-10 bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl cursor-pointer"
               >
                 {submitting ? 'Persisting Contract...' : 'Save Contract Version'}
               </Button>
@@ -193,7 +193,7 @@ export default function HrContractsPage() {
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
           <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Permanent Faculty Ratio</p>
-          <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">
+          <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
             {contractSummary.totalActiveContracts > 0
               ? `${Math.round((contractSummary.permanentCount / contractSummary.totalActiveContracts) * 100)}% Permanent`
               : '0% Permanent'}
@@ -228,7 +228,7 @@ export default function HrContractsPage() {
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && contracts.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading employment contracts from database...</span>
           </div>
         ) : filtered.length === 0 ? (

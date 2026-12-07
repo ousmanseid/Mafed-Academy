@@ -271,17 +271,20 @@ export class ReceiptService {
         }
         const sName =
           `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || issued.issuedToName;
-        for (const toEmail of recipientEmails) {
-          await this.mailer.sendOfficialReceiptEmail({
-            toEmail,
-            recipientName: issued.issuedToName,
-            receiptNumber: issued.receiptNumber,
-            amountEtb: issued.amountEtb,
-            studentName: sName,
-            purpose:
-              issued.coveredPeriods.map((p) => p.periodLabel).join(', ') || 'Tuition & Fees',
-          });
-        }
+        const mailer = this.mailer;
+        await Promise.allSettled(
+          Array.from(recipientEmails).map((toEmail) =>
+            mailer.sendOfficialReceiptEmail({
+              toEmail,
+              recipientName: issued.issuedToName,
+              receiptNumber: issued.receiptNumber,
+              amountEtb: issued.amountEtb,
+              studentName: sName,
+              purpose:
+                issued.coveredPeriods.map((p) => p.periodLabel).join(', ') || 'Tuition & Fees',
+            }),
+          ),
+        );
       } catch (err: any) {
         this.logger.warn(`Non-blocking receipt email failure for ${issued.receiptNumber}: ${err?.message || err}`);
       }

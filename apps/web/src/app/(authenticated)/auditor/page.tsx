@@ -121,11 +121,10 @@ export default function AuditorDashboard() {
         </div>
 
         <span
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border ${
-            c.immutableAuditTriggerActive
-              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              : 'bg-rose-50 text-rose-700 border-rose-200'
-          }`}
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border ${c.immutableAuditTriggerActive
+            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            : 'bg-rose-50 text-rose-700 border-rose-200'
+            }`}
         >
           <Lock className="w-3.5 h-3.5" />
           {c.immutableAuditTriggerActive ? 'IC-14 Trigger Active (Append-Only)' : 'IC-14 Trigger Missing'}
@@ -152,9 +151,8 @@ export default function AuditorDashboard() {
               {c.receiptedPaymentsCount} / {c.verifiedPaymentsCount}
             </span>
             <span
-              className={`text-xs font-bold px-2 py-0.5 rounded ${
-                c.unreceiptedVerifiedPayments === 0 ? 'text-emerald-600 bg-emerald-50' : 'text-amber-700 bg-amber-50'
-              }`}
+              className={`text-xs font-bold px-2 py-0.5 rounded ${c.unreceiptedVerifiedPayments === 0 ? 'text-emerald-600 bg-emerald-50' : 'text-amber-700 bg-amber-50'
+                }`}
             >
               {c.unreceiptedVerifiedPayments} Gaps
             </span>

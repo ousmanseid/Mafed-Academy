@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { extractApiError } from './api-error';
-import { createSectionLoader, onDataRetry } from './section-loader';
+import { announceDataLoad, onDataRetry } from './section-loader';
+import { invalidateClientCache } from './client-cache';
+import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface DeptHeadOverviewData {
@@ -195,9 +197,26 @@ export interface DeptDiscrepanciesData {
   }[];
 }
 
+function getDeptHeadSlices(pathname: string | null): string[] {
+  if (!pathname) {
+    return ['overview', 'moderation', 'lessonReviews', 'faculty', 'assignmentOptions', 'timetables', 'curriculum', 'analytics', 'discrepancies'];
+  }
+  const sub = pathname.replace(/^\/(?:teacher\/department|department-head)/, '');
+  if (sub.startsWith('/moderation')) return ['moderation'];
+  if (sub.startsWith('/lesson-reviews')) return ['lessonReviews'];
+  if (sub.startsWith('/faculty')) return ['faculty', 'assignmentOptions'];
+  if (sub.startsWith('/timetables')) return ['timetables'];
+  if (sub.startsWith('/curriculum')) return ['curriculum'];
+  if (sub.startsWith('/analytics')) return ['analytics'];
+  if (sub.startsWith('/discrepancies')) return ['discrepancies'];
+  return ['overview'];
+}
+
 function useDeptHeadStoreState(enabled = true) {
+  const pathname = useOptionalPathname();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadedSlicesRef = useRef<Set<string>>(new Set());
   const [overview, setOverview] = useState<DeptHeadOverviewData | null>(null);
   const [moderationBatches, setModerationBatches] = useState<DeptModerationBatch[]>([]);
   const [lessonReviews, setLessonReviews] = useState<DeptLessonReviewItem[]>([]);
@@ -216,70 +235,154 @@ function useDeptHeadStoreState(enabled = true) {
     returnedSubmissions: [],
   });
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const sections = createSectionLoader('depthead');
-    try {
-      const [ovRes, modRes, lrRes, facRes, optRes, ttRes, curRes, anaRes, discRes] = await Promise.all([
-        sections.fetch('/api/v1/depthead/overview', 'Overview'),
-        sections.fetch('/api/v1/depthead/moderation', 'Moderation'),
-        sections.fetch('/api/v1/depthead/lesson-reviews', 'Lesson reviews'),
-        sections.fetch('/api/v1/depthead/faculty', 'Faculty'),
-        sections.fetch('/api/v1/depthead/assignment-options', 'Assignment options'),
-        sections.fetch('/api/v1/depthead/timetables', 'Timetables'),
-        sections.fetch('/api/v1/depthead/curriculum', 'Curriculum'),
-        sections.fetch('/api/v1/depthead/analytics', 'Analytics'),
-        sections.fetch('/api/v1/depthead/discrepancies', 'Discrepancies'),
-      ]);
-
-      if (!ovRes.ok) {
-        setError(await extractApiError(ovRes, 'Department Head appointment required.'));
-      } else {
-        setOverview(await ovRes.json());
+  const refresh = useCallback(
+    async (force = false) => {
+      if (!enabled) return;
+      if (force) {
+        loadedSlicesRef.current.clear();
+        invalidateClientCache('/api/v1/depthead/');
+      }
+      const needed = getDeptHeadSlices(pathname).filter(
+        (slice) => force || !loadedSlicesRef.current.has(slice),
+      );
+      if (needed.length === 0) {
+        setLoading(false);
+        return;
       }
 
-      if (modRes.ok) {
-        const d = await modRes.json();
-        if (Array.isArray(d)) setModerationBatches(d);
+      setLoading(true);
+      setError(null);
+      const failedSections: string[] = [];
+      try {
+        const jobs: Array<Promise<void>> = [];
+        for (const slice of needed) {
+          if (slice === 'overview') {
+            jobs.push(
+              cachedSectionJson<DeptHeadOverviewData>('/api/v1/depthead/overview', { force }).then(
+                ({ ok, data, error: errMsg }) => {
+                  if (!ok || !data) {
+                    failedSections.push('Overview');
+                    setError(errMsg || 'Department Head appointment required.');
+                  } else {
+                    setOverview(data);
+                    loadedSlicesRef.current.add('overview');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'moderation') {
+            jobs.push(
+              cachedSectionJson<DeptModerationBatch[]>('/api/v1/depthead/moderation', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Moderation');
+                  else {
+                    if (Array.isArray(data)) setModerationBatches(data);
+                    loadedSlicesRef.current.add('moderation');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'lessonReviews') {
+            jobs.push(
+              cachedSectionJson<DeptLessonReviewItem[]>('/api/v1/depthead/lesson-reviews', {
+                force,
+              }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Lesson reviews');
+                else {
+                  if (Array.isArray(data)) setLessonReviews(data);
+                  loadedSlicesRef.current.add('lessonReviews');
+                }
+              }),
+            );
+          } else if (slice === 'faculty') {
+            jobs.push(
+              cachedSectionJson<DeptFacultyItem[]>('/api/v1/depthead/faculty', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Faculty');
+                  else {
+                    if (Array.isArray(data)) setFaculty(data);
+                    loadedSlicesRef.current.add('faculty');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'assignmentOptions') {
+            jobs.push(
+              cachedSectionJson<DeptAssignmentOptionsData>('/api/v1/depthead/assignment-options', {
+                force,
+              }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Assignment options');
+                else {
+                  setAssignmentOptions(data);
+                  loadedSlicesRef.current.add('assignmentOptions');
+                }
+              }),
+            );
+          } else if (slice === 'timetables') {
+            jobs.push(
+              cachedSectionJson<DeptTimetableSlot[]>('/api/v1/depthead/timetables', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Timetables');
+                  else {
+                    if (Array.isArray(data)) setTimetables(data);
+                    loadedSlicesRef.current.add('timetables');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'curriculum') {
+            jobs.push(
+              cachedSectionJson<DeptCurriculumState>('/api/v1/depthead/curriculum', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Curriculum');
+                  else {
+                    setCurriculum(data);
+                    loadedSlicesRef.current.add('curriculum');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'analytics') {
+            jobs.push(
+              cachedSectionJson<DeptAnalyticsItem[]>('/api/v1/depthead/analytics', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Analytics');
+                  else {
+                    if (Array.isArray(data)) setAnalytics(data);
+                    loadedSlicesRef.current.add('analytics');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'discrepancies') {
+            jobs.push(
+              cachedSectionJson<DeptDiscrepanciesData>('/api/v1/depthead/discrepancies', {
+                force,
+              }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Discrepancies');
+                else {
+                  setDiscrepancies(data);
+                  loadedSlicesRef.current.add('discrepancies');
+                }
+              }),
+            );
+          }
+        }
+        await Promise.all(jobs);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to synchronize Department Head desk.');
+      } finally {
+        announceDataLoad({ source: 'depthead', failedSections });
+        setLoading(false);
       }
-      if (lrRes.ok) {
-        const d = await lrRes.json();
-        if (Array.isArray(d)) setLessonReviews(d);
-      }
-      if (facRes.ok) {
-        const d = await facRes.json();
-        if (Array.isArray(d)) setFaculty(d);
-      }
-      if (optRes.ok) {
-        setAssignmentOptions(await optRes.json());
-      }
-      if (ttRes.ok) {
-        const d = await ttRes.json();
-        if (Array.isArray(d)) setTimetables(d);
-      }
-      if (curRes.ok) {
-        setCurriculum(await curRes.json());
-      }
-      if (anaRes.ok) {
-        const d = await anaRes.json();
-        if (Array.isArray(d)) setAnalytics(d);
-      }
-      if (discRes.ok) {
-        setDiscrepancies(await discRes.json());
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to synchronize Department Head desk.');
-    } finally {
-      await sections.report();
-      setLoading(false);
-    }
-  }, []);
+    },
+    [enabled, pathname],
+  );
 
   useEffect(() => {
     if (!enabled) return;
-    void refresh();
-    return onDataRetry('depthead', () => void refresh());
+    void refresh(false);
+    return onDataRetry('depthead', () => void refresh(true));
   }, [refresh, enabled]);
 
   const postJson = useCallback(
@@ -294,7 +397,7 @@ function useDeptHeadStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Request failed.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],
@@ -364,6 +467,6 @@ function useDeptHeadStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedDeptHeadStore = createSharedRoleStore(useDeptHeadStoreState, (store) => void store.refresh());
+const sharedDeptHeadStore = createSharedRoleStore(useDeptHeadStoreState, (store) => void store.refresh(true));
 export const DeptHeadStoreProvider = sharedDeptHeadStore.Provider;
 export const useDeptHeadStore = sharedDeptHeadStore.useStore;

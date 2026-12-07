@@ -91,6 +91,7 @@ export class PeriodAttendanceService {
               attendanceDate,
               studentEnrollmentId: { in: enrollmentIds },
             },
+            take: Math.max(enrollmentIds.length, 1),
           })
         : null;
       const existingByEnrollment = Array.isArray(existingRows)
@@ -132,30 +133,65 @@ export class PeriodAttendanceService {
         }
 
         if (toUpdate.length > 0) {
-          const updatedRows = await Promise.all(
-            toUpdate.map(async ({ existing, entry }) => {
-              const updated = await tx.attendanceRecord.update({
-                where: { id: existing.id },
-                data: { status: entry.status, recordedByUserId },
+          const correctionsToCreate: Array<{
+            attendanceRecordId: string;
+            previousStatus: string;
+            correctedStatus: string;
+            reason: string;
+            approvedByUserId: string;
+          }> = [];
+          for (const { existing, entry } of toUpdate) {
+            if (existing.status !== entry.status) {
+              correctionsToCreate.push({
+                attendanceRecordId: existing.id,
+                previousStatus: existing.status,
+                correctedStatus: entry.status,
+                reason: 'Updated via period attendance roll-call session',
+                approvedByUserId: recordedByUserId,
               });
-              if (
-                existing.status !== entry.status &&
-                typeof (tx as any).attendanceCorrection?.create === 'function'
-              ) {
-                await (tx as any).attendanceCorrection.create({
-                  data: {
-                    attendanceRecordId: existing.id,
-                    previousStatus: existing.status,
-                    correctedStatus: entry.status,
-                    reason: 'Updated via period attendance roll-call session',
-                    approvedByUserId: recordedByUserId,
-                  },
-                });
-              }
-              return updated;
-            }),
-          );
-          records.push(...updatedRows);
+            }
+          }
+
+          if (typeof (tx as any).$queryRaw === 'function') {
+            const ids = toUpdate.map(({ existing }) => existing.id);
+            const statuses = toUpdate.map(({ entry }) => entry.status);
+            const updatedRows = await (tx as any).$queryRaw`
+              UPDATE attendance_record AS ar
+              SET status = u.status, recorded_by_user_id = ${recordedByUserId}::uuid
+              FROM UNNEST(${ids}::text[], ${statuses}::text[]) AS u(id, status)
+              WHERE ar.id = u.id::uuid
+              RETURNING
+                ar.id,
+                ar.student_enrollment_id AS "studentEnrollmentId",
+                ar.section_id AS "sectionId",
+                ar.subject_id AS "subjectId",
+                ar.attendance_date AS "attendanceDate",
+                ar.period_no AS "periodNo",
+                ar.status,
+                ar.recorded_by_user_id AS "recordedByUserId",
+                ar.created_at AS "createdAt"`;
+            records.push(...updatedRows);
+          } else {
+            const updatedRows = await Promise.all(
+              toUpdate.map(({ existing, entry }) =>
+                tx.attendanceRecord.update({
+                  where: { id: existing.id },
+                  data: { status: entry.status, recordedByUserId },
+                }),
+              ),
+            );
+            records.push(...updatedRows);
+          }
+
+          if (correctionsToCreate.length > 0) {
+            if (typeof (tx as any).attendanceCorrection?.createMany === 'function') {
+              await (tx as any).attendanceCorrection.createMany({ data: correctionsToCreate });
+            } else if (typeof (tx as any).attendanceCorrection?.create === 'function') {
+              await Promise.all(
+                correctionsToCreate.map((data) => (tx as any).attendanceCorrection.create({ data })),
+              );
+            }
+          }
         }
       } else {
         for (const entry of dto.entries) {
@@ -362,6 +398,7 @@ export class PeriodAttendanceService {
           orderBy: { createdAt: 'desc' },
         },
       },
+      take: 500,
     });
   }
 
@@ -377,6 +414,7 @@ export class PeriodAttendanceService {
 
     const assignments = await this.prisma.teacherAssignment.findMany({
       where: { employeeId: employee.id, isActive: true },
+      take: 200,
     });
     if (assignments.length === 0) return [];
 
@@ -462,6 +500,7 @@ export class PeriodAttendanceService {
       include: {
         student: { include: { person: true } },
       },
+      take: 500,
     });
 
     return enrollments

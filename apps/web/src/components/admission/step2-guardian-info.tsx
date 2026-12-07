@@ -101,18 +101,18 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
   return (
     <form onSubmit={handleSubmit} noValidate>
       <Card className="border border-slate-200/80 shadow-md">
-        <CardHeader className="border-b border-slate-100 bg-[#FDFBF7]/60 pb-5">
+        <CardHeader className="border-b border-slate-100 bg-[#FAF9F6]/60 pb-5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#D99B26]">
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
                 Step 2 of 5
               </span>
-              <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0C3B2E] mt-1">
+              <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0B1843] mt-1">
                 Parent / Guardian Identification &amp; Contact
               </CardTitle>
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C3B2E]/5 border border-[#0C3B2E]/15 text-[#0C3B2E] text-xs font-semibold">
-              <Users className="w-4 h-4 text-[#0C3B2E]" />
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1843]/5 border border-[#0B1843]/15 text-[#0B1843] text-xs font-semibold">
+              <Users className="w-4 h-4 text-[#0B1843]" />
               <span>Primary Contact</span>
             </div>
           </div>
@@ -245,7 +245,7 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
             variant="primary"
             size="md"
             rightIcon={<ArrowRight className="w-4 h-4 ml-1" />}
-            className="px-7 py-3 bg-[#0C3B2E] hover:bg-[#07241C] text-white shadow-sm font-semibold rounded-xl"
+            className="px-7 py-3 bg-[#0B1843] hover:bg-[#07102E] text-white shadow-sm font-semibold rounded-xl"
           >
             Continue to Step 3: Academic History
           </Button>

@@ -130,10 +130,16 @@ export class BankDirectTransferAdapter {
   /**
    * Verify bank transfer by Accountant ACT-07 (BR-007, TC-048)
    */
-  async verifyBankTransfer(dto: VerifyBankTransferDto, accountantUserId: string) {
-    const payment = await this.prisma.payment.findUnique({
-      where: { id: dto.paymentId },
-    });
+  async verifyBankTransfer(
+    dto: VerifyBankTransferDto,
+    accountantUserId: string,
+    prefetchedPayment?: any,
+  ) {
+    const payment =
+      prefetchedPayment ??
+      (await this.prisma.payment.findUnique({
+        where: { id: dto.paymentId },
+      }));
 
     if (!payment) {
       throw Errors.notFound(`Payment ${dto.paymentId} not found.`);
@@ -283,6 +289,7 @@ export class BankDirectTransferAdapter {
     return await this.verifyBankTransfer(
       { paymentId, verifiedAmountEtb: Number(payment.amount) },
       accountantUserId,
+      payment,
     );
   }
 }

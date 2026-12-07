@@ -146,52 +146,106 @@ export class SeatReservationService {
         status: 'OfferIssued',
         expiresAt: { lt: now },
       },
+      take: 200,
       include: {
         seatReservation: true,
       },
     });
+    if (expiredOffers.length === 0) return 0;
 
-    let count = 0;
-    for (const offer of expiredOffers) {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.offer.update({
-          where: { id: offer.id },
+    const offerIds = expiredOffers.map((o) => o.id);
+    const appIds = Array.from(new Set(expiredOffers.map((o) => o.applicationId)));
+    const reservationIds = expiredOffers
+      .map((o) => o.seatReservationId)
+      .filter((id): id is string => Boolean(id));
+    const capacityDecrementCounts = new Map<string, number>();
+    for (const o of expiredOffers) {
+      if (o.seatReservationId && o.seatReservation?.seatCapacityId) {
+        const cid = o.seatReservation.seatCapacityId;
+        capacityDecrementCounts.set(cid, (capacityDecrementCounts.get(cid) ?? 0) + 1);
+      }
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx.offer as any).updateMany === 'function') {
+        await tx.offer.updateMany({
+          where: { id: { in: offerIds }, status: 'OfferIssued' },
           data: { status: 'OfferExpired' },
         });
+      } else {
+        await Promise.all(
+          offerIds.map((id) =>
+            tx.offer.update({ where: { id }, data: { status: 'OfferExpired' } }),
+          ),
+        );
+      }
 
-        if (offer.seatReservationId && offer.seatReservation) {
-          await tx.seatReservation.update({
-            where: { id: offer.seatReservationId },
+      if (reservationIds.length > 0) {
+        if (typeof (tx.seatReservation as any).updateMany === 'function') {
+          await tx.seatReservation.updateMany({
+            where: { id: { in: reservationIds }, status: 'Active' },
             data: { status: 'Expired' },
           });
-
-          await this.capacity.releaseReservation(offer.seatReservation.seatCapacityId, tx);
+        } else {
+          await Promise.all(
+            reservationIds.map((id) =>
+              tx.seatReservation.update({ where: { id }, data: { status: 'Expired' } }),
+            ),
+          );
         }
+      }
 
-        await tx.application.update({
-          where: { id: offer.applicationId },
+      for (const [seatCapacityId, dec] of capacityDecrementCounts.entries()) {
+        for (let i = 0; i < dec; i++) {
+          await this.capacity.releaseReservation(seatCapacityId, tx);
+        }
+      }
+
+      if (typeof (tx.application as any).updateMany === 'function') {
+        await tx.application.updateMany({
+          where: { id: { in: appIds } },
           data: { status: 'OfferExpired' },
         });
+      } else {
+        await Promise.all(
+          appIds.map((id) =>
+            tx.application.update({ where: { id }, data: { status: 'OfferExpired' } }),
+          ),
+        );
+      }
 
-        await this.audit.log(
-          {
+      if (typeof (tx as any).auditLog?.createMany === 'function') {
+        await tx.auditLog.createMany({
+          data: expiredOffers.map((offer) => ({
             entityType: 'Offer',
             entityId: offer.id,
+            targetEntity: 'Offer',
+            targetId: offer.id,
+            eventCategory: 'Admissions',
             action: 'UPDATE',
-            actorCode: ActorCode.ACT_16,
-            beforeState: { status: 'OfferIssued' },
-            afterState: { status: 'OfferExpired' },
-          },
-          tx,
-        );
-      });
-      count++;
-    }
+            actorRole: ActorCode.ACT_16,
+            beforeRedacted: { status: 'OfferIssued' } as any,
+            afterRedacted: { status: 'OfferExpired' } as any,
+          })),
+        });
+      } else {
+        for (const offer of expiredOffers) {
+          await this.audit.log(
+            {
+              entityType: 'Offer',
+              entityId: offer.id,
+              action: 'UPDATE',
+              actorCode: ActorCode.ACT_16,
+              beforeState: { status: 'OfferIssued' },
+              afterState: { status: 'OfferExpired' },
+            },
+            tx,
+          );
+        }
+      }
+    });
 
-    if (count > 0) {
-      this.logger.log(`Expired ${count} overdue admission offer(s) and released seats.`);
-    }
-
-    return count;
+    this.logger.log(`Expired ${expiredOffers.length} overdue admission offer(s) and released seats.`);
+    return expiredOffers.length;
   }
 }

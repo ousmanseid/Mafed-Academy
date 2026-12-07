@@ -262,18 +262,21 @@ export class MonthlyObligationService {
         for (const link of student?.parentStudentLinks || []) {
           if (link.guardian?.person?.primaryEmail) emails.add(link.guardian.person.primaryEmail.trim());
         }
-        for (const toEmail of emails) {
-          await this.mailer.sendFeeInvoiceOrReminderEmail({
-            toEmail,
-            recipientName: studentName,
-            studentName,
-            studentCode: enrollment.student.studentCode,
-            invoiceNumber: createdInvoice.invoiceNumber,
-            amountEtb: Number(createdInvoice.totalAmountEtb),
-            dueDate: firstDue,
-            isOverdueReminder: false,
-          });
-        }
+        const mailer = this.mailer;
+        await Promise.allSettled(
+          Array.from(emails).map((toEmail) =>
+            mailer.sendFeeInvoiceOrReminderEmail({
+              toEmail,
+              recipientName: studentName,
+              studentName,
+              studentCode: enrollment.student.studentCode,
+              invoiceNumber: createdInvoice.invoiceNumber,
+              amountEtb: Number(createdInvoice.totalAmountEtb),
+              dueDate: firstDue,
+              isOverdueReminder: false,
+            }),
+          ),
+        );
       } catch (err: any) {
         this.logger.warn(`Non-blocking invoice email failure for ${createdInvoice.invoiceNumber}: ${err?.message || err}`);
       }
@@ -441,8 +444,12 @@ export class MonthlyObligationService {
     });
   }
 
+  async listUnpaidObligationsSummaryAndRows() {
+    return await this.getUnpaidObligations();
+  }
+
   /**
-   * Get unpaid or overdue obligations across the school
+   * Get unpaid or overdue obligations across the school (bounded to 250 soonest due)
    */
   async getUnpaidObligations(daysOverdue?: number) {
     const where: any = {
@@ -456,6 +463,7 @@ export class MonthlyObligationService {
     return await this.prisma.monthlyObligation.findMany({
       where,
       orderBy: { dueDate: 'asc' },
+      take: 250,
     });
   }
 }

@@ -146,7 +146,7 @@ export default function OfficialReceiptsRegisterPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedReceipt(r)}
-                        className="px-2.5 py-1 rounded border border-slate-200 text-xs font-bold text-[#0C3B2E] hover:bg-slate-50"
+                        className="px-2.5 py-1 rounded border border-slate-200 text-xs font-bold text-[#0B1843] hover:bg-slate-50"
                       >
                         View Voucher
                       </button>
@@ -164,7 +164,7 @@ export default function OfficialReceiptsRegisterPage() {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
-                <Shield className="w-5 h-5 text-[#0C3B2E]" />
+                <Shield className="w-5 h-5 text-[#0B1843]" />
                 <span className="font-bold text-sm text-slate-900">MAFED Official Payment Receipt</span>
               </div>
               <button onClick={() => setSelectedReceipt(null)} className="text-slate-400 font-bold">✕</button>
@@ -199,7 +199,7 @@ export default function OfficialReceiptsRegisterPage() {
               <Button variant="outline" size="sm" onClick={() => typeof window !== 'undefined' && window.print()}>
                 <Printer className="w-3.5 h-3.5 mr-1" /> Print
               </Button>
-              <Button size="sm" onClick={() => setSelectedReceipt(null)} className="bg-[#0C3B2E] text-white">
+              <Button size="sm" onClick={() => setSelectedReceipt(null)} className="bg-[#0B1843] text-white">
                 Close
               </Button>
             </div>

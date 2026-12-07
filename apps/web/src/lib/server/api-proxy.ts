@@ -98,9 +98,39 @@ export async function proxyApiResponse(
   outboundHeaders.delete('x-user-actor');
   outboundHeaders.delete('x-user-id');
 
+  let outboundBody = init.body;
+  // Route handlers omit init.method only for GET; never consume or forward a
+  // body when proxying a GET request (some tests reuse a POST Request across handlers).
+  const explicitMethod = init.method?.toUpperCase();
+  if (
+    outboundBody === undefined &&
+    incomingRequest &&
+    !incomingRequest.bodyUsed &&
+    explicitMethod !== undefined &&
+    ['POST', 'PUT', 'PATCH', 'DELETE'].includes(explicitMethod)
+  ) {
+    try {
+      const readable =
+        typeof incomingRequest.clone === 'function' ? incomingRequest.clone() : incomingRequest;
+      const rawReqBody = await readable.text();
+      if (rawReqBody.length > 0) {
+        outboundBody = rawReqBody;
+        if (!outboundHeaders.has('content-type')) {
+          outboundHeaders.set(
+            'content-type',
+            incomingRequest.headers.get('content-type') || 'application/json',
+          );
+        }
+      }
+    } catch {
+      // Ignore if incoming request body stream was already consumed or unreadable.
+    }
+  }
+
   try {
     const upstream = await fetch(targetUrl, {
       ...init,
+      ...(outboundBody !== undefined ? { body: outboundBody } : {}),
       headers: outboundHeaders,
       cache: 'no-store',
       signal: init.signal ?? AbortSignal.timeout(45_000),
@@ -114,6 +144,9 @@ export async function proxyApiResponse(
       'cache-control': 'no-store',
       vary: 'Accept-Encoding',
     };
+    // Exact totals of bounded (paged) list endpoints.
+    const totalCount = upstream.headers.get('x-total-count');
+    if (totalCount) responseHeaders['x-total-count'] = totalCount;
     let body: BodyInit = rawBody;
     if (
       upstream.status !== 204 &&

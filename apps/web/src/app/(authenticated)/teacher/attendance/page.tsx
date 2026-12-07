@@ -19,7 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { extractApiError } from '@/lib/api-error';
-import { cachedJsonFetch, invalidateClientCache } from '@/lib/client-cache';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 type AttendanceStatus =
   | 'Present'
@@ -119,8 +119,13 @@ async function readApiError(response: Response, fallback: string): Promise<strin
 export default function PeriodAttendancePage() {
   const maxDate = useMemo(todayInEthiopia, []);
   const [selectedDate, setSelectedDate] = useState<string>(todayInEthiopia);
-  const [assignments, setAssignments] = useState<TeachingAssignment[]>([]);
-  const [selectedKey, setSelectedKey] = useState('');
+  const [assignments, setAssignments] = useState<TeachingAssignment[]>(
+    () => getCachedSnapshot<TeachingAssignment[]>('/api/v1/teacher/attendance/assignments') || [],
+  );
+  const [selectedKey, setSelectedKey] = useState(() => {
+    const cached = getCachedSnapshot<TeachingAssignment[]>('/api/v1/teacher/attendance/assignments');
+    return cached && cached.length > 0 ? assignmentKey(cached[0]!) : '';
+  });
   const [selectedPeriod, setSelectedPeriod] = useState(1);
   const [roster, setRoster] = useState<RosterStudent[]>([]);
   const [statuses, setStatuses] = useState<Record<string, AttendanceStatus>>({});

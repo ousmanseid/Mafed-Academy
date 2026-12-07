@@ -58,7 +58,7 @@ export function KelemeConversationToolbar({
           onClick={onNewConversation}
           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer"
         >
-          <MessageSquarePlus className="w-3.5 h-3.5 text-[#0C3B2E]" />
+          <MessageSquarePlus className="w-3.5 h-3.5 text-[#0B1843]" />
           <span>New Chat</span>
         </button>
         {activeConversationId && (

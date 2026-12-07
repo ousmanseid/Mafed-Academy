@@ -14,13 +14,13 @@ export default function AccountActivationErrorBoundary({
   reset: () => void;
 }) {
   return (
-    <div className="min-h-screen bg-[#F8FAF9] flex flex-col justify-center items-center p-4 sm:p-6 font-sans">
+    <div className="min-h-screen bg-[#F3F5F9] flex flex-col justify-center items-center p-4 sm:p-6 font-sans">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center space-y-2">
           <div className="w-14 h-14 rounded-2xl bg-amber-500 text-white flex items-center justify-center mx-auto shadow-md">
             <AlertTriangle className="w-7 h-7 text-white" />
           </div>
-          <h1 className="text-2xl font-serif font-black text-[#144D3D] tracking-tight">MAFED Academy</h1>
+          <h1 className="text-2xl font-serif font-black text-[#162A63] tracking-tight">MAFED Academy</h1>
           <p className="text-xs text-slate-500 font-medium">Account Activation Service</p>
         </div>
 
@@ -35,7 +35,7 @@ export default function AccountActivationErrorBoundary({
           <div className="flex flex-col gap-2 pt-2 border-t border-slate-100">
             <Button
               onClick={() => reset()}
-              className="w-full py-3 bg-[#144D3D] hover:bg-[#0f3d30] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 bg-[#162A63] hover:bg-[#122359] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>Retry Activation</span>

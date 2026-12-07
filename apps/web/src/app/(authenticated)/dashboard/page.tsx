@@ -115,7 +115,7 @@ export default function DashboardRedirectPage() {
           </p>
           <button
             onClick={retryNow}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#144D3D] text-white text-xs font-bold cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#162A63] text-white text-xs font-bold cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Retry now</span>
@@ -132,13 +132,13 @@ export default function DashboardRedirectPage() {
           <ShieldAlert className="w-8 h-8 text-amber-600 mx-auto" />
           <p className="text-sm font-bold text-slate-900">Workspace Resolution Error</p>
           <p className="text-xs text-slate-500">{problem.message}</p>
-          <Link href="/login" className="inline-block px-4 py-2 rounded-xl bg-[#144D3D] text-white text-xs font-bold">
+          <Link href="/login" className="inline-block px-4 py-2 rounded-xl bg-[#162A63] text-white text-xs font-bold">
             Return to Sign In
           </Link>
         </div>
       ) : (
         <>
-          <Loader2 className="w-7 h-7 animate-spin text-[#144D3D]" />
+          <Loader2 className="w-7 h-7 animate-spin text-[#162A63]" />
           <p className="text-xs font-semibold">Directing you to your authorized institutional workspace...</p>
         </>
       )}

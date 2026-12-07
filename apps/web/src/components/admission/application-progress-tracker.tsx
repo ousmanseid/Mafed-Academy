@@ -289,15 +289,15 @@ export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProp
 
   return (
     <Card className="border-slate-200 shadow-sm overflow-hidden bg-white">
-      <div className="bg-[#0C3B2E] text-white p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="bg-[#0B1843] text-white p-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-[11px] uppercase tracking-wider text-[#D99B26] font-bold">
+          <p className="text-[11px] uppercase tracking-wider text-[#B07D4F] font-bold">
             Official Application Progress
           </p>
           <h3 className="text-lg font-bold mt-0.5">
             {studentFullName} &middot; {applicationNumber}
           </h3>
-          <p className="text-xs text-emerald-100/80 mt-0.5">
+          <p className="text-xs text-slate-200/80 mt-0.5">
             {targetGrade} &middot; Pathway: {pathway}
           </p>
         </div>
@@ -321,7 +321,7 @@ export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProp
                     : stage.status === 'Completed'
                       ? 'bg-emerald-50/40 border-emerald-200'
                       : isCurrent
-                        ? 'bg-slate-50 border-[#0C3B2E]/30'
+                        ? 'bg-slate-50 border-[#0B1843]/30'
                         : 'bg-white border-slate-100 opacity-75'
               }`}
             >
@@ -334,7 +334,7 @@ export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProp
                         : isBad
                           ? 'bg-red-600 text-white'
                           : isCurrent
-                            ? 'bg-[#D99B26] text-white'
+                            ? 'bg-[#540518] text-white'
                             : 'bg-slate-200 text-slate-600'
                     }`}
                   >
@@ -364,7 +364,7 @@ export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProp
                       <button
                         type="button"
                         onClick={onActionRequiredClick}
-                        className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-[#0C3B2E] underline"
+                        className="mt-2 inline-flex items-center gap-1.5 text-xs font-bold text-[#0B1843] underline"
                       >
                         <UserCheck className="h-3.5 w-3.5" /> Submit Corrections Now
                       </button>

@@ -164,12 +164,12 @@ export default function RegistrarSectionsPage() {
                     {sec.grade?.name} {sec.stream ? `· ${sec.stream.name}` : ''} · {sec.academicYear?.code}
                   </span>
                 </div>
-                <span className="font-mono font-bold text-[#0C3B2E]">
+                <span className="font-mono font-bold text-[#0B1843]">
                   {sec.occupied}/{sec.capacity}
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                <div className="h-full bg-[#0C3B2E]" style={{ width: `${pct}%` }} />
+                <div className="h-full bg-[#0B1843]" style={{ width: `${pct}%` }} />
               </div>
             </Card>
           );
@@ -219,7 +219,7 @@ export default function RegistrarSectionsPage() {
               <Button type="button" variant="outline" onClick={() => setTransferModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" className="bg-[#0C3B2E] text-white font-bold">
+              <Button type="submit" className="bg-[#0B1843] text-white font-bold">
                 Assign Section
               </Button>
             </div>

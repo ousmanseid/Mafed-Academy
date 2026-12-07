@@ -179,7 +179,7 @@ export default function StudentDashboardPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
             onClick={() => setReportingModalOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-gold text-slate-900 text-xs font-bold hover:bg-[#d49629] transition-colors shadow-xs"
+            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-gold text-slate-900 text-xs font-bold hover:bg-[#B07D4F] transition-colors shadow-xs"
           >
             <Sparkles className="w-4 h-4 text-slate-900" />
             <span>Report for New Academic Year</span>
@@ -218,7 +218,7 @@ export default function StudentDashboardPage() {
           </div>
           <Link
             href="/student/profile"
-            className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white font-bold shrink-0 text-center"
+            className="px-3 py-1.5 rounded-lg bg-[#0B1843] text-white font-bold shrink-0 text-center"
           >
             Change Password
           </Link>
@@ -870,7 +870,7 @@ export default function StudentDashboardPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-stitch-gold/20 text-slate-900 flex items-center justify-center font-bold">
-                  <GraduationCap className="w-4 h-4 text-[#D99B26]" />
+                  <GraduationCap className="w-4 h-4 text-[#B07D4F]" />
                 </div>
                 <div>
                   <h3 className="font-serif font-bold text-slate-900 text-base">

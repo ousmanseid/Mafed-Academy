@@ -19,7 +19,8 @@ import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
 export default function ForensicAuditTrailPage() {
   const [realAuditLogs, setRealAuditLogs] = useState<any[]>(() => {
     const cached = getCachedSnapshot<any>('/api/v1/superadmin/audit?limit=200');
-    return cached?.success && Array.isArray(cached.data) ? cached.data : [];
+    const rows = cached?.logs || cached?.data;
+    return cached?.success && Array.isArray(rows) ? rows : [];
   });
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -28,8 +29,9 @@ export default function ForensicAuditTrailPage() {
   useEffect(() => {
     cachedJsonFetch<any>('/api/v1/superadmin/audit?limit=200', { ttlMs: 15_000 })
       .then(({ ok, data }) => {
-        if (ok && data?.success && Array.isArray(data.data)) {
-          setRealAuditLogs(data.data);
+        const rows = data?.logs || data?.data;
+        if (ok && data?.success && Array.isArray(rows)) {
+          setRealAuditLogs(rows);
         }
       })
       .catch(() => {});

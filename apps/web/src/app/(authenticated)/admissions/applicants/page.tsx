@@ -73,7 +73,7 @@ export default function AdmissionsApplicantsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Intake Queue &amp; Triage · Live Database Dossiers
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -177,7 +177,7 @@ export default function AdmissionsApplicantsPage() {
                       <td className="py-4 px-4">
                         <span className="font-semibold text-slate-800 block">{app.targetGrade}</span>
                         <span className="text-[11px] text-slate-500 block">{app.streamPreference}</span>
-                        <span className="text-[10px] font-bold text-[#0C3B2E] bg-emerald-50 px-1.5 py-0.5 rounded mt-1 inline-block">
+                        <span className="text-[10px] font-bold text-[#0B1843] bg-[#F2F4FA] px-1.5 py-0.5 rounded mt-1 inline-block">
                           {app.pathway} Student
                         </span>
                       </td>
@@ -200,9 +200,9 @@ export default function AdmissionsApplicantsPage() {
                       <td className="py-4 px-6 text-right">
                         <Link
                           href={`/admissions/applications/${encodeURIComponent(app.applicationNumber)}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] font-bold text-xs"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1843] text-white hover:bg-[#07102E] font-bold text-xs"
                         >
-                          <FolderOpen className="w-3.5 h-3.5 text-[#D99B26]" />
+                          <FolderOpen className="w-3.5 h-3.5 text-[#B07D4F]" />
                           Open
                         </Link>
                       </td>

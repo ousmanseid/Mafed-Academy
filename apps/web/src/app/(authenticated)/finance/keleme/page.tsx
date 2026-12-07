@@ -149,7 +149,7 @@ export default function KelemeFinanceAdvisorPage() {
             type="button"
             onClick={() => void sendMessage()}
             disabled={!inputText.trim() || isLoading}
-            className="p-2.5 bg-stitch-gold text-slate-950 rounded-lg hover:bg-[#c98d20] disabled:opacity-50 transition-colors cursor-pointer"
+            className="p-2.5 bg-stitch-gold text-slate-950 rounded-lg hover:bg-[#B07D4F] disabled:opacity-50 transition-colors cursor-pointer"
           >
             <Send className="w-4 h-4" />
           </button>

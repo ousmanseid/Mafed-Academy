@@ -106,7 +106,7 @@ export default function StudentResultsPage() {
                     onClick={() => setSelectedIdx(idx)}
                     className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                       selectedIdx === idx
-                        ? 'bg-[#0C3B2E] text-white shadow-xs'
+                        ? 'bg-[#0B1843] text-white shadow-xs'
                         : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                     }`}
                   >
@@ -156,7 +156,7 @@ export default function StudentResultsPage() {
                       <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
                         Average Percentage
                       </span>
-                      <div className="text-2xl font-extrabold text-[#0C3B2E] font-mono mt-2">
+                      <div className="text-2xl font-extrabold text-[#0B1843] font-mono mt-2">
                         {activeSemesterData ? `${Number(activeSemesterData.average || 0).toFixed(1)}%` : '—'}
                       </div>
                     </Card>
@@ -194,7 +194,7 @@ export default function StudentResultsPage() {
                   <Card className="p-6 bg-white border-stitch-border">
                     <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                       <div className="flex items-center gap-2">
-                        <ShieldCheck className="w-5 h-5 text-[#0C3B2E]" />
+                        <ShieldCheck className="w-5 h-5 text-[#0B1843]" />
                         <div>
                           <h3 className="text-sm font-bold text-slate-900 font-heading">
                             {activeSemesterTab === 'ANNUAL_SUMMARY'
@@ -229,7 +229,7 @@ export default function StudentResultsPage() {
                                 <td className="py-3 px-3 font-bold text-slate-900">{s.subjectName}</td>
                                 <td className="py-3 px-3 font-mono">{s.semester1Score ?? '—'}</td>
                                 <td className="py-3 px-3 font-mono">{s.semester2Score ?? '—'}</td>
-                                <td className="py-3 px-3 font-mono font-bold text-[#0C3B2E]">{s.annualAverage}%</td>
+                                <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">{s.annualAverage}%</td>
                                 <td className="py-3 px-3 font-mono text-right">{s.maxMarks || 100}</td>
                               </tr>
                             ))}
@@ -258,7 +258,7 @@ export default function StudentResultsPage() {
                                   <td className="py-3 px-3 font-mono font-bold text-slate-900">
                                     {s.score} / {maxM}
                                   </td>
-                                  <td className="py-3 px-3 font-mono font-bold text-[#0C3B2E]">{pct}%</td>
+                                  <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">{pct}%</td>
                                   <td className="py-3 px-3 font-mono">{s.rank ? `#${s.rank}` : '—'}</td>
                                   <td className="py-3 px-3 text-right">
                                     <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${pct >= 50 ? 'bg-emerald-50 text-emerald-800' : 'bg-amber-50 text-amber-800'}`}>
@@ -282,7 +282,7 @@ export default function StudentResultsPage() {
           {results.length > 0 && (
             <Card className="p-6 bg-white border-stitch-border space-y-3">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-[#0C3B2E]" />
+                <BookOpen className="w-4 h-4 text-[#0B1843]" />
                 Published Classroom Examination Results ({results.length})
               </h3>
               <div className="overflow-x-auto">
@@ -303,7 +303,7 @@ export default function StudentResultsPage() {
                         <td className="py-2.5 px-3 font-mono font-bold">
                           {r.finalScore ?? r.totalScore} / {r.maxMarks || 100}
                         </td>
-                        <td className="py-2.5 px-3 font-mono font-bold text-right text-[#0C3B2E]">
+                        <td className="py-2.5 px-3 font-mono font-bold text-right text-[#0B1843]">
                           {r.percentage ?? r.finalScore ?? r.totalScore}%
                         </td>
                       </tr>

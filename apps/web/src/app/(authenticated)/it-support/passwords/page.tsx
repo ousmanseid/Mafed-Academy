@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
 import {
   KeyRound,
@@ -16,8 +16,14 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function ItSupportPasswordsPage() {
-  const { accounts, loading, error, issueRecoveryLink } = useItSupportStore();
+  const { accounts, accountsTotal, accountsLoading: loading, accountsError: error, loadAccounts, issueRecoveryLink } =
+    useItSupportStore();
   const [search, setSearch] = useState('');
+  // Server-side search across all accounts (debounced); the list is bounded to 200 rows.
+  useEffect(() => {
+    const t = setTimeout(() => void loadAccounts(search), search ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [search, loadAccounts]);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -34,6 +40,7 @@ export default function ItSupportPasswordsPage() {
     setFormError(null);
     try {
       const res = await issueRecoveryLink(userId);
+      void loadAccounts(search); // status / must-change flags changed
       setFeedback(
         `${res.username}: ${res.deliveryMessage} (Status: ${res.emailDeliveryStatus})`,
       );
@@ -48,7 +55,7 @@ export default function ItSupportPasswordsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
           Supervised Account Recovery · SC-05 / ACT-14
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -60,7 +67,7 @@ export default function ItSupportPasswordsPage() {
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -83,10 +90,16 @@ export default function ItSupportPasswordsPage() {
         />
       </div>
 
+      {accountsTotal !== null && accountsTotal > accounts.length && (
+        <p className="text-xs text-slate-500">
+          Showing {accounts.length} of {accountsTotal} accounts. Search to find a specific account.
+        </p>
+      )}
+
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && accounts.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading institutional directory...</span>
           </div>
         ) : filtered.length === 0 ? (
@@ -106,7 +119,7 @@ export default function ItSupportPasswordsPage() {
                 <tr key={acc.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-5">
                     <p className="font-bold text-slate-900 flex items-center gap-1.5">
-                      <KeyRound className="w-3.5 h-3.5 text-[#0C3B2E]" />
+                      <KeyRound className="w-3.5 h-3.5 text-[#0B1843]" />
                       <span>{acc.fullName || acc.username}</span>
                     </p>
                     <p className="text-[11px] font-mono text-slate-500">
@@ -119,7 +132,7 @@ export default function ItSupportPasswordsPage() {
                       className={`text-[10px] font-bold px-2 py-0.5 rounded ${
                         acc.status === 'Locked'
                           ? 'bg-red-50 text-red-700 border border-red-200'
-                          : 'bg-emerald-50 text-[#0C3B2E] border border-emerald-200'
+                          : 'bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]'
                       }`}
                     >
                       {acc.status} {acc.failedLoginAttempts > 0 ? `(${acc.failedLoginAttempts} fails)` : ''}
@@ -135,7 +148,7 @@ export default function ItSupportPasswordsPage() {
                         size="sm"
                         disabled={submittingId === acc.id}
                         onClick={() => void handleDispatch(acc.id)}
-                        className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer"
+                        className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5 mr-1.5" />
                         {submittingId === acc.id ? 'Sending...' : 'Issue Reset Link'}

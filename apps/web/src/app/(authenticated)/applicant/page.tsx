@@ -227,7 +227,7 @@ export default function ApplicantDashboardPage() {
   if (isLoading) {
     return (
       <div className="p-12 text-center space-y-4">
-        <RefreshCw className="w-8 h-8 text-[#0C3B2E] animate-spin mx-auto" />
+        <RefreshCw className="w-8 h-8 text-[#0B1843] animate-spin mx-auto" />
         <p className="text-sm text-slate-600 font-medium">
           Loading official applicant dossier from MAFED Admissions repository...
         </p>
@@ -249,7 +249,7 @@ export default function ApplicantDashboardPage() {
         <div className="pt-2 flex justify-center gap-3">
           <Link
             href="/admissions/apply"
-            className="px-5 py-2.5 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold shadow-xs hover:bg-[#07241C]"
+            className="px-5 py-2.5 rounded-xl bg-[#0B1843] text-white text-xs font-bold shadow-xs hover:bg-[#07102E]"
           >
             Apply for Admission
           </Link>
@@ -291,7 +291,7 @@ export default function ApplicantDashboardPage() {
                 REF: {application.applicationNumber}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-serif font-black text-[#0C3B2E]">
+            <h1 className="text-2xl sm:text-3xl font-serif font-black text-[#0B1843]">
               Applicant Dossier: {application.studentFullName}
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl leading-relaxed">
@@ -427,7 +427,7 @@ export default function ApplicantDashboardPage() {
           onClick={() => setSelectedTab('overview')}
           className={`pb-3 px-4 border-b-2 transition-all cursor-pointer ${
             selectedTab === 'overview'
-              ? 'border-[#0C3B2E] text-[#0C3B2E]'
+              ? 'border-[#0B1843] text-[#0B1843]'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
@@ -437,7 +437,7 @@ export default function ApplicantDashboardPage() {
           onClick={() => setSelectedTab('documents')}
           className={`pb-3 px-4 border-b-2 transition-all cursor-pointer ${
             selectedTab === 'documents'
-              ? 'border-[#0C3B2E] text-[#0C3B2E]'
+              ? 'border-[#0B1843] text-[#0B1843]'
               : 'border-transparent text-slate-500 hover:text-slate-800'
           }`}
         >
@@ -450,7 +450,7 @@ export default function ApplicantDashboardPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <Card className="lg:col-span-2 p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-6">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
-              <User className="w-4 h-4 text-[#D99B26]" />
+              <User className="w-4 h-4 text-[#B07D4F]" />
               Personal &amp; Guardian Information
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
@@ -504,7 +504,7 @@ export default function ApplicantDashboardPage() {
           {/* Fee & Payment Card */}
           <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-5">
             <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
-              <CreditCard className="w-4 h-4 text-[#D99B26]" />
+              <CreditCard className="w-4 h-4 text-[#B07D4F]" />
               Fee Clearance Docket
             </h3>
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
@@ -551,7 +551,7 @@ export default function ApplicantDashboardPage() {
         <Card className="p-6 bg-white border-slate-200/80 rounded-2xl shadow-xs space-y-5">
           <div>
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2 font-serif">
-              <FileText className="w-4 h-4 text-[#D99B26]" />
+              <FileText className="w-4 h-4 text-[#B07D4F]" />
               Attached Academic Credentials
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -581,7 +581,7 @@ export default function ApplicantDashboardPage() {
                     className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
                   >
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-10 h-10 rounded-lg bg-[#0C3B2E]/10 text-[#0C3B2E] flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-lg bg-[#0B1843]/10 text-[#0B1843] flex items-center justify-center shrink-0">
                         <FileCheck2 className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
@@ -625,7 +625,7 @@ export default function ApplicantDashboardPage() {
                         <a
                           href={downloadUrl}
                           download={displayName}
-                          className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] font-bold flex items-center gap-1 cursor-pointer text-xs"
+                          className="px-3 py-1.5 rounded-lg bg-[#0B1843] text-white hover:bg-[#07102E] font-bold flex items-center gap-1 cursor-pointer text-xs"
                         >
                           <Download className="w-3.5 h-3.5" />
                           Download

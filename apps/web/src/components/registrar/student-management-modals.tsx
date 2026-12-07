@@ -127,7 +127,7 @@ export function AddAcademicYearModal({
       <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200 text-xs">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0C3B2E] flex items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B1843] flex items-center gap-1.5">
               <CalendarPlus className="w-4 h-4" />
               Additional Academic Year Enrollment · IC-01 Preserved
             </span>
@@ -142,7 +142,7 @@ export function AddAcademicYearModal({
 
         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
           <div className="font-bold text-slate-800">
-            Permanent Student ID: <span className="font-mono text-[#0C3B2E]">{student.studentCode}</span>
+            Permanent Student ID: <span className="font-mono text-[#0B1843]">{student.studentCode}</span>
           </div>
           <div className="text-slate-600">
             Already registered academic years:{' '}
@@ -287,7 +287,7 @@ export function AddAcademicYearModal({
             <Button
               type="submit"
               disabled={busy}
-              className="bg-[#0C3B2E] text-white font-bold px-5"
+              className="bg-[#0B1843] text-white font-bold px-5"
             >
               {busy ? 'Registering...' : 'Complete Additional Year Registration'}
             </Button>
@@ -360,7 +360,7 @@ export function EditStudentModal({
       >
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <span className="text-[11px] font-bold uppercase text-[#0C3B2E] flex items-center gap-1.5">
+            <span className="text-[11px] font-bold uppercase text-[#0B1843] flex items-center gap-1.5">
               <Edit3 className="w-3.5 h-3.5" /> Edit Student Record · {student.studentCode}
             </span>
             <h3 className="text-base font-bold text-slate-900 font-serif">{student.fullName}</h3>
@@ -452,7 +452,7 @@ export function EditStudentModal({
           <Button type="button" variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy} className="bg-[#0C3B2E] text-white font-bold">
+          <Button type="submit" disabled={busy} className="bg-[#0B1843] text-white font-bold">
             {busy ? 'Saving...' : 'Save Changes'}
           </Button>
         </div>
@@ -479,7 +479,7 @@ export function StudentProfileModal({
       <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200 text-xs">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <span className="font-mono font-bold text-[#0C3B2E]">{student.studentCode}</span>
+            <span className="font-mono font-bold text-[#0B1843]">{student.studentCode}</span>
             <h3 className="text-lg font-bold text-slate-900 font-serif">{student.fullName}</h3>
             <p className="text-slate-500">
               Account Mode: <strong>{student.accountManagementMode || 'Self'}</strong> · Lifecycle:{' '}
@@ -504,9 +504,9 @@ export function StudentProfileModal({
           <Card className="p-3 bg-slate-50 border-slate-200 space-y-1">
             <span className="font-bold text-slate-800 block uppercase text-[10px]">Digital ID &amp; Credentials</span>
             <div className="flex items-center gap-1.5">
-              <QrCode className="w-3.5 h-3.5 text-[#0C3B2E]" />
+              <QrCode className="w-3.5 h-3.5 text-[#0B1843]" />
               Card Serial:{' '}
-              <span className="font-mono font-bold text-[#0C3B2E]">
+              <span className="font-mono font-bold text-[#0B1843]">
                 {student.activeIdCard?.cardSerial || 'Not Issued'}
               </span>
             </div>
@@ -517,7 +517,7 @@ export function StudentProfileModal({
 
         <div className="space-y-2">
           <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
-            <UserCheck className="w-4 h-4 text-[#0C3B2E]" />
+            <UserCheck className="w-4 h-4 text-[#0B1843]" />
             Multi-Year Enrollments ({student.enrollments?.length || 0})
           </h4>
           {(student.enrollments || []).length === 0 ? (
@@ -545,7 +545,7 @@ export function StudentProfileModal({
 
         <div className="space-y-2">
           <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
-            <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+            <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
             Linked Guardians ({student.guardians?.length || 0})
           </h4>
           {(student.guardians || []).length === 0 ? (
@@ -587,7 +587,7 @@ export function StudentProfileModal({
           <Button size="sm" variant="outline" onClick={onOpenRecords}>
             <Award className="w-3.5 h-3.5 mr-1" /> Academic History &amp; Marks
           </Button>
-          <Button size="sm" className="bg-[#0C3B2E] text-white font-bold" onClick={onOpenAddYear}>
+          <Button size="sm" className="bg-[#0B1843] text-white font-bold" onClick={onOpenAddYear}>
             <CalendarPlus className="w-3.5 h-3.5 mr-1" /> Register Another Academic Year
           </Button>
         </div>

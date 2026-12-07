@@ -80,18 +80,27 @@ function PageB() { const s = useDirectorStore(); seen.push({ page: 'B', loading:
 function PageWithoutStore() { return null; }
 
 describe('one Director store per section (DirectorStoreProvider in director/layout.tsx)', () => {
-  it('navigating between Director pages reuses the loaded data: no refetch and no loading state', async () => {
+  it('navigating between Director pages lazy-loads only the active route and reuses cached overview data', async () => {
     const calls = stubDirectorApi();
     seen.length = 0;
     await render(<DirectorStoreProvider><PageA /></DirectorStoreProvider>);
     await flush();
-    expect(calls).toHaveLength(9);
+    expect(calls).toEqual(['/api/v1/director/overview']);
+
     currentPath = '/director/analytics';
     seen.length = 0;
     await render(<DirectorStoreProvider><PageB /></DirectorStoreProvider>);
     await flush();
-    expect(calls).toHaveLength(9); // before the fix: 18 (the new page's hook refetched all 9 sections)
-    expect(seen[0]).toEqual({ page: 'B', loading: false, hasOverview: true }); // data on the first render
+    expect(calls).toEqual(['/api/v1/director/overview', '/api/v1/director/analytics']);
+    expect(seen[0]).toEqual({ page: 'B', loading: false, hasOverview: true });
+
+    // Navigating back to /director within the cache window reuses the cached overview with zero extra fetches.
+    currentPath = '/director';
+    seen.length = 0;
+    await render(<DirectorStoreProvider><PageA /></DirectorStoreProvider>);
+    await flush();
+    expect(calls).toHaveLength(2);
+    expect(seen[0]).toEqual({ page: 'A', loading: false, hasOverview: true });
   });
 
   it('is lazy: a section page that does not use the store loads nothing', async () => {
@@ -107,24 +116,34 @@ describe('one Director store per section (DirectorStoreProvider in director/layo
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     await render(<DirectorStoreProvider><PageA /></DirectorStoreProvider>);
     await flush();
-    expect(calls).toHaveLength(9);
-    now += SHARED_STORE_REVALIDATE_MS - 1000;
+    expect(calls).toEqual(['/api/v1/director/overview']);
+
     currentPath = '/director/faculty';
     await render(<DirectorStoreProvider><PageB /></DirectorStoreProvider>);
     await flush();
-    expect(calls).toHaveLength(9); // still fresh
-    now += 2000;
-    currentPath = '/director/appeals';
+    expect(calls).toEqual(['/api/v1/director/overview', '/api/v1/director/faculty']);
+
+    // Revisiting /director before SHARED_STORE_REVALIDATE_MS elapses serves cached overview without refetching.
+    now += SHARED_STORE_REVALIDATE_MS - 1000;
+    currentPath = '/director';
     await render(<DirectorStoreProvider><PageA /></DirectorStoreProvider>);
     await flush();
-    expect(calls).toHaveLength(18); // stale -> one background refresh
+    expect(calls).toHaveLength(2); // still fresh
+
+    // Once past SHARED_STORE_REVALIDATE_MS, navigation triggers a background refresh for the active section.
+    now += 2000;
+    currentPath = '/director/faculty';
+    await render(<DirectorStoreProvider><PageB /></DirectorStoreProvider>);
+    await flush();
+    expect(calls).toHaveLength(3); // stale -> one background refresh
+    expect(calls[2]).toBe('/api/v1/director/faculty');
     expect(SHARED_STORE_REVALIDATE_MS).toBe(30_000);
   });
 
-  it('outside a Provider the hook still loads on its own (previous behaviour for other callers)', async () => {
+  it('outside a Provider the hook still loads its route slice on its own (previous behaviour for other callers)', async () => {
     const calls = stubDirectorApi();
     await render(<PageA />);
     await flush();
-    expect(calls).toHaveLength(9);
+    expect(calls).toEqual(['/api/v1/director/overview']);
   });
 });

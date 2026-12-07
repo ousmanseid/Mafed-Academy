@@ -11,6 +11,7 @@ import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
   CurrentSession,
   PublicRoute,
+  SkipSessionHydration,
   RequireActor,
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
@@ -31,6 +32,7 @@ export class HealthController {
    */
   @Get('live')
   @PublicRoute()
+  @SkipSessionHydration()
   getLiveness() {
     return this.healthService.getLiveness();
   }
@@ -40,6 +42,7 @@ export class HealthController {
    */
   @Get('ready')
   @PublicRoute()
+  @SkipSessionHydration()
   async getReadiness() {
     return await this.healthService.getReadiness();
   }

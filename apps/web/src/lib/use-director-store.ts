@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { extractApiError } from './api-error';
-import { createSectionLoader, onDataRetry } from './section-loader';
+import { announceDataLoad, onDataRetry } from './section-loader';
+import { invalidateClientCache } from './client-cache';
+import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface DirectorOverviewData {
@@ -93,9 +95,26 @@ export interface DirectorAppointmentsWorkbench {
   grades: { id: string; gradeNumber: number; name: string }[];
 }
 
+function getDirectorSlices(pathname: string | null): string[] {
+  if (!pathname) {
+    return ['overview', 'analytics', 'appeals', 'appointments', 'curriculum', 'faculty', 'circulars', 'requests', 'profile'];
+  }
+  if (pathname.startsWith('/director/analytics')) return ['analytics'];
+  if (pathname.startsWith('/director/appeals')) return ['appeals'];
+  if (pathname.startsWith('/director/appointments')) return ['appointments'];
+  if (pathname.startsWith('/director/curriculum')) return ['curriculum'];
+  if (pathname.startsWith('/director/faculty')) return ['faculty'];
+  if (pathname.startsWith('/director/circulars')) return ['circulars'];
+  if (pathname.startsWith('/director/requests')) return ['requests'];
+  if (pathname.startsWith('/director/profile')) return ['profile'];
+  return ['overview'];
+}
+
 function useDirectorStoreState(enabled = true) {
+  const pathname = useOptionalPathname();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadedSlicesRef = useRef<Set<string>>(new Set());
 
   const [overview, setOverview] = useState<DirectorOverviewData | null>(null);
   const [analytics, setAnalytics] = useState<{
@@ -166,56 +185,142 @@ function useDirectorStoreState(enabled = true) {
     hireDate?: string | null;
   } | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const sections = createSectionLoader('director');
-    try {
-      const [ovRes, anaRes, appRes, aptRes, curRes, facRes, cirRes, reqRes, profRes] =
-        await Promise.all([
-          sections.fetch('/api/v1/director/overview', 'Executive overview'),
-          sections.fetch('/api/v1/director/analytics', 'Analytics'),
-          sections.fetch('/api/v1/director/appeals', 'Appeals'),
-          sections.fetch('/api/v1/director/appointments', 'Appointments'),
-          sections.fetch('/api/v1/director/curriculum', 'Curriculum'),
-          sections.fetch('/api/v1/director/faculty', 'Faculty'),
-          sections.fetch('/api/v1/director/circulars', 'Circulars'),
-          sections.fetch('/api/v1/director/requests', 'Requests'),
-          sections.fetch('/api/v1/director/profile', 'Profile'),
-        ]);
-
-      if (!ovRes.ok) {
-        setError(await extractApiError(ovRes, 'Unable to load School Director console.'));
-      } else {
-        setOverview(await ovRes.json());
+  const refresh = useCallback(
+    async (force = false) => {
+      if (!enabled) return;
+      if (force) {
+        loadedSlicesRef.current.clear();
+        invalidateClientCache('/api/v1/director/');
+      }
+      const needed = getDirectorSlices(pathname).filter(
+        (slice) => force || !loadedSlicesRef.current.has(slice),
+      );
+      if (needed.length === 0) {
+        setLoading(false);
+        return;
       }
 
-      if (anaRes.ok) setAnalytics(await anaRes.json());
-      if (appRes.ok) setAppeals(await appRes.json());
-      if (aptRes.ok) setAppointmentsWorkbench(await aptRes.json());
-      if (curRes.ok) setCurriculum(await curRes.json());
-      if (facRes.ok) setFacultyState(await facRes.json());
-      if (cirRes.ok) {
-        const d = await cirRes.json();
-        if (Array.isArray(d)) setCirculars(d);
+      setLoading(true);
+      setError(null);
+      const failedSections: string[] = [];
+      try {
+        const jobs: Array<Promise<void>> = [];
+        for (const slice of needed) {
+          if (slice === 'overview') {
+            jobs.push(
+              cachedSectionJson<DirectorOverviewData>('/api/v1/director/overview', { force }).then(
+                ({ ok, data, error: errMsg }) => {
+                  if (!ok || !data) {
+                    failedSections.push('Executive overview');
+                    setError(errMsg || 'Unable to load School Director console.');
+                  } else {
+                    setOverview(data);
+                    loadedSlicesRef.current.add('overview');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'analytics') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/director/analytics', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Analytics');
+                else {
+                  setAnalytics(data);
+                  loadedSlicesRef.current.add('analytics');
+                }
+              }),
+            );
+          } else if (slice === 'appeals') {
+            jobs.push(
+              cachedSectionJson<DirectorAppealsData>('/api/v1/director/appeals', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Appeals');
+                  else {
+                    setAppeals(data);
+                    loadedSlicesRef.current.add('appeals');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'appointments') {
+            jobs.push(
+              cachedSectionJson<DirectorAppointmentsWorkbench>('/api/v1/director/appointments', {
+                force,
+              }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Appointments');
+                else {
+                  setAppointmentsWorkbench(data);
+                  loadedSlicesRef.current.add('appointments');
+                }
+              }),
+            );
+          } else if (slice === 'curriculum') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/director/curriculum', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Curriculum');
+                else {
+                  setCurriculum(data);
+                  loadedSlicesRef.current.add('curriculum');
+                }
+              }),
+            );
+          } else if (slice === 'faculty') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/director/faculty', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Faculty');
+                else {
+                  setFacultyState(data);
+                  loadedSlicesRef.current.add('faculty');
+                }
+              }),
+            );
+          } else if (slice === 'circulars') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/director/circulars', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Circulars');
+                else {
+                  if (Array.isArray(data)) setCirculars(data);
+                  loadedSlicesRef.current.add('circulars');
+                }
+              }),
+            );
+          } else if (slice === 'requests') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/director/requests', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Requests');
+                else {
+                  if (Array.isArray(data)) setRequests(data);
+                  loadedSlicesRef.current.add('requests');
+                }
+              }),
+            );
+          } else if (slice === 'profile') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/director/profile', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Profile');
+                else {
+                  setProfile(data);
+                  loadedSlicesRef.current.add('profile');
+                }
+              }),
+            );
+          }
+        }
+        await Promise.all(jobs);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to synchronize Director console.');
+      } finally {
+        announceDataLoad({ source: 'director', failedSections });
+        setLoading(false);
       }
-      if (reqRes.ok) {
-        const d = await reqRes.json();
-        if (Array.isArray(d)) setRequests(d);
-      }
-      if (profRes.ok) setProfile(await profRes.json());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to synchronize Director console.');
-    } finally {
-      await sections.report();
-      setLoading(false);
-    }
-  }, []);
+    },
+    [enabled, pathname],
+  );
 
   useEffect(() => {
     if (!enabled) return;
-    void refresh();
-    return onDataRetry('director', () => void refresh());
+    void refresh(false);
+    return onDataRetry('director', () => void refresh(true));
   }, [refresh, enabled]);
 
   const sendJson = useCallback(
@@ -230,7 +335,7 @@ function useDirectorStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Request failed.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],
@@ -295,6 +400,6 @@ function useDirectorStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedDirectorStore = createSharedRoleStore(useDirectorStoreState, (store) => void store.refresh());
+const sharedDirectorStore = createSharedRoleStore(useDirectorStoreState, (store) => void store.refresh(true));
 export const DirectorStoreProvider = sharedDirectorStore.Provider;
 export const useDirectorStore = sharedDirectorStore.useStore;

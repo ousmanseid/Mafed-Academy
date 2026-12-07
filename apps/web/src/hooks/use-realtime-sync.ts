@@ -67,6 +67,17 @@ export function useRealtimeSync(
       // Fallback to focus/visibility refresh when SSE is unavailable in test/SSR
     }
 
+    const closeStream = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (es) {
+        es.close();
+        es = null;
+      }
+    };
+
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         scheduleFocusRefresh();
@@ -75,12 +86,13 @@ export function useRealtimeSync(
 
     window.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('focus', scheduleFocusRefresh);
+    window.addEventListener('mafed:logout', closeStream);
 
     return () => {
-      if (timer) clearTimeout(timer);
-      if (es) es.close();
+      closeStream();
       window.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('focus', scheduleFocusRefresh);
+      window.removeEventListener('mafed:logout', closeStream);
     };
   }, [domainsKey, enabled]);
 }

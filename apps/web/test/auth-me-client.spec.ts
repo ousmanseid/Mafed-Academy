@@ -41,9 +41,12 @@ describe('fetchAuthMe (shared /auth/me client)', () => {
     await fetchAuthMe();
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    vi.advanceTimersByTime(3_500);
-    await fetchAuthMe();
+    await fetchAuthMe({ force: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    vi.advanceTimersByTime(21_000);
+    await fetchAuthMe();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it('never reuses a failed answer', async () => {

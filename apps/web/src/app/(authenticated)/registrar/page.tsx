@@ -422,7 +422,7 @@ export default function RegistrarConsolePage() {
                 <button
                   type="button"
                   onClick={handleCopyUsername}
-                  className="text-[11px] font-bold text-[#0C3B2E] inline-flex items-center gap-1"
+                  className="text-[11px] font-bold text-[#0B1843] inline-flex items-center gap-1"
                 >
                   {copiedUsername ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                   {copiedUsername ? 'Copied' : 'Copy'}
@@ -487,7 +487,7 @@ export default function RegistrarConsolePage() {
           onClick={() => setActiveTab('PENDING_ENROLLMENTS')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 cursor-pointer ${
             activeTab === 'PENDING_ENROLLMENTS'
-              ? 'bg-[#0C3B2E] text-white shadow-xs'
+              ? 'bg-[#0B1843] text-white shadow-xs'
               : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
           }`}
         >
@@ -513,7 +513,7 @@ export default function RegistrarConsolePage() {
           onClick={() => setActiveTab('STRUCTURE')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 cursor-pointer ${
             activeTab === 'STRUCTURE'
-              ? 'bg-[#0C3B2E] text-white shadow-xs'
+              ? 'bg-[#0B1843] text-white shadow-xs'
               : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
           }`}
         >
@@ -526,7 +526,7 @@ export default function RegistrarConsolePage() {
           onClick={() => setActiveTab('RETURNING')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center gap-2 cursor-pointer ${
             activeTab === 'RETURNING'
-              ? 'bg-[#0C3B2E] text-white shadow-xs'
+              ? 'bg-[#0B1843] text-white shadow-xs'
               : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
           }`}
         >
@@ -599,7 +599,7 @@ export default function RegistrarConsolePage() {
                           <Button
                             size="sm"
                             onClick={() => setEnrollModalState({ mode: 'APPLICANT', applicant: app })}
-                            className="bg-[#0C3B2E] hover:bg-[#08281F] text-white text-xs font-semibold px-3 py-1"
+                            className="bg-[#0B1843] hover:bg-[#07102E] text-white text-xs font-semibold px-3 py-1"
                           >
                             <Key className="w-3.5 h-3.5 mr-1" /> Register &amp; Mint ID
                           </Button>
@@ -713,7 +713,7 @@ export default function RegistrarConsolePage() {
                     );
                     return (
                       <tr key={st.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-3 font-mono font-bold text-[#0C3B2E]">{st.studentCode}</td>
+                        <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">{st.studentCode}</td>
                         <td className="py-3 px-3">
                           <span className="font-bold text-slate-900 block">{st.fullName}</span>
                           <span className="text-[11px] font-mono text-slate-500">

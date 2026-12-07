@@ -101,7 +101,7 @@ export default function ParentProfilePage() {
 
       <Card className="p-6 bg-white border-stitch-border flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-[#0C3B2E] text-white flex items-center justify-center text-lg font-bold">
+          <div className="w-14 h-14 rounded-2xl bg-[#0B1843] text-white flex items-center justify-center text-lg font-bold">
             {(profile.firstName || 'G')[0]}{(profile.lastName || '')[0] || ''}
           </div>
           <div>
@@ -131,7 +131,7 @@ export default function ParentProfilePage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
         <Card className="lg:col-span-2 p-6 bg-white border-stitch-border space-y-4">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b pb-3">
-            <Phone className="w-4 h-4 text-[#0C3B2E]" />
+            <Phone className="w-4 h-4 text-[#0B1843]" />
             <span>Guardian Contact Preferences</span>
           </h2>
           <form onSubmit={handleSaveContact} className="space-y-4">
@@ -157,7 +157,7 @@ export default function ParentProfilePage() {
                 <input type="text" disabled value={profile.addressSubcity || 'Registered Address'} className="w-full p-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-500" />
               </div>
             </div>
-            <Button type="submit" className="bg-[#0C3B2E] text-white font-bold">
+            <Button type="submit" className="bg-[#0B1843] text-white font-bold">
               <Save className="w-3.5 h-3.5 mr-1.5" /> Save Contact Profile
             </Button>
           </form>
@@ -165,7 +165,7 @@ export default function ParentProfilePage() {
 
         <Card className="p-6 bg-white border-stitch-border space-y-4">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b pb-3">
-            <KeyRound className="w-4 h-4 text-[#0C3B2E]" />
+            <KeyRound className="w-4 h-4 text-[#0B1843]" />
             <span>Change Password</span>
           </h2>
 
@@ -195,7 +195,7 @@ export default function ParentProfilePage() {
               <label className="font-bold block mb-1">Confirm New Password</label>
               <input type="password" required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="w-full p-2 rounded-lg border border-slate-300" />
             </div>
-            <Button type="submit" disabled={busyPw} className="w-full bg-[#0C3B2E] text-white font-bold">
+            <Button type="submit" disabled={busyPw} className="w-full bg-[#0B1843] text-white font-bold">
               <Lock className="w-3.5 h-3.5 mr-1" /> {busyPw ? 'Updating...' : 'Update Password'}
             </Button>
           </form>

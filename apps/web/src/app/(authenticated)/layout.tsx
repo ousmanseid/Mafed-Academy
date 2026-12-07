@@ -5,7 +5,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { AuthenticatedLayout, AuthenticatedUser } from '@/components/layout/authenticated-layout';
 import { ActorCode } from '@mafed/shared';
 import { ShieldAlert, ArrowLeft, LogOut, Loader2, WifiOff, RefreshCw } from 'lucide-react';
-import { clearAuthMeCache, fetchAuthMe } from '@/lib/auth-me';
+import { fetchAuthMe } from '@/lib/auth-me';
+import { performClientLogoutCleanup, performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
 
 /**
  * Outcome of verifying the session with the server:
@@ -88,7 +89,7 @@ export default function AuthenticatedGroupLayout({
         if (!res.ok) {
           if (res.status === 401) {
             // Genuinely missing, invalid or expired session.
-            localStorage.removeItem('mafed_user_session');
+            performClientLogoutCleanup();
             if (active) {
               setCurrentUser(null);
               setProblem(null);
@@ -118,7 +119,7 @@ export default function AuthenticatedGroupLayout({
         const data = res.data;
         const serverUser = data?.user;
         if (!serverUser?.actorCode) {
-          localStorage.removeItem('mafed_user_session');
+          performClientLogoutCleanup();
           if (active) {
             setCurrentUser(null);
             setIsLoaded(true);
@@ -170,9 +171,28 @@ export default function AuthenticatedGroupLayout({
     }
 
     verifySessionWithServer();
+
+    // Prevent stale authenticated pages restored from browser back/forward cache after logout.
+    const handlePageShow = (evt: PageTransitionEvent) => {
+      if (!evt.persisted) return;
+      fetchAuthMe({ force: true })
+        .then((res) => {
+          if (!active) return;
+          if (res.status === 401 || (res.ok && !res.data?.user?.actorCode)) {
+            performClientLogoutCleanup();
+            setCurrentUser(null);
+            setProblem(null);
+            router.replace('/login');
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('pageshow', handlePageShow);
+
     return () => {
       active = false;
       if (retryTimer) clearTimeout(retryTimer);
+      window.removeEventListener('pageshow', handlePageShow);
     };
   }, [pathname, router, retryNonce]);
 
@@ -182,11 +202,8 @@ export default function AuthenticatedGroupLayout({
   };
 
   const handleSignOutAndSwitch = async () => {
-    try {
-      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
-    } catch { }
-    clearAuthMeCache();
-    localStorage.removeItem('mafed_user_session');
+    await performServerLogoutAndCleanup();
+    setCurrentUser(null);
     router.replace('/login');
   };
 

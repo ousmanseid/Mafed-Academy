@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   HrOfficerProfile,
   EmployeeRecord,
@@ -13,7 +13,9 @@ import {
   INITIAL_HR_METRICS,
 } from './hr-data';
 import { extractApiError } from './api-error';
-import { createSectionLoader, onDataRetry } from './section-loader';
+import { announceDataLoad, onDataRetry } from './section-loader';
+import { invalidateClientCache } from './client-cache';
+import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface DepartmentOption {
@@ -142,7 +144,35 @@ export interface HrCredentialRecord extends CredentialAuditItem {
   downloadUrl?: string | null;
 }
 
+function getHrSlices(pathname: string | null): string[] {
+  if (!pathname) {
+    return [
+      'overview',
+      'departments',
+      'subjects',
+      'employees',
+      'vacancies',
+      'candidates',
+      'hiringDocket',
+      'leaves',
+      'credentials',
+      'contracts',
+      'profile',
+    ];
+  }
+  if (pathname.startsWith('/hr/employees')) return ['employees', 'departments', 'subjects'];
+  if (pathname.startsWith('/hr/vacancies')) return ['vacancies', 'departments', 'subjects'];
+  if (pathname.startsWith('/hr/candidates')) return ['candidates', 'vacancies', 'departments', 'subjects'];
+  if (pathname.startsWith('/hr/hiring')) return ['hiringDocket'];
+  if (pathname.startsWith('/hr/leaves')) return ['leaves', 'employees'];
+  if (pathname.startsWith('/hr/credentials')) return ['credentials', 'employees'];
+  if (pathname.startsWith('/hr/contracts')) return ['contracts', 'employees'];
+  if (pathname.startsWith('/hr/profile')) return ['profile'];
+  return ['overview', 'employees', 'leaves'];
+}
+
 function useHrStoreState(enabled = true) {
+  const pathname = useOptionalPathname();
   const [profile, setProfile] = useState<HrOfficerProfile>(INITIAL_HR_OFFICER_PROFILE);
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [subjects, setSubjects] = useState<SubjectOption[]>([]);
@@ -162,200 +192,256 @@ function useHrStoreState(enabled = true) {
   const [metrics, setMetrics] = useState<HrMetrics>(INITIAL_HR_METRICS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadedSlicesRef = useRef<Set<string>>(new Set());
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const sections = createSectionLoader('hr');
-    try {
-      const [
-        overviewRes,
-        deptsRes,
-        subjRes,
-        empRes,
-        vacRes,
-        candRes,
-        docketRes,
-        leaveRes,
-        credRes,
-        contractRes,
-        profileRes,
-      ] = await Promise.all([
-        sections.fetch('/api/v1/hr/overview', 'Overview'),
-        sections.fetch('/api/v1/hr/departments', 'Departments'),
-        sections.fetch('/api/v1/hr/subjects', 'Subjects'),
-        sections.fetch('/api/v1/hr/employees', 'Employees'),
-        sections.fetch('/api/v1/hr/vacancies', 'Vacancies'),
-        sections.fetch('/api/v1/hr/candidates', 'Candidates'),
-        sections.fetch('/api/v1/hr/hiring-docket', 'Hiring docket'),
-        sections.fetch('/api/v1/hr/leaves', 'Leaves'),
-        sections.fetch('/api/v1/hr/credentials', 'Credentials'),
-        sections.fetch('/api/v1/hr/contracts', 'Contracts'),
-        sections.fetch('/api/v1/hr/profile', 'Profile'),
-      ]);
-
-      if (overviewRes.ok) {
-        const ov = await overviewRes.json();
-        setMetrics(ov);
+  const refresh = useCallback(
+    async (force = false) => {
+      if (!enabled) return;
+      if (force) {
+        loadedSlicesRef.current.clear();
+        invalidateClientCache('/api/v1/hr/');
+      }
+      const needed = getHrSlices(pathname).filter(
+        (slice) => force || !loadedSlicesRef.current.has(slice),
+      );
+      if (needed.length === 0) {
+        setLoading(false);
+        return;
       }
 
-      if (deptsRes.ok) {
-        const depts = await deptsRes.json();
-        if (Array.isArray(depts)) setDepartments(depts);
-      }
-
-      if (subjRes.ok) {
-        const subjs = await subjRes.json();
-        if (Array.isArray(subjs)) setSubjects(subjs);
-      }
-
-      if (empRes.ok) {
-        const rawEmps = await empRes.json();
-        if (Array.isArray(rawEmps)) {
-          setEmployees(
-            rawEmps.map((e: any) => ({
-              id: e.id,
-              employeeCode: e.employeeCode,
-              fullName:
-                e.fullName || `${e.person?.firstName || ''} ${e.person?.lastName || ''}`.trim(),
-              firstName: e.person?.firstName || '',
-              lastName: e.person?.lastName || '',
-              gender: (e.person?.gender?.toUpperCase() === 'FEMALE' ? 'FEMALE' : 'MALE') as
-                | 'MALE'
-                | 'FEMALE',
-              email: e.person?.primaryEmail || '',
-              phone: e.person?.primaryPhone || '',
-              nationalIdOrKebele: e.nationalIdOrKebele || 'On file',
-              department: e.departmentName || 'Unassigned',
-              departmentId: e.departmentId || null,
-              roleTitle: e.jobTitle,
-              employmentStatus: e.employmentStatus || 'Active',
-              employmentType:
-                e.activeContract?.contractType === 'FixedTerm'
-                  ? 'CONTRACT'
-                  : e.activeContract?.contractType === 'Probation'
-                    ? 'PART_TIME'
-                    : 'FULL_TIME',
-              registrationSource: e.registrationSource || 'DirectHR',
-              teachingMajor: e.teachingMajor || null,
-              qualifiedSubjectIds: Array.isArray(e.qualifiedSubjectIds)
-                ? e.qualifiedSubjectIds
-                : [],
-              hireDate: e.hireDate ? String(e.hireDate).split('T')[0]! : '',
-              tenureYears: e.tenureYears ?? 0,
-              salaryMonthlyEtb: Number(e.activeContract?.salaryEtb ?? 0),
-              contractStatus:
-                e.employmentStatus === 'Exited'
-                  ? 'Terminated'
-                  : e.employmentStatus === 'OnLeave'
-                    ? 'Under Review'
-                    : 'Active',
-              credentialStatus:
-                e.credentialStatus === 'Verified' ? 'Verified' : 'Pending Document',
-              campusAllocation: e.campusAllocation || 'MAFED Academy Campus',
-              accountStatus: e.accountStatus || null,
-              username: e.username || null,
-              roles: Array.isArray(e.roles) ? e.roles : [],
-            })),
-          );
+      setLoading(true);
+      setError(null);
+      const failedSections: string[] = [];
+      try {
+        const jobs: Array<Promise<void>> = [];
+        for (const slice of needed) {
+          if (slice === 'overview') {
+            jobs.push(
+              cachedSectionJson<HrMetrics>('/api/v1/hr/overview', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Overview');
+                else {
+                  setMetrics(data);
+                  loadedSlicesRef.current.add('overview');
+                }
+              }),
+            );
+          } else if (slice === 'departments') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/departments', { force, ttlMs: 60_000 }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Departments');
+                  else {
+                    if (Array.isArray(data)) setDepartments(data);
+                    loadedSlicesRef.current.add('departments');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'subjects') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/subjects', { force, ttlMs: 60_000 }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Subjects');
+                  else {
+                    if (Array.isArray(data)) setSubjects(data);
+                    loadedSlicesRef.current.add('subjects');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'employees') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/employees', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Employees');
+                else {
+                  if (Array.isArray(data)) {
+                    setEmployees(
+                      data.map((e: any) => ({
+                        id: e.id,
+                        employeeCode: e.employeeCode,
+                        fullName:
+                          e.fullName || `${e.person?.firstName || ''} ${e.person?.lastName || ''}`.trim(),
+                        firstName: e.person?.firstName || '',
+                        lastName: e.person?.lastName || '',
+                        gender: (e.person?.gender?.toUpperCase() === 'FEMALE' ? 'FEMALE' : 'MALE') as
+                          | 'MALE'
+                          | 'FEMALE',
+                        email: e.person?.primaryEmail || '',
+                        phone: e.person?.primaryPhone || '',
+                        nationalIdOrKebele: e.nationalIdOrKebele || 'On file',
+                        department: e.departmentName || 'Unassigned',
+                        departmentId: e.departmentId || null,
+                        roleTitle: e.jobTitle,
+                        employmentStatus: e.employmentStatus || 'Active',
+                        employmentType:
+                          e.activeContract?.contractType === 'FixedTerm'
+                            ? 'CONTRACT'
+                            : e.activeContract?.contractType === 'Probation'
+                              ? 'PART_TIME'
+                              : 'FULL_TIME',
+                        registrationSource: e.registrationSource || 'DirectHR',
+                        teachingMajor: e.teachingMajor || null,
+                        qualifiedSubjectIds: Array.isArray(e.qualifiedSubjectIds)
+                          ? e.qualifiedSubjectIds
+                          : [],
+                        hireDate: e.hireDate ? String(e.hireDate).split('T')[0]! : '',
+                        tenureYears: e.tenureYears ?? 0,
+                        salaryMonthlyEtb: Number(e.activeContract?.salaryEtb ?? 0),
+                        contractStatus:
+                          e.employmentStatus === 'Exited'
+                            ? 'Terminated'
+                            : e.employmentStatus === 'OnLeave'
+                              ? 'Under Review'
+                              : 'Active',
+                        credentialStatus:
+                          e.credentialStatus === 'Verified' ? 'Verified' : 'Pending Document',
+                        campusAllocation: e.campusAllocation || 'MAFED Academy Campus',
+                        accountStatus: e.accountStatus || null,
+                        username: e.username || null,
+                        roles: Array.isArray(e.roles) ? e.roles : [],
+                      })),
+                    );
+                  }
+                  loadedSlicesRef.current.add('employees');
+                }
+              }),
+            );
+          } else if (slice === 'vacancies') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/vacancies', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Vacancies');
+                else {
+                  if (Array.isArray(data)) setVacancies(data);
+                  loadedSlicesRef.current.add('vacancies');
+                }
+              }),
+            );
+          } else if (slice === 'candidates') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/candidates', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Candidates');
+                else {
+                  const apps = Array.isArray(data?.applications) ? data.applications : [];
+                  setCandidates(
+                    apps.map((a: any) => ({
+                      ...a,
+                      yearsExperience: a.experienceYears ?? 0,
+                      rejectionReason: a.rejectionReason || a.decisionReason || undefined,
+                      submittedAt: a.submittedAt ? String(a.submittedAt).split('T')[0]! : '',
+                    })),
+                  );
+                  loadedSlicesRef.current.add('candidates');
+                }
+              }),
+            );
+          } else if (slice === 'hiringDocket') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/hiring-docket', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Hiring docket');
+                else {
+                  if (Array.isArray(data)) setHiringDocket(data);
+                  loadedSlicesRef.current.add('hiringDocket');
+                }
+              }),
+            );
+          } else if (slice === 'leaves') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/leaves', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Leaves');
+                else {
+                  if (Array.isArray(data?.leaves)) {
+                    setLeaves(
+                      data.leaves.map((l: any) => ({
+                        id: l.id,
+                        leaveRef: l.leaveRef,
+                        employeeId: l.employeeId,
+                        employeeName: l.employeeName,
+                        employeeCode: l.employeeCode,
+                        department: l.department,
+                        leaveType: String(l.leaveType || 'ANNUAL').toUpperCase() as any,
+                        startDate: l.startDate,
+                        endDate: l.endDate,
+                        daysCount: l.daysCount,
+                        status:
+                          l.status === 'Approved'
+                            ? 'APPROVED'
+                            : l.status === 'Rejected'
+                              ? 'REJECTED'
+                              : 'PENDING',
+                        reason: l.reason,
+                        substituteEmployeeId: l.substituteEmployeeId,
+                        substituteTeacher: l.substituteTeacher || undefined,
+                        decisionReason: l.decisionReason,
+                        decisionDate: l.reviewedAt || undefined,
+                      })),
+                    );
+                  }
+                  loadedSlicesRef.current.add('leaves');
+                }
+              }),
+            );
+          } else if (slice === 'credentials') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/credentials', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Credentials');
+                else {
+                  if (Array.isArray(data)) setCredentials(data);
+                  loadedSlicesRef.current.add('credentials');
+                }
+              }),
+            );
+          } else if (slice === 'contracts') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/contracts', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Contracts');
+                else {
+                  if (Array.isArray(data?.contracts)) {
+                    setContracts(data.contracts);
+                    if (data.summary) setContractSummary(data.summary);
+                  }
+                  loadedSlicesRef.current.add('contracts');
+                }
+              }),
+            );
+          } else if (slice === 'profile') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/hr/profile', { force }).then(({ ok, data: prof }) => {
+                if (!ok || !prof) failedSections.push('Profile');
+                else {
+                  setProfile({
+                    id: prof.id,
+                    fullName: prof.fullName || '',
+                    staffId: prof.staffId || prof.username || '',
+                    roleTitle: prof.roleTitle || 'Human Resources Officer',
+                    email: prof.email || '',
+                    phone: prof.phone || '',
+                    officeLocation: prof.officeLocation || 'Administration Block',
+                    tenureStartYear: prof.hireDate ? String(new Date(prof.hireDate).getFullYear()) : '',
+                    department: prof.department || 'Human Resources',
+                    authorityStatement:
+                      'Authoritative staff lifecycle, contracts, leaves, and pedagogical compliance governance (ACT-06).',
+                  });
+                  loadedSlicesRef.current.add('profile');
+                }
+              }),
+            );
+          }
         }
+        await Promise.all(jobs);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to synchronize HR records.');
+      } finally {
+        announceDataLoad({ source: 'hr', failedSections });
+        setLoading(false);
       }
-
-      if (vacRes.ok) {
-        const vacs = await vacRes.json();
-        if (Array.isArray(vacs)) setVacancies(vacs);
-      }
-
-      if (candRes.ok) {
-        const cData = await candRes.json();
-        const apps = Array.isArray(cData?.applications) ? cData.applications : [];
-        setCandidates(
-          apps.map((a: any) => ({
-            ...a,
-            yearsExperience: a.experienceYears ?? 0,
-            rejectionReason: a.rejectionReason || a.decisionReason || undefined,
-            submittedAt: a.submittedAt ? String(a.submittedAt).split('T')[0]! : '',
-          })),
-        );
-      }
-
-      if (docketRes.ok) {
-        const docket = await docketRes.json();
-        if (Array.isArray(docket)) setHiringDocket(docket);
-      }
-
-      if (leaveRes.ok) {
-        const lData = await leaveRes.json();
-        if (Array.isArray(lData?.leaves)) {
-          setLeaves(
-            lData.leaves.map((l: any) => ({
-              id: l.id,
-              leaveRef: l.leaveRef,
-              employeeId: l.employeeId,
-              employeeName: l.employeeName,
-              employeeCode: l.employeeCode,
-              department: l.department,
-              leaveType: String(l.leaveType || 'ANNUAL').toUpperCase() as any,
-              startDate: l.startDate,
-              endDate: l.endDate,
-              daysCount: l.daysCount,
-              status:
-                l.status === 'Approved'
-                  ? 'APPROVED'
-                  : l.status === 'Rejected'
-                    ? 'REJECTED'
-                    : 'PENDING',
-              reason: l.reason,
-              substituteEmployeeId: l.substituteEmployeeId,
-              substituteTeacher: l.substituteTeacher || undefined,
-              decisionReason: l.decisionReason,
-              decisionDate: l.reviewedAt || undefined,
-            })),
-          );
-        }
-      }
-
-      if (credRes.ok) {
-        const creds = await credRes.json();
-        if (Array.isArray(creds)) setCredentials(creds);
-      }
-
-      if (contractRes.ok) {
-        const ctrs = await contractRes.json();
-        if (Array.isArray(ctrs?.contracts)) {
-          setContracts(ctrs.contracts);
-          if (ctrs.summary) setContractSummary(ctrs.summary);
-        }
-      }
-
-      if (profileRes.ok) {
-        const prof = await profileRes.json();
-        setProfile({
-          id: prof.id,
-          fullName: prof.fullName || '',
-          staffId: prof.staffId || prof.username || '',
-          roleTitle: prof.roleTitle || 'Human Resources Officer',
-          email: prof.email || '',
-          phone: prof.phone || '',
-          officeLocation: prof.officeLocation || 'Administration Block',
-          tenureStartYear: prof.hireDate ? String(new Date(prof.hireDate).getFullYear()) : '',
-          department: prof.department || 'Human Resources',
-          authorityStatement:
-            'Authoritative staff lifecycle, contracts, leaves, and pedagogical compliance governance (ACT-06).',
-        });
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to synchronize HR records.');
-    } finally {
-      await sections.report();
-      setLoading(false);
-    }
-  }, []);
+    },
+    [enabled, pathname],
+  );
 
   useEffect(() => {
     if (!enabled) return;
-    void refresh();
-    return onDataRetry('hr', () => void refresh());
+    void refresh(false);
+    return onDataRetry('hr', () => void refresh(true));
   }, [refresh, enabled]);
 
   const postJson = useCallback(
@@ -370,7 +456,7 @@ function useHrStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Operation failed.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],
@@ -790,6 +876,6 @@ function useHrStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedHrStore = createSharedRoleStore(useHrStoreState, (store) => void store.refresh());
+const sharedHrStore = createSharedRoleStore(useHrStoreState, (store) => void store.refresh(true));
 export const HrStoreProvider = sharedHrStore.Provider;
 export const useHrStore = sharedHrStore.useStore;

@@ -113,7 +113,7 @@ export default function RegistrarAdmissionsPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={() => setModalState({ mode: 'DIRECT', applicant: null })}
-            className="bg-[#0C3B2E] text-white text-xs font-bold"
+            className="bg-[#0B1843] text-white text-xs font-bold"
           >
             <PlusCircle className="w-4 h-4 mr-1" /> Direct Register
           </Button>
@@ -154,7 +154,7 @@ export default function RegistrarAdmissionsPage() {
                 className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div>
-                  <span className="font-mono font-bold text-[#0C3B2E]">{app.applicationNumber}</span>
+                  <span className="font-mono font-bold text-[#0B1843]">{app.applicationNumber}</span>
                   <span className="font-bold text-slate-900 ml-2">{app.studentName}</span>
                   <span className="text-slate-500 block">
                     {app.pathway} Student · {app.gradeLevel} · Receipt: {app.payments?.[0]?.receiptNumber || 'VERIFIED'}
@@ -170,7 +170,7 @@ export default function RegistrarAdmissionsPage() {
                   <Button
                     size="sm"
                     onClick={() => setModalState({ mode: 'APPLICANT', applicant: app })}
-                    className="bg-[#0C3B2E] text-white font-bold"
+                    className="bg-[#0B1843] text-white font-bold"
                   >
                     <Key className="w-3.5 h-3.5 mr-1" /> Confirm Registration
                   </Button>

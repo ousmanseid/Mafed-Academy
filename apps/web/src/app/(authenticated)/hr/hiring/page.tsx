@@ -83,7 +83,7 @@ export default function HrHiringDocketPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Director Approval Tracking · BR-021 Governance
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -95,7 +95,7 @@ export default function HrHiringDocketPage() {
         </div>
 
         <div className="bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl text-xs font-bold text-amber-800 flex items-center gap-2">
-          <ShieldCheck className="w-4 h-4 text-[#D99B26]" />
+          <ShieldCheck className="w-4 h-4 text-[#B07D4F]" />
           <span>BR-021 Enforced: Director Sole Sign-Off</span>
         </div>
       </div>
@@ -120,7 +120,7 @@ export default function HrHiringDocketPage() {
             <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Pending Director Review</p>
             <p className="text-2xl font-serif font-black text-slate-900 mt-1">{pendingCount}</p>
           </div>
-          <Clock className="w-6 h-6 text-[#D99B26]" />
+          <Clock className="w-6 h-6 text-[#B07D4F]" />
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm flex items-center justify-between">
           <div>
@@ -134,14 +134,14 @@ export default function HrHiringDocketPage() {
             <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Hiring Dossiers</p>
             <p className="text-2xl font-serif font-black text-slate-900 mt-1">{hiringDocket.length}</p>
           </div>
-          <Award className="w-6 h-6 text-[#0C3B2E]" />
+          <Award className="w-6 h-6 text-[#0B1843]" />
         </Card>
       </div>
 
       <div className="space-y-4">
         {loading && hiringDocket.length === 0 ? (
           <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading Director hiring docket from database...</span>
           </Card>
         ) : hiringDocket.length === 0 ? (
@@ -154,13 +154,13 @@ export default function HrHiringDocketPage() {
               <Card key={item.id} className="p-5 bg-white border-slate-200 shadow-sm">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="flex items-start gap-4">
-                    <div className="w-12 h-12 rounded-2xl bg-[#0C3B2E] text-white flex items-center justify-center font-serif font-black text-lg shrink-0">
+                    <div className="w-12 h-12 rounded-2xl bg-[#0B1843] text-white flex items-center justify-center font-serif font-black text-lg shrink-0">
                       {item.candidateName.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()}
                     </div>
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-base font-bold text-slate-900">{item.candidateName}</h3>
-                        <span className="font-mono text-[10px] font-bold text-[#0C3B2E] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                        <span className="font-mono text-[10px] font-bold text-[#0B1843] bg-[#F2F4FA] px-2 py-0.5 rounded border border-[#D4DCF0]">
                           {item.applicationCode}
                         </span>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 border border-slate-200">
@@ -209,9 +209,9 @@ export default function HrHiringDocketPage() {
                           size="sm"
                           disabled={busyId === item.id}
                           onClick={() => void handleIssueOffer(item.id)}
-                          className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl"
+                          className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                         >
-                          <Send className="w-3.5 h-3.5 mr-1 text-[#D99B26]" />
+                          <Send className="w-3.5 h-3.5 mr-1 text-[#B07D4F]" />
                           Issue Offer
                         </Button>
                       </div>
@@ -221,7 +221,7 @@ export default function HrHiringDocketPage() {
                         size="sm"
                         disabled={busyId === item.id}
                         onClick={() => void handleOnboard(item.id)}
-                        className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl"
+                        className="bg-emerald-700 hover:bg-[#07102E] text-white text-xs font-bold rounded-xl"
                       >
                         <UserCheck className="w-3.5 h-3.5 mr-1" />
                         Onboard Teacher

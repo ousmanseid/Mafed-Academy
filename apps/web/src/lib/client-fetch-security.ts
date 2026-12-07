@@ -1,5 +1,8 @@
 'use client';
 
+import { invalidateClientCache } from './client-cache';
+import { apiPathOf, CONNECTION_RESTORED_EVENT, createConnectionTracker, createRecoveryProbe } from './connection-recovery';
+
 const CSRF_COOKIE_NAME = 'XSRF-TOKEN';
 const CSRF_HEADER_NAME = 'x-csrf-token';
 const MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -75,6 +78,20 @@ async function fetchFreshCsrfToken(baseFetch: typeof fetch): Promise<string | nu
  * same-origin /api/* mutation automatically attaches the double-submit XSRF-TOKEN
  * header and sends credentials cleanly across all 16 actor portals.
  */
+const connectionTracker = createConnectionTracker();
+
+function announceConnectionRestored(): void {
+  // Data cached before/while the server was failing must not be shown as current.
+  invalidateClientCache('/api/v1');
+  window.dispatchEvent(new Event(CONNECTION_RESTORED_EVENT));
+}
+
+let recoveryProbe: ReturnType<typeof createRecoveryProbe> | null = null;
+
+function requestUrlOf(input: RequestInfo | URL): string {
+  return typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url;
+}
+
 export function installCsrfFetchInterceptor(): void {
   if (typeof window === 'undefined' || typeof window.fetch !== 'function') return;
   const win = window as Window & {
@@ -86,6 +103,18 @@ export function installCsrfFetchInterceptor(): void {
   const originalFetch = window.fetch.bind(window);
   win.__mafedOriginalFetch = originalFetch;
   win.__mafedFetchWrapped = true;
+  recoveryProbe = createRecoveryProbe({
+    tracker: connectionTracker,
+    probe: async (url) => {
+      try {
+        const res = await originalFetch(url, { credentials: 'include', cache: 'no-store' });
+        return res.status;
+      } catch {
+        return null;
+      }
+    },
+    onRestored: announceConnectionRestored,
+  });
 
   window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     if (!isSameOriginApiRequest(input)) {
@@ -98,10 +127,20 @@ export function installCsrfFetchInterceptor(): void {
     ).toUpperCase();
 
     if (!MUTATING_METHODS.has(requestMethod)) {
-      return originalFetch(input, {
-        ...init,
-        credentials: init?.credentials ?? 'include',
-      });
+      const path = apiPathOf(input);
+      try {
+        const res = await originalFetch(input, {
+          ...init,
+          credentials: init?.credentials ?? 'include',
+        });
+        if (connectionTracker.note(requestMethod, path, res.status)) announceConnectionRestored();
+        else if (connectionTracker.degraded) recoveryProbe?.failed(requestUrlOf(input));
+        return res;
+      } catch (error) {
+        connectionTracker.note(requestMethod, path, null);
+        if (connectionTracker.degraded) recoveryProbe?.failed(requestUrlOf(input));
+        throw error;
+      }
     }
 
     let csrfToken = readCsrfCookie();

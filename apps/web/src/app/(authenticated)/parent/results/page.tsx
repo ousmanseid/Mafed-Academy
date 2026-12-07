@@ -85,7 +85,7 @@ export default function ParentResultsPage() {
             Numerical Results for {activeWard.fullName}
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            {activeWard.grade} · {activeWard.section} · Permanent ID: <span className="font-mono font-bold text-[#0C3B2E]">{activeWard.studentCode}</span>
+            {activeWard.grade} · {activeWard.section} · Permanent ID: <span className="font-mono font-bold text-[#0B1843]">{activeWard.studentCode}</span>
           </p>
         </div>
 
@@ -119,7 +119,7 @@ export default function ParentResultsPage() {
                 onClick={() => setSelectedYearIdx(idx)}
                 className={`px-4 py-2 rounded-xl text-xs font-bold cursor-pointer ${
                   selectedYearIdx === idx
-                    ? 'bg-[#0C3B2E] text-white'
+                    ? 'bg-[#0B1843] text-white'
                     : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
@@ -164,7 +164,7 @@ export default function ParentResultsPage() {
 
                 <Card className="p-5 bg-white border-stitch-border">
                   <span className="text-[11px] font-bold text-slate-400 uppercase block">Average Percentage</span>
-                  <div className="text-2xl font-extrabold text-[#0C3B2E] font-mono mt-2">
+                  <div className="text-2xl font-extrabold text-[#0B1843] font-mono mt-2">
                     {activeSemesterData ? `${Number(activeSemesterData.average || 0).toFixed(1)}%` : '—'}
                   </div>
                 </Card>
@@ -196,7 +196,7 @@ export default function ParentResultsPage() {
 
               <Card className="p-6 bg-white border-stitch-border">
                 <div className="flex items-center gap-2 pb-4 border-b border-slate-100">
-                  <ShieldCheck className="w-5 h-5 text-[#0C3B2E]" />
+                  <ShieldCheck className="w-5 h-5 text-[#0B1843]" />
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
                       {activeSemesterTab === 'ANNUAL_SUMMARY'
@@ -228,7 +228,7 @@ export default function ParentResultsPage() {
                             <td className="py-3 px-3 font-bold text-slate-900">{s.subjectName}</td>
                             <td className="py-3 px-3 font-mono">{s.semester1Score ?? '—'}</td>
                             <td className="py-3 px-3 font-mono">{s.semester2Score ?? '—'}</td>
-                            <td className="py-3 px-3 font-mono font-bold text-[#0C3B2E]">{s.annualAverage}</td>
+                            <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">{s.annualAverage}</td>
                             <td className="py-3 px-3 font-mono text-right">{s.maxMarks || 100}</td>
                           </tr>
                         ))}
@@ -256,7 +256,7 @@ export default function ParentResultsPage() {
                               <td className="py-3 px-3 font-bold text-slate-900">{s.subjectName}</td>
                               <td className="py-3 px-3 font-mono font-bold text-slate-900">{s.score}</td>
                               <td className="py-3 px-3 font-mono text-slate-600">{maxM}</td>
-                              <td className="py-3 px-3 font-mono font-bold text-[#0C3B2E]">{pct.toFixed(1)}%</td>
+                              <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">{pct.toFixed(1)}%</td>
                               <td className="py-3 px-3 font-mono text-right">{s.rank ? `#${s.rank}` : '—'}</td>
                             </tr>
                           );

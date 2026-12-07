@@ -5,7 +5,7 @@ import nodemailer from 'nodemailer';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 
-export const OFFICIAL_SCHOOL_EMAIL = 'mafedacademyteam@gmail.com';
+export const OFFICIAL_SCHOOL_EMAIL = 'mafedacademysupport@gmail.com';
 export const OFFICIAL_SCHOOL_NAME = 'Mafed Academy';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
@@ -135,7 +135,7 @@ export class IamMailerService {
     accentColor?: string;
   }): string {
     const contactEmail = params.contactEmail || this.getOfficialEmail();
-    const headerBg = params.accentColor || '#0C3B2E';
+    const headerBg = params.accentColor || '#0B1843';
     const footerNote =
       params.footerNote ||
       'This is an official automated notification from Mafed Academy School Management Information System.';
@@ -145,8 +145,8 @@ export class IamMailerService {
 <body style="margin:0;padding:16px;background-color:#f8fafc;font-family:'Segoe UI',Arial,sans-serif;color:#0f172a;">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;">
     <tr>
-      <td style="background:${this.escapeHtml(headerBg)};color:#ffffff;padding:22px 24px;">
-        <p style="margin:0;font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#e5a93c;font-weight:700;">${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} &middot; ${this.escapeHtml(params.sectionLabel)}</p>
+      <td style="background:${this.escapeHtml(headerBg)};color:#ffffff;padding:22px 24px;border-bottom:4px solid #540518;">
+        <p style="margin:0;font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#DFB478;font-weight:700;">${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} &middot; ${this.escapeHtml(params.sectionLabel)}</p>
         <h2 style="margin:8px 0 0;font-size:20px;line-height:1.3;font-family:Georgia,serif;color:#ffffff;">${this.escapeHtml(params.title)}</h2>
       </td>
     </tr>
@@ -157,8 +157,8 @@ export class IamMailerService {
     </tr>
     <tr>
       <td style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 24px;font-size:12px;color:#475569;">
-        <p style="margin:0;">For questions or assistance, reply to this email or contact ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} at <a href="mailto:${this.escapeHtml(contactEmail)}" style="color:#0C3B2E;font-weight:700;text-decoration:underline;">${this.escapeHtml(contactEmail)}</a>.</p>
-        <p style="margin:6px 0 0;color:#94a3b8;">${this.escapeHtml(footerNote)} &middot; Addis Ababa, Ethiopia</p>
+        <p style="margin:0;">For questions or assistance, reply to this email or contact ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} at <a href="mailto:${this.escapeHtml(contactEmail)}" style="color:#0B1843;font-weight:700;text-decoration:underline;">${this.escapeHtml(contactEmail)}</a>.</p>
+        <p style="margin:6px 0 0;color:#64748b;">${this.escapeHtml(footerNote)} &middot; Bole Bulbula, Addis Ababa, Ethiopia</p>
       </td>
     </tr>
   </table>
@@ -576,7 +576,7 @@ export class IamMailerService {
           : `Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong> with username <code>${this.escapeHtml(params.username)}</code>.`
       }</p>
       <p style="margin:22px 0;">
-        <a href="${this.escapeHtml(link)}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block;">
+        <a href="${this.escapeHtml(link)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block;">
           ${this.escapeHtml(actionLabel)}
         </a>
       </p>
@@ -626,13 +626,13 @@ export class IamMailerService {
     const bodyHtml = `
       <p>Dear <strong>${this.escapeHtml(params.studentName)}</strong>,</p>
       <p>We have received your admission application for <strong>${this.escapeHtml(params.gradeLevel)}</strong> (${this.escapeHtml(params.admissionCycle)}).</p>
-      <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:14px 16px;border-radius:6px;margin:16px 0;">
+      <div style="background:#f8fafc;border-left:4px solid #0B1843;padding:14px 16px;border-radius:6px;margin:16px 0;">
         <p style="margin:0 0 6px;"><strong>Application Reference ID:</strong> <code>${this.escapeHtml(params.applicationNumber)}</code></p>
         ${params.pathway ? `<p style="margin:0 0 6px;"><strong>Pathway:</strong> ${this.escapeHtml(params.pathway)}</p>` : ''}
         <p style="margin:0;"><strong>Current Stage:</strong> Submitted for Admissions Review</p>
       </div>
       <p style="margin:20px 0;">
-        <a href="${this.escapeHtml(trackUrl)}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">Track Application Status</a>
+        <a href="${this.escapeHtml(trackUrl)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">Track Application Status</a>
       </p>
     `;
 
@@ -676,12 +676,12 @@ export class IamMailerService {
     const bodyHtml = `
       <p>Dear <strong>${this.escapeHtml(params.studentName)}</strong>,</p>
       <p>Your application <strong>${this.escapeHtml(params.applicationNumber)}</strong> status has been updated:</p>
-      <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:14px 16px;border-radius:6px;margin:16px 0;">
-        <p style="margin:0;font-size:15px;font-weight:700;color:#0C3B2E;">${this.escapeHtml(params.status)}</p>
+      <div style="background:#f8fafc;border-left:4px solid #0B1843;padding:14px 16px;border-radius:6px;margin:16px 0;">
+        <p style="margin:0;font-size:15px;font-weight:700;color:#0B1843;">${this.escapeHtml(params.status)}</p>
         ${params.notes ? `<p style="margin:8px 0 0;color:#334155;"><strong>Office Notes:</strong> ${this.escapeHtml(params.notes)}</p>` : ''}
       </div>
       <p style="margin:20px 0;">
-        <a href="${this.escapeHtml(trackUrl)}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">View Live Application Tracker</a>
+        <a href="${this.escapeHtml(trackUrl)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">View Live Application Tracker</a>
       </p>
     `;
 
@@ -732,7 +732,7 @@ export class IamMailerService {
         <p style="margin:0;"><strong>Username:</strong> <code>${this.escapeHtml(params.username)}</code></p>
       </div>
       <p style="margin:20px 0;">
-        <a href="${this.escapeHtml(activateUrl)}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">
+        <a href="${this.escapeHtml(activateUrl)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:700;display:inline-block;">
           Set Password &amp; Activate Student Portal
         </a>
       </p>
@@ -824,12 +824,12 @@ export class IamMailerService {
         </ul>
       </div>
       <p style="margin:20px 0;">
-        <a href="${safeLoginUrl}" style="background:#0C3B2E;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold;display:inline-block;">
+        <a href="${safeLoginUrl}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px;font-weight:bold;display:inline-block;">
           Log In to Student Portal
         </a>
         ${
           activateUrl
-            ? ` <a href="${this.escapeHtml(activateUrl)}" style="background:#E5A93C;color:#0C3B2E;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold;display:inline-block;margin-left:8px;">Activate via One-Time Link</a>`
+            ? ` <a href="${this.escapeHtml(activateUrl)}" style="background:#DFB478;color:#0B1843;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:bold;display:inline-block;margin-left:8px;">Activate via One-Time Link</a>`
             : ''
         }
       </p>
@@ -878,7 +878,7 @@ export class IamMailerService {
     const bodyHtml = `
       <p>Dear <strong>${this.escapeHtml(params.recipientName)}</strong>,</p>
       <p>Please review the billing notice below for <strong>${this.escapeHtml(params.studentName)}</strong> (<code>${this.escapeHtml(params.studentCode)}</code>):</p>
-      <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:14px 16px;margin:16px 0;border-radius:6px;">
+      <div style="background:#f8fafc;border-left:4px solid #0B1843;padding:14px 16px;margin:16px 0;border-radius:6px;">
         <p style="margin:0 0 6px;"><strong>Invoice Number:</strong> <code>${this.escapeHtml(params.invoiceNumber)}</code></p>
         <p style="margin:0 0 6px;"><strong>Total Amount:</strong> ETB ${params.amountEtb.toLocaleString()}</p>
         ${params.dueDate ? `<p style="margin:0;"><strong>Due Date:</strong> ${this.escapeHtml(params.dueDate)}</p>` : ''}
@@ -1013,7 +1013,7 @@ export class IamMailerService {
         <p style="margin:0 0 6px;"><strong>Academic Year:</strong> ${this.escapeHtml(params.academicYearName)}</p>
         <p style="margin:0;"><strong>Grade Placement:</strong> ${this.escapeHtml(params.gradeName)}</p>
       </div>
-      <p><a href="${this.escapeHtml(loginUrl)}" style="background:#0C3B2E;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Open Student Portal</a></p>
+      <p><a href="${this.escapeHtml(loginUrl)}" style="background:#0B1843;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Open Student Portal</a></p>
     `;
 
     return this.sendMail({
@@ -1086,7 +1086,7 @@ export class IamMailerService {
     const bodyHtml = `
       <p>Dear <strong>${this.escapeHtml(params.recipientName)}</strong>,</p>
       <p>Official academic results for <strong>${this.escapeHtml(params.examTitle)}</strong>${params.gradeName ? ` (${this.escapeHtml(params.gradeName)})` : ''} have been published for <strong>${this.escapeHtml(params.studentName)}</strong>.</p>
-      <p style="margin:20px 0;"><a href="${this.escapeHtml(portalUrl)}" style="background:#0C3B2E;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Published Results</a></p>
+      <p style="margin:20px 0;"><a href="${this.escapeHtml(portalUrl)}" style="background:#0B1843;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Published Results</a></p>
     `;
 
     return this.sendMail({
@@ -1192,7 +1192,7 @@ export class IamMailerService {
         bodyHtml: `
           <p><strong>Reference:</strong> <code>${this.escapeHtml(params.referenceId)}</code></p>
           <p><strong>From:</strong> ${this.escapeHtml(cleanName)} (&lt;${this.escapeHtml(params.senderEmail)}&gt;)</p>
-          <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:14px 16px;margin:14px 0;border-radius:6px;">
+          <div style="background:#f8fafc;border-left:4px solid #0B1843;padding:14px 16px;margin:14px 0;border-radius:6px;">
             <p style="margin:0;">${this.escapeHtml(params.message).replace(/\n/g, '<br />')}</p>
           </div>
         `,
@@ -1262,6 +1262,30 @@ export class IamMailerService {
     });
   }
 
+  async sendNewsletterOfficeNotification(params: { subscriberEmail: string }): Promise<EmailDispatchResult> {
+    const official = this.getContactReceiverEmail();
+    const subject = `${OFFICIAL_SCHOOL_NAME} — New Newsletter Subscriber (${params.subscriberEmail})`;
+    const text = `A new visitor subscribed to Mafed Academy updates: ${params.subscriberEmail}`;
+    return this.sendMail({
+      to: official,
+      replyTo: params.subscriberEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Newsletter Administration',
+        title: 'New Newsletter Subscription',
+        bodyHtml: `
+          <p>A website visitor has subscribed to official <strong>${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}</strong> bulletins.</p>
+          <p><strong>Subscriber Email:</strong> ${this.escapeHtml(params.subscriberEmail)}</p>
+        `,
+        contactEmail: official,
+      }),
+      templateType: 'NEWSLETTER_OFFICE_NOTICE',
+      dedupeKey: `newsletter_office_${params.subscriberEmail.trim().toLowerCase()}`,
+      dedupeWindowMs: 24 * 60 * 60 * 1000,
+    });
+  }
+
   async sendRecruitmentApplicationConfirmation(params: {
     toEmail: string;
     applicantName: string;
@@ -1291,11 +1315,11 @@ export class IamMailerService {
       <p>Thank you for submitting your application for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> at ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}.</p>
       <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;padding:14px 16px;margin:16px 0;">
         <p style="margin:0;font-size:12px;color:#166534;text-transform:uppercase;letter-spacing:0.08em;font-weight:700;">Application Reference ID</p>
-        <p style="margin:4px 0 0;font-size:20px;font-family:monospace;font-weight:700;color:#0C3B2E;">${this.escapeHtml(params.applicationCode)}</p>
+        <p style="margin:4px 0 0;font-size:20px;font-family:monospace;font-weight:700;color:#0B1843;">${this.escapeHtml(params.applicationCode)}</p>
       </div>
       <p><strong>What Happens Next:</strong> Our HR team will review your profile, qualifications, and uploaded documents. Keep your Application Reference ID safe to check status updates at any time.</p>
       <p style="margin:22px 0;">
-        <a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0C3B2E;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Track Your Application</a>
+        <a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0B1843;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Track Your Application</a>
       </p>
     `;
 
@@ -1375,8 +1399,8 @@ export class IamMailerService {
     const bodyHtml = `
       <p>Dear <strong>${this.escapeHtml(params.applicantName)}</strong>,</p>
       <p>Your application <strong>${this.escapeHtml(params.applicationCode)}</strong> for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> has been updated to:</p>
-      <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:12px 16px;margin:14px 0;border-radius:4px;">
-        <p style="margin:0;font-size:16px;font-weight:700;color:#0C3B2E;">${this.escapeHtml(params.statusLabel)}</p>
+      <div style="background:#f8fafc;border-left:4px solid #0B1843;padding:12px 16px;margin:14px 0;border-radius:4px;">
+        <p style="margin:0;font-size:16px;font-weight:700;color:#0B1843;">${this.escapeHtml(params.statusLabel)}</p>
         <p style="margin:6px 0 0;color:#334155;">${this.escapeHtml(guidance)}</p>
       </div>
       ${
@@ -1385,7 +1409,7 @@ export class IamMailerService {
           : ''
       }
       <p style="margin:22px 0;">
-        <a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0C3B2E;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Application Tracker</a>
+        <a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0B1843;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Application Tracker</a>
       </p>
     `;
 
@@ -1447,7 +1471,7 @@ export class IamMailerService {
         }
       </div>
       <p style="margin:22px 0;">
-        <a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0C3B2E;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Open Application Tracker</a>
+        <a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0B1843;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Open Application Tracker</a>
       </p>
     `;
 
@@ -1547,7 +1571,7 @@ export class IamMailerService {
         <li><strong>Proposed Start Date:</strong> ${this.escapeHtml(params.startDate)}</li>
         <li><strong>Offer Valid Until:</strong> ${this.escapeHtml(params.expiresAt.toUTCString())}</li>
       </ul>
-      <p style="margin:22px 0;"><a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0C3B2E;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">Review &amp; Respond to Offer</a></p>
+      <p style="margin:22px 0;"><a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">Review &amp; Respond to Offer</a></p>
     `;
 
     return this.sendMail({
@@ -1642,7 +1666,7 @@ export class IamMailerService {
         ${params.teachingMajor ? `<p style="margin:0 0 6px;"><strong>Major:</strong> ${this.escapeHtml(params.teachingMajor)}</p>` : ''}
         <p style="margin:0;"><strong>Teaching Experience:</strong> ${params.experienceYears} years</p>
       </div>
-      <p style="margin:20px 0;"><a href="${this.escapeHtml(params.reviewUrl)}" style="background:#0C3B2E;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Review Application in HR</a></p>
+      <p style="margin:20px 0;"><a href="${this.escapeHtml(params.reviewUrl)}" style="background:#0B1843;color:#ffffff;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">Review Application in HR</a></p>
     `;
 
     return this.sendMail({
@@ -1689,7 +1713,7 @@ export class IamMailerService {
     const bodyHtml = `
       <p>Dear <strong>${this.escapeHtml(params.applicantName)}</strong>,</p>
       <p>Regarding your application <strong>${this.escapeHtml(params.applicationCode)}</strong> for <strong>${this.escapeHtml(params.vacancyTitle)}</strong>:</p>
-      <div style="background:#f8fafc;border-left:4px solid #0C3B2E;padding:14px 16px;margin:16px 0;border-radius:4px;">
+      <div style="background:#f8fafc;border-left:4px solid #0B1843;padding:14px 16px;margin:16px 0;border-radius:4px;">
         <p style="margin:0;">${formattedMessage}</p>
       </div>
       ${
@@ -1697,7 +1721,7 @@ export class IamMailerService {
           ? `<p style="font-size:13px;color:#475569;">Sent by <strong>${this.escapeHtml(params.senderName)}</strong> &middot; ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} HR</p>`
           : ''
       }
-      <p style="margin:20px 0;"><a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0C3B2E;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Application Tracker</a></p>
+      <p style="margin:20px 0;"><a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0B1843;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;">View Application Tracker</a></p>
     `;
 
     return this.sendMail({

@@ -251,11 +251,76 @@ export class FinanceController {
   async listPayments(@Query('status') status?: string, @Query('limit') limit?: string) {
     if (!this.prisma) return [];
     const take = Math.min(Math.max(Number(limit || 100), 1), 250);
-    return await this.prisma.payment.findMany({
+    const payments = await this.prisma.payment.findMany({
       where: status ? { status } : undefined,
       include: { receipt: true, paymentEvents: { orderBy: { createdAt: 'desc' }, take: 5 } },
       orderBy: { createdAt: 'desc' },
       take,
+    });
+    if (payments.length === 0) return payments;
+
+    const applicationIds = [
+      ...new Set(payments.map((p) => p.applicationId).filter((x): x is string => Boolean(x))),
+    ];
+    const studentIds = [
+      ...new Set(payments.map((p) => p.studentId).filter((x): x is string => Boolean(x))),
+    ];
+
+    const [applications, students] = await Promise.all([
+      applicationIds.length > 0 && typeof (this.prisma as any).application?.findMany === 'function'
+        ? this.prisma.application.findMany({
+            where: { id: { in: applicationIds } },
+            select: {
+              id: true,
+              applicationNumber: true,
+              studentName: true,
+              applicantEmail: true,
+              gradeLevel: true,
+              paymentInfoJson: true,
+            },
+            take: applicationIds.length,
+          })
+        : Promise.resolve([]),
+      studentIds.length > 0 && typeof (this.prisma as any).student?.findMany === 'function'
+        ? this.prisma.student.findMany({
+            where: { id: { in: studentIds } },
+            select: {
+              id: true,
+              studentCode: true,
+              person: {
+                select: { firstName: true, middleName: true, lastName: true },
+              },
+            },
+            take: studentIds.length,
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const appMap = new Map<string, any>(applications.map((a: any) => [a.id, a]));
+    const studentMap = new Map<string, any>(students.map((s: any) => [s.id, s]));
+
+    return payments.map((p) => {
+      const app = p.applicationId ? appMap.get(p.applicationId) : undefined;
+      const stu = p.studentId ? studentMap.get(p.studentId) : undefined;
+      const appName = app?.studentName || null;
+      const stuName = stu?.person
+        ? [stu.person.firstName, stu.person.middleName, stu.person.lastName]
+            .filter(Boolean)
+            .join(' ')
+        : null;
+      const payInfo = (app?.paymentInfoJson || {}) as Record<string, any>;
+      const requiredRaw = payInfo.amountRequiredEtb ?? payInfo.paymentRequiredEtb ?? payInfo.amount;
+      return {
+        ...p,
+        applicationNumber: app?.applicationNumber ?? null,
+        paymentRequiredEtb:
+          requiredRaw !== undefined && requiredRaw !== null ? Number(requiredRaw) : Number(p.amount),
+        targetGrade: app?.gradeLevel ?? null,
+        applicantName: appName,
+        applicantEmail: app?.applicantEmail ?? null,
+        studentName: stuName ?? appName,
+        studentCode: stu?.studentCode ?? null,
+      };
     });
   }
 

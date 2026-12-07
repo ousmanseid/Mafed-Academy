@@ -43,7 +43,7 @@ export default function TeacherGradeSectionsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <Link href="/teacher/grade" className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 mb-2">
+        <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
           <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
@@ -55,7 +55,7 @@ export default function TeacherGradeSectionsPage() {
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -70,7 +70,7 @@ export default function TeacherGradeSectionsPage() {
 
       {loading && sectionsState.sections.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading grade section distributions...</span>
         </Card>
       ) : (
@@ -80,9 +80,9 @@ export default function TeacherGradeSectionsPage() {
               <Card key={s.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-2">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-slate-900">{s.name}</h3>
-                  <Users className="w-4 h-4 text-[#0C3B2E]" />
+                  <Users className="w-4 h-4 text-[#0B1843]" />
                 </div>
-                <p className="text-2xl font-serif font-black text-[#0C3B2E]">
+                <p className="text-2xl font-serif font-black text-[#0B1843]">
                   {s.enrolledCount} / {s.capacity}
                 </p>
                 <p className="text-[11px] text-slate-500">
@@ -118,7 +118,7 @@ export default function TeacherGradeSectionsPage() {
                     </option>
                   ))}
                 </select>
-                <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+                <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
                   {submitting ? 'Transferring...' : 'Move Student to Section'}
                 </Button>
               </form>

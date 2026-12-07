@@ -97,7 +97,7 @@ export default function RegistrarRequestsPage() {
               ) : (
                 requests.map((req) => (
                   <tr key={req.id} className="hover:bg-slate-50/50 transition-colors">
-                    <td className="py-3 px-3 font-mono font-bold text-[#0C3B2E]">
+                    <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">
                       {String(req.id).slice(0, 8).toUpperCase()}
                     </td>
                     <td className="py-3 px-3 font-mono text-slate-700">{req.studentId}</td>

@@ -31,9 +31,9 @@ function serviceFor(employeeId: string) {
     },
     attendanceRecord: {
       groupBy: vi.fn(async () => [
-        { studentEnrollmentId: 'enr-1', status: 'Present', _count: { id: 8 } },
-        { studentEnrollmentId: 'enr-1', status: 'AbsentExcused', _count: { id: 1 } },
-        { studentEnrollmentId: 'enr-1', status: 'AbsentUnexcused', _count: { id: 1 } },
+        { studentEnrollmentId: 'enr-1', status: 'Present', _count: { _all: 8 } },
+        { studentEnrollmentId: 'enr-1', status: 'AbsentExcused', _count: { _all: 1 } },
+        { studentEnrollmentId: 'enr-1', status: 'AbsentUnexcused', _count: { _all: 1 } },
       ]),
     },
   };

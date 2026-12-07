@@ -36,12 +36,12 @@ describe('IamMailerService Security & Configuration', () => {
     return { service, audit, prisma };
   };
 
-  it('defaults official school identity to mafedacademyteam@gmail.com', () => {
+  it('defaults official school identity to mafedacademysupport@gmail.com', () => {
     const { service } = createHarness();
-    expect(service.getOfficialEmail()).toBe('mafedacademyteam@gmail.com');
-    expect(service.getContactReceiverEmail()).toBe('mafedacademyteam@gmail.com');
-    expect(service.getHrRecruitmentEmail()).toBe('mafedacademyteam@gmail.com');
-    expect(service.getSuperAdminAlertEmail()).toBe('mafedacademyteam@gmail.com');
+    expect(service.getOfficialEmail()).toBe('mafedacademysupport@gmail.com');
+    expect(service.getContactReceiverEmail()).toBe('mafedacademysupport@gmail.com');
+    expect(service.getHrRecruitmentEmail()).toBe('mafedacademysupport@gmail.com');
+    expect(service.getSuperAdminAlertEmail()).toBe('mafedacademysupport@gmail.com');
     expect(service.getFromName()).toBe('Mafed Academy');
   });
 

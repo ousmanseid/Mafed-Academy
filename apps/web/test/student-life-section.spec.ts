@@ -34,9 +34,10 @@ describe('Student Life Single-Image Automatic Slider & Showcase', () => {
     });
   });
 
-  it('features Step 01, Step 02, and Step 03 as initial showcase highlights', () => {
-    expect(GALLERY_ITEMS[0]?.step).toBe('Step 01');
-    expect(GALLERY_ITEMS[1]?.step).toBe('Step 02');
-    expect(GALLERY_ITEMS[2]?.step).toBe('Step 03');
+  it('features clean showcase headlines without legacy step labels', () => {
+    expect(GALLERY_ITEMS[0]?.title).toContain('Youth Leadership');
+    expect(GALLERY_ITEMS[1]?.title).toContain('Student Camaraderie');
+    expect(GALLERY_ITEMS[2]?.title).toContain('Championship Trophies');
+    expect('step' in GALLERY_ITEMS[0]!).toBe(false);
   });
 });

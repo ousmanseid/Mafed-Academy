@@ -33,7 +33,7 @@ export default function TeacherOverviewPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Teacher Classroom Workspace · MOD-07 / ACT-08
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -51,14 +51,14 @@ export default function TeacherOverviewPage() {
 
         <div className="flex flex-wrap gap-2">
           <Link href="/teacher/attendance">
-            <Button className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer">
-              <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+            <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
+              <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
               Mark Attendance
             </Button>
           </Link>
           <Link href="/teacher/gradebook">
             <Button variant="outline" className="rounded-xl text-xs font-bold border-slate-200 cursor-pointer">
-              <Award className="w-4 h-4 mr-1.5 text-[#0C3B2E]" />
+              <Award className="w-4 h-4 mr-1.5 text-[#0B1843]" />
               Open Gradebook
             </Button>
           </Link>
@@ -76,30 +76,30 @@ export default function TeacherOverviewPage() {
       {(deptLeadership || gradeLeadership) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {deptLeadership && (
-            <Card className="p-5 bg-emerald-950 text-white border-emerald-800 shadow-sm">
+            <Card className="p-5 bg-[#07102E] text-white border-[#0B1843] shadow-sm">
               <div className="flex items-start justify-between gap-4">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#D99B26]">
+                  <span className="text-[10px] font-bold uppercase tracking-widest text-[#B07D4F]">
                     Active Leadership Appointment · ACT-09
                   </span>
                   <h2 className="text-lg font-serif font-black mt-1">
                     Department Head: {deptLeadership.departmentName}
                   </h2>
-                  <p className="text-xs text-emerald-100/80 mt-1">
+                  <p className="text-xs text-slate-200/80 mt-1">
                     {deptLeadership.pendingMarkSubmissions} mark batch(es) awaiting moderation ·{' '}
                     {deptLeadership.pendingLessonReviews} lesson plan review(s) pending.
                   </p>
                 </div>
-                <Users className="w-7 h-7 text-[#D99B26] shrink-0" />
+                <Users className="w-7 h-7 text-[#B07D4F] shrink-0" />
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Link href="/teacher/department">
-                  <Button size="sm" className="bg-[#D99B26] hover:bg-[#D99B26]/90 text-slate-950 font-bold text-xs cursor-pointer">
+                  <Button size="sm" className="bg-[#B07D4F] hover:bg-[#B07D4F]/90 text-slate-950 font-bold text-xs cursor-pointer">
                     Open Department Desk <ArrowRight className="w-3.5 h-3.5 ml-1" />
                   </Button>
                 </Link>
                 <Link href="/teacher/department/moderation">
-                  <Button size="sm" variant="outline" className="border-emerald-700 text-white hover:bg-emerald-900 font-bold text-xs cursor-pointer">
+                  <Button size="sm" variant="outline" className="border-emerald-700 text-white hover:bg-[#07102E] font-bold text-xs cursor-pointer">
                     Mark Moderation ({deptLeadership.pendingMarkSubmissions})
                   </Button>
                 </Link>
@@ -164,7 +164,7 @@ export default function TeacherOverviewPage() {
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
           <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Assignments Awaiting Grading</p>
-          <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">
+          <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
             {loading && !overview ? '...' : metrics?.assignmentsAwaitingGrading ?? metrics?.pendingGradingCount ?? 0}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
@@ -192,7 +192,7 @@ export default function TeacherOverviewPage() {
               {overview?.timetableConflictsCount} scheduling conflict(s) detected in your published timetable.
             </span>
           </div>
-          <Link href="/teacher/timetable" className="underline text-[#0C3B2E]">
+          <Link href="/teacher/timetable" className="underline text-[#0B1843]">
             Inspect Timetable
           </Link>
         </div>
@@ -202,16 +202,16 @@ export default function TeacherOverviewPage() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {metrics?.pendingDepartmentalApprovals !== null && metrics?.pendingDepartmentalApprovals !== undefined && (
             <Card className="p-4 bg-emerald-50/70 border-emerald-200">
-              <p className="text-[10px] font-bold uppercase text-[#0C3B2E]">Pending Departmental Approvals</p>
-              <p className="text-xl font-serif font-black text-[#0C3B2E] mt-1">
+              <p className="text-[10px] font-bold uppercase text-[#0B1843]">Pending Departmental Approvals</p>
+              <p className="text-xl font-serif font-black text-[#0B1843] mt-1">
                 {metrics.pendingDepartmentalApprovals}
               </p>
             </Card>
           )}
           {metrics?.teachingAssignmentCoverage !== null && metrics?.teachingAssignmentCoverage !== undefined && (
             <Card className="p-4 bg-emerald-50/70 border-emerald-200">
-              <p className="text-[10px] font-bold uppercase text-[#0C3B2E]">Department Assignment Coverage</p>
-              <p className="text-xl font-serif font-black text-[#0C3B2E] mt-1">
+              <p className="text-[10px] font-bold uppercase text-[#0B1843]">Department Assignment Coverage</p>
+              <p className="text-xl font-serif font-black text-[#0B1843] mt-1">
                 {metrics.teachingAssignmentCoverage}%
               </p>
             </Card>
@@ -232,17 +232,17 @@ export default function TeacherOverviewPage() {
         <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#0C3B2E]" />
+              <Calendar className="w-4 h-4 text-[#0B1843]" />
               <span>Today&apos;s Teaching Schedule</span>
             </h2>
-            <Link href="/teacher/timetable" className="text-xs font-bold text-[#0C3B2E] hover:underline">
+            <Link href="/teacher/timetable" className="text-xs font-bold text-[#0B1843] hover:underline">
               Full Timetable →
             </Link>
           </div>
 
           {loading && !overview ? (
             <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+              <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
               <span>Loading schedule...</span>
             </div>
           ) : todaysSchedule.length === 0 ? (
@@ -264,7 +264,7 @@ export default function TeacherOverviewPage() {
                       {slot.sectionName} · Room {slot.roomCode} ({slot.building})
                     </p>
                   </div>
-                  <span className="font-mono text-[11px] font-bold text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 flex items-center gap-1 shrink-0">
+                  <span className="font-mono text-[11px] font-bold text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-lg border border-[#D4DCF0] flex items-center gap-1 shrink-0">
                     <Clock className="w-3 h-3" /> {slot.startTime}–{slot.endTime}
                   </span>
                 </div>
@@ -276,17 +276,17 @@ export default function TeacherOverviewPage() {
         <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[#0C3B2E]" />
+              <BookOpen className="w-4 h-4 text-[#0B1843]" />
               <span>Active Class Assignments (BR-017)</span>
             </h2>
-            <Link href="/teacher/students" className="text-xs font-bold text-[#0C3B2E] hover:underline">
+            <Link href="/teacher/students" className="text-xs font-bold text-[#0B1843] hover:underline">
               Student Roster →
             </Link>
           </div>
 
           {loading && !overview ? (
             <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+              <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
               <span>Loading assigned sections...</span>
             </div>
           ) : assignments.length === 0 ? (
@@ -309,7 +309,7 @@ export default function TeacherOverviewPage() {
                       {a.classroom ? ` · Room ${a.classroom}` : ''}
                     </p>
                   </div>
-                  <span className="text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg shrink-0">
+                  <span className="text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-1 rounded-lg shrink-0">
                     {a.enrolledStudentsCount} Students
                   </span>
                 </div>
@@ -322,9 +322,9 @@ export default function TeacherOverviewPage() {
       {/* Quick Actions Strip */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Link href="/teacher/assignments">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0C3B2E] transition-colors flex items-center justify-between cursor-pointer">
+          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
             <div className="flex items-center gap-3">
-              <FileCheck className="w-5 h-5 text-[#0C3B2E]" />
+              <FileCheck className="w-5 h-5 text-[#0B1843]" />
               <div>
                 <p className="text-xs font-bold text-slate-900">Assignments &amp; Tasks</p>
                 <p className="text-[11px] text-slate-500">Publish coursework to assigned classes</p>
@@ -334,9 +334,9 @@ export default function TeacherOverviewPage() {
           </Card>
         </Link>
         <Link href="/teacher/submissions">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0C3B2E] transition-colors flex items-center justify-between cursor-pointer">
+          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
             <div className="flex items-center gap-3">
-              <Award className="w-5 h-5 text-[#D99B26]" />
+              <Award className="w-5 h-5 text-[#B07D4F]" />
               <div>
                 <p className="text-xs font-bold text-slate-900">Submissions Grading</p>
                 <p className="text-[11px] text-slate-500">Review &amp; score student uploads</p>
@@ -346,9 +346,9 @@ export default function TeacherOverviewPage() {
           </Card>
         </Link>
         <Link href="/teacher/lessons">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0C3B2E] transition-colors flex items-center justify-between cursor-pointer">
+          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
             <div className="flex items-center gap-3">
-              <BookOpen className="w-5 h-5 text-[#0C3B2E]" />
+              <BookOpen className="w-5 h-5 text-[#0B1843]" />
               <div>
                 <p className="text-xs font-bold text-slate-900">Lesson Plans &amp; Syllabus</p>
                 <p className="text-[11px] text-slate-500">Author &amp; submit weekly plans</p>

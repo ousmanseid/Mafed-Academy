@@ -20,7 +20,7 @@ export interface AuthMeResult {
   data: any | null;
 }
 
-const REUSE_WINDOW_MS = 3_000;
+const REUSE_WINDOW_MS = 20_000;
 
 let inFlight: Promise<AuthMeResult> | null = null;
 let lastSuccess: { at: number; result: AuthMeResult } | null = null;
@@ -51,6 +51,8 @@ export function primeAuthMeCache(user: unknown): void {
       }
     : null;
 }
+
+export const setAuthMeCache = primeAuthMeCache;
 
 export function fetchAuthMe(options: { force?: boolean } = {}): Promise<AuthMeResult> {
   if (!options.force) {

@@ -63,13 +63,11 @@ export default function AdmissionsCampaignsPage() {
     if (!silent) setIsLoading(true);
     try {
       if (force) invalidateClientCache('/api/v1/admissions/');
-      const [statusOut, campOut, appsOut, yearsOut] = await Promise.all([
-        cachedJsonFetch<any>('/api/v1/admissions/status', { ttlMs: 15_000, force }).catch(() => null),
+      const [campOut, appsOut, yearsOut] = await Promise.all([
         cachedJsonFetch<any>('/api/v1/admissions/campaigns', { ttlMs: 15_000, force }).catch(() => null),
         cachedJsonFetch<any>('/api/v1/admissions/applications', { ttlMs: 15_000, force }).catch(() => null),
         cachedJsonFetch<any>('/api/v1/academics/years', { ttlMs: 60_000, force }).catch(() => null),
       ]);
-      const statusRes = statusOut?.ok ? statusOut.data : null;
       const campRes = campOut?.ok ? campOut.data : null;
       const appsRes = appsOut?.ok ? appsOut.data : null;
       const yearsRes = yearsOut?.ok ? yearsOut.data : null;
@@ -78,11 +76,7 @@ export default function AdmissionsCampaignsPage() {
         ? campRes.data
         : Array.isArray(campRes)
           ? campRes
-          : statusRes?.latestCampaign
-            ? [statusRes.latestCampaign]
-            : statusRes?.campaign
-              ? [statusRes.campaign]
-              : [];
+          : [];
       setCampaigns(rawList);
 
       const yearsList: AcademicYearOption[] = Array.isArray(yearsRes?.data)
@@ -230,7 +224,7 @@ export default function AdmissionsCampaignsPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Campaign Governance · Live Cycle Control
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -246,7 +240,7 @@ export default function AdmissionsCampaignsPage() {
             variant="outline"
             size="sm"
             onClick={() => setShowCreateForm((v) => !v)}
-            className="text-xs border-[#0C3B2E] text-[#0C3B2E]"
+            className="text-xs border-[#0B1843] text-[#0B1843]"
           >
             <Plus className="w-3.5 h-3.5 mr-1" /> New Campaign
           </Button>
@@ -288,7 +282,7 @@ export default function AdmissionsCampaignsPage() {
       {/* One-Click Master ON / OFF Switch */}
       <Card
         className={`p-5 rounded-3xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${isAdmissionOpen
-          ? 'bg-gradient-to-r from-emerald-50 to-amber-50/40 border-emerald-300'
+          ? 'bg-gradient-to-r from-[#F2F4FA] to-amber-50/40 border-emerald-300'
           : 'bg-slate-50 border-slate-300'
           }`}
       >
@@ -317,10 +311,10 @@ export default function AdmissionsCampaignsPage() {
           onClick={() => void handleGlobalSwitch(!isAdmissionOpen)}
           className={`rounded-xl px-5 py-2.5 text-xs font-bold flex items-center gap-2 shrink-0 cursor-pointer shadow-xs ${isAdmissionOpen
             ? 'bg-rose-700 hover:bg-rose-800 text-white'
-            : 'bg-[#0C3B2E] hover:bg-[#0C3B2E]/90 text-white'
+            : 'bg-[#0B1843] hover:bg-[#0B1843]/90 text-white'
             }`}
         >
-          <Power className="w-4 h-4 text-[#D99B26]" />
+          <Power className="w-4 h-4 text-[#B07D4F]" />
           <span>
             {isSubmitting
               ? 'Updating...'
@@ -334,8 +328,8 @@ export default function AdmissionsCampaignsPage() {
       {/* Create Campaign Form */}
       {showCreateForm && (
         <Card className="p-6 bg-white border border-slate-200 rounded-3xl shadow-xs">
-          <h2 className="text-sm font-bold text-[#0C3B2E] mb-4 flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#D99B26]" />
+          <h2 className="text-sm font-bold text-[#0B1843] mb-4 flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-[#B07D4F]" />
             <span>Create New Admission Campaign</span>
           </h2>
           <form onSubmit={(e) => void handleCreateCampaign(e)} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
@@ -411,7 +405,7 @@ export default function AdmissionsCampaignsPage() {
                   type="submit"
                   size="sm"
                   disabled={isSubmitting}
-                  className="bg-[#0C3B2E] hover:bg-[#0C3B2E]/90 text-white text-xs"
+                  className="bg-[#0B1843] hover:bg-[#0B1843]/90 text-white text-xs"
                 >
                   {isSubmitting ? 'Saving...' : 'Create Campaign'}
                 </Button>
@@ -450,7 +444,7 @@ export default function AdmissionsCampaignsPage() {
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 border-b border-slate-100 pb-4">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                      <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
                         {camp.id.slice(0, 8)}
                       </span>
                       {camp.academicYear && (
@@ -484,17 +478,17 @@ export default function AdmissionsCampaignsPage() {
                     onClick={() => void handleToggleStatus(camp)}
                     className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs ${camp.status === 'Active'
                       ? 'bg-rose-700 hover:bg-rose-800 text-white'
-                      : 'bg-[#0C3B2E] hover:bg-[#0C3B2E]/90 text-white'
+                      : 'bg-[#0B1843] hover:bg-[#0B1843]/90 text-white'
                       }`}
                   >
                     {camp.status === 'Active' ? (
                       <>
-                        <Lock className="w-3.5 h-3.5 text-[#D99B26]" />
+                        <Lock className="w-3.5 h-3.5 text-[#B07D4F]" />
                         <span>Turn OFF (Close Campaign)</span>
                       </>
                     ) : (
                       <>
-                        <Unlock className="w-3.5 h-3.5 text-[#D99B26]" />
+                        <Unlock className="w-3.5 h-3.5 text-[#B07D4F]" />
                         <span>Turn ON (Open Campaign)</span>
                       </>
                     )}

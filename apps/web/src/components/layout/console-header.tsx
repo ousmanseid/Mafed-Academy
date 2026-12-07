@@ -68,14 +68,14 @@ export function ConsoleHeader({
         </div>
 
         <div className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-500">
-          <MapPin className="w-3.5 h-3.5 text-stitch-primary" />
-          <span>{user.scope || 'MAFED Academy Campus'}</span>
+          <MapPin className="w-3.5 h-3.5 text-stitch-crimson" />
+          <span>{user.scope || 'Bole Bulbula, Addis Ababa, Ethiopia'}</span>
         </div>
       </div>
 
       <div className="flex items-center gap-3">
-        <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
-          <CheckCircle2 className="w-3.5 h-3.5" />
+        <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stitch-primary-50 text-stitch-primary text-xs font-semibold border border-stitch-primary-200">
+          <CheckCircle2 className="w-3.5 h-3.5 text-stitch-crimson" />
           {currentYearLabel}
         </span>
 

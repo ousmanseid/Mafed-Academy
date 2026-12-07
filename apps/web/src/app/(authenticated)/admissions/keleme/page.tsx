@@ -36,7 +36,7 @@ export default function AdmissionsKelemePage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Intake Policy AI · MOD-14 / ACT-05
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -55,10 +55,10 @@ export default function AdmissionsKelemePage() {
             key={idx}
             type="button"
             onClick={() => void sendMessage(promptText)}
-            className="text-left p-3.5 rounded-2xl bg-white border border-slate-200/80 hover:border-[#0C3B2E] text-xs font-semibold text-slate-700 transition-all hover:shadow-xs flex items-center justify-between group cursor-pointer"
+            className="text-left p-3.5 rounded-2xl bg-white border border-slate-200/80 hover:border-[#0B1843] text-xs font-semibold text-slate-700 transition-all hover:shadow-xs flex items-center justify-between group cursor-pointer"
           >
             <span>{promptText}</span>
-            <Sparkles className="w-4 h-4 text-[#D99B26] group-hover:scale-110 transition-transform shrink-0 ml-2" />
+            <Sparkles className="w-4 h-4 text-[#B07D4F] group-hover:scale-110 transition-transform shrink-0 ml-2" />
           </button>
         ))}
       </div>
@@ -87,8 +87,8 @@ export default function AdmissionsKelemePage() {
               <div
                 className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
                   m.sender === 'user'
-                    ? 'bg-[#0C3B2E] text-white'
-                    : 'bg-[#D99B26] text-slate-900 font-bold'
+                    ? 'bg-[#0B1843] text-white'
+                    : 'bg-[#B07D4F] text-slate-900 font-bold'
                 }`}
               >
                 {m.sender === 'user' ? <User className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
@@ -97,7 +97,7 @@ export default function AdmissionsKelemePage() {
               <div
                 className={`p-4 rounded-2xl text-xs leading-relaxed ${
                   m.sender === 'user'
-                    ? 'bg-[#0C3B2E] text-white rounded-tr-none'
+                    ? 'bg-[#0B1843] text-white rounded-tr-none'
                     : 'bg-slate-50 border border-slate-100 text-slate-800 rounded-tl-none whitespace-pre-line'
                 }`}
               >
@@ -122,7 +122,7 @@ export default function AdmissionsKelemePage() {
 
           {isLoading && (
             <div className="flex items-center gap-2 text-xs text-slate-400 italic pl-11">
-              <Sparkles className="w-3.5 h-3.5 animate-spin text-[#D99B26]" />
+              <Sparkles className="w-3.5 h-3.5 animate-spin text-[#B07D4F]" />
               Keleme is referencing MoE matriculation directives and approved admissions policies...
             </div>
           )}
@@ -140,9 +140,9 @@ export default function AdmissionsKelemePage() {
           <Button
             onClick={() => void sendMessage()}
             disabled={isLoading || !inputText.trim()}
-            className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0"
+            className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 text-xs font-bold flex items-center gap-2 cursor-pointer shrink-0"
           >
-            <Send className="w-3.5 h-3.5 text-[#D99B26]" />
+            <Send className="w-3.5 h-3.5 text-[#B07D4F]" />
             <span>Consult</span>
           </Button>
         </div>

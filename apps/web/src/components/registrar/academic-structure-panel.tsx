@@ -131,7 +131,7 @@ export function AcademicStructurePanel({
               onClick={() => setSubTab(item.key as any)}
               className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors ${
                 active
-                  ? 'bg-[#0C3B2E] text-white shadow-xs'
+                  ? 'bg-[#0B1843] text-white shadow-xs'
                   : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -215,7 +215,7 @@ export function AcademicStructurePanel({
                     `Academic year "${yearName}" created with Semester 1 and Semester 2.`,
                   )
                 }
-                className="w-full bg-[#0C3B2E] text-white text-xs font-bold"
+                className="w-full bg-[#0B1843] text-white text-xs font-bold"
               >
                 <Plus className="w-3.5 h-3.5 mr-1" /> Create Academic Year
               </Button>
@@ -271,7 +271,7 @@ export function AcademicStructurePanel({
                               `Academic year "${y.name}" activated.`,
                             )
                           }
-                          className="bg-[#0C3B2E] text-white text-[11px]"
+                          className="bg-[#0B1843] text-white text-[11px]"
                         >
                           Activate
                         </Button>
@@ -359,7 +359,7 @@ export function AcademicStructurePanel({
                     `Grade "${gradeName}" created in PostgreSQL.`,
                   )
                 }
-                className="bg-[#0C3B2E] text-white text-xs font-bold"
+                className="bg-[#0B1843] text-white text-xs font-bold"
               >
                 <Plus className="w-3.5 h-3.5 mr-1" /> Add Grade Level
               </Button>
@@ -446,7 +446,7 @@ export function AcademicStructurePanel({
                     `Section "${secName}" created.`,
                   )
                 }
-                className="bg-[#0C3B2E] text-white text-xs font-bold"
+                className="bg-[#0B1843] text-white text-xs font-bold"
               >
                 <Plus className="w-3.5 h-3.5 mr-1" /> Create Section
               </Button>
@@ -510,7 +510,7 @@ export function AcademicStructurePanel({
                     <div className="text-[11px] text-slate-600">
                       {s.grade?.name || 'Grade'} {s.stream ? `· ${s.stream.name}` : ''} · {s.academicYear?.code || ''}
                     </div>
-                    <div className="text-[11px] font-mono font-bold text-[#0C3B2E]">
+                    <div className="text-[11px] font-mono font-bold text-[#0B1843]">
                       Occupancy: {s.occupied} / {s.capacity}
                     </div>
                   </div>
@@ -605,7 +605,7 @@ export function AcademicStructurePanel({
                     }
                   })
                 }
-                className="w-full bg-[#0C3B2E] text-white font-bold"
+                className="w-full bg-[#0B1843] text-white font-bold"
               >
                 Create Subject
               </Button>
@@ -718,7 +718,7 @@ export function AcademicStructurePanel({
                     'Subject mapped into Grade curriculum.',
                   )
                 }
-                className="w-full bg-[#0C3B2E] text-white font-bold"
+                className="w-full bg-[#0B1843] text-white font-bold"
               >
                 <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Map to Curriculum
               </Button>

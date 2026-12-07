@@ -560,7 +560,7 @@ export class TeacherOpsService {
         ? this.prisma.attendanceRecord.groupBy({
             by: ['studentEnrollmentId', 'status'],
             where: { studentEnrollmentId: { in: enrollmentIds } },
-            _count: { id: true },
+            _count: { _all: true },
           })
         : Promise.resolve([]),
     ]);
@@ -568,8 +568,8 @@ export class TeacherOpsService {
     const sectionNameMap = new Map(assignments.map((a) => [a.sectionId, a.sectionName]));
     const absenceMap = new Map<string, number>();
     const totalAttMap = new Map<string, number>();
-    for (const row of attendanceByStatus as Array<{ studentEnrollmentId: string; status: string; _count: { id: number } }>) {
-      const n = row._count.id;
+    for (const row of attendanceByStatus as Array<{ studentEnrollmentId: string; status: string; _count: { _all: number } }>) {
+      const n = row._count._all;
       totalAttMap.set(row.studentEnrollmentId, (totalAttMap.get(row.studentEnrollmentId) || 0) + n);
       if (row.status === 'AbsentUnexcused' || row.status === 'AbsentExcused') {
         absenceMap.set(row.studentEnrollmentId, (absenceMap.get(row.studentEnrollmentId) || 0) + n);

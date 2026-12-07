@@ -48,6 +48,8 @@ const SUPER_ADMIN_BLOCKED_PERMISSIONS = new Set<string>([
 @Injectable()
 export class IamService {
   private readonly logger = new Logger(IamService.name);
+  private telemetryCache: { value: any; expiresAt: number } | null = null;
+  private kelemeHealthCache: { value: any; expiresAt: number } | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -93,14 +95,33 @@ export class IamService {
     }
   }
 
-  async listActors(filters?: { search?: string; roleCode?: string; status?: string }) {
+  async listActors(filters?: {
+    search?: string;
+    roleCode?: string;
+    status?: string;
+    limit?: number | string;
+    offset?: number | string;
+  }) {
     if (typeof (this.prisma as any).$queryRaw === 'function') {
+      // Filtered in SQL across all accounts; only one page is returned (with the exact filtered total).
+      // The unbounded list was 4 MB at ~7,200 accounts.
+      const reqLimit = Number(filters?.limit);
+      const limit = Number.isFinite(reqLimit) && reqLimit > 0 ? Math.min(Math.floor(reqLimit), 1000) : 200;
+      const reqOffset = Number(filters?.offset);
+      const offset = Number.isFinite(reqOffset) && reqOffset > 0 ? Math.floor(reqOffset) : 0;
       const search = filters?.search?.trim() || null;
       const roleCode = filters?.roleCode && filters.roleCode !== 'ALL' ? filters.roleCode : null;
       const status = filters?.status && filters.status !== 'ALL' ? filters.status : null;
+      // The Super Admin page filters by ACTIVE / INACTIVE / SUSPENDED; exact statuses also work.
+      const STATUS_GROUPS: Record<string, string[]> = {
+        ACTIVE: ['Active'],
+        SUSPENDED: ['Suspended'],
+        INACTIVE: ['PendingActivation', 'Invited', 'Archived', 'Locked'],
+      };
+      const statuses = status ? (STATUS_GROUPS[status.toUpperCase()] ?? status.split(',').map((v) => v.trim()).filter(Boolean)) : null;
       const pattern = search ? `%${search}%` : null;
 
-      const [users, summaryRows] = await Promise.all([
+      const [users, summaryRows, roleRows] = await Promise.all([
         this.prisma.$queryRaw<Array<Record<string, any>>>`
           SELECT
             u.id, u.person_id AS "personId", u.username, u.email, u.phone,
@@ -116,7 +137,8 @@ export class IamService {
             ar.name AS "roleTitle",
             pt.purpose AS "pendingTokenPurpose",
             e.employee_code AS "employeeCode",
-            s.student_code AS "studentCode"
+            s.student_code AS "studentCode",
+            COUNT(*) OVER()::int AS "filteredTotal"
           FROM user_account u
           LEFT JOIN person p ON p.id = u.person_id
           LEFT JOIN employee e ON e.person_id = u.person_id
@@ -137,10 +159,11 @@ export class IamService {
             LIMIT 1
           ) pt ON true
           WHERE 1 = 1
-            ${status ? Prisma.sql`AND u.status = ${status}` : Prisma.empty}
+            ${statuses ? Prisma.sql`AND u.status = ANY(${statuses})` : Prisma.empty}
             ${roleCode ? Prisma.sql`AND EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = u.id AND ur.revoked_at IS NULL AND r.code = ${roleCode})` : Prisma.empty}
-            ${pattern ? Prisma.sql`AND (u.username ILIKE ${pattern} OR COALESCE(u.email,'') ILIKE ${pattern} OR COALESCE(u.department,'') ILIKE ${pattern} OR COALESCE(p.first_name,'') ILIKE ${pattern} OR COALESCE(p.last_name,'') ILIKE ${pattern} OR COALESCE(p.primary_email,'') ILIKE ${pattern})` : Prisma.empty}
-          ORDER BY u.created_at DESC`,
+            ${pattern ? Prisma.sql`AND (u.username ILIKE ${pattern} OR COALESCE(u.email,'') ILIKE ${pattern} OR COALESCE(u.department,'') ILIKE ${pattern} OR COALESCE(p.first_name,'') ILIKE ${pattern} OR COALESCE(p.last_name,'') ILIKE ${pattern} OR COALESCE(p.primary_email,'') ILIKE ${pattern} OR COALESCE(u.phone,'') ILIKE ${pattern} OR COALESCE(p.primary_phone,'') ILIKE ${pattern} OR COALESCE(p.middle_name,'') ILIKE ${pattern})` : Prisma.empty}
+          ORDER BY u.created_at DESC, u.id
+          LIMIT ${limit} OFFSET ${offset}`,
         this.prisma.$queryRaw<Array<Record<string, any>>>`
           SELECT
             COUNT(*)::int AS "totalActors",
@@ -152,6 +175,11 @@ export class IamService {
             (SELECT COUNT(*)::int FROM session WHERE revoked_at IS NULL AND expires_at > NOW()) AS "activeSessions",
             (SELECT COUNT(*)::int FROM login_history WHERE outcome IN ('FailedCredentials', 'Locked') AND created_at >= NOW() - INTERVAL '24 hours') AS "failedLogins24h"
           FROM user_account`,
+        this.prisma.$queryRaw<Array<{ code: string; count: number }>>`
+          SELECT r.code, COUNT(DISTINCT ur.user_id)::int AS count
+          FROM user_role ur JOIN role r ON r.id = ur.role_id
+          WHERE ur.revoked_at IS NULL
+          GROUP BY r.code`,
       ]);
 
       const actors = users.map((u) => {
@@ -185,8 +213,15 @@ export class IamService {
       });
 
       const summaryRow = summaryRows[0] ?? {};
+      const firstRow = users[0] as { filteredTotal?: number } | undefined;
+      // An offset past the end returns no rows (and so no window count): fall back to a count.
+      const total = firstRow ? Number(firstRow.filteredTotal ?? 0) : offset > 0 ? null : 0;
       return {
         actors,
+        total,
+        limit,
+        offset,
+        roleCounts: Object.fromEntries(roleRows.map((r) => [r.code, Number(r.count)])),
         mailerConfigured: this.mailer.isConfigured(),
         summary: {
           totalActors: Number(summaryRow.totalActors ?? 0),
@@ -949,6 +984,17 @@ export class IamService {
       );
     });
 
+    if (typeof (this.prisma as any).userRole?.findMany === 'function') {
+      const assigned = await this.prisma.userRole.findMany({
+        where: { roleId: role.id, revokedAt: null },
+        select: { userId: true },
+        take: 1000,
+      });
+      for (const ur of assigned) {
+        this.sessionService.invalidateUserSessionCache(ur.userId);
+      }
+    }
+
     return {
       success: true,
       code: role.code,
@@ -984,7 +1030,8 @@ export class IamService {
           WHERE u.status = 'Locked'
              OR u.failed_login_count >= 1
              OR u.locked_until > ${now}
-          ORDER BY u.updated_at DESC`,
+          ORDER BY u.updated_at DESC
+          LIMIT 200`,
         this.prisma.$queryRaw<Array<Record<string, any>>>`
           SELECT
             lh.id, lh.user_id AS "userId", lh.identifier_hash AS "identifierHash",
@@ -1025,6 +1072,7 @@ export class IamService {
           ],
         },
         orderBy: { updatedAt: 'desc' },
+        take: 200,
         include: {
           person: { select: { firstName: true, lastName: true, primaryEmail: true } },
           userRoles: {
@@ -1187,55 +1235,152 @@ export class IamService {
     };
   }
 
-  async getTelemetry() {
-    const [
-      usersCount,
-      activeSessionsCount,
-      studentsCount,
-      applicationsCount,
-      paymentsCount,
-      auditCount,
-      pendingOutbox,
-      latestBackup,
-      triggerCheck,
-      kelemeHealth,
-    ] = await Promise.all([
-      this.prisma.userAccount.count(),
-      this.prisma.session.count({ where: { revokedAt: null, expiresAt: { gt: new Date() } } }),
-      this.prisma.student.count(),
-      this.prisma.application.count(),
-      this.prisma.payment.count(),
-      this.prisma.auditLog.count(),
-      this.prisma.outboxEvent.count({ where: { status: 'Pending' } }),
-      this.prisma.backupRecord.findFirst({ orderBy: { createdAt: 'desc' } }),
-      this.prisma.$queryRaw<Array<{ tgname: string }>>`
-        SELECT tgname FROM pg_trigger WHERE tgname = 'trg_ic_14_audit_immutable' AND tgisinternal = false
-      `,
-      this.kelemeLlm
-        ? this.kelemeLlm.probeProviderHealth(1200).catch(() => null)
-        : Promise.resolve(null),
-    ]);
+  private getCachedOrRefreshKelemeHealth() {
+    if (!this.kelemeLlm) return null;
+    const now = Date.now();
+    if (this.kelemeHealthCache && now < this.kelemeHealthCache.expiresAt) {
+      return this.kelemeHealthCache.value;
+    }
+    // Kick off non-blocking probe in background so UI never stalls 1.2s waiting on external LLM API
+    void this.kelemeLlm
+      .probeProviderHealth(1200)
+      .then((res) => {
+        this.kelemeHealthCache = { value: res, expiresAt: Date.now() + 60_000 };
+      })
+      .catch(() => undefined);
+    return this.kelemeHealthCache?.value ?? null;
+  }
 
-    return {
+  async getTelemetry() {
+    const nowMs = Date.now();
+    if (this.telemetryCache && nowMs < this.telemetryCache.expiresAt) {
+      return this.telemetryCache.value;
+    }
+
+    const kelemeHealth = this.getCachedOrRefreshKelemeHealth();
+    let usersCount = 0;
+    let activeSessionsCount = 0;
+    let studentsCount = 0;
+    let applicationsCount = 0;
+    let paymentsCount = 0;
+    let auditCount = 0;
+    let pendingOutbox = 0;
+    let triggerActive = false;
+    let latestBackup: { id: string; status: string; byteSize: number; createdAt: Date; restoreVerifiedAt: Date | null } | null = null;
+
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [row] = await this.prisma.$queryRaw<
+        Array<{
+          users_count: number;
+          active_sessions_count: number;
+          students_count: number;
+          applications_count: number;
+          payments_count: number;
+          audit_count: number;
+          pending_outbox: number;
+          trigger_active: boolean;
+          backup_id: string | null;
+          backup_status: string | null;
+          backup_byte_size: bigint | number | null;
+          backup_created_at: Date | null;
+          backup_restore_verified_at: Date | null;
+        }>
+      >`
+        WITH latest_backup AS (
+          SELECT id, status, byte_size, created_at, restore_verified_at
+            FROM backup_record
+           ORDER BY created_at DESC
+           LIMIT 1
+        )
+        SELECT
+          (SELECT COUNT(*)::int FROM user_account) AS users_count,
+          (SELECT COUNT(*)::int FROM session WHERE revoked_at IS NULL AND expires_at > NOW()) AS active_sessions_count,
+          (SELECT COUNT(*)::int FROM student) AS students_count,
+          (SELECT COUNT(*)::int FROM application) AS applications_count,
+          (SELECT COUNT(*)::int FROM payment) AS payments_count,
+          (SELECT COUNT(*)::int FROM audit_log) AS audit_count,
+          (SELECT COUNT(*)::int FROM outbox_event WHERE status = 'Pending') AS pending_outbox,
+          EXISTS(
+            SELECT 1 FROM pg_trigger
+             WHERE tgname = 'trg_ic_14_audit_immutable' AND tgisinternal = false
+          ) AS trigger_active,
+          (SELECT id::text FROM latest_backup) AS backup_id,
+          (SELECT status FROM latest_backup) AS backup_status,
+          (SELECT byte_size FROM latest_backup) AS backup_byte_size,
+          (SELECT created_at FROM latest_backup) AS backup_created_at,
+          (SELECT restore_verified_at FROM latest_backup) AS backup_restore_verified_at
+      `;
+      if (row) {
+        usersCount = Number(row.users_count ?? 0);
+        activeSessionsCount = Number(row.active_sessions_count ?? 0);
+        studentsCount = Number(row.students_count ?? 0);
+        applicationsCount = Number(row.applications_count ?? 0);
+        paymentsCount = Number(row.payments_count ?? 0);
+        auditCount = Number(row.audit_count ?? 0);
+        pendingOutbox = Number(row.pending_outbox ?? 0);
+        triggerActive = Boolean(row.trigger_active);
+        if (row.backup_id) {
+          latestBackup = {
+            id: row.backup_id,
+            status: row.backup_status || 'Completed',
+            byteSize: Number(row.backup_byte_size ?? 0),
+            createdAt: row.backup_created_at!,
+            restoreVerifiedAt: row.backup_restore_verified_at,
+          };
+        }
+      }
+    } else {
+      const [u, s, st, ap, py, au, ob, bk, tg] = await Promise.all([
+        this.prisma.userAccount.count(),
+        this.prisma.session.count({ where: { revokedAt: null, expiresAt: { gt: new Date() } } }),
+        this.prisma.student.count(),
+        this.prisma.application.count(),
+        this.prisma.payment.count(),
+        this.prisma.auditLog.count(),
+        this.prisma.outboxEvent.count({ where: { status: 'Pending' } }),
+        this.prisma.backupRecord.findFirst({ orderBy: { createdAt: 'desc' } }),
+        Promise.resolve([] as Array<{ tgname: string }>),
+      ]);
+      usersCount = u;
+      activeSessionsCount = s;
+      studentsCount = st;
+      applicationsCount = ap;
+      paymentsCount = py;
+      auditCount = au;
+      pendingOutbox = ob;
+      triggerActive = tg.length > 0;
+      if (bk) {
+        latestBackup = {
+          id: bk.id,
+          status: bk.status,
+          byteSize: Number(bk.byteSize),
+          createdAt: bk.createdAt,
+          restoreVerifiedAt: bk.restoreVerifiedAt,
+        };
+      }
+    }
+
+    const result = {
       databaseConnected: true,
-      immutableAuditTriggerActive: triggerCheck.length > 0,
+      immutableAuditTriggerActive: triggerActive,
       mailerConfigured: this.mailer.isConfigured(),
       smsConfigured: Boolean(process.env.SMS_API_KEY?.trim()),
       kelemeAiConfigured: kelemeHealth
         ? kelemeHealth.healthy
         : Boolean(
-          process.env.KELEME_AI_API_KEY?.trim() &&
-          (process.env.KELEME_AI_PROVIDER === 'google_gemini' || process.env.KELEME_AI_PROVIDER === 'openai_compatible'),
-        ),
+            process.env.KELEME_AI_API_KEY?.trim() &&
+              (process.env.KELEME_AI_PROVIDER === 'google_gemini' ||
+                process.env.KELEME_AI_PROVIDER === 'openai_compatible'),
+          ),
       kelemeStatus: kelemeHealth
         ? {
-          status: kelemeHealth.status,
-          provider: kelemeHealth.provider,
-          model: kelemeHealth.model,
-          detail: kelemeHealth.detail,
-          latencyMs: kelemeHealth.latencyMs,
-          missingEnvVars: kelemeHealth.missingEnvVars,
-        }
+            status: kelemeHealth.status,
+            provider: kelemeHealth.provider,
+            model: kelemeHealth.model,
+            detail: kelemeHealth.detail,
+            latencyMs: kelemeHealth.latencyMs,
+            missingEnvVars: kelemeHealth.missingEnvVars,
+          }
         : null,
       counts: {
         users: usersCount,
@@ -1246,19 +1391,76 @@ export class IamService {
         auditLogs: auditCount,
         pendingOutboxEvents: pendingOutbox,
       },
-      latestBackup: latestBackup
-        ? {
-          id: latestBackup.id,
-          status: latestBackup.status,
-          byteSize: Number(latestBackup.byteSize),
-          createdAt: latestBackup.createdAt,
-          restoreVerifiedAt: latestBackup.restoreVerifiedAt,
-        }
-        : null,
+      latestBackup,
     };
+
+    this.telemetryCache = { value: result, expiresAt: Date.now() + 10_000 };
+    return result;
   }
 
   async getAuditorOverview() {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const [[summaryRow], recentReceipts, recentAuditLogs] = await Promise.all([
+        this.prisma.$queryRaw<Array<Record<string, any>>>`
+          SELECT
+            (SELECT COUNT(*)::int FROM audit_log) AS "auditLogsCount",
+            (SELECT COUNT(*)::int FROM payment WHERE status IN ('Verified', 'Allocated', 'Receipted')) AS "verifiedPaymentsCount",
+            (SELECT COUNT(*)::int FROM receipt) AS "receiptedPaymentsCount",
+            (SELECT COUNT(*)::int FROM parent_student_link) AS "totalGuardianLinks",
+            (SELECT COUNT(*)::int FROM parent_student_link WHERE verification_status = 'Verified') AS "verifiedGuardianLinks",
+            (SELECT COUNT(*)::int FROM published_result) AS "publishedResultsCount",
+            (SELECT COUNT(*)::int FROM correction_request) AS "correctionRequestsCount",
+            COUNT(*) FILTER (WHERE ua.status = 'Locked')::int AS "lockedAccountsCount",
+            COUNT(*) FILTER (WHERE ua.status = 'Suspended')::int AS "suspendedAccountsCount",
+            (SELECT COUNT(*)::int FROM login_history WHERE outcome IN ('FailedCredentials', 'Locked') AND created_at >= ${since24h}) AS "recentFailuresCount",
+            EXISTS(
+              SELECT 1 FROM pg_trigger
+               WHERE tgname = 'trg_ic_14_audit_immutable' AND tgisinternal = false
+            ) AS "immutableAuditTriggerActive"
+          FROM user_account ua`,
+        this.prisma.receipt.findMany({
+          orderBy: { issuedAt: 'desc' },
+          take: 15,
+          include: {
+            payment: { select: { provider: true, providerReference: true, status: true } },
+          },
+        }),
+        this.audit.queryLogs({ limit: 25 }),
+      ]);
+
+      const verifiedPaymentsCount = Number(summaryRow?.verifiedPaymentsCount ?? 0);
+      const receiptedPaymentsCount = Number(summaryRow?.receiptedPaymentsCount ?? 0);
+
+      return {
+        compliance: {
+          immutableAuditTriggerActive: Boolean(summaryRow?.immutableAuditTriggerActive),
+          auditLogsCount: Number(summaryRow?.auditLogsCount ?? 0),
+          verifiedPaymentsCount,
+          receiptedPaymentsCount,
+          unreceiptedVerifiedPayments: Math.max(0, verifiedPaymentsCount - receiptedPaymentsCount),
+          totalGuardianLinks: Number(summaryRow?.totalGuardianLinks ?? 0),
+          verifiedGuardianLinks: Number(summaryRow?.verifiedGuardianLinks ?? 0),
+          publishedResultsCount: Number(summaryRow?.publishedResultsCount ?? 0),
+          correctionRequestsCount: Number(summaryRow?.correctionRequestsCount ?? 0),
+          lockedAccountsCount: Number(summaryRow?.lockedAccountsCount ?? 0),
+          suspendedAccountsCount: Number(summaryRow?.suspendedAccountsCount ?? 0),
+          failedLogins24h: Number(summaryRow?.recentFailuresCount ?? 0),
+        },
+        recentReceipts: recentReceipts.map((r) => ({
+          id: r.id,
+          receiptNumber: r.receiptNumber,
+          issuedToName: r.issuedToName,
+          amountEtb: Number(r.amountEtb),
+          provider: r.payment.provider,
+          providerReference: r.payment.providerReference,
+          paymentStatus: r.payment.status,
+          issuedAt: r.issuedAt,
+        })),
+        recentAuditLogs,
+      };
+    }
+
     const [
       auditLogsCount,
       verifiedPaymentsCount,
@@ -1272,7 +1474,6 @@ export class IamService {
       recentFailuresCount,
       recentReceipts,
       recentAuditLogs,
-      triggerCheck,
     ] = await Promise.all([
       this.prisma.auditLog.count(),
       this.prisma.payment.count({ where: { status: { in: ['Verified', 'Allocated', 'Receipted'] } } }),
@@ -1297,14 +1498,11 @@ export class IamService {
         },
       }),
       this.audit.queryLogs({ limit: 25 }),
-      this.prisma.$queryRaw<Array<{ tgname: string }>>`
-        SELECT tgname FROM pg_trigger WHERE tgname = 'trg_ic_14_audit_immutable' AND tgisinternal = false
-      `,
     ]);
 
     return {
       compliance: {
-        immutableAuditTriggerActive: triggerCheck.length > 0,
+        immutableAuditTriggerActive: false,
         auditLogsCount,
         verifiedPaymentsCount,
         receiptedPaymentsCount,

@@ -174,7 +174,7 @@ export default function PublicVacancyApplicationPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href="/#announcements"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0C3B2E] hover:text-[#D99B26]"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B1843] hover:text-[#B07D4F]"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Back to Public Announcements Noticeboard</span>
@@ -182,7 +182,7 @@ export default function PublicVacancyApplicationPage() {
 
         <Link
           href="/vacancies/track"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl hover:bg-emerald-100"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-3 py-1.5 rounded-xl hover:bg-[#E4E9F5]"
         >
           <Mail className="w-3.5 h-3.5" />
           <span>Track Existing Application</span>
@@ -191,7 +191,7 @@ export default function PublicVacancyApplicationPage() {
 
       {loading ? (
         <Card className="p-10 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-5 h-5 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-5 h-5 animate-spin text-[#0B1843]" />
           <span>Loading published teacher vacancy...</span>
         </Card>
       ) : loadError || !vacancy ? (
@@ -206,7 +206,7 @@ export default function PublicVacancyApplicationPage() {
         <>
           <Card className="p-6 sm:p-8 bg-white border border-slate-200 rounded-3xl shadow-sm space-y-4">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+              <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
                 {vacancy.vacancyCode}
               </span>
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded">
@@ -220,15 +220,15 @@ export default function PublicVacancyApplicationPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-600 pt-2">
               <div className="flex items-center gap-2">
-                <Building className="w-4 h-4 text-[#0C3B2E]" />
+                <Building className="w-4 h-4 text-[#0B1843]" />
                 <span>Department: <strong>{vacancy.departmentName}</strong></span>
               </div>
               <div className="flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-[#0C3B2E]" />
+                <GraduationCap className="w-4 h-4 text-[#0B1843]" />
                 <span>Major / Subject: <strong>{vacancy.requiredMajor || vacancy.subjectName || 'Teaching'}</strong></span>
               </div>
               <div className="flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-[#0C3B2E]" />
+                <Calendar className="w-4 h-4 text-[#0B1843]" />
                 <span>Window: <strong>{vacancy.opensAt} – {vacancy.closesAt}</strong></span>
               </div>
             </div>
@@ -268,20 +268,20 @@ export default function PublicVacancyApplicationPage() {
                   <span className="text-[11px] uppercase font-bold text-emerald-700 block">
                     Application Reference Code
                   </span>
-                  <span className="font-mono text-lg font-black text-[#0C3B2E]">
+                  <span className="font-mono text-lg font-black text-[#0B1843]">
                     {receipt.applicationCode}
                   </span>
                 </div>
                 <Link
                   href={receipt.trackingPath || `/vacancies/track?ref=${encodeURIComponent(receipt.applicationCode)}`}
-                  className="px-4 py-2 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold hover:bg-[#0C3B2E]/90"
+                  className="px-4 py-2 rounded-xl bg-[#0B1843] text-white text-xs font-bold hover:bg-[#0B1843]/90"
                 >
                   Open Personal Application Tracker
                 </Link>
               </div>
               <p className="text-[11px] text-slate-600">
                 Save your reference code <strong>{receipt.applicationCode}</strong> — you can track your application anytime at{' '}
-                <Link href="/vacancies/track" className="font-bold text-[#0C3B2E] hover:underline">
+                <Link href="/vacancies/track" className="font-bold text-[#0B1843] hover:underline">
                   /vacancies/track
                 </Link>{' '}
                 using your registered email and reference code.
@@ -320,7 +320,7 @@ export default function PublicVacancyApplicationPage() {
             <Card className="p-6 sm:p-8 bg-white border border-slate-200 rounded-3xl shadow-sm space-y-5">
               <div className="border-b border-slate-100 pb-3">
                 <h2 className="text-lg font-serif font-black text-slate-900 flex items-center gap-2">
-                  <Briefcase className="w-5 h-5 text-[#0C3B2E]" />
+                  <Briefcase className="w-5 h-5 text-[#0B1843]" />
                   <span>Submit Teacher Application</span>
                 </h2>
                 <p className="text-xs text-slate-500 mt-1">
@@ -424,7 +424,7 @@ export default function PublicVacancyApplicationPage() {
                   </label>
                   <div className="p-4 border border-dashed border-slate-300 rounded-2xl bg-slate-50 space-y-2">
                     <div className="flex items-center gap-2 text-xs text-slate-600">
-                      <Upload className="w-4 h-4 text-[#0C3B2E]" />
+                      <Upload className="w-4 h-4 text-[#0B1843]" />
                       <input
                         type="file"
                         multiple
@@ -437,7 +437,7 @@ export default function PublicVacancyApplicationPage() {
                       <ul className="text-[11px] text-slate-700 space-y-0.5 pt-1">
                         {selectedFiles.map((f) => (
                           <li key={f.name} className="flex items-center gap-1.5">
-                            <FileText className="w-3.5 h-3.5 text-[#0C3B2E]" />
+                            <FileText className="w-3.5 h-3.5 text-[#0B1843]" />
                             <span>{f.name} ({Math.ceil(f.size / 1024)} KB)</span>
                           </li>
                         ))}
@@ -450,9 +450,9 @@ export default function PublicVacancyApplicationPage() {
                   <Button
                     type="submit"
                     disabled={submitting}
-                    className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-6 py-2.5 text-xs font-bold flex items-center gap-2"
+                    className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-6 py-2.5 text-xs font-bold flex items-center gap-2"
                   >
-                    <Send className="w-4 h-4 text-[#D99B26]" />
+                    <Send className="w-4 h-4 text-[#B07D4F]" />
                     <span>{submitting ? 'Scanning & Submitting...' : 'Submit Application'}</span>
                   </Button>
                 </div>

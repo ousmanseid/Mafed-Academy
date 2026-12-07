@@ -250,7 +250,7 @@ function HrCandidatesContent() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Recruitment Pipeline · WF-05 / UC-17
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -263,9 +263,9 @@ function HrCandidatesContent() {
 
         <Button
           onClick={() => setShowRegister((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
-          <UserPlus className="w-4 h-4 text-[#D99B26]" />
+          <UserPlus className="w-4 h-4 text-[#B07D4F]" />
           <span>{showRegister ? 'Cancel' : 'Register Walk-In Applicant'}</span>
         </Button>
       </div>
@@ -340,7 +340,7 @@ function HrCandidatesContent() {
             </div>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setShowRegister(false)} className="text-xs rounded-xl">Cancel</Button>
-              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl">
+              <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold rounded-xl">
                 {submitting ? 'Uploading...' : 'Register Candidate'}
               </Button>
             </div>
@@ -350,11 +350,11 @@ function HrCandidatesContent() {
 
       {/* Full Application Review Dossier Panel */}
       {activeApp && (
-        <Card className="p-6 bg-white border-2 border-[#0C3B2E]/25 rounded-3xl shadow-xl space-y-5">
+        <Card className="p-6 bg-white border-2 border-[#0B1843]/25 rounded-3xl shadow-xl space-y-5">
           <div className="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
                   {activeApp.applicationCode}
                 </span>
                 <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-900 text-white">
@@ -370,7 +370,7 @@ function HrCandidatesContent() {
               <p className="text-[11px] text-slate-400 mt-0.5">
                 Submitted: {activeApp.submittedAtIso ? new Date(activeApp.submittedAtIso).toLocaleString() : activeApp.submittedAt}
                 {activeApp.lastUpdatedAt ? ` · Last Updated: ${new Date(activeApp.lastUpdatedAt).toLocaleString()}` : ''}
-                {` · HR Contact: ${activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}`}
+                {` · HR Contact: ${activeApp.hrContactEmail || 'mafedacademysupport@gmail.com'}`}
               </p>
             </div>
             <button type="button" onClick={() => setActiveAppId(null)} className="p-1 text-slate-400 hover:text-slate-700">
@@ -383,7 +383,7 @@ function HrCandidatesContent() {
             <div className="space-y-4">
               <div className="space-y-3 bg-slate-50 rounded-2xl p-4 border border-slate-100">
                 <h3 className="font-bold text-slate-900 flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-[#0C3B2E]" />
+                  <FileText className="w-4 h-4 text-[#0B1843]" />
                   <span>Submitted Documents &amp; Internal HR Notes</span>
                 </h3>
                 <p className="text-slate-700"><strong>Qualification Summary:</strong> {activeApp.degree}</p>
@@ -401,7 +401,7 @@ function HrCandidatesContent() {
                         href={att.downloadUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200 hover:border-[#0C3B2E] text-xs font-semibold text-[#0C3B2E]"
+                        className="flex items-center justify-between p-2 rounded-xl bg-white border border-slate-200 hover:border-[#0B1843] text-xs font-semibold text-[#0B1843]"
                       >
                         <span>{att.label} ({att.originalFilename})</span>
                         <Download className="w-3.5 h-3.5" />
@@ -441,7 +441,7 @@ function HrCandidatesContent() {
                           'Internal notes and verification status saved.',
                         )
                       }
-                      className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl"
+                      className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                     >
                       Save Internal Notes &amp; Verify
                     </Button>
@@ -469,7 +469,7 @@ function HrCandidatesContent() {
               <div className="p-4 rounded-2xl border border-slate-200 bg-white space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
-                    <Mail className="w-4 h-4 text-[#0C3B2E]" />
+                    <Mail className="w-4 h-4 text-[#0B1843]" />
                     <span>Applicant Email Communication</span>
                   </h4>
                   <Button
@@ -490,7 +490,7 @@ function HrCandidatesContent() {
                   </Button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}</strong>.
+                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || 'mafedacademysupport@gmail.com'}</strong>.
                 </p>
                 <Input
                   value={emailSubject}
@@ -519,7 +519,7 @@ function HrCandidatesContent() {
                       return res;
                     }, `Direct email logged for ${activeApp.email}.`)
                   }
-                  className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl gap-1.5"
+                  className="bg-[#0B1843] text-white text-xs font-bold rounded-xl gap-1.5"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>Send Email to Applicant</span>
@@ -567,7 +567,7 @@ function HrCandidatesContent() {
                         `Application status updated to ${targetStatus}.`,
                       )
                     }
-                    className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl"
+                    className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                   >
                     Apply Status Update &amp; Send Email
                   </Button>
@@ -577,7 +577,7 @@ function HrCandidatesContent() {
               {['Submitted', 'UnderReview', 'Shortlisted', 'OnHold', 'InterviewScheduled', 'InterviewCompleted'].includes(activeApp.status) && (
                 <div className="p-4 rounded-2xl border border-slate-200 space-y-2">
                   <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
-                    <Calendar className="w-4 h-4 text-[#0C3B2E]" />
+                    <Calendar className="w-4 h-4 text-[#0B1843]" />
                     <span>{activeApp.latestInterview ? 'Reschedule Interview' : 'Schedule Interview'}</span>
                   </h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -657,7 +657,7 @@ function HrCandidatesContent() {
                         'Interview outcome recorded.',
                       )
                     }
-                    className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl"
+                    className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                   >
                     Complete Interview &amp; Save Score
                   </Button>
@@ -690,9 +690,9 @@ function HrCandidatesContent() {
                           'Submitted to School Director (ACT-03) for hiring approval.',
                         )
                       }
-                      className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+                      className="bg-[#0B1843] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
                     >
-                      <Send className="w-3.5 h-3.5 text-[#D99B26]" />
+                      <Send className="w-3.5 h-3.5 text-[#B07D4F]" />
                       <span>Submit for Director Approval (BR-021)</span>
                     </Button>
                   )}
@@ -709,9 +709,9 @@ function HrCandidatesContent() {
                       'Forwarded recommendation to School Director.',
                     )
                   }
-                  className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
+                  className="bg-[#0B1843] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
                 >
-                  <Send className="w-3.5 h-3.5 text-[#D99B26]" />
+                  <Send className="w-3.5 h-3.5 text-[#B07D4F]" />
                   <span>Forward to School Director</span>
                 </Button>
               )}
@@ -742,7 +742,7 @@ function HrCandidatesContent() {
                         'Employment offer issued to applicant.',
                       )
                     }
-                    className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl"
+                    className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                   >
                     Issue Employment Offer
                   </Button>
@@ -767,7 +767,7 @@ function HrCandidatesContent() {
                         'Teacher onboarded! Single employee profile and PendingActivation user account created.',
                       )
                     }
-                    className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl"
+                    className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                   >
                     Create Employee Record &amp; Provision Account
                   </Button>
@@ -949,8 +949,8 @@ function HrCandidatesContent() {
       </div>
 
       {/* Statutory Hiring Boundary Banner (BR-021) */}
-      <Card className="p-4 bg-gradient-to-r from-emerald-50 to-amber-50/60 border border-emerald-200/80 rounded-2xl text-xs text-slate-800 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 font-bold text-[#0C3B2E]">
+      <Card className="p-4 bg-gradient-to-r from-[#F2F4FA] to-amber-50/60 border border-emerald-200/80 rounded-2xl text-xs text-slate-800 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-bold text-[#0B1843]">
           <Award className="w-4 h-4 text-emerald-700 shrink-0" />
           <span>BR-021 Enforced: School Director (ACT-03) approves final hiring recommendations before HR issues formal offers.</span>
         </div>
@@ -974,7 +974,7 @@ function HrCandidatesContent() {
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                    <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
                       {candidate.applicationCode}
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-800">
@@ -986,7 +986,7 @@ function HrCandidatesContent() {
                       </span>
                     )}
                     {candidate.hiredEmployeeCode && (
-                      <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-[#0C3B2E] text-white">
+                      <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-[#0B1843] text-white">
                         Employee: {candidate.hiredEmployeeCode}
                       </span>
                     )}
@@ -1001,7 +1001,7 @@ function HrCandidatesContent() {
 
                 <Button
                   onClick={() => openApplicationReview(candidate)}
-                  className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl px-4 py-2 shrink-0"
+                  className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl px-4 py-2 shrink-0"
                 >
                   Open Review &amp; Actions
                 </Button>
@@ -1024,7 +1024,7 @@ function HrCandidatesContent() {
                 </div>
                 <div>
                   <span className="text-[10px] text-slate-400 block">Interview Score:</span>
-                  <span className="font-bold text-[#0C3B2E]">
+                  <span className="font-bold text-[#0B1843]">
                     {candidate.interviewScore !== undefined ? `${candidate.interviewScore} / 100` : 'Pending'}
                   </span>
                 </div>

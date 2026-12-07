@@ -109,7 +109,7 @@ export default function HrLeavesPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Leave &amp; Absence Governance · MOD-11 / UC-39
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -122,15 +122,15 @@ export default function HrLeavesPage() {
 
         <Button
           onClick={() => setIsCreating((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
-          <Plus className="w-4 h-4 text-[#D99B26]" />
+          <Plus className="w-4 h-4 text-[#B07D4F]" />
           <span>{isCreating ? 'Cancel' : 'Log Leave Request'}</span>
         </Button>
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -147,7 +147,7 @@ export default function HrLeavesPage() {
       {isCreating && (
         <Card className="p-6 bg-white border-emerald-200 shadow-sm">
           <h2 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
-            <CalendarX2 className="w-4 h-4 text-[#0C3B2E]" />
+            <CalendarX2 className="w-4 h-4 text-[#0B1843]" />
             <span>Submit Staff Leave Request</span>
           </h2>
           <form onSubmit={handleCreateLeave} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -200,7 +200,7 @@ export default function HrLeavesPage() {
               <Button
                 type="submit"
                 disabled={submitting || !employeeId}
-                className="w-full h-10 bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl cursor-pointer"
+                className="w-full h-10 bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl cursor-pointer"
               >
                 {submitting ? 'Submitting...' : 'Submit Leave Request'}
               </Button>
@@ -245,7 +245,7 @@ export default function HrLeavesPage() {
       <div className="space-y-4">
         {loading && leaves.length === 0 ? (
           <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading leave requests from database...</span>
           </Card>
         ) : leaves.length === 0 ? (
@@ -279,7 +279,7 @@ export default function HrLeavesPage() {
                     <Clock className="w-3.5 h-3.5" /> Duration: {lv.startDate} → {lv.endDate}
                   </p>
                   {lv.substituteTeacher && (
-                    <p className="text-[11px] font-medium text-[#0C3B2E] mt-1">
+                    <p className="text-[11px] font-medium text-[#0B1843] mt-1">
                       Substitute Assigned: <strong>{lv.substituteTeacher}</strong>
                     </p>
                   )}

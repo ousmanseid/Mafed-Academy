@@ -88,7 +88,7 @@ export default function HrCredentialsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Academic Compliance &amp; Licensing · MOD-11
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -101,15 +101,15 @@ export default function HrCredentialsPage() {
 
         <Button
           onClick={() => setIsAdding((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
-          <Plus className="w-4 h-4 text-[#D99B26]" />
+          <Plus className="w-4 h-4 text-[#B07D4F]" />
           <span>{isAdding ? 'Cancel' : 'Register Credential'}</span>
         </Button>
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -126,7 +126,7 @@ export default function HrCredentialsPage() {
       {isAdding && (
         <Card className="p-6 bg-white border-emerald-200 shadow-sm">
           <h2 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
-            <Award className="w-4 h-4 text-[#0C3B2E]" />
+            <Award className="w-4 h-4 text-[#0B1843]" />
             <span>Register Faculty Qualification &amp; Certificate</span>
           </h2>
           <form onSubmit={handleAddCredential} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -197,7 +197,7 @@ export default function HrCredentialsPage() {
               <Button
                 type="submit"
                 disabled={submitting || !employeeId}
-                className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold px-6 rounded-xl cursor-pointer"
+                className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold px-6 rounded-xl cursor-pointer"
               >
                 {submitting ? 'Uploading & Saving...' : 'Save Credential'}
               </Button>
@@ -210,7 +210,7 @@ export default function HrCredentialsPage() {
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && credentials.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading faculty credentials from database...</span>
           </div>
         ) : credentials.length === 0 ? (
@@ -235,9 +235,9 @@ export default function HrCredentialsPage() {
                     <div>{cred.employeeName}</div>
                     <div className="text-[11px] font-mono text-slate-400">{cred.employeeCode}</div>
                   </td>
-                  <td className="py-4 px-4 font-bold text-[#0C3B2E]">
+                  <td className="py-4 px-4 font-bold text-[#0B1843]">
                     <div className="flex items-center gap-1.5">
-                      <Award className="w-4 h-4 text-[#D99B26]" />
+                      <Award className="w-4 h-4 text-[#B07D4F]" />
                       <span>{cred.qualificationName}</span>
                     </div>
                   </td>
@@ -267,7 +267,7 @@ export default function HrCredentialsPage() {
                           href={cred.downloadUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1"
+                          className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>Certificate</span>
@@ -277,7 +277,7 @@ export default function HrCredentialsPage() {
                         <Button
                           onClick={() => handleVerify(cred.id)}
                           size="sm"
-                          className="bg-[#0C3B2E] hover:bg-[#0C3B2E]/90 text-white text-xs font-bold cursor-pointer"
+                          className="bg-[#0B1843] hover:bg-[#0B1843]/90 text-white text-xs font-bold cursor-pointer"
                         >
                           Verify Certificate
                         </Button>

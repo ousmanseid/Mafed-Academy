@@ -222,6 +222,15 @@ export class SchoolBoardPackService {
     return await this.prisma.reportSnapshot.findMany({
       where: { reportCode: SchoolBoardPackService.REPORT_CODE },
       orderBy: { generatedAt: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        reportCode: true,
+        generatedByUserId: true,
+        scopeFilterJson: true,
+        generatedAt: true,
+        rowCount: true,
+      },
     });
   }
 }

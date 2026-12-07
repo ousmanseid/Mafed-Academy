@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Shield,
@@ -130,6 +130,23 @@ export default function SuperAdminConsolePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRoleFilter, setSelectedRoleFilter] = useState('ALL');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL');
+  // Server-side search/filter/paging: the full account list was 4 MB at ~7,200 accounts.
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [actorLimit, setActorLimit] = useState(200);
+  const [actorTotal, setActorTotal] = useState<number | null>(null);
+  const [roleCounts, setRoleCounts] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+  const actorsUrl = useMemo(() => {
+    const p = new URLSearchParams();
+    if (debouncedSearch) p.set('search', debouncedSearch);
+    if (selectedRoleFilter !== 'ALL') p.set('roleCode', selectedRoleFilter);
+    if (selectedStatusFilter !== 'ALL') p.set('status', selectedStatusFilter);
+    p.set('limit', String(actorLimit));
+    return `/api/v1/superadmin/actors?${p.toString()}`;
+  }, [debouncedSearch, selectedRoleFilter, selectedStatusFilter, actorLimit]);
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -176,18 +193,21 @@ export default function SuperAdminConsolePage() {
 
   // Fetch real actors and telemetry from API
   const fetchActorsAndMetrics = useCallback(async (force = false) => {
-    const cached = !force ? getCachedSnapshot<any>('/api/v1/superadmin/actors') : undefined;
+    const cached = !force ? getCachedSnapshot<any>(actorsUrl) : undefined;
     if (!cached) setIsLoading(true);
     try {
       if (force) invalidateClientCache('/api/v1/superadmin/actors');
-      const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/actors', {
+      const { ok, data } = await cachedJsonFetch<any>(actorsUrl, {
         ttlMs: 15_000,
         force,
       });
       const rawActors = data?.actors || data?.data?.actors || [];
       const summary = data?.summary || data?.data?.metrics;
       if (ok) {
-        setActors(rawActors);
+        // The API returns the primary role as roleCode; the page reads actorCode.
+        setActors(rawActors.map((a: any) => ({ ...a, actorCode: a.actorCode ?? a.roleCode ?? '' })));
+        setActorTotal(typeof data?.total === 'number' ? data.total : rawActors.length);
+        setRoleCounts(data?.roleCounts ?? null);
         if (summary) {
           setMetrics((prev) => ({
             ...prev,
@@ -205,7 +225,7 @@ export default function SuperAdminConsolePage() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [actorsUrl]);
 
   // Fetch real audit logs
   const fetchAuditLogs = useCallback(async (force = false) => {
@@ -502,8 +522,8 @@ export default function SuperAdminConsolePage() {
     const matchesRole =
       selectedRoleFilter === 'ALL' || a.actorCode === selectedRoleFilter;
 
-    const matchesStatus =
-      selectedStatusFilter === 'ALL' || a.status === selectedStatusFilter;
+    // Status is filtered server-side (the page's ACTIVE/INACTIVE groups differ from DB statuses).
+    const matchesStatus = true;
 
     return matchesSearch && matchesRole && matchesStatus;
   });
@@ -594,7 +614,7 @@ export default function SuperAdminConsolePage() {
                   Database Minted
                 </Badge>
                 {credentialCard.emailSent ? (
-                  <Badge variant="verified" className="bg-emerald-800 text-white font-bold text-[10px]">
+                  <Badge variant="verified" className="bg-[#07102E] text-white font-bold text-[10px]">
                     <Mail className="w-3 h-3 mr-1 inline" /> Email Delivered
                   </Badge>
                 ) : (
@@ -721,7 +741,7 @@ export default function SuperAdminConsolePage() {
             }`}
         >
           <Users className="w-4 h-4" />
-          <span>Actor Management ({actors.length})</span>
+          <span>Actor Management ({actorTotal ?? actors.length})</span>
         </button>
 
         <button
@@ -750,6 +770,21 @@ export default function SuperAdminConsolePage() {
       {/* TAB 1: ACTOR MANAGEMENT */}
       {activeTab === 'actors' && (
         <div className="space-y-4">
+          {actorTotal !== null && actorTotal > actors.length && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
+              <span>
+                Showing {actors.length} of {actorTotal} matching accounts. Search or filter to narrow the list.
+              </span>
+              <button
+                type="button"
+                onClick={() => setActorLimit((n) => Math.min(n + 200, 1000))}
+                disabled={actorLimit >= 1000 || isLoading}
+                className="font-bold text-blue-700 underline disabled:opacity-50"
+              >
+                Show more
+              </button>
+            </div>
+          )}
           {/* Filters Bar */}
           <Card className="p-4 bg-white border-slate-200 shadow-2xs">
             <div className="flex flex-col md:flex-row items-center justify-between gap-3">
@@ -921,7 +956,7 @@ export default function SuperAdminConsolePage() {
                               <button
                                 type="button"
                                 onClick={() => handleStatusToggle(actor, 'Active')}
-                                className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 rounded-lg transition-colors"
+                                className="p-1.5 text-emerald-600 hover:text-emerald-800 hover:bg-[#F2F4FA] rounded-lg transition-colors"
                                 title="Reactivate Account"
                               >
                                 <UserCheck className="w-3.5 h-3.5" />
@@ -1029,7 +1064,7 @@ export default function SuperAdminConsolePage() {
                 <p className="text-slate-500 text-[11px] mt-1">Department: {role.dept}</p>
                 <div className="mt-3 pt-3 border-t border-slate-200/80 flex items-center justify-between">
                   <span className="text-[10px] text-slate-500">
-                    Accounts: {actors.filter((a) => a.actorCode === role.code).length}
+                    Accounts: {roleCounts?.[role.code] ?? actors.filter((a) => a.actorCode === role.code).length}
                   </span>
                   <button
                     type="button"

@@ -23,6 +23,7 @@ import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
   CurrentSession,
   PublicRoute,
+  SkipSessionHydration,
   RequireActor,
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
@@ -97,6 +98,7 @@ export class AdmissionsController {
    */
   @Get('status')
   @PublicRoute()
+  @SkipSessionHydration()
   async getAdmissionStatus() {
     const [active, latestCampaign] = await Promise.all([
       this.campaignService.getActiveCampaign(),
@@ -147,6 +149,7 @@ export class AdmissionsController {
    */
   @Get('campaigns/active')
   @PublicRoute()
+  @SkipSessionHydration()
   async getActiveCampaign() {
     return await this.campaignService.getActiveCampaign();
   }

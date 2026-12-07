@@ -44,7 +44,7 @@ export default function DirectorCurriculumPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
           Academic Standards &amp; Thresholds · BR-034 / D-41
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -56,7 +56,7 @@ export default function DirectorCurriculumPage() {
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -84,7 +84,7 @@ export default function DirectorCurriculumPage() {
             <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Absence Critical (%)</label>
             <Input type="number" min={1} max={100} value={absenceCritical} onChange={(e) => setAbsenceCritical(Number(e.target.value))} />
           </div>
-          <Button type="submit" disabled={saving} className="bg-[#0C3B2E] text-white h-10 text-xs font-bold cursor-pointer">
+          <Button type="submit" disabled={saving} className="bg-[#0B1843] text-white h-10 text-xs font-bold cursor-pointer">
             {saving ? 'Updating...' : 'Save Policy Thresholds'}
           </Button>
         </form>
@@ -93,7 +93,7 @@ export default function DirectorCurriculumPage() {
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && curriculum.curricula.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading approved curriculum offerings...</span>
           </div>
         ) : curriculum.curricula.length === 0 ? (
@@ -113,13 +113,13 @@ export default function DirectorCurriculumPage() {
               {curriculum.curricula.map((c) => (
                 <tr key={c.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-5 font-bold text-slate-900 flex items-center gap-2">
-                    <BookOpen className="w-4 h-4 text-[#0C3B2E]" />
+                    <BookOpen className="w-4 h-4 text-[#0B1843]" />
                     <span>{c.subjectCode} · {c.subjectName}</span>
                   </td>
                   <td className="py-3 px-4 text-slate-600">{c.departmentName}</td>
                   <td className="py-3 px-4 text-slate-700">{c.gradeName} ({c.streamName})</td>
                   <td className="py-3 px-4 font-mono">{c.weeklyPeriods}</td>
-                  <td className="py-3 px-5 font-mono font-bold text-[#0C3B2E]">{c.passingMark}%</td>
+                  <td className="py-3 px-5 font-mono font-bold text-[#0B1843]">{c.passingMark}%</td>
                 </tr>
               ))}
             </tbody>

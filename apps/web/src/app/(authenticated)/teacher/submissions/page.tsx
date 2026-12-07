@@ -56,7 +56,7 @@ export default function TeacherSubmissionsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
           Student Work Review · MOD-07 / TC-032
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -84,7 +84,7 @@ export default function TeacherSubmissionsPage() {
               onClick={() => setStatusFilter(val)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
                 statusFilter === val
-                  ? 'bg-[#0C3B2E] text-white border-[#0C3B2E]'
+                  ? 'bg-[#0B1843] text-white border-[#0B1843]'
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
@@ -107,7 +107,7 @@ export default function TeacherSubmissionsPage() {
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -122,7 +122,7 @@ export default function TeacherSubmissionsPage() {
 
       {loading && submissions.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading student submissions...</span>
         </Card>
       ) : filteredSubmissions.length === 0 ? (
@@ -172,7 +172,7 @@ export default function TeacherSubmissionsPage() {
                           href={f.downloadUrl || '#'}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg hover:bg-emerald-100"
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-1 rounded-lg hover:bg-[#E4E9F5]"
                         >
                           <Download className="w-3.5 h-3.5" />
                           <span>{f.originalFilename}</span>
@@ -184,7 +184,7 @@ export default function TeacherSubmissionsPage() {
 
                 {sub.score !== null && (
                   <div className="text-right">
-                    <span className="text-lg font-serif font-black text-[#0C3B2E]">
+                    <span className="text-lg font-serif font-black text-[#0B1843]">
                       {sub.score} / {sub.maxScore}
                     </span>
                     {sub.comment && <p className="text-xs text-slate-500">{sub.comment}</p>}
@@ -212,7 +212,7 @@ export default function TeacherSubmissionsPage() {
                 <Button
                   disabled={submittingId === sub.id}
                   onClick={() => handleGrade(sub.id)}
-                  className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold cursor-pointer"
+                  className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold cursor-pointer"
                 >
                   <FileCheck className="w-4 h-4 mr-1.5" />
                   {submittingId === sub.id ? 'Saving...' : sub.status === 'Graded' ? 'Update Grade' : 'Record Grade'}

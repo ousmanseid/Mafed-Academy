@@ -65,15 +65,37 @@ export default function PaymentVerificationDeskPage() {
     if (!silent) setIsLoading(true);
     try {
       if (force) invalidateClientCache('/api/v1/finance/');
-      const [payOut, appOut] = await Promise.all([
-        cachedJsonFetch<PaymentRecord[]>('/api/v1/finance/payments/verify', { ttlMs: 15_000, force }).catch(() => null),
-        cachedJsonFetch<{ data?: any[] }>('/api/v1/finance/applications', { ttlMs: 15_000, force }).catch(() => null),
-      ]);
+      const payOut = await cachedJsonFetch<any[]>('/api/v1/finance/payments/verify', {
+        ttlMs: 15_000,
+        force,
+      }).catch(() => null);
       if (payOut?.ok && Array.isArray(payOut.data)) {
         setPayments(payOut.data);
-      }
-      if (appOut?.ok && Array.isArray(appOut.data?.data)) {
-        setApps(appOut.data.data.map(normalizeApplicationRecord));
+        const synthesizedApps = payOut.data
+          .filter((p) => p.applicationId && p.applicationNumber)
+          .map((p) =>
+            normalizeApplicationRecord({
+              id: p.applicationId,
+              applicationNumber: p.applicationNumber,
+              studentFullName: p.applicantName || p.studentName || p.receipt?.issuedToName || 'Candidate',
+              paymentRequiredEtb: p.paymentRequiredEtb ?? p.amount,
+              targetGrade: p.targetGrade || '',
+            }),
+          );
+        const needsFallbackApps = payOut.data.some((p) => p.applicationId && !p.applicationNumber);
+        if (needsFallbackApps) {
+          const appOut = await cachedJsonFetch<{ data?: any[] }>('/api/v1/finance/applications', {
+            ttlMs: 15_000,
+            force,
+          }).catch(() => null);
+          if (appOut?.ok && Array.isArray(appOut.data?.data)) {
+            setApps(appOut.data.data.map(normalizeApplicationRecord));
+          } else {
+            setApps(synthesizedApps);
+          }
+        } else {
+          setApps(synthesizedApps);
+        }
       }
     } finally {
       setIsLoading(false);
@@ -266,7 +288,8 @@ export default function PaymentVerificationDeskPage() {
                         </div>
                         {linkedApp && (
                           <div className="text-[10px] text-slate-400 font-mono">
-                            {linkedApp.applicationNumber} · {linkedApp.targetGrade}
+                            {linkedApp.applicationNumber}
+                            {linkedApp.targetGrade ? ` · ${linkedApp.targetGrade}` : ''}
                           </div>
                         )}
                       </td>
@@ -288,7 +311,7 @@ export default function PaymentVerificationDeskPage() {
                                 downloadUrl: `/api/v1/files/${t.evidenceFileId}/download`,
                               })
                             }
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#0C3B2E]"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#0B1843]"
                           >
                             <Eye className="w-3 h-3" /> View Slip
                           </button>
@@ -315,7 +338,7 @@ export default function PaymentVerificationDeskPage() {
                             <button
                               type="button"
                               onClick={() => void handleApplicationAction(linkedApp, t, 'VERIFY')}
-                              className="px-2.5 py-1 rounded bg-[#0C3B2E] text-white text-[11px] font-bold"
+                              className="px-2.5 py-1 rounded bg-[#0B1843] text-white text-[11px] font-bold"
                             >
                               Verify
                             </button>
@@ -330,7 +353,7 @@ export default function PaymentVerificationDeskPage() {
                         ) : (
                           <Link
                             href="/finance/receipts"
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0C3B2E] hover:underline"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B1843] hover:underline"
                           >
                             <Receipt className="w-3 h-3" /> Receipt
                           </Link>

@@ -210,6 +210,7 @@ export class GovernanceController {
     ActorCode.ACT_04,
     ActorCode.ACT_09,
     ActorCode.ACT_10,
+    ActorCode.ACT_15,
     ActorCode.ACT_01,
   )
   async listDisciplinaryCases(

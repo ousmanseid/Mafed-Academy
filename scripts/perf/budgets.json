@@ -1,0 +1,226 @@
+{
+  "_readme": [
+    "Performance budgets for scripts/perf/load-test.mjs results (check with: pnpm perf:check <result.json>).",
+    "Reference environment: local API + PostgreSQL behind a 20 ms round-trip latency proxy, connection_limit=20, 1,200-3,600 synthetic students, realistic think time (5-15 s), up to 150 concurrent users.",
+    "Latency budgets = highest measured P95 in that environment + headroom; WARN at 80% of a budget. Re-baseline (docs/PERFORMANCE_TARGETS_AND_MONITORING.md) when running against staging, whose network latency differs.",
+    "maxQueries per endpoint = highest measured DB operations per request + 2: an N+1 regression (queries growing with rows) fails immediately.",
+    "Generated 2026-12-06 from runs: actors-rtt20, load-rtt20-u10, load-rtt20-u20, load-rtt20-u30, load-rtt20-u40, load-rtt20-u60, load-rtt20-u100, load-rtt20-u150, actors-rtt20-s3600, load-rtt20-u60-s3600"
+  ],
+  "warnAt": 0.8,
+  "minSamples": 3,
+  "global": {
+    "loginP95Ms": 1200,
+    "loginToDashboardP95Ms": 2000,
+    "loginToDashboardP99Ms": 2500,
+    "navigationP95Ms": 1200,
+    "repeatedNavigationP95Ms": 1200,
+    "apiP95Ms": 1800,
+    "apiP99Ms": 2500,
+    "maxErrorRate": 0.005,
+    "minLoginSuccessRatio": 1
+  },
+  "writes": {
+    "application": {
+      "p95Ms": 2500
+    },
+    "payment": {
+      "p95Ms": 1000
+    },
+    "report": {
+      "p95Ms": 600
+    },
+    "board-pack": {
+      "p95Ms": 1500
+    }
+  },
+  "defaultEndpoint": {
+    "p95Ms": 1000,
+    "maxQueries": 25
+  },
+  "regression": {
+    "ratio": 1.25,
+    "minDeltaMs": 50
+  },
+  "endpoints": {
+    "GET /api/v1/academics/departments": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/admissions/applications": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/admissions/campaigns": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/admissions/status": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/auditor/overview": {
+      "maxQueries": 16
+    },
+    "GET /api/v1/auth/me": {
+      "maxQueries": 8
+    },
+    "GET /api/v1/communications/notifications": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/depthead/analytics": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/depthead/curriculum": {
+      "maxQueries": 6
+    },
+    "GET /api/v1/depthead/faculty": {
+      "maxQueries": 7
+    },
+    "GET /api/v1/depthead/moderation": {
+      "maxQueries": 6
+    },
+    "GET /api/v1/depthead/overview": {
+      "maxQueries": 12
+    },
+    "GET /api/v1/director/analytics": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/director/appeals": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/director/circulars": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/director/curriculum": {
+      "maxQueries": 12
+    },
+    "GET /api/v1/director/faculty": {
+      "maxQueries": 6
+    },
+    "GET /api/v1/director/overview": {
+      "maxQueries": 8
+    },
+    "GET /api/v1/finance/applications": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/finance/payments": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/finance/receipts": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/finance/refunds": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/gradehead/academics": {
+      "maxQueries": 7
+    },
+    "GET /api/v1/gradehead/attendance": {
+      "maxQueries": 6
+    },
+    "GET /api/v1/gradehead/cases": {
+      "maxQueries": 5
+    },
+    "GET /api/v1/gradehead/overview": {
+      "maxQueries": 14
+    },
+    "GET /api/v1/gradehead/sections": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/hr/candidates": {
+      "maxQueries": 9
+    },
+    "GET /api/v1/hr/leaves": {
+      "maxQueries": 5
+    },
+    "GET /api/v1/hr/overview": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/hr/vacancies": {
+      "maxQueries": 5
+    },
+    "GET /api/v1/itsupport/overview": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/itsupport/telemetry": {
+      "maxQueries": 10
+    },
+    "GET /api/v1/itsupport/tickets": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/parents/portal": {
+      "maxQueries": 21
+    },
+    "GET /api/v1/parents/profile": {
+      "maxQueries": 7
+    },
+    "GET /api/v1/registrar/enrollments": {
+      "maxQueries": 13
+    },
+    "GET /api/v1/registrar/guardians": {
+      "maxQueries": 9,
+      "p95Ms": 1600
+    },
+    "GET /api/v1/registrar/students": {
+      "maxQueries": 13
+    },
+    "GET /api/v1/reports/executive-overview": {
+      "maxQueries": 8
+    },
+    "GET /api/v1/student-services/documents": {
+      "maxQueries": 7
+    },
+    "GET /api/v1/students/me": {
+      "maxQueries": 5
+    },
+    "GET /api/v1/superadmin/actors": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/superadmin/audit": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/superadmin/roles": {
+      "maxQueries": 4
+    },
+    "GET /api/v1/superadmin/sessions": {
+      "maxQueries": 3
+    },
+    "GET /api/v1/superadmin/telemetry": {
+      "maxQueries": 17
+    },
+    "GET /api/v1/teacher/assignments": {
+      "maxQueries": 12
+    },
+    "GET /api/v1/teacher/lessons": {
+      "maxQueries": 12
+    },
+    "GET /api/v1/teacher/materials": {
+      "maxQueries": 11
+    },
+    "GET /api/v1/teacher/overview": {
+      "maxQueries": 18
+    },
+    "GET /api/v1/teacher/profile": {
+      "maxQueries": 12
+    },
+    "GET /api/v1/teacher/students": {
+      "maxQueries": 14,
+      "p95Ms": 1500
+    },
+    "GET /api/v1/teacher/submissions": {
+      "maxQueries": 12
+    },
+    "GET /api/v1/teacher/timetable": {
+      "maxQueries": 5
+    },
+    "POST /api/v1/admissions/applications": {
+      "maxQueries": 13,
+      "p95Ms": 2600
+    },
+    "POST /api/v1/auth/login": {
+      "maxQueries": 10
+    },
+    "POST /api/v1/finance/payments/initiate": {
+      "maxQueries": 9
+    },
+    "POST /api/v1/reports/board-pack": {
+      "maxQueries": 12
+    }
+  }
+}

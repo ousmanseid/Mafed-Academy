@@ -58,4 +58,19 @@ describe('proxyApiResponse compression', () => {
     expect(res.headers.get('content-encoding')).toBeNull();
     expect(await res.text()).toBe('{"ok":true}');
   });
+
+  it('automatically forwards incoming JSON body and content-type on POST when init.body is omitted', async () => {
+    const req = new Request('http://localhost/api/v1/public/contact', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Abebe', email: 'abebe@example.com' }),
+    });
+    const res = await proxyApiResponse('/public/contact', { method: 'POST' }, req);
+    expect(res.status).toBe(200);
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    const lastCall = fetchMock.mock.calls.at(-1)!;
+    const forwardedInit = lastCall[1] as RequestInit;
+    expect(forwardedInit.body).toBe('{"name":"Abebe","email":"abebe@example.com"}');
+    expect((forwardedInit.headers as Headers).get('content-type')).toBe('application/json');
+  });
 });

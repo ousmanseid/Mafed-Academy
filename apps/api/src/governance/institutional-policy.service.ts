@@ -225,16 +225,29 @@ export class InstitutionalPolicyService {
   /**
    * List decisions for a specific target entity
    */
-  async getDecisionsForEntity(targetEntityType: string, targetEntityId: string) {
+  async getDecisionsForEntity(targetEntityType?: string, targetEntityId?: string) {
+    const normalizedType = targetEntityType?.trim();
+    const normalizedId = targetEntityId?.trim();
+    const isUuid =
+      !!normalizedId &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(normalizedId);
+
+    if (normalizedId && normalizedId !== 'all' && !isUuid) {
+      return [];
+    }
+
     return await this.prisma.governanceDecision.findMany({
       where: {
-        targetEntityType,
-        targetEntityId,
+        ...(normalizedType && normalizedType !== 'all'
+          ? { targetEntityType: normalizedType }
+          : {}),
+        ...(isUuid ? { targetEntityId: normalizedId } : {}),
       },
       include: {
         meeting: true,
       },
       orderBy: { decidedAt: 'desc' },
+      take: 200,
     });
   }
 }

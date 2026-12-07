@@ -142,7 +142,7 @@ export default function RolesAndPbacMatrixPage() {
                 >
                   <div>
                     <div className="font-bold">{r.name}</div>
-                    <div className={`text-[10px] font-mono ${r.code === selectedCode ? 'text-emerald-200' : 'text-slate-400'}`}>
+                    <div className={`text-[10px] font-mono ${r.code === selectedCode ? 'text-slate-200' : 'text-slate-400'}`}>
                       {r.code} · {r.permissions.length} perms
                     </div>
                   </div>
@@ -196,7 +196,7 @@ export default function RolesAndPbacMatrixPage() {
                           type="checkbox"
                           checked={checked}
                           onChange={() => togglePerm(perm.code)}
-                          className="mt-0.5 accent-[#144D3D]"
+                          className="mt-0.5 accent-[#162A63]"
                         />
                         <div>
                           <div className="font-mono font-bold text-slate-900">{perm.code}</div>

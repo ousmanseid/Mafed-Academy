@@ -4,9 +4,9 @@
 
 @layer base {
   :root {
-    --stitch-primary: #0C3B2E;
-    --stitch-gold: #D99B26;
-    --stitch-surface: #FDFBF7;
+    --stitch-primary: #0B1843;
+    --stitch-gold: #B07D4F;
+    --stitch-surface: #FAF9F6;
     --stitch-slate: #1E293B;
     --stitch-border: #E2E8F0;
   }
@@ -27,7 +27,7 @@
 
   h1, h2, h3, h4, h5, h6 {
     font-family: 'Playfair Display', 'Plus Jakarta Sans', Georgia, serif;
-    color: #0C3B2E;
+    color: #0B1843;
   }
 }
 

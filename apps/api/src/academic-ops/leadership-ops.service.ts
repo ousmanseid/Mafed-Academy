@@ -94,7 +94,11 @@ export class LeadershipOpsService {
           where: { isCurrent: true },
           orderBy: { startDate: 'desc' },
         }),
-        this.prisma.section.findMany({ select: { id: true, academicYearId: true } }),
+        this.prisma.section.findMany({
+          where: { academicYear: { isCurrent: true } },
+          select: { id: true, academicYearId: true },
+          take: 500,
+        }),
         subjectIds.length > 0
           ? this.prisma.markSubmission.count({
               where: { subjectId: { in: subjectIds }, status: 'Submitted' },
@@ -114,12 +118,7 @@ export class LeadershipOpsService {
               select: { id: true, status: true },
             })
           : Promise.resolve([]),
-        subjectIds.length > 0
-          ? this.prisma.studentMark.findMany({
-              where: { assessmentComponent: { subjectId: { in: subjectIds } } },
-              include: { assessmentComponent: { select: { maxScore: true } } },
-            })
-          : Promise.resolve([]),
+        subjectIds.length > 0 ? this.averageMarkPercent(subjectIds) : Promise.resolve(0),
       ]);
 
     const currentSections = activeYear
@@ -136,17 +135,7 @@ export class LeadershipOpsService {
     const subjectCoveragePercent =
       totalExpectedPairs > 0 ? Math.min(100, Math.round((coveredPairs.size / totalExpectedPairs) * 100)) : 100;
 
-    const avgPercent =
-      marks.length > 0
-        ? Math.round(
-            (marks.reduce((acc, m) => {
-              const max = Number(m.assessmentComponent.maxScore);
-              return acc + (max > 0 ? (Number(m.rawScore) / max) * 100 : 0);
-            }, 0) /
-              marks.length) *
-              10,
-          ) / 10
-        : 0;
+    const avgPercent = marks;
 
     return {
       appointment: {
@@ -170,6 +159,68 @@ export class LeadershipOpsService {
         uncoveredSlotsCount: Math.max(0, totalExpectedPairs - coveredPairs.size),
       },
     };
+  }
+
+  /**
+   * Per-subject mark statistics (count, sum of percentages of each component's maximum, marks at or
+   * above 50 %), computed in the database. Loading every mark of the department (tens of thousands
+   * of rows) made the Department Head overview and analytics the slowest dashboard calls.
+   */
+  private async markStatsBySubject(
+    subjectIds: string[],
+  ): Promise<Map<string, { count: number; sumPercent: number; passCount: number }>> {
+    const stats = new Map<string, { count: number; sumPercent: number; passCount: number }>();
+    if (subjectIds.length === 0) return stats;
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const rows = await this.prisma.$queryRaw<
+        Array<{ subjectId: string; count: unknown; sumPercent: unknown; passCount: unknown }>
+      >`
+        SELECT x.subject_id AS "subjectId",
+               COUNT(*)::int AS "count",
+               COALESCE(SUM(x.pct), 0)::float8 AS "sumPercent",
+               COUNT(*) FILTER (WHERE x.pct >= 50)::int AS "passCount"
+        FROM (
+          SELECT ac.subject_id,
+                 CASE WHEN ac.max_score > 0 THEN (sm.raw_score / ac.max_score) * 100 ELSE 0 END AS pct
+          FROM student_mark sm
+          JOIN assessment_component ac ON ac.id = sm.assessment_component_id
+          WHERE ac.subject_id = ANY(${subjectIds}::uuid[])
+        ) x
+        GROUP BY x.subject_id
+      `;
+      for (const r of rows) {
+        stats.set(String(r.subjectId), {
+          count: Number(r.count) || 0,
+          sumPercent: Number(r.sumPercent) || 0,
+          passCount: Number(r.passCount) || 0,
+        });
+      }
+      return stats;
+    }
+    const marks = await this.prisma.studentMark.findMany({
+      where: { assessmentComponent: { subjectId: { in: subjectIds } } },
+      select: { rawScore: true, assessmentComponent: { select: { subjectId: true, maxScore: true } } },
+    });
+    for (const m of marks) {
+      const max = Number(m.assessmentComponent.maxScore);
+      const pct = max > 0 ? (Number(m.rawScore) / max) * 100 : 0;
+      const cur = stats.get(m.assessmentComponent.subjectId) ?? { count: 0, sumPercent: 0, passCount: 0 };
+      cur.count += 1;
+      cur.sumPercent += pct;
+      if (pct >= 50) cur.passCount += 1;
+      stats.set(m.assessmentComponent.subjectId, cur);
+    }
+    return stats;
+  }
+
+  private async averageMarkPercent(subjectIds: string[]): Promise<number> {
+    let count = 0;
+    let sum = 0;
+    for (const v of (await this.markStatsBySubject(subjectIds)).values()) {
+      count += v.count;
+      sum += v.sumPercent;
+    }
+    return count > 0 ? Math.round((sum / count) * 10) / 10 : 0;
   }
 
   async listDeptModerationSubmissions(session: SmisSession, activeAppointment?: Appointment) {
@@ -566,47 +617,29 @@ export class LeadershipOpsService {
     return updated;
   }
 
-  async listDeptFaculty(session: SmisSession, activeAppointment?: Appointment) {
-    const appointment = await this.resolveActiveAppointment(
-      session.personId,
-      'DepartmentHead',
-      activeAppointment,
-    );
-    if (!appointment.departmentId) return [];
-
-    const subjects = await this.prisma.subject.findMany({
-      where: { departmentId: appointment.departmentId, isActive: true },
-      orderBy: { name: 'asc' },
-    });
-    const subjectIds = subjects.map((s) => s.id);
-
-    const [assignments, deptEmployees, sections] = await Promise.all([
-      subjectIds.length > 0
-        ? this.prisma.teacherAssignment.findMany({
-            where: { subjectId: { in: subjectIds }, isActive: true },
-            include: {
-              employee: { include: { person: true } },
-            },
-          })
-        : Promise.resolve([]),
-      this.prisma.employee.findMany({
-        where: { departmentId: appointment.departmentId, employmentStatus: 'Active' },
-        include: { person: true },
-        orderBy: { employeeCode: 'asc' },
-      }),
-      this.prisma.section.findMany({ include: { grade: true } }),
-    ]);
-
-    let maxWorkload = 8;
-    const cfg = await this.prisma.systemConfig.findUnique({
-      where: { key: 'hr.max_assignments_per_teacher' },
-      select: { valueJson: true },
-    });
-    const configuredMax = Number((cfg?.valueJson as any)?.max ?? cfg?.valueJson);
-    if (!Number.isNaN(configuredMax) && configuredMax > 0) {
-      maxWorkload = configuredMax;
-    }
-
+  private composeDeptFaculty(params: {
+    subjects: Array<{ id: string; name: string }>;
+    sections: Array<{ id: string; name: string; grade: { name: string } }>;
+    assignments: Array<{
+      id: string;
+      employeeId: string;
+      academicYearId: string;
+      sectionId: string;
+      subjectId: string;
+      assignmentRole: string;
+      employee: {
+        employeeCode: string;
+        person: { firstName: string; lastName: string; primaryEmail: string | null };
+      };
+    }>;
+    deptEmployees: Array<{
+      id: string;
+      employeeCode: string;
+      person: { firstName: string; lastName: string; primaryEmail: string | null };
+    }>;
+    maxWorkload: number;
+  }) {
+    const { subjects, sections, assignments, deptEmployees, maxWorkload } = params;
     const subjectMap = new Map(subjects.map((s) => [s.id, s.name]));
     const sectionMap = new Map(sections.map((s) => [s.id, `${s.grade.name}-${s.name}`]));
 
@@ -702,6 +735,59 @@ export class LeadershipOpsService {
     }));
   }
 
+  async listDeptFaculty(session: SmisSession, activeAppointment?: Appointment) {
+    const appointment = await this.resolveActiveAppointment(
+      session.personId,
+      'DepartmentHead',
+      activeAppointment,
+    );
+    if (!appointment.departmentId) return [];
+
+    const subjects = await this.prisma.subject.findMany({
+      where: { departmentId: appointment.departmentId, isActive: true },
+      orderBy: { name: 'asc' },
+      take: 200,
+    });
+    const subjectIds = subjects.map((s) => s.id);
+
+    const [assignments, deptEmployees, sections, cfg] = await Promise.all([
+      subjectIds.length > 0
+        ? this.prisma.teacherAssignment.findMany({
+            where: { subjectId: { in: subjectIds }, isActive: true },
+            include: {
+              employee: { include: { person: true } },
+            },
+            take: 500,
+          })
+        : Promise.resolve([]),
+      this.prisma.employee.findMany({
+        where: { departmentId: appointment.departmentId, employmentStatus: 'Active' },
+        include: { person: true },
+        orderBy: { employeeCode: 'asc' },
+        take: 300,
+      }),
+      this.prisma.section.findMany({ include: { grade: true }, take: 500 }),
+      this.prisma.systemConfig.findUnique({
+        where: { key: 'hr.max_assignments_per_teacher' },
+        select: { valueJson: true },
+      }),
+    ]);
+
+    let maxWorkload = 8;
+    const configuredMax = Number((cfg?.valueJson as any)?.max ?? cfg?.valueJson);
+    if (!Number.isNaN(configuredMax) && configuredMax > 0) {
+      maxWorkload = configuredMax;
+    }
+
+    return this.composeDeptFaculty({
+      subjects,
+      sections,
+      assignments: assignments as any,
+      deptEmployees: deptEmployees as any,
+      maxWorkload,
+    });
+  }
+
   async getDeptAssignmentOptions(session: SmisSession, activeAppointment?: Appointment) {
     const appointment = await this.resolveActiveAppointment(
       session.personId,
@@ -712,21 +798,58 @@ export class LeadershipOpsService {
       throw Errors.conflict('Department Head appointment has no department assigned.');
     }
 
-    const [department, subjects, sections, academicYears, faculty] = await Promise.all([
+    const [department, subjects, sections, academicYears, deptEmployees, cfg] = await Promise.all([
       this.prisma.department.findUnique({ where: { id: appointment.departmentId } }),
       this.prisma.subject.findMany({
         where: { departmentId: appointment.departmentId, isActive: true },
         orderBy: { name: 'asc' },
+        take: 200,
       }),
       this.prisma.section.findMany({
+        where: { academicYear: { isCurrent: true } },
         include: { grade: true },
         orderBy: [{ name: 'asc' }],
+        take: 500,
       }),
       this.prisma.academicYear.findMany({
         orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
+        take: 50,
       }),
-      this.listDeptFaculty(session, appointment),
+      this.prisma.employee.findMany({
+        where: { departmentId: appointment.departmentId, employmentStatus: 'Active' },
+        include: { person: true },
+        orderBy: { employeeCode: 'asc' },
+        take: 300,
+      }),
+      this.prisma.systemConfig.findUnique({
+        where: { key: 'hr.max_assignments_per_teacher' },
+        select: { valueJson: true },
+      }),
     ]);
+
+    const subjectIds = subjects.map((s) => s.id);
+    const assignments =
+      subjectIds.length > 0
+        ? await this.prisma.teacherAssignment.findMany({
+            where: { subjectId: { in: subjectIds }, isActive: true },
+            include: { employee: { include: { person: true } } },
+            take: 500,
+          })
+        : [];
+
+    let maxWorkload = 8;
+    const configuredMax = Number((cfg?.valueJson as any)?.max ?? cfg?.valueJson);
+    if (!Number.isNaN(configuredMax) && configuredMax > 0) {
+      maxWorkload = configuredMax;
+    }
+
+    const faculty = this.composeDeptFaculty({
+      subjects,
+      sections,
+      assignments: assignments as any,
+      deptEmployees: deptEmployees as any,
+      maxWorkload,
+    });
 
     const activeYear = academicYears.find((y) => y.isCurrent) || academicYears[0];
     const activeSections = activeYear
@@ -1081,47 +1204,20 @@ export class LeadershipOpsService {
       where: { departmentId: appointment.departmentId },
     });
 
-    // One read for the whole department (only the two columns the statistics need) instead of one
-    // full-row query per subject in sequence (N+1).
-    const departmentMarks =
-      subjects.length > 0
-        ? await this.prisma.studentMark.findMany({
-            where: { assessmentComponent: { subjectId: { in: subjects.map((s) => s.id) } } },
-            select: {
-              rawScore: true,
-              assessmentComponent: { select: { subjectId: true, maxScore: true } },
-            },
-          })
-        : [];
-    const marksBySubject = new Map<string, typeof departmentMarks>();
-    for (const mark of departmentMarks) {
-      const subjectId = mark.assessmentComponent.subjectId;
-      const list = marksBySubject.get(subjectId) ?? [];
-      list.push(mark);
-      marksBySubject.set(subjectId, list);
-    }
+    // One aggregate query for the whole department instead of loading every mark.
+    const statsBySubject = await this.markStatsBySubject(subjects.map((s) => s.id));
 
     const analytics = [];
     for (const sub of subjects) {
-      const marks = marksBySubject.get(sub.id) ?? [];
-      const percents = marks.map((m) => {
-        const max = Number(m.assessmentComponent.maxScore);
-        return max > 0 ? (Number(m.rawScore) / max) * 100 : 0;
-      });
-      const avg =
-        percents.length > 0
-          ? Math.round((percents.reduce((a, b) => a + b, 0) / percents.length) * 10) / 10
-          : 0;
-      const passRate =
-        percents.length > 0
-          ? Math.round((percents.filter((p) => p >= 50).length / percents.length) * 100)
-          : 0;
+      const stat = statsBySubject.get(sub.id) ?? { count: 0, sumPercent: 0, passCount: 0 };
+      const avg = stat.count > 0 ? Math.round((stat.sumPercent / stat.count) * 10) / 10 : 0;
+      const passRate = stat.count > 0 ? Math.round((stat.passCount / stat.count) * 100) : 0;
 
       analytics.push({
         subjectId: sub.id,
         subjectCode: sub.code,
         subjectName: sub.name,
-        assessedCount: percents.length,
+        assessedCount: stat.count,
         averagePercent: avg,
         passRatePercent: passRate,
       });
@@ -1195,6 +1291,109 @@ export class LeadershipOpsService {
     );
     if (!appointment.gradeId) {
       throw Errors.validation('Head of Grade appointment is missing a target grade.');
+    }
+
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [row] = await this.prisma.$queryRaw<
+        Array<{
+          gradeName: string | null;
+          gradeNumber: number | null;
+          enrolledStudentsCount: number;
+          sectionsCount: number;
+          openDisciplinaryCasesCount: number;
+          activeProbationCount: number;
+          pendingGradeMarkApprovals: number;
+          pendingDeptHeadStageCount: number;
+          pendingConferencesCount: number;
+          totalAttendance: number;
+          presentAttendance: number;
+          coveredPairs: number;
+          activeSubjectsCount: number;
+        }>
+      >`
+        WITH sec AS (
+          SELECT id FROM section WHERE grade_id = ${appointment.gradeId}::uuid
+        ),
+        enr AS (
+          SELECT id, student_id
+          FROM student_enrollment
+          WHERE grade_id = ${appointment.gradeId}::uuid AND status IN ('Active', 'Repeating')
+        )
+        SELECT
+          (SELECT name FROM grade WHERE id = ${appointment.gradeId}::uuid LIMIT 1) AS "gradeName",
+          (SELECT grade_number FROM grade WHERE id = ${appointment.gradeId}::uuid LIMIT 1) AS "gradeNumber",
+          (SELECT COUNT(*)::int FROM enr) AS "enrolledStudentsCount",
+          (SELECT COUNT(*)::int FROM sec) AS "sectionsCount",
+          (
+            SELECT COUNT(*)::int FROM disciplinary_case dc
+            WHERE dc.status <> 'Closed'
+              AND EXISTS (SELECT 1 FROM student_enrollment se WHERE se.student_id = dc.student_id AND se.grade_id = ${appointment.gradeId}::uuid)
+          ) AS "openDisciplinaryCasesCount",
+          (
+            SELECT COUNT(*)::int FROM academic_probation_case apc
+            WHERE apc.grade_id = ${appointment.gradeId}::uuid AND apc.status IN ('Active', 'Monitoring')
+          ) AS "activeProbationCount",
+          (
+            SELECT COUNT(*)::int FROM mark_submission ms
+            WHERE ms.section_id IN (SELECT id FROM sec) AND ms.status = 'SubjectApproved'
+          ) AS "pendingGradeMarkApprovals",
+          (
+            SELECT COUNT(*)::int FROM mark_submission ms
+            WHERE ms.section_id IN (SELECT id FROM sec) AND ms.status = 'Submitted'
+          ) AS "pendingDeptHeadStageCount",
+          (
+            SELECT COUNT(*)::int FROM meeting_request mr
+            WHERE mr.status = 'Pending' AND mr.student_id IN (SELECT DISTINCT student_id FROM enr)
+          ) AS "pendingConferencesCount",
+          (
+            SELECT COUNT(*)::int FROM attendance_record ar
+            WHERE ar.student_enrollment_id IN (SELECT id FROM enr)
+          ) AS "totalAttendance",
+          (
+            SELECT COUNT(*)::int FROM attendance_record ar
+            WHERE ar.student_enrollment_id IN (SELECT id FROM enr)
+              AND ar.status IN ('Present', 'Late', 'PartialDay')
+          ) AS "presentAttendance",
+          (
+            SELECT COUNT(*)::int FROM (
+              SELECT DISTINCT ta.section_id, ta.subject_id
+              FROM teacher_assignment ta
+              WHERE ta.section_id IN (SELECT id FROM sec) AND ta.is_active = true
+            ) cov
+          ) AS "coveredPairs",
+          (SELECT COUNT(*)::int FROM subject WHERE is_active = true) AS "activeSubjectsCount"`;
+
+      const sectionsCount = Number(row?.sectionsCount ?? 0);
+      const activeSubjectsCount = Number(row?.activeSubjectsCount ?? 0);
+      const coveredPairs = Number(row?.coveredPairs ?? 0);
+      const expectedPairs = sectionsCount * activeSubjectsCount;
+      const totalAttendance = Number(row?.totalAttendance ?? 0);
+      const presentAttendance = Number(row?.presentAttendance ?? 0);
+
+      return {
+        appointment: {
+          id: appointment.id,
+          gradeId: appointment.gradeId,
+          gradeName: row?.gradeName || 'Grade Cohort',
+          gradeNumber: row?.gradeNumber ?? null,
+          startDate: appointment.startDate.toISOString().split('T')[0],
+          endDate: appointment.endDate.toISOString().split('T')[0],
+        },
+        metrics: {
+          enrolledStudentsCount: Number(row?.enrolledStudentsCount ?? 0),
+          sectionsCount,
+          openDisciplinaryCasesCount: Number(row?.openDisciplinaryCasesCount ?? 0),
+          activeProbationCount: Number(row?.activeProbationCount ?? 0),
+          pendingGradeMarkApprovals: Number(row?.pendingGradeMarkApprovals ?? 0),
+          pendingDeptHeadStageCount: Number(row?.pendingDeptHeadStageCount ?? 0),
+          pendingConferencesCount: Number(row?.pendingConferencesCount ?? 0),
+          assignmentCoveragePercent:
+            expectedPairs > 0 ? Math.min(100, Math.round((coveredPairs / expectedPairs) * 100)) : 100,
+          uncoveredSubjectSlotsCount: Math.max(0, expectedPairs - coveredPairs),
+          cohortAttendanceRate:
+            totalAttendance > 0 ? Math.round((presentAttendance / totalAttendance) * 100) : 100,
+        },
+      };
     }
 
     const [grade, sections, enrollments, cases, probationCount] = await Promise.all([
@@ -1429,18 +1628,21 @@ export class LeadershipOpsService {
               markApprovals: { orderBy: { createdAt: 'desc' } },
             },
             orderBy: { createdAt: 'desc' },
+            take: 250,
           })
         : Promise.resolve([]),
-      this.prisma.subject.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } }),
+      this.prisma.subject.findMany({ where: { isActive: true }, orderBy: { name: 'asc' }, take: 200 }),
       sectionIds.length > 0
         ? this.prisma.teacherAssignment.findMany({
             where: { sectionId: { in: sectionIds }, isActive: true },
             include: { employee: { include: { person: true } } },
+            take: 500,
           })
         : Promise.resolve([]),
       this.prisma.resultPublication.findMany({
         where: { gradeId: appointment.gradeId, isCurrent: true },
         orderBy: { publishedAt: 'desc' },
+        take: 100,
       }),
     ]);
 

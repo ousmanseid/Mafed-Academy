@@ -195,8 +195,8 @@ export const SuperAdminActivityCharts: React.FC<ActivityChartsProps> = ({
                 className="w-full h-full rounded-full"
                 style={{
                   background: `conic-gradient(
-                    #0C3B2E 0% ${activePct}%,
-                    #D99B26 ${activePct}% ${activePct + pendingPct}%,
+                    #0B1843 0% ${activePct}%,
+                    #B07D4F ${activePct}% ${activePct + pendingPct}%,
                     #EF4444 ${activePct + pendingPct}% ${activePct + pendingPct + lockedPct}%,
                     #94A3B8 ${activePct + pendingPct + lockedPct}% 100%
                   )`,

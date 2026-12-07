@@ -48,6 +48,11 @@ export default function RegistrarStudentsPage() {
   const [curricula, setCurricula] = useState<CurriculumItemDto[]>([]);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   const [yearFilter, setYearFilter] = useState('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
   const [sectionFilter, setSectionFilter] = useState('ALL');
@@ -71,7 +76,7 @@ export default function RegistrarStudentsPage() {
     }
     try {
       const qs = new URLSearchParams();
-      if (searchQuery.trim()) qs.set('q', searchQuery.trim());
+      if (debouncedSearch) qs.set('q', debouncedSearch);
       if (yearFilter !== 'ALL') qs.set('academicYearId', yearFilter);
       if (gradeFilter !== 'ALL') qs.set('gradeId', gradeFilter);
       if (sectionFilter !== 'ALL') qs.set('sectionId', sectionFilter);
@@ -94,7 +99,7 @@ export default function RegistrarStudentsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [searchQuery, yearFilter, gradeFilter, sectionFilter, semesterFilter, statusFilter, pathwayFilter, modeFilter]);
+  }, [debouncedSearch, yearFilter, gradeFilter, sectionFilter, semesterFilter, statusFilter, pathwayFilter, modeFilter]);
 
   useEffect(() => {
     void loadRoster();
@@ -171,13 +176,13 @@ export default function RegistrarStudentsPage() {
           </Link>
           <Link href="/registrar/guardians">
             <Button variant="outline" className="text-xs border-stitch-border">
-              <ShieldCheck className="w-4 h-4 mr-1 text-[#0C3B2E]" />
+              <ShieldCheck className="w-4 h-4 mr-1 text-[#0B1843]" />
               Guardians
             </Button>
           </Link>
           <Link href="/registrar/id-cards">
             <Button variant="outline" className="text-xs border-stitch-border">
-              <QrCode className="w-4 h-4 mr-1 text-[#0C3B2E]" />
+              <QrCode className="w-4 h-4 mr-1 text-[#0B1843]" />
               Digital IDs
             </Button>
           </Link>
@@ -318,7 +323,7 @@ export default function RegistrarStudentsPage() {
               ) : (
                 students.map((st) => (
                   <tr key={st.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 font-mono font-bold text-[#0C3B2E]">
+                    <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">
                       <div>{st.studentCode}</div>
                       <div className="text-[10px] text-slate-500 font-normal">
                         {(st.enrollments?.length || 0)} Year(s)

@@ -277,16 +277,18 @@ export class RefundAdjustmentService {
         for (const l of student?.parentStudentLinks || []) {
           if (l.guardian?.person?.primaryEmail) emails.add(l.guardian.person.primaryEmail.trim());
         }
-        for (const toEmail of emails) {
-          await this.mailer.sendRefundDecisionEmail({
-            toEmail,
-            recipientName,
-            refundId: reviewed.refundId,
-            amountEtb: reviewed.amountEtb,
-            decision: reviewed.status as 'Approved' | 'Rejected',
-            reason: dto.reviewerComment || reviewed.reason,
-          });
-        }
+        await Promise.allSettled(
+          [...emails].map((toEmail) =>
+            this.mailer!.sendRefundDecisionEmail({
+              toEmail,
+              recipientName,
+              refundId: reviewed.refundId,
+              amountEtb: reviewed.amountEtb,
+              decision: reviewed.status as 'Approved' | 'Rejected',
+              reason: dto.reviewerComment || reviewed.reason,
+            }),
+          ),
+        );
       } catch (err: any) {
         this.logger.warn(`Non-blocking refund decision email failed: ${err?.message || err}`);
       }

@@ -51,10 +51,10 @@ export const envSchema = z.object({
     .optional(),
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
-  SMTP_FROM_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
+  SMTP_FROM_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
   SMTP_FROM_NAME: z.string().default('Mafed Academy'),
-  HR_RECRUITMENT_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
-  CONTACT_RECEIVER_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
+  HR_RECRUITMENT_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
+  CONTACT_RECEIVER_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
   // ZERO-MOCK: simulated providers are not an accepted configuration value.
   SMS_PROVIDER: z.enum(['ethiotelecom', 'twilio']).default('ethiotelecom'),
   SMS_API_KEY: z.string().optional().default(''),
@@ -84,7 +84,25 @@ export const envSchema = z.object({
   // Express "trust proxy": which proxy hops may set X-Forwarded-For (e.g. the Next.js server and
   // Nginx/Caddy on loopback or a private network). Anything else is treated as the client.
   TRUST_PROXY: z.string().default('loopback, linklocal, uniquelocal'),
-  SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
+
+  // Performance monitoring (see docs/PERFORMANCE_TARGETS_AND_MONITORING.md)
+  PERF_MONITORING_ENABLED: z.enum(['true', 'false']).default('true'),
+  SERVER_TIMING_ENABLED: z.enum(['true', 'false']).default('true'),
+  SLOW_REQUEST_MS: z.coerce.number().int().positive().default(1000),
+  SLOW_QUERY_MS: z.coerce.number().int().positive().default(500),
+  // Bearer token for the Prometheus scrape endpoint GET /api/v1/metrics (disabled when empty)
+  METRICS_TOKEN: z.string().optional().default(''),
+  // Optional JSON webhook for PERF_ALERT notifications (Slack/Teams/incoming-webhook compatible relay)
+  ALERT_WEBHOOK_URL: z.string().optional().default(''),
+  ALERT_API_P95_MS: z.coerce.number().positive().default(1500),
+  ALERT_API_ERROR_RATE: z.coerce.number().positive().default(0.02),
+  ALERT_DB_P95_MS: z.coerce.number().positive().default(300),
+  ALERT_POOL_SATURATION: z.coerce.number().positive().default(0.9),
+  ALERT_EVENT_LOOP_P99_MS: z.coerce.number().positive().default(200),
+  ALERT_HEAP_USED_RATIO: z.coerce.number().positive().default(0.85),
+  ALERT_LCP_P95_MS: z.coerce.number().positive().default(4000),
+  ALERT_SUSTAIN_EVALUATIONS: z.coerce.number().int().positive().default(10),
+  SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
 
   // Backup (SC-32)
   BACKUP_ENCRYPTION_KEY: z.string().optional().default(''),

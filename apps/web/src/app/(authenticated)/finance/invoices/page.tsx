@@ -145,7 +145,7 @@ export default function StudentInvoicesPage() {
                       </Badge>
                     </td>
                     <td className="py-3 px-3 text-right">
-                      <Link href="/finance/payments" className="text-xs font-bold text-[#0C3B2E] hover:underline">
+                      <Link href="/finance/payments" className="text-xs font-bold text-[#0B1843] hover:underline">
                         Verify Payment
                       </Link>
                     </td>

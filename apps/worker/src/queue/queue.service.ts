@@ -30,6 +30,19 @@ export interface Job<T = any> {
 
 export type JobProcessor<T = any, R = any> = (job: Job<T>) => Promise<R>;
 
+/** Dead-letter jobs kept for inspection; older ones are dropped so memory stays bounded. */
+export const MAX_DEAD_LETTER_JOBS = 500;
+/** Jobs slower than this are logged as `slow_background_job` (override with SLOW_JOB_MS). */
+export const DEFAULT_SLOW_JOB_MS = 30_000;
+
+export interface JobTiming {
+  queue: string;
+  name: string;
+  durationMs: number;
+  ok: boolean;
+  at: number;
+}
+
 export class QueueService {
   private isRunning = false;
   private isPaused = false;
@@ -38,6 +51,11 @@ export class QueueService {
   private readonly processors = new Map<string, JobProcessor>();
   private readonly pollIntervals = new Map<string, NodeJS.Timeout>();
   private readonly redisUrl: string;
+  /** Jobs enqueued with removeOnComplete: false stay in the queue after completing. */
+  private readonly retainCompleted = new WeakSet<Job>();
+  private readonly counters = new Map<string, { completed: number; failed: number }>();
+  private readonly timings: JobTiming[] = [];
+  private readonly slowJobMs = Number(process.env.SLOW_JOB_MS || DEFAULT_SLOW_JOB_MS);
 
   constructor(redisUrl: string = process.env.REDIS_URL || 'redis://localhost:6379') {
     this.redisUrl = redisUrl;
@@ -127,6 +145,7 @@ export class QueueService {
       }, options.delayMs);
     }
 
+    if (options?.removeOnComplete === false) this.retainCompleted.add(job);
     this.queues.get(queueName)!.push(job);
     return job;
   }
@@ -136,11 +155,12 @@ export class QueueService {
    */
   public getStats(queueName: string) {
     const queue = this.queues.get(queueName) || [];
+    const totals = this.counters.get(queueName) ?? { completed: 0, failed: 0 };
     return {
       waiting: queue.filter((j) => j.status === 'waiting').length,
       active: queue.filter((j) => j.status === 'active').length,
-      completed: queue.filter((j) => j.status === 'completed').length,
-      failed: queue.filter((j) => j.status === 'failed').length,
+      completed: totals.completed,
+      failed: totals.failed,
       delayed: queue.filter((j) => j.status === 'delayed').length,
       deadLetterTotal: this.deadLetterQueue.length,
     };
@@ -148,6 +168,40 @@ export class QueueService {
 
   public getDeadLetterJobs(): Job[] {
     return [...this.deadLetterQueue];
+  }
+
+  /** Recent job durations (last 200) for health reporting. */
+  public getRecentJobTimings(): JobTiming[] {
+    return [...this.timings];
+  }
+
+  /** Jobs still held in memory for a queue (waiting, active or delayed). */
+  public getRetainedJobCount(queueName: string): number {
+    return (this.queues.get(queueName) || []).length;
+  }
+
+  private recordTiming(queueName: string, job: Job, startedAt: number, ok: boolean): void {
+    const durationMs = Date.now() - startedAt;
+    this.timings.push({ queue: queueName, name: job.name, durationMs, ok, at: Date.now() });
+    if (this.timings.length > 200) this.timings.splice(0, this.timings.length - 200);
+    if (durationMs >= this.slowJobMs) {
+      console.warn(JSON.stringify({ event: 'slow_background_job', queue: queueName, job: job.name, durationMs, ok }));
+    }
+  }
+
+  /**
+   * Finished jobs leave the in-memory queue. Previously completed and failed jobs (with their full
+   * payloads, e.g. notification bodies) stayed in the array forever, so memory and the per-tick
+   * linear scans grew with every notification sent. Totals are kept as counters instead.
+   */
+  private retire(queueName: string, job: Job, outcome: 'completed' | 'failed', keep: boolean): void {
+    const totals = this.counters.get(queueName) ?? { completed: 0, failed: 0 };
+    totals[outcome] += 1;
+    this.counters.set(queueName, totals);
+    if (keep) return;
+    const queue = this.queues.get(queueName);
+    const idx = queue ? queue.indexOf(job) : -1;
+    if (queue && idx >= 0) queue.splice(idx, 1);
   }
 
   private startQueueProcessing(queueName: string): void {
@@ -163,6 +217,7 @@ export class QueueService {
       const processor = this.processors.get(queueName);
       if (!processor) return;
 
+      const startedAt = Date.now();
       waitingJob.status = 'active';
       waitingJob.processedAt = new Date();
       waitingJob.attemptsMade += 1;
@@ -171,11 +226,18 @@ export class QueueService {
         await processor(waitingJob);
         waitingJob.status = 'completed';
         waitingJob.completedAt = new Date();
+        this.recordTiming(queueName, waitingJob, startedAt, true);
+        this.retire(queueName, waitingJob, 'completed', this.retainCompleted.has(waitingJob));
       } catch (err: any) {
         waitingJob.error = err?.message || String(err);
         if (waitingJob.attemptsMade >= waitingJob.maxAttempts) {
           waitingJob.status = 'failed';
           this.deadLetterQueue.push(waitingJob);
+          if (this.deadLetterQueue.length > MAX_DEAD_LETTER_JOBS) {
+            this.deadLetterQueue.splice(0, this.deadLetterQueue.length - MAX_DEAD_LETTER_JOBS);
+          }
+          this.recordTiming(queueName, waitingJob, startedAt, false);
+          this.retire(queueName, waitingJob, 'failed', false);
         } else {
           // Exponential backoff retry
           waitingJob.status = 'delayed';

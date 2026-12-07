@@ -14,6 +14,7 @@ import {
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
 import { Input, Select } from '../ui/input';
 import { Button } from '../ui/button';
+import { cachedJsonFetch } from '@/lib/client-cache';
 
 export interface Step1Data {
   pathway?: 'New' | 'Transfer';
@@ -87,8 +88,12 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
   useEffect(() => {
     let active = true;
     Promise.all([
-      fetch('/api/v1/academics/grades').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      fetch('/api/v1/academics/years').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      cachedJsonFetch<any>('/api/v1/academics/grades', { ttlMs: 60_000 })
+        .then((r) => (r.ok ? r.data : null))
+        .catch(() => null),
+      cachedJsonFetch<any>('/api/v1/academics/years', { ttlMs: 60_000 })
+        .then((r) => (r.ok ? r.data : null))
+        .catch(() => null),
     ]).then(([gradesRes, yearsRes]) => {
       if (!active) return;
       const gList = Array.isArray(gradesRes?.data)
@@ -196,18 +201,18 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
   return (
     <form onSubmit={handleSubmit} noValidate>
       <Card className="border border-slate-200/80 shadow-md">
-        <CardHeader className="border-b border-slate-100 bg-[#FDFBF7]/60 pb-5">
+        <CardHeader className="border-b border-slate-100 bg-[#FAF9F6]/60 pb-5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#D99B26]">
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
                 Step 1 of 5
               </span>
-              <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0C3B2E] mt-1">
+              <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0B1843] mt-1">
                 Student Identification &amp; Enrollment Level
               </CardTitle>
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C3B2E]/5 border border-[#0C3B2E]/15 text-[#0C3B2E] text-xs font-semibold">
-              <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1843]/5 border border-[#0B1843]/15 text-[#0B1843] text-xs font-semibold">
+              <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
               <span>Official Record</span>
             </div>
           </div>
@@ -270,7 +275,7 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                <GraduationCap className="w-4 h-4 text-[#0C3B2E]" />
+                <GraduationCap className="w-4 h-4 text-[#0B1843]" />
                 Admission Pathway
               </span>
               <span className="text-[11px] text-slate-500">
@@ -294,11 +299,11 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
                 }
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                   formData.pathway !== 'Transfer'
-                    ? 'border-[#0C3B2E] bg-[#0C3B2E]/5 ring-1 ring-[#0C3B2E]'
+                    ? 'border-[#0B1843] bg-[#0B1843]/5 ring-1 ring-[#0B1843]'
                     : 'border-slate-200 bg-white hover:border-slate-300'
                 }`}
               >
-                <span className="text-xs font-bold text-[#0C3B2E] block">
+                <span className="text-xs font-bold text-[#0B1843] block">
                   New Student Entrant
                 </span>
                 <span className="text-[11px] text-slate-500 block mt-0.5">
@@ -316,11 +321,11 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
                 }
                 className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                   formData.pathway === 'Transfer'
-                    ? 'border-[#0C3B2E] bg-[#0C3B2E]/5 ring-1 ring-[#0C3B2E]'
+                    ? 'border-[#0B1843] bg-[#0B1843]/5 ring-1 ring-[#0B1843]'
                     : 'border-slate-200 bg-white hover:border-slate-300'
                 }`}
               >
-                <span className="text-xs font-bold text-[#0C3B2E] block">
+                <span className="text-xs font-bold text-[#0B1843] block">
                   Transfer Student (Grade 10 &amp; Above)
                 </span>
                 <span className="text-[11px] text-slate-500 block mt-0.5">
@@ -389,7 +394,7 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
             variant="primary"
             size="md"
             rightIcon={<ArrowRight className="w-4 h-4 ml-1" />}
-            className="w-full sm:w-auto px-7 py-3 bg-[#0C3B2E] hover:bg-[#07241C] text-white shadow-sm font-semibold rounded-xl"
+            className="w-full sm:w-auto px-7 py-3 bg-[#0B1843] hover:bg-[#07102E] text-white shadow-sm font-semibold rounded-xl"
           >
             Continue to Step 2: Parent / Guardian
           </Button>

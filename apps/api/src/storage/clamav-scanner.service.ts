@@ -5,6 +5,7 @@ import { Errors } from '@mafed/shared';
 
 export const EICAR_TEST_STRING =
   'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
+const EICAR_TEST_BUFFER = Buffer.from(EICAR_TEST_STRING, 'ascii');
 
 export interface ScanResult {
   isInfected: boolean;
@@ -39,9 +40,8 @@ export class ClamavScannerService {
    * Scans a file buffer for viruses/malware (TC-089)
    */
   async scan(buffer: Buffer): Promise<ScanResult> {
-    // 1. In-memory heuristic & EICAR test signature check (always active)
-    const contentStr = buffer.toString('utf8');
-    if (contentStr.includes(EICAR_TEST_STRING)) {
+    // 1. In-memory heuristic & EICAR test signature check (always active, zero-copy raw byte search)
+    if (buffer.includes(EICAR_TEST_BUFFER)) {
       this.logger.warn('Malware detected: Eicar-Test-Signature identified in upload.');
       throw Errors.fileValidation(
         'File failed security screening: malware detected (Eicar-Test-Signature).',

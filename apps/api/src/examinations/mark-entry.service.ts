@@ -204,30 +204,61 @@ export class MarkEntryService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
-      const savedMarks = [];
+      let savedMarks: any[] = [];
 
-      for (const entry of dto.scores) {
-        const mark = await tx.studentMark.upsert({
-          where: {
-            assessmentComponentId_studentEnrollmentId: {
-              assessmentComponentId: dto.assessmentComponentId,
-              studentEnrollmentId: entry.studentEnrollmentId,
-            },
-          },
-          update: {
-            rawScore: new Prisma.Decimal(entry.rawScore),
-            enteredByUserId: userId,
-            status: 'Draft',
-          },
-          create: {
-            assessmentComponentId: dto.assessmentComponentId,
-            studentEnrollmentId: entry.studentEnrollmentId,
-            rawScore: new Prisma.Decimal(entry.rawScore),
-            enteredByUserId: userId,
-            status: 'Draft',
-          },
-        });
-        savedMarks.push(mark);
+      if (dto.scores.length > 0 && typeof (tx as any).$queryRaw === 'function') {
+        const enrIds = dto.scores.map((s) => s.studentEnrollmentId);
+        const rawScores = dto.scores.map((s) => Number(s.rawScore));
+        savedMarks = await (tx as any).$queryRaw`
+          INSERT INTO student_mark (id, assessment_component_id, student_enrollment_id, raw_score, entered_by_user_id, status, updated_at)
+          SELECT
+            gen_random_uuid(),
+            ${dto.assessmentComponentId}::uuid,
+            u.enr_id::uuid,
+            u.raw_score::numeric(6,2),
+            ${userId}::uuid,
+            'Draft',
+            NOW()
+          FROM UNNEST(${enrIds}::text[], ${rawScores}::double precision[]) AS u(enr_id, raw_score)
+          ON CONFLICT (assessment_component_id, student_enrollment_id)
+          DO UPDATE SET
+            raw_score = EXCLUDED.raw_score,
+            entered_by_user_id = EXCLUDED.entered_by_user_id,
+            status = 'Draft',
+            updated_at = NOW()
+          RETURNING
+            id,
+            assessment_component_id AS "assessmentComponentId",
+            student_enrollment_id AS "studentEnrollmentId",
+            raw_score AS "rawScore",
+            entered_by_user_id AS "enteredByUserId",
+            status,
+            updated_at AS "updatedAt"`;
+      } else {
+        savedMarks = await Promise.all(
+          dto.scores.map((entry) =>
+            tx.studentMark.upsert({
+              where: {
+                assessmentComponentId_studentEnrollmentId: {
+                  assessmentComponentId: dto.assessmentComponentId,
+                  studentEnrollmentId: entry.studentEnrollmentId,
+                },
+              },
+              update: {
+                rawScore: new Prisma.Decimal(entry.rawScore),
+                enteredByUserId: userId,
+                status: 'Draft',
+              },
+              create: {
+                assessmentComponentId: dto.assessmentComponentId,
+                studentEnrollmentId: entry.studentEnrollmentId,
+                rawScore: new Prisma.Decimal(entry.rawScore),
+                enteredByUserId: userId,
+                status: 'Draft',
+              },
+            }),
+          ),
+        );
       }
 
       await this.audit.log(
@@ -366,7 +397,12 @@ export class MarkEntryService {
       );
 
       // Calculate weighted score per student and generate lines
-      const submissionLines = [];
+      const lineInputs: Array<{
+        markSubmissionId: string;
+        studentEnrollmentId: string;
+        totalWeightedScore: Prisma.Decimal;
+        componentBreakdown: Record<string, any>;
+      }> = [];
       const lockedMarkIds: string[] = [];
       for (const enrollment of enrollments) {
         let studentWeightedTotal = 0;
@@ -405,17 +441,24 @@ export class MarkEntryService {
         }
 
         const totalScore = Math.round(studentWeightedTotal * 100) / 100;
-
-        // Upsert MarkSubmissionLine
-        const line = await tx.markSubmissionLine.create({
-          data: {
-            markSubmissionId: submission.id,
-            studentEnrollmentId: enrollment.id,
-            totalWeightedScore: new Prisma.Decimal(totalScore),
-            componentBreakdown: breakdown,
-          },
+        lineInputs.push({
+          markSubmissionId: submission.id,
+          studentEnrollmentId: enrollment.id,
+          totalWeightedScore: new Prisma.Decimal(totalScore),
+          componentBreakdown: breakdown,
         });
-        submissionLines.push(line);
+      }
+
+      let submissionLines: any[] = [];
+      if (lineInputs.length > 0) {
+        if (typeof (tx.markSubmissionLine as any).createMany === 'function') {
+          await (tx.markSubmissionLine as any).createMany({ data: lineInputs });
+          submissionLines = lineInputs;
+        } else {
+          submissionLines = await Promise.all(
+            lineInputs.map((data) => tx.markSubmissionLine.create({ data })),
+          );
+        }
       }
 
       // Lock all submitted student marks in one statement

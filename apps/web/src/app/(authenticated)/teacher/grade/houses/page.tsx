@@ -50,7 +50,7 @@ export default function TeacherGradeHousesPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <Link href="/teacher/grade" className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 mb-2">
+          <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
             <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
@@ -63,15 +63,15 @@ export default function TeacherGradeHousesPage() {
 
         <Button
           onClick={() => setIsAdding((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
           {isAdding ? 'Cancel' : 'Award House Points'}
         </Button>
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -118,7 +118,7 @@ export default function TeacherGradeHousesPage() {
               <Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Achievement or leadership service details..." required />
             </div>
             <div className="md:col-span-3 flex justify-end">
-              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold px-6 cursor-pointer">
+              <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold px-6 cursor-pointer">
                 {submitting ? 'Recording...' : 'Record Citation'}
               </Button>
             </div>
@@ -128,7 +128,7 @@ export default function TeacherGradeHousesPage() {
 
       {loading && houses.records.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading house leaderboard...</span>
         </Card>
       ) : (
@@ -138,10 +138,10 @@ export default function TeacherGradeHousesPage() {
               {houses.leaderboard.map((item) => (
                 <Card key={item.houseName} className="p-5 bg-white border-slate-200 shadow-sm">
                   <p className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-[#D99B26]" />
+                    <Award className="w-4 h-4 text-[#B07D4F]" />
                     <span>{item.houseName}</span>
                   </p>
-                  <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">{item.totalPoints} pts</p>
+                  <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">{item.totalPoints} pts</p>
                 </Card>
               ))}
             </div>
@@ -158,11 +158,11 @@ export default function TeacherGradeHousesPage() {
                     <div>
                       <span className="font-bold text-slate-900">{r.houseName}</span>
                       <span className="mx-2 text-slate-300">·</span>
-                      <span className="text-[#0C3B2E] font-bold">{r.category}</span>
+                      <span className="text-[#0B1843] font-bold">{r.category}</span>
                       {r.prefectTitle && <span className="ml-2 text-amber-700 font-bold">({r.prefectTitle})</span>}
                       <p className="text-slate-600 mt-0.5">{r.reason}</p>
                     </div>
-                    <span className="font-mono font-bold text-[#0C3B2E] shrink-0">+{r.points} pts</span>
+                    <span className="font-mono font-bold text-[#0B1843] shrink-0">+{r.points} pts</span>
                   </div>
                 ))}
               </div>

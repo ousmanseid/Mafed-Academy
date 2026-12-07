@@ -6,6 +6,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { AccountService } from '../auth/account.service.js';
+import { SessionService } from '../auth/session.service.js';
 import { buildEmailDeliverySummary, parseStringList } from './recruitment-helpers.js';
 
 export interface CreateEmployeeDto {
@@ -78,6 +79,7 @@ export class StaffProfileService {
     private readonly audit: AuditLogService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly accountService?: AccountService,
+    @Optional() private readonly sessionService?: SessionService,
   ) {}
 
   private generateActivationToken(validityHours = 72) {
@@ -784,6 +786,16 @@ export class StaffProfileService {
           person: true,
         },
       });
+
+      if (
+        (dto.employmentStatus === 'Suspended' || dto.employmentStatus === 'Exited') &&
+        existing.person?.userAccount?.id
+      ) {
+        await tx.userAccount.update({
+          where: { id: existing.person.userAccount.id },
+          data: { status: dto.employmentStatus === 'Exited' ? 'Archived' : 'Suspended' },
+        });
+      }
 
       const auditPayload = {
         entityType: 'Employee',

@@ -148,7 +148,7 @@ export default function ReceiptVerificationPage({
                   Official Institutional Receipt • ይፋዊ ደረሰኝ
                 </span>
                 <span className="text-[11px] text-stitch-slate-muted block mt-1">
-                  Bole Bulbula Campus, Bole Sub-City, Addis Ababa, Ethiopia
+                  Bole Bulbula Campus, Addis Ababa, Ethiopia
                 </span>
               </div>
 

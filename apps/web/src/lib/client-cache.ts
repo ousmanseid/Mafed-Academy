@@ -37,7 +37,17 @@ function normalizeUrl(url: string): { path: string; key: string } {
 function getCacheScope(path: string): string | null {
   if (typeof window === 'undefined') return null;
 
-  if (path.endsWith('/admissions/status')) return 'public';
+  if (
+    path.endsWith('/admissions/status') ||
+    path.endsWith('/reports/public-stats') ||
+    path.endsWith('/academics/grades') ||
+    path.endsWith('/academics/years') ||
+    path.endsWith('/academics/streams') ||
+    path.endsWith('/academics/subjects') ||
+    path.endsWith('/communications/announcements/feed')
+  ) {
+    return 'public';
+  }
 
   try {
     const stored = window.localStorage.getItem('mafed_user_session');
@@ -112,7 +122,35 @@ export async function cachedJsonFetch<T>(
   const requestVersion = invalidationVersion;
   const promise: Promise<CachedJsonResult<T>> = (async () => {
     try {
-      const response = await fetch(url, { credentials: 'include' });
+      const controller = new AbortController();
+      let timedOut = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let response: Response;
+      try {
+        response = await Promise.race([
+          fetch(url, { credentials: 'include', signal: controller.signal }),
+          new Promise<Response>((_, reject) => {
+            timer = setTimeout(() => {
+              timedOut = true;
+              controller.abort();
+              reject(new Error('The server did not respond within 45 seconds.'));
+            }, 45_000);
+          }),
+        ]);
+      } catch (err) {
+        if (timedOut) {
+          return {
+            ok: false,
+            data: null,
+            error: 'The server did not respond within 45 seconds.',
+          };
+        }
+        throw err;
+      } finally {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+        }
+      }
       let payload: unknown;
       try {
         payload = await response.json();
@@ -196,4 +234,10 @@ export function invalidateClientCache(urlPrefix: string): void {
   for (const [key, entry] of inFlight) {
     if (matchesPrefix(entry.path, prefix)) inFlight.delete(key);
   }
+}
+
+export function clearAllClientCaches(): void {
+  invalidationVersion += 1;
+  cache.clear();
+  inFlight.clear();
 }

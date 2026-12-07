@@ -10,6 +10,7 @@ import { SessionService, type SmisSession } from '../session.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
 import {
   IS_PUBLIC_KEY,
+  SKIP_SESSION_HYDRATION_KEY,
   REQUIRED_ACTORS_KEY,
   REQUIRED_PERMISSIONS_KEY,
   REQUIRE_ACTIVE_APPOINTMENT_KEY,
@@ -56,17 +57,24 @@ export class SmisAuthzGuard implements CanActivate {
       context.getClass(),
     ]);
 
+    const skipSessionHydration = this.reflector.getAllAndOverride<boolean>(
+      SKIP_SESSION_HYDRATION_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+
     if (isPublic) {
-      try {
-        const sessionId = this.extractSessionId(request);
-        if (sessionId) {
-          const session = await this.sessionService.getSession(sessionId);
-          if (session) {
-            request.userSession = session;
+      if (!skipSessionHydration) {
+        try {
+          const sessionId = this.extractSessionId(request);
+          if (sessionId) {
+            const session = await this.sessionService.getSession(sessionId);
+            if (session) {
+              request.userSession = session;
+            }
           }
+        } catch {
+          // Optional session hydration on public routes must not block anonymous requests
         }
-      } catch {
-        // Optional session hydration on public routes must not block anonymous requests
       }
       return true;
     }
@@ -312,6 +320,7 @@ export class SmisAuthzGuard implements CanActivate {
         // Enforce SC-08 & TC-085: Uniform 404 to avoid information disclosure
         throw Errors.notFound('The requested resource was not found.');
       }
+      (req as Request & { verifiedParentStudentLink?: unknown }).verifiedParentStudentLink = verifiedLink;
     }
 
     // If caller is a Student (ACT-11), verify caller's personId matches the target student record

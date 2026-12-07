@@ -40,8 +40,10 @@ export class IamController {
     @Query('search') search?: string,
     @Query('roleCode') roleCode?: string,
     @Query('status') status?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
-    return this.iamService.listActors({ search, roleCode, status });
+    return this.iamService.listActors({ search, roleCode, status, limit, offset });
   }
 
   @Post('actors')
@@ -229,7 +231,7 @@ export class IamController {
       logs,
       total: logs.length,
       smtpConfigured: this.mailer?.isConfigured() ?? false,
-      officialEmail: this.mailer?.getOfficialEmail() || 'mafedacademyteam@gmail.com',
+      officialEmail: this.mailer?.getOfficialEmail() || 'mafedacademysupport@gmail.com',
     };
   }
 

@@ -1,4 +1,5 @@
 import { Injectable, type OnModuleDestroy, type OnModuleInit, Logger } from '@nestjs/common';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { ConfigService } from '@nestjs/config';
 import { PrismaClient } from '@prisma/client';
 
@@ -93,6 +94,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   private readonly logger = new Logger(PrismaService.name);
   /** Single in-flight engine (re)connect shared by every caller; never overlaps with another. */
   private connectPromise: Promise<void> | null = null;
+  /** Prevents nested withRetry(prisma.delegate.findMany) from multiplying retry loops. */
+  private readonly retryScope = new AsyncLocalStorage<boolean>();
 
   constructor(config: ConfigService) {
     const isProduction = config.get<string>('NODE_ENV') === 'production';
@@ -202,29 +205,33 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   }
 
   async withRetry<T>(operation: () => Promise<T>, maxRetries = 2): Promise<T> {
-    let attempt = 0;
-    while (true) {
-      try {
-        return await operation();
-      } catch (err) {
-        if (attempt >= maxRetries || !this.isTransientConnectionError(err)) {
-          throw err;
-        }
-        attempt++;
-        const engineDown = this.isEngineDisconnectedError(err);
-        this.logger.warn(
-          `Transient PostgreSQL error (${(err as Error).message}); ${
-            engineDown ? 'restarting query engine and ' : ''
-          }retrying (attempt ${attempt}/${maxRetries})...`,
-        );
-        if (engineDown) {
-          // A failed connect is already logged by ensureConnected(); the retry below then fails with the
-          // real error, which is what the caller receives once attempts are exhausted.
-          await this.ensureConnected().catch(() => undefined);
-        }
-        await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS * attempt));
-      }
+    if (this.retryScope.getStore()) {
+      return await operation();
     }
+    return await this.retryScope.run(true, async () => {
+      let attempt = 0;
+      while (true) {
+        try {
+          return await operation();
+        } catch (err) {
+          if (attempt >= maxRetries || !this.isTransientConnectionError(err)) {
+            throw err;
+          }
+          attempt++;
+          const engineDown = this.isEngineDisconnectedError(err);
+          this.logger.warn(
+            `Transient PostgreSQL error (${(err as Error).message}); ${engineDown ? 'restarting query engine and ' : ''
+            }retrying (attempt ${attempt}/${maxRetries})...`,
+          );
+          if (engineDown) {
+            // A failed connect is already logged by ensureConnected(); the retry below then fails with the
+            // real error, which is what the caller receives once attempts are exhausted.
+            await this.ensureConnected().catch(() => undefined);
+          }
+          await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS * attempt));
+        }
+      }
+    });
   }
 
   async onModuleInit(): Promise<void> {

@@ -31,8 +31,8 @@ import {
 } from 'lucide-react';
 import { ConsoleHeader } from './console-header';
 import { CommandPalette } from './command-palette';
-import { clearAuthMeCache } from '@/lib/auth-me';
 import { cachedJsonFetch } from '@/lib/client-cache';
+import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
 
 export interface ActiveAppointmentClient {
   id: string;
@@ -433,11 +433,7 @@ export function AuthenticatedLayout({
   const primaryHome = WORKSPACE_HOME_BY_ACTOR[user.actorCode];
 
   const handleLogout = async () => {
-    try {
-      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
-    } catch {}
-    clearAuthMeCache();
-    localStorage.removeItem('mafed_user_session');
+    await performServerLogoutAndCleanup();
     router.replace('/login');
   };
 
@@ -461,23 +457,27 @@ export function AuthenticatedLayout({
           sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
         }`}
       >
-        <div className="h-16 px-4 flex items-center justify-between border-b border-white/10 shrink-0">
+        <div className="h-16 px-4 flex items-center justify-between border-b border-white/15 bg-[#07102E] shrink-0">
           <Link href={primaryHome?.href || '/profile'} className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-white/10 border border-white/20 flex items-center justify-center text-xs font-extrabold text-stitch-gold">
-              M
+            <div className="w-9 h-9 rounded-lg bg-white border border-white/25 p-0.5 flex items-center justify-center shrink-0 shadow-xs">
+              <img
+                src="/images/mafed-crest.png"
+                alt="MAFED Crest"
+                className="w-7 h-8 object-contain"
+              />
             </div>
             <div>
               <span className="font-heading font-bold text-sm tracking-tight text-white block leading-none">
                 MAFED ACADEMY
               </span>
-              <span className="text-[10px] text-emerald-200/80 font-mono tracking-wider">
+              <span className="text-[10px] text-stitch-gold-300 font-mono tracking-wider">
                 SMIS Enterprise
               </span>
             </div>
           </Link>
           <button
             onClick={() => setSidebarOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg text-emerald-100 hover:bg-white/10"
+            className="lg:hidden p-1.5 rounded-lg text-slate-200 hover:bg-white/10"
             aria-label="Close sidebar"
           >
             <X className="w-4 h-4" />
@@ -487,13 +487,13 @@ export function AuthenticatedLayout({
         <div className="p-3 border-b border-white/10 shrink-0">
           <button
             onClick={() => setCmdOpen(true)}
-            className="w-full px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-between text-xs text-emerald-100 transition-colors cursor-pointer"
+            className="w-full px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 flex items-center justify-between text-xs text-slate-100 transition-colors cursor-pointer"
           >
             <div className="flex items-center gap-2">
-              <Command className="w-3.5 h-3.5 text-stitch-gold" />
+              <Command className="w-3.5 h-3.5 text-stitch-gold-300" />
               <span>Quick Command</span>
             </div>
-            <kbd className="text-[10px] font-mono bg-white/10 px-1.5 py-0.5 rounded text-emerald-200">
+            <kbd className="text-[10px] font-mono bg-white/10 px-1.5 py-0.5 rounded text-slate-200">
               Ctrl K
             </kbd>
           </button>
@@ -501,7 +501,7 @@ export function AuthenticatedLayout({
 
         <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
           <div>
-            <span className="px-3 text-[10px] font-bold uppercase tracking-wider text-emerald-200/60 block mb-2">
+            <span className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-300/75 block mb-2">
               Authorized Workspace ({user.actorCode})
             </span>
             <nav className="space-y-1">
@@ -516,16 +516,16 @@ export function AuthenticatedLayout({
                     onClick={() => setSidebarOpen(false)}
                     className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
                       isActive
-                        ? 'bg-white text-stitch-primary shadow-sm'
-                        : 'text-emerald-100 hover:bg-white/10 hover:text-white'
+                        ? 'bg-white text-stitch-primary shadow-sm border-l-4 border-stitch-crimson'
+                        : 'text-slate-200 hover:bg-white/10 hover:text-white'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 truncate">
-                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-stitch-gold-700' : 'text-emerald-300'}`} />
+                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-stitch-crimson' : 'text-stitch-gold-300'}`} />
                       <span className="truncate">{item.label}</span>
                     </div>
                     {item.badge && !isActive && (
-                      <span className="ml-2 shrink-0 text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 text-emerald-200">
+                      <span className="ml-2 shrink-0 text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-stitch-crimson/60 text-white border border-white/15">
                         {item.badge}
                       </span>
                     )}
@@ -537,7 +537,7 @@ export function AuthenticatedLayout({
           </div>
 
           <div>
-            <span className="px-3 text-[10px] font-bold uppercase tracking-wider text-emerald-200/60 block mb-2">
+            <span className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-300/75 block mb-2">
               Personal Account
             </span>
             <nav className="space-y-1">
@@ -546,38 +546,38 @@ export function AuthenticatedLayout({
                 onClick={() => setSidebarOpen(false)}
                 className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
                   pathname.startsWith('/profile')
-                    ? 'bg-white text-stitch-primary shadow-sm'
-                    : 'text-emerald-100 hover:bg-white/10 hover:text-white'
+                    ? 'bg-white text-stitch-primary shadow-sm border-l-4 border-stitch-crimson'
+                    : 'text-slate-200 hover:bg-white/10 hover:text-white'
                 }`}
               >
-                <Settings className="w-4 h-4 text-emerald-300" />
+                <Settings className={`w-4 h-4 ${pathname.startsWith('/profile') ? 'text-stitch-crimson' : 'text-stitch-gold-300'}`} />
                 <span>Profile &amp; Security</span>
               </Link>
               <Link
                 href="/change-password"
                 onClick={() => setSidebarOpen(false)}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-emerald-100 hover:bg-white/10 hover:text-white transition-all"
+                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white transition-all"
               >
-                <KeyRound className="w-4 h-4 text-emerald-300" />
+                <KeyRound className="w-4 h-4 text-stitch-gold-300" />
                 <span>Change Password</span>
               </Link>
             </nav>
           </div>
         </div>
 
-        <div className="p-4 border-t border-white/10 bg-black/15 shrink-0">
+        <div className="p-4 border-t border-white/15 bg-[#07102E] shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-stitch-gold/20 border border-stitch-gold/40 flex items-center justify-center font-bold text-xs text-stitch-gold">
+            <div className="w-9 h-9 rounded-full bg-stitch-crimson border border-stitch-gold-300/50 flex items-center justify-center font-bold text-xs text-white">
               {user.avatarInitials || user.name.substring(0, 2).toUpperCase()}
             </div>
             <div className="flex-1 min-w-0">
               <div className="text-xs font-bold text-white truncate">{user.name}</div>
-              <div className="text-[11px] text-emerald-200 truncate">{user.roleTitle}</div>
+              <div className="text-[11px] text-slate-300 truncate">{user.roleTitle}</div>
             </div>
           </div>
 
           <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-[11px]">
-            <span className="font-mono text-emerald-300/80">{user.actorCode}</span>
+            <span className="font-mono text-stitch-gold-300">{user.actorCode}</span>
             <button
               onClick={handleLogout}
               className="flex items-center gap-1 text-red-300 hover:text-red-200 font-semibold transition-colors cursor-pointer"

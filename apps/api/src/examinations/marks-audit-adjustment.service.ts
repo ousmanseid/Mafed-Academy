@@ -214,8 +214,7 @@ export class MarksAuditAdjustmentService {
       });
 
       // 3. Clone all rows, applying the corrected score for the target row
-      const newPublishedResults = [];
-      for (const res of currentPub.publishedResults) {
+      const clonedRows = currentPub.publishedResults.map((res) => {
         const isTarget =
           res.studentEnrollmentId === request.studentEnrollmentId &&
           res.subjectId === request.subjectId;
@@ -224,20 +223,26 @@ export class MarksAuditAdjustmentService {
           ? Number(request.proposedScore)
           : Number(res.finalScore);
 
-        const evaluation = this.gradeScale.evaluateScore(finalScore);
+        this.gradeScale.evaluateScore(finalScore);
 
-        const created = await tx.publishedResult.create({
-          data: {
-            resultPublicationId: newPublication.id,
-            studentEnrollmentId: res.studentEnrollmentId,
-            subjectId: res.subjectId,
-            finalScore: new Prisma.Decimal(finalScore),
-            letterGrade: null,
-            componentSnapshotJson: res.componentSnapshotJson as any,
-          },
-        });
-        newPublishedResults.push(created);
+        return {
+          resultPublicationId: newPublication.id,
+          studentEnrollmentId: res.studentEnrollmentId,
+          subjectId: res.subjectId,
+          finalScore: new Prisma.Decimal(finalScore),
+          letterGrade: null,
+          componentSnapshotJson: res.componentSnapshotJson as any,
+        };
+      });
+
+      if (clonedRows.length > 0) {
+        if (typeof (tx.publishedResult as any).createMany === 'function') {
+          await (tx.publishedResult as any).createMany({ data: clonedRows });
+        } else {
+          await Promise.all(clonedRows.map((data) => tx.publishedResult.create({ data })));
+        }
       }
+      const newPublishedResults = clonedRows;
 
       // 4. Update request status to Published
       await tx.correctionRequest.update({

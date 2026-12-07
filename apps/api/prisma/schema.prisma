@@ -70,6 +70,7 @@ model UserAccount {
   kelemeConversations KelemeConversation[]
 
   @@index([email])
+  @@index([status, createdAt])
   @@map("user_account")
 }
 
@@ -112,6 +113,7 @@ model UserRole {
 
   @@index([userId, roleId])
   @@index([userId, revokedAt])
+  @@index([roleId, revokedAt])
   @@map("user_role")
 }
 
@@ -159,6 +161,8 @@ model LoginHistory {
   user UserAccount? @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([identifierHash, createdAt])
+  @@index([outcome, createdAt])
+  @@index([userId, createdAt])
   @@map("login_history")
 }
 
@@ -175,6 +179,7 @@ model ActivationToken {
   user UserAccount @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([tokenHash, expiresAt])
+  @@index([userId, consumedAt, expiresAt])
   @@map("activation_token")
 }
 
@@ -247,6 +252,7 @@ model Employee {
   credentials         EmployeeCredential[]
   teacherAssignments  TeacherAssignment[]
 
+  @@index([departmentId, employmentStatus])
   @@map("employee")
 }
 
@@ -287,6 +293,7 @@ model EmploymentContract {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@unique([employeeId, versionNo])
+  @@index([status, startDate])
   @@map("employment_contract")
 }
 
@@ -307,6 +314,7 @@ model LeaveRequest {
   employee Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
 
   @@index([employeeId, status])
+  @@index([status, createdAt])
   @@map("leave_request")
 }
 
@@ -424,6 +432,8 @@ model StudentAcademicRecord {
 
   @@unique([studentId, academicYear, grade, semester], map: "student_academic_record_student_year_grade_semester_key")
   @@index([studentId, academicYear, grade])
+  @@index([academicYearId, gradeId])
+  @@index([academicYear, grade, semester])
   @@map("student_academic_record")
 }
 
@@ -616,6 +626,8 @@ model AdmissionCampaign {
   seatCapacities SeatCapacity[]
   applications   Application[]
 
+  @@index([status, closesAt])
+  @@index([academicYearId, status])
   @@map("admission_campaign")
 }
 
@@ -647,6 +659,8 @@ model SeatReservation {
   application  Application  @relation(fields: [applicationId], references: [id], onDelete: Restrict)
   offers       Offer[]
 
+  @@index([status, expiresAt])
+  @@index([applicationId, status])
   @@map("seat_reservation")
 }
 
@@ -700,6 +714,9 @@ model Application {
   @@index([financeStatus, updatedAt])
   @@index([registrarStatus, updatedAt])
   @@index([createdAt])
+  @@index([applicantUserId])
+  @@index([submittedByUserId])
+  @@index([targetGradeId, status])
   @@map("application")
 }
 
@@ -717,6 +734,8 @@ model DocumentFile {
   applicationDocuments ApplicationDocument[]
   transferRecords      TransferRecord[]
 
+  @@index([sha256Hex])
+  @@index([scanStatus, createdAt])
   @@map("document_file")
 }
 
@@ -763,6 +782,7 @@ model AdmissionDecision {
 
   application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
 
+  @@index([applicationId, decidedAt])
   @@map("admission_decision")
 }
 
@@ -811,6 +831,8 @@ model Offer {
   application     Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   seatReservation SeatReservation? @relation(fields: [seatReservationId], references: [id], onDelete: SetNull)
 
+  @@index([status, expiresAt])
+  @@index([applicationId, status])
   @@map("offer")
 }
 
@@ -827,6 +849,7 @@ model TransferRecord {
   application  Application  @relation(fields: [applicationId], references: [id], onDelete: Cascade)
   documentFile DocumentFile @relation(fields: [transcriptFileId], references: [id], onDelete: Restrict)
 
+  @@index([applicationId])
   @@map("transfer_record")
 }
 
@@ -953,6 +976,7 @@ model Section {
   timetableSlots      TimetableSlot[]
   courseRegistrations StudentCourseRegistration[]
 
+  @@index([academicYearId, isActive, gradeId])
   @@map("section")
 }
 
@@ -982,6 +1006,7 @@ model Subject {
   timetableSlots      TimetableSlot[]
   courseRegistrations StudentCourseRegistration[]
 
+  @@index([departmentId, isActive])
   @@map("subject")
 }
 
@@ -1004,6 +1029,7 @@ model Curriculum {
   subject      Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
 
   @@unique([academicYearId, gradeId, streamId, subjectId, semester], map: "curriculum_academic_year_id_grade_id_stream_id_subject_id_semes")
+  @@index([academicYearId, gradeId])
   @@map("curriculum")
 }
 
@@ -1020,6 +1046,7 @@ model Timetable {
   term           Term            @relation(fields: [termId], references: [id], onDelete: Restrict)
   timetableSlots TimetableSlot[]
 
+  @@index([academicYearId, termId, status])
   @@map("timetable")
 }
 
@@ -1043,6 +1070,8 @@ model TimetableSlot {
   @@unique([timetableId, classroomId, dayOfWeek, periodNo])
   @@unique([timetableId, teacherEmployeeId, dayOfWeek, periodNo])
   @@unique([timetableId, sectionId, dayOfWeek, periodNo])
+  @@index([teacherEmployeeId, dayOfWeek, periodNo])
+  @@index([sectionId, dayOfWeek, periodNo])
   @@map("timetable_slot")
 }
 
@@ -1069,6 +1098,7 @@ model TeacherAssignment {
 
   @@index([employeeId, isActive])
   @@index([academicYearId, employeeId, sectionId, subjectId], map: "idx_teacher_assignment_scope")
+  @@index([sectionId, subjectId, isActive])
   @@map("teacher_assignment")
 }
 
@@ -1082,6 +1112,7 @@ model TeachingMaterial {
 
   teacherAssignment TeacherAssignment @relation(fields: [teacherAssignmentId], references: [id], onDelete: Cascade)
 
+  @@index([teacherAssignmentId, publishedAt])
   @@map("teaching_material")
 }
 
@@ -1102,7 +1133,9 @@ model AttendanceRecord {
 
   @@index([sectionId, attendanceDate])
   @@index([studentEnrollmentId, attendanceDate])
+  @@index([studentEnrollmentId, status])
   @@index([sectionId, attendanceDate, status], map: "idx_attendance_scope")
+  @@index([recordedByUserId, attendanceDate])
   @@map("attendance_record")
 }
 
@@ -1118,6 +1151,8 @@ model AbsenceExplanation {
 
   attendanceRecord AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
 
+  @@index([attendanceRecordId, status])
+  @@index([status, createdAt])
   @@map("absence_explanation")
 }
 
@@ -1132,6 +1167,7 @@ model AttendanceCorrection {
 
   attendanceRecord AttendanceRecord @relation(fields: [attendanceRecordId], references: [id], onDelete: Cascade)
 
+  @@index([attendanceRecordId, createdAt])
   @@map("attendance_correction")
 }
 
@@ -1150,6 +1186,8 @@ model Assignment {
   teacherAssignment     TeacherAssignment      @relation(fields: [teacherAssignmentId], references: [id], onDelete: Cascade)
   assignmentSubmissions AssignmentSubmission[]
 
+  @@index([teacherAssignmentId, status, dueAt])
+  @@index([termId, status])
   @@map("assignment")
 }
 
@@ -1179,6 +1217,7 @@ model SubmissionFile {
 
   assignmentSubmission AssignmentSubmission @relation(fields: [assignmentSubmissionId], references: [id], onDelete: Cascade)
 
+  @@index([assignmentSubmissionId])
   @@map("submission_file")
 }
 
@@ -1192,6 +1231,7 @@ model Feedback {
 
   assignmentSubmission AssignmentSubmission @relation(fields: [assignmentSubmissionId], references: [id], onDelete: Cascade)
 
+  @@index([assignmentSubmissionId, createdAt])
   @@map("feedback")
 }
 
@@ -1216,6 +1256,8 @@ model Examination {
   markSubmissions      MarkSubmission[]
   resultPublications   ResultPublication[]
 
+  @@index([academicYearId, termId, gradeId])
+  @@index([status, examWindowStart])
   @@map("examination")
 }
 
@@ -1266,6 +1308,7 @@ model MarkSubmission {
   markApprovals       MarkApproval[]
 
   @@index([examinationId, sectionId, subjectId])
+  @@index([status, examinationId])
   @@map("mark_submission")
 }
 
@@ -1315,6 +1358,7 @@ model ResultPublication {
   publishedResults   PublishedResult[]
   correctionRequests CorrectionRequest[]
 
+  @@index([examinationId, gradeId, isCurrent])
   @@map("result_publication")
 }
 
@@ -1352,6 +1396,8 @@ model CorrectionRequest {
   resultPublication ResultPublication @relation(fields: [resultPublicationId], references: [id], onDelete: Restrict)
   studentEnrollment StudentEnrollment @relation(fields: [studentEnrollmentId], references: [id], onDelete: Restrict)
 
+  @@index([status, createdAt])
+  @@index([resultPublicationId])
   @@map("correction_request")
 }
 
@@ -1380,6 +1426,7 @@ model FeeVersion {
   invoices Invoice[]
 
   @@unique([academicYearId, versionNo])
+  @@index([status, effectiveFrom])
   @@map("fee_version")
 }
 
@@ -1395,6 +1442,7 @@ model FeeItem {
   feeVersion   FeeVersion    @relation(fields: [feeVersionId], references: [id], onDelete: Cascade)
   invoiceItems InvoiceItem[]
 
+  @@index([feeVersionId, gradeId])
   @@map("fee_item")
 }
 
@@ -1430,6 +1478,7 @@ model InvoiceItem {
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   feeItem FeeItem @relation(fields: [feeItemId], references: [id], onDelete: Restrict)
 
+  @@index([invoiceId])
   @@map("invoice_item")
 }
 
@@ -1448,6 +1497,7 @@ model MonthlyObligation {
 
   @@unique([invoiceId, periodNo], name: "ic_12_unique_invoice_period") // IC-12
   @@index([invoiceId, status, dueDate], map: "idx_monthly_obligation_due")
+  @@index([status, dueDate])
   @@map("monthly_obligation")
 }
 
@@ -1493,6 +1543,7 @@ model PaymentEvent {
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
 
+  @@index([paymentId, createdAt])
   @@map("payment_event")
 }
 
@@ -1520,6 +1571,8 @@ model PaymentAllocation {
   payment    Payment           @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   obligation MonthlyObligation @relation(fields: [obligationId], references: [id], onDelete: Restrict)
 
+  @@index([paymentId])
+  @@index([obligationId])
   @@map("payment_allocation")
 }
 
@@ -1549,6 +1602,8 @@ model Refund {
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
+  @@index([status, createdAt])
+  @@index([paymentId])
   @@map("refund")
 }
 
@@ -1564,6 +1619,7 @@ model Adjustment {
 
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
 
+  @@index([invoiceId, createdAt])
   @@map("adjustment")
 }
 
@@ -1603,6 +1659,9 @@ model InstitutionalRequest {
   comments    RequestComment[]
   attachments RequestAttachment[]
 
+  @@index([status, createdAt])
+  @@index([submittedByUserId, createdAt])
+  @@index([studentId, status])
   @@map("request")
 }
 
@@ -1616,6 +1675,7 @@ model RequestComment {
 
   request InstitutionalRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
 
+  @@index([requestId, createdAt])
   @@map("request_comment")
 }
 
@@ -1708,6 +1768,8 @@ model MeetingRequest {
   status          String   @default("Pending") @db.VarChar(30) // Pending, Accepted, Declined, Completed
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
 
+  @@index([staffUserId, proposedSlot])
+  @@index([requesterUserId, createdAt])
   @@map("meeting_request")
 }
 
@@ -1801,6 +1863,8 @@ model RestrictionReview {
 
   accountRestriction AccountRestriction @relation(fields: [accountRestrictionId], references: [id], onDelete: Cascade)
 
+  @@index([outcome, createdAt])
+  @@index([accountRestrictionId])
   @@map("restriction_review")
 }
 
@@ -1938,6 +2002,8 @@ model Interview {
   recruitmentApplication RecruitmentApplication @relation(fields: [recruitmentApplicationId], references: [id], onDelete: Cascade)
   evaluations            Evaluation[]
 
+  @@index([recruitmentApplicationId, scheduledAt])
+  @@index([status, scheduledAt])
   @@map("interview")
 }
 
@@ -1966,6 +2032,7 @@ model HiringDecision {
 
   recruitmentApplication RecruitmentApplication @relation(fields: [recruitmentApplicationId], references: [id], onDelete: Cascade)
 
+  @@index([recruitmentApplicationId, decidedAt])
   @@map("hiring_decision")
 }
 
@@ -1984,6 +2051,8 @@ model DocumentRequest {
   issuedAt          DateTime? @map("issued_at") @db.Timestamptz
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
+  @@index([status, createdAt])
+  @@index([studentId, createdAt])
   @@map("document_request")
 }
 
@@ -2002,6 +2071,7 @@ model DigitalIdCard {
   updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([studentEnrollmentId])
+  @@index([status, issuedAt])
   @@map("digital_id_card")
 }
 
@@ -2302,6 +2372,7 @@ model ItWorkstation {
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
+  @@index([status, lastSeenAt])
   @@map("it_workstation")
 }
 
@@ -2317,6 +2388,7 @@ model NetworkAccessPoint {
   latencyMs             Int?     @map("latency_ms")
   updatedAt             DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
+  @@index([status])
   @@map("network_access_point")
 }
 
@@ -2330,6 +2402,7 @@ model HardwareAsset {
   status                 String    @default("Active") @db.VarChar(30) // Active, InRepair, Retired
   createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
+  @@index([status, warrantyUntil])
   @@map("hardware_asset")
 }
 
@@ -2344,5 +2417,6 @@ model SoftwareLicense {
   status        String    @default("Active") @db.VarChar(30) // Active, ExpiringSoon, Expired
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
+  @@index([status, expiresAt])
   @@map("software_license")
 }

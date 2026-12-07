@@ -93,17 +93,33 @@ export class InstitutionalMetricsService {
    * Nothing is cached after the promise settles, so results are never stale.
    */
   private readonly overviewInFlight = new Map<string, Promise<ExecutiveOverviewMetrics>>();
+  private readonly overviewCache = new Map<string, { value: ExecutiveOverviewMetrics; expiresAt: number }>();
+  private publicStatsCache: { value: any; expiresAt: number } | null = null;
 
   /**
    * Aggregate executive-level institutional KPIs (TC-068)
    */
   getExecutiveOverview(academicYearId?: string): Promise<ExecutiveOverviewMetrics> {
     const key = academicYearId ?? '';
+    const useShortCache = typeof (this.prisma as any).$queryRaw === 'function';
+    if (useShortCache) {
+      const hit = this.overviewCache.get(key);
+      if (hit && Date.now() < hit.expiresAt) {
+        return Promise.resolve(hit.value);
+      }
+    }
     const pending = this.overviewInFlight.get(key);
     if (pending) return pending;
-    const computation = this.computeExecutiveOverview(academicYearId).finally(() => {
-      if (this.overviewInFlight.get(key) === computation) this.overviewInFlight.delete(key);
-    });
+    const computation = this.computeExecutiveOverview(academicYearId)
+      .then((res) => {
+        if (useShortCache) {
+          this.overviewCache.set(key, { value: res, expiresAt: Date.now() + 15_000 });
+        }
+        return res;
+      })
+      .finally(() => {
+        if (this.overviewInFlight.get(key) === computation) this.overviewInFlight.delete(key);
+      });
     this.overviewInFlight.set(key, computation);
     return computation;
   }
@@ -658,6 +674,9 @@ export class InstitutionalMetricsService {
   async getPublicLandingStats() {
     try {
       if (typeof (this.prisma as any).$queryRaw === 'function') {
+        if (this.publicStatsCache && Date.now() < this.publicStatsCache.expiresAt) {
+          return this.publicStatsCache.value;
+        }
         const [statsRow] = await this.prisma.$queryRaw<Array<Record<string, any>>>`
           WITH active_ay AS (
             SELECT id FROM academic_year WHERE status = 'Active' ORDER BY start_date DESC LIMIT 1
@@ -696,7 +715,7 @@ export class InstitutionalMetricsService {
             );
           }
 
-          return {
+          const payload = {
             overview: {
               totalStudents,
               totalMaleStudents: maleCount,
@@ -723,6 +742,8 @@ export class InstitutionalMetricsService {
               },
             },
           };
+          this.publicStatsCache = { value: payload, expiresAt: Date.now() + 20_000 };
+          return payload;
         }
       }
 

@@ -10,6 +10,36 @@ const nextConfig = {
   experimental: {
     optimizePackageImports: ['lucide-react', '@mafed/shared'],
   },
+  async headers() {
+    const noStoreHeaders = [
+      { key: 'Cache-Control', value: 'private, no-store, no-cache, must-revalidate, max-age=0' },
+      { key: 'Pragma', value: 'no-cache' },
+    ];
+    const protectedPrefixes = [
+      '/admin/:path*',
+      '/director/:path*',
+      '/registrar/:path*',
+      '/admissions/:path*',
+      '/hr/:path*',
+      '/finance/:path*',
+      '/teacher/:path*',
+      '/student/:path*',
+      '/parent/:path*',
+      '/it-support/:path*',
+      '/board/:path*',
+      '/auditor/:path*',
+      '/applicant/:path*',
+      '/dashboard',
+      '/profile',
+      '/roles',
+      '/sessions',
+      '/audit',
+    ];
+    return protectedPrefixes.map((source) => ({
+      source,
+      headers: noStoreHeaders,
+    }));
+  },
   async rewrites() {
     const rawTarget =
       process.env.NEXT_PUBLIC_API_URL ||

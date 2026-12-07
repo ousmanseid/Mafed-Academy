@@ -30,11 +30,14 @@ import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
 import { SecurityHeadersMiddleware } from './common/middleware/security-headers.middleware.js';
 import { CsrfMiddleware } from './common/middleware/csrf.middleware.js';
 import { IdempotencyInterceptor } from './common/interceptors/idempotency.interceptor.js';
+import { ObservabilityModule } from './observability/observability.module.js';
+import { RequestMetricsMiddleware } from './observability/request-metrics.middleware.js';
 
 @Module({
   imports: [
     AppConfigModule,
     DatabaseModule,
+    ObservabilityModule,
     AuditModule,
     EventsModule,
     AuthModule,
@@ -76,6 +79,7 @@ import { IdempotencyInterceptor } from './common/interceptors/idempotency.interc
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(SecurityHeadersMiddleware, CsrfMiddleware).forRoutes('*');
+    // Request metrics run first so latency covers the security middleware and rejected (403/429) requests.
+    consumer.apply(RequestMetricsMiddleware, SecurityHeadersMiddleware, CsrfMiddleware).forRoutes('*');
   }
 }

@@ -24,7 +24,7 @@ export function QrCodeSvg({
       type: 'svg',
       width: size,
       margin: 1,
-      color: { dark: '#0C3B2E', light: '#FFFFFF' },
+      color: { dark: '#0B1843', light: '#FFFFFF' },
     })
       .then((svg) => {
         if (active) setSvgHtml(svg);

@@ -148,7 +148,8 @@ export function EnrollmentRegistrationModal({
 
   React.useEffect(() => {
     if (accountManagementMode !== 'Guardian' || availableGuardians.length > 0) return;
-    fetch('/api/v1/registrar/guardians', { credentials: 'include' })
+    // Picker of existing guardians: newest 1,000 (the API caps lists; the guardians page has full search).
+    fetch('/api/v1/registrar/guardians?limit=1000', { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (j?.success && Array.isArray(j.guardians)) {
@@ -371,7 +372,7 @@ export function EnrollmentRegistrationModal({
       <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0C3B2E]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B1843]">
               {mode === 'APPLICANT'
                 ? `Official Matriculation · ${applicant?.applicationNumber}`
                 : 'Registrar Direct Student Registration'}
@@ -401,7 +402,7 @@ export function EnrollmentRegistrationModal({
                   type="button"
                   onClick={() => setDirectStudentType('NEW')}
                   className={`px-3 py-1.5 rounded-lg font-bold ${
-                    directStudentType === 'NEW' ? 'bg-[#0C3B2E] text-white' : 'bg-white border border-slate-300'
+                    directStudentType === 'NEW' ? 'bg-[#0B1843] text-white' : 'bg-white border border-slate-300'
                   }`}
                 >
                   New Student
@@ -410,7 +411,7 @@ export function EnrollmentRegistrationModal({
                   type="button"
                   onClick={() => setDirectStudentType('EXISTING')}
                   className={`px-3 py-1.5 rounded-lg font-bold ${
-                    directStudentType === 'EXISTING' ? 'bg-[#0C3B2E] text-white' : 'bg-white border border-slate-300'
+                    directStudentType === 'EXISTING' ? 'bg-[#0B1843] text-white' : 'bg-white border border-slate-300'
                   }`}
                 >
                   Existing Student in Registry
@@ -738,7 +739,7 @@ export function EnrollmentRegistrationModal({
                         ),
                       )
                     }
-                    className="text-[11px] font-bold text-[#0C3B2E] hover:underline"
+                    className="text-[11px] font-bold text-[#0B1843] hover:underline"
                   >
                     + Add Subject Score
                   </button>
@@ -751,7 +752,7 @@ export function EnrollmentRegistrationModal({
           <div className="p-4 rounded-xl bg-amber-50/50 border border-amber-200 space-y-3">
             <div>
               <span className="font-bold text-slate-900 flex items-center gap-1.5 text-xs uppercase tracking-wider">
-                <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+                <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
                 Account and Guardian Relationship
               </span>
               <p className="text-[11px] text-slate-600 mt-0.5">
@@ -763,7 +764,7 @@ export function EnrollmentRegistrationModal({
               <label
                 className={`p-3 rounded-xl border cursor-pointer transition-colors flex items-start gap-2.5 ${
                   accountManagementMode === 'Self'
-                    ? 'border-[#0C3B2E] bg-emerald-50 ring-1 ring-[#0C3B2E]'
+                    ? 'border-[#0B1843] bg-[#F2F4FA] ring-1 ring-[#0B1843]'
                     : 'border-slate-300 bg-white hover:bg-slate-50'
                 }`}
               >
@@ -786,7 +787,7 @@ export function EnrollmentRegistrationModal({
               <label
                 className={`p-3 rounded-xl border cursor-pointer transition-colors flex items-start gap-2.5 ${
                   accountManagementMode === 'Guardian'
-                    ? 'border-[#0C3B2E] bg-emerald-50 ring-1 ring-[#0C3B2E]'
+                    ? 'border-[#0B1843] bg-[#F2F4FA] ring-1 ring-[#0B1843]'
                     : 'border-slate-300 bg-white hover:bg-slate-50'
                 }`}
               >
@@ -811,7 +812,7 @@ export function EnrollmentRegistrationModal({
               <div className="p-3.5 rounded-xl bg-white border border-amber-300 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                   <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                    <UserCheck className="w-4 h-4 text-[#0C3B2E]" />
+                    <UserCheck className="w-4 h-4 text-[#0B1843]" />
                     Guardian Account &amp; Relationship Details
                   </span>
                   <div className="flex gap-1.5">
@@ -819,7 +820,7 @@ export function EnrollmentRegistrationModal({
                       type="button"
                       onClick={() => setGuardianMode('NEW')}
                       className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${
-                        guardianMode === 'NEW' ? 'bg-[#0C3B2E] text-white' : 'bg-slate-100 text-slate-700'
+                        guardianMode === 'NEW' ? 'bg-[#0B1843] text-white' : 'bg-slate-100 text-slate-700'
                       }`}
                     >
                       New Guardian
@@ -828,7 +829,7 @@ export function EnrollmentRegistrationModal({
                       type="button"
                       onClick={() => setGuardianMode('EXISTING')}
                       className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${
-                        guardianMode === 'EXISTING' ? 'bg-[#0C3B2E] text-white' : 'bg-slate-100 text-slate-700'
+                        guardianMode === 'EXISTING' ? 'bg-[#0B1843] text-white' : 'bg-slate-100 text-slate-700'
                       }`}
                     >
                       Existing Guardian ({availableGuardians.length})
@@ -983,7 +984,7 @@ export function EnrollmentRegistrationModal({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting} className="bg-[#0C3B2E] text-white font-bold">
+            <Button type="submit" disabled={isSubmitting} className="bg-[#0B1843] text-white font-bold">
               <Key className="w-3.5 h-3.5 mr-1.5" />
               {isSubmitting ? 'Completing Registration...' : 'Confirm Registration & Email Account'}
             </Button>
@@ -1063,7 +1064,7 @@ export function ExcelImportModal({
       <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl border border-slate-200">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2">
-            <FileSpreadsheet className="w-5 h-5 text-[#0C3B2E]" />
+            <FileSpreadsheet className="w-5 h-5 text-[#0B1843]" />
             <h3 className="text-lg font-bold text-slate-900 font-serif">
               Bulk Student &amp; Historical Record Migration (Excel)
             </h3>
@@ -1089,7 +1090,7 @@ export function ExcelImportModal({
 
         <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-white text-xs space-y-2">
           <label className="font-bold text-slate-800 flex items-center gap-1.5">
-            <Upload className="w-4 h-4 text-[#0C3B2E]" />
+            <Upload className="w-4 h-4 text-[#0B1843]" />
             Step 2: Upload Filled Workbook (.xlsx) for Validation Preview
           </label>
           <input
@@ -1154,7 +1155,7 @@ export function ExcelImportModal({
               <Button
                 disabled={isBusy || !previewData.validCount}
                 onClick={() => void handleCommit()}
-                className="bg-[#0C3B2E] text-white font-bold"
+                className="bg-[#0B1843] text-white font-bold"
               >
                 {isBusy ? 'Importing...' : `Import ${previewData.validCount} Valid Students`}
               </Button>

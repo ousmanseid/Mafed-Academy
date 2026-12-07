@@ -110,7 +110,7 @@ export default function AdmissionsDocumentsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Document Verification · Original Quality Inspection
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -135,7 +135,7 @@ export default function AdmissionsDocumentsPage() {
         </div>
       )}
 
-      <Card className="p-5 bg-gradient-to-r from-blue-50 to-emerald-50/60 border border-blue-200/80 rounded-3xl text-xs text-slate-800 space-y-2">
+      <Card className="p-5 bg-gradient-to-r from-blue-50 to-[#F2F4FA]/60 border border-blue-200/80 rounded-3xl text-xs text-slate-800 space-y-2">
         <div className="flex items-center gap-2 font-bold text-blue-900">
           <ShieldCheck className="w-4 h-4 text-blue-700" />
           <span>Human Verification Policy</span>
@@ -188,7 +188,7 @@ export default function AdmissionsDocumentsPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     <Link
                       href={`/admissions/applications/${encodeURIComponent(app.applicationNumber)}`}
-                      className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded hover:underline"
+                      className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2 py-0.5 rounded hover:underline"
                     >
                       {app.applicationNumber}
                     </Link>
@@ -197,11 +197,10 @@ export default function AdmissionsDocumentsPage() {
                       {doc.docRequirementCode}
                     </span>
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                        doc.verificationStatus === 'Verified'
-                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border border-amber-200'
-                      }`}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${doc.verificationStatus === 'Verified'
+                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                        }`}
                     >
                       {doc.verificationStatus.toUpperCase()}
                     </span>
@@ -235,7 +234,7 @@ export default function AdmissionsDocumentsPage() {
                       <Button
                         size="sm"
                         onClick={() => void handleVerifyDocument(app.applicationNumber, doc.id, doc.fileName)}
-                        className="bg-[#0C3B2E] text-white hover:bg-[#07241C] text-xs font-bold"
+                        className="bg-[#0B1843] text-white hover:bg-[#07102E] text-xs font-bold"
                       >
                         <FileCheck className="w-3.5 h-3.5 mr-1" /> Verify
                       </Button>

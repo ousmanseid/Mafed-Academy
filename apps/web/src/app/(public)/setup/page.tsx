@@ -88,17 +88,17 @@ export default function InitialBootstrapSetupPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#144D3D] flex flex-col justify-center items-center p-4 sm:p-6">
+    <div className="min-h-screen bg-[#162A63] flex flex-col justify-center items-center p-4 sm:p-6">
       <div className="w-full max-w-lg bg-white rounded-[32px] shadow-2xl p-8 sm:p-10 space-y-6">
         <div className="flex flex-col items-center text-center">
           <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center mb-3">
             <Image src="/images/mafed-crest.png" alt="MAFED Academy Crest" width={52} height={56} className="object-contain" />
           </div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-[#144D3D] text-[11px] font-bold border border-emerald-200">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-[#162A63] text-[11px] font-bold border border-emerald-200">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>One-Time System Initialization</span>
           </span>
-          <h1 className="text-2xl font-black text-[#144D3D] mt-2 font-heading">
+          <h1 className="text-2xl font-black text-[#162A63] mt-2 font-heading">
             Provision Primary Super Administrator
           </h1>
           <p className="text-xs text-slate-500 mt-1">
@@ -108,7 +108,7 @@ export default function InitialBootstrapSetupPage() {
 
         {checking && (
           <div className="py-10 flex flex-col items-center gap-2 text-xs text-slate-500">
-            <Loader2 className="w-6 h-6 animate-spin text-[#144D3D]" />
+            <Loader2 className="w-6 h-6 animate-spin text-[#162A63]" />
             <span>Verifying database initialization state...</span>
           </div>
         )}
@@ -122,7 +122,7 @@ export default function InitialBootstrapSetupPage() {
             </p>
             <Link
               href="/login"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#144D3D] text-white text-xs font-bold"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#162A63] text-white text-xs font-bold"
             >
               <span>Proceed to Sign In</span>
               <ArrowRight className="w-4 h-4" />
@@ -139,7 +139,7 @@ export default function InitialBootstrapSetupPage() {
             </p>
             <button
               onClick={() => router.push('/login')}
-              className="w-full py-3 rounded-xl bg-[#144D3D] text-white text-xs font-bold cursor-pointer"
+              className="w-full py-3 rounded-xl bg-[#162A63] text-white text-xs font-bold cursor-pointer"
             >
               Sign In to Super Admin Console
             </button>
@@ -266,14 +266,14 @@ export default function InitialBootstrapSetupPage() {
             <button
               type="submit"
               disabled={submitting || !tokenConfigured}
-              className="w-full py-3 rounded-xl bg-[#144D3D] hover:bg-[#0f3d30] disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 rounded-xl bg-[#162A63] hover:bg-[#122359] disabled:opacity-50 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
               <span>{submitting ? 'Provisioning Root Administrator...' : 'Initialize Primary Super Admin'}</span>
             </button>
 
             <div className="text-center pt-1">
-              <Link href="/login" className="text-xs font-semibold text-slate-500 hover:text-[#144D3D]">
+              <Link href="/login" className="text-xs font-semibold text-slate-500 hover:text-[#162A63]">
                 Back to Sign In
               </Link>
             </div>

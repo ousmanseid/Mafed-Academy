@@ -148,10 +148,10 @@ export default function ApplyPage() {
         data.targetGrade === 'GRADE_9'
           ? 'Grade 8'
           : data.targetGrade === 'GRADE_10'
-          ? 'Grade 9'
-          : data.targetGrade === 'GRADE_11'
-          ? 'Grade 10'
-          : 'Grade 11',
+            ? 'Grade 9'
+            : data.targetGrade === 'GRADE_11'
+              ? 'Grade 10'
+              : 'Grade 11',
     }));
     setCurrentStep(2);
   };
@@ -235,11 +235,11 @@ export default function ApplyPage() {
         paymentReference: payload.paymentReference || undefined,
         bankSlipFile: payload.bankSlipDoc
           ? {
-              documentFileId: payload.bankSlipDoc.documentFileId,
-              fileName: payload.bankSlipDoc.fileName,
-              mimeType: payload.bankSlipDoc.mimeType,
-              fileDataUrl: payload.bankSlipDoc.documentFileId ? undefined : payload.bankSlipDoc.fileDataUrl,
-            }
+            documentFileId: payload.bankSlipDoc.documentFileId,
+            fileName: payload.bankSlipDoc.fileName,
+            mimeType: payload.bankSlipDoc.mimeType,
+            fileDataUrl: payload.bankSlipDoc.documentFileId ? undefined : payload.bankSlipDoc.fileDataUrl,
+          }
           : undefined,
         payment: {
           method: payload.paymentMethod || 'CBE_BIRR',
@@ -317,9 +317,9 @@ export default function ApplyPage() {
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <Link
               href={`/applicant?ref=${encodeURIComponent(submittedApp.applicationNumber)}`}
-              className="px-4 py-2.5 rounded-xl bg-[#0C3B2E] text-white hover:bg-[#08281F] text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors"
+              className="px-4 py-2.5 rounded-xl bg-[#0B1843] text-white hover:bg-[#07102E] text-xs font-bold shadow-xs flex items-center gap-1.5 transition-colors"
             >
-              <Eye className="w-3.5 h-3.5 text-[#D99B26]" />
+              <Eye className="w-3.5 h-3.5 text-[#B07D4F]" />
               View Application Status
             </Link>
           </div>
@@ -344,7 +344,7 @@ export default function ApplyPage() {
         {/* Helpful links */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+            <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
             <span>
               Need to upload replacement documents requested by Admissions? Visit the Applicant
               Portal.
@@ -354,7 +354,7 @@ export default function ApplyPage() {
           <div className="flex items-center gap-3">
             <Link
               href={`/admissions/status?code=${encodeURIComponent(submittedApp.applicationNumber)}`}
-              className="font-bold text-[#0C3B2E] hover:underline flex items-center gap-1"
+              className="font-bold text-[#0B1843] hover:underline flex items-center gap-1"
             >
               Public Tracker <ExternalLink className="w-3 h-3" />
             </Link>
@@ -365,7 +365,7 @@ export default function ApplyPage() {
                 if (
                   window.confirm(
                     'Are you sure you want to register a different applicant/child? Your existing application remains active and tracked under ' +
-                      submittedApp.applicationNumber
+                    submittedApp.applicationNumber
                   )
                 ) {
                   localStorage.removeItem('mafed_submitted_application');
@@ -390,10 +390,10 @@ export default function ApplyPage() {
           <div className="w-16 h-16 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-5 border border-amber-200">
             <Lock className="w-8 h-8" />
           </div>
-          <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#D99B26]">
+          <span className="text-xs font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
             Admissions Notice
           </span>
-          <h1 className="mt-2 text-2xl sm:text-3xl font-serif font-black text-[#0C3B2E] tracking-tight">
+          <h1 className="mt-2 text-2xl sm:text-3xl font-serif font-black text-[#0B1843] tracking-tight">
             Admissions are currently closed.
           </h1>
           <p className="mt-4 text-sm text-slate-600 leading-relaxed max-w-lg mx-auto">
@@ -403,27 +403,27 @@ export default function ApplyPage() {
           </p>
           <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-6 text-xs text-slate-500">
             <a
-              href="mailto:mafedacademyteam@gmail.com"
-              className="flex items-center gap-1.5 hover:text-[#0C3B2E] transition-colors"
+              href="mailto:mafedacademysupport@gmail.com"
+              className="flex items-center gap-1.5 hover:text-[#0B1843] transition-colors"
             >
-              <Mail className="w-4 h-4 text-[#D99B26]" />
-              <span className="font-semibold text-slate-700">mafedacademyteam@gmail.com</span>
+              <Mail className="w-4 h-4 text-[#B07D4F]" />
+              <span className="font-semibold text-slate-700">mafedacademysupport@gmail.com</span>
             </a>
             <div className="flex items-center gap-1.5">
-              <MapPin className="w-4 h-4 text-[#D99B26]" />
-              <span>Bole Bulbula (HQ) &amp; Saris Adey Ababa</span>
+              <MapPin className="w-4 h-4 text-[#B07D4F]" />
+              <span>Bole Bulbula, Addis Ababa, Ethiopia</span>
             </div>
           </div>
           <div className="mt-8 pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-center gap-4 text-xs font-semibold">
             <Link
               href="/"
-              className="w-full sm:w-auto px-6 py-3 rounded-md bg-[#0C3B2E] text-white hover:bg-[#08281F] transition-colors"
+              className="w-full sm:w-auto px-6 py-3 rounded-md bg-[#0B1843] text-white hover:bg-[#07102E] transition-colors"
             >
               Return to Homepage
             </Link>
             <Link
               href="/admissions/status"
-              className="w-full sm:w-auto px-6 py-3 rounded-md border border-slate-300 text-slate-700 hover:border-[#0C3B2E] transition-colors"
+              className="w-full sm:w-auto px-6 py-3 rounded-md border border-slate-300 text-slate-700 hover:border-[#0B1843] transition-colors"
             >
               Track Existing Application
             </Link>

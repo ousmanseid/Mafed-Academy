@@ -179,17 +179,17 @@ export default function AdmissionStatusPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FDFBF7] py-10 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[#FAF9F6] py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <Link
               href="/admissions/apply"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0C3B2E] hover:underline mb-2"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B1843] hover:underline mb-2"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Back to Application Portal
             </Link>
-            <Heading level="h1" className="text-2xl sm:text-3xl font-bold text-[#0C3B2E]">
+            <Heading level="h1" className="text-2xl sm:text-3xl font-bold text-[#0B1843]">
               Track Admission Application
             </Heading>
             <Text className="text-sm text-slate-600 mt-1">
@@ -197,7 +197,7 @@ export default function AdmissionStatusPage() {
             </Text>
           </div>
           <Link href="/login">
-            <Button variant="outline" className="border-[#0C3B2E] text-[#0C3B2E]">
+            <Button variant="outline" className="border-[#0B1843] text-[#0B1843]">
               <ShieldCheck className="h-4 w-4 mr-1.5" /> Applicant Login
             </Button>
           </Link>
@@ -230,7 +230,7 @@ export default function AdmissionStatusPage() {
               <Button
                 type="submit"
                 disabled={isLoading || !searchCode.trim() || !applicantEmail.trim()}
-                className="bg-[#0C3B2E] hover:bg-[#144D3D] text-white"
+                className="bg-[#0B1843] hover:bg-[#162A63] text-white"
               >
                 {isLoading ? 'Checking...' : 'Track Status'}
               </Button>
@@ -320,7 +320,7 @@ export default function AdmissionStatusPage() {
                     <Button
                       type="submit"
                       disabled={isSubmittingCorrection}
-                      className="bg-[#0C3B2E] hover:bg-[#144D3D] text-white"
+                      className="bg-[#0B1843] hover:bg-[#162A63] text-white"
                     >
                       <Send className="h-4 w-4 mr-1.5" />
                       {isSubmittingCorrection ? 'Resubmitting...' : 'Resubmit to Admission Office'}
@@ -344,7 +344,7 @@ export default function AdmissionStatusPage() {
                       className="flex flex-wrap items-center justify-between gap-2 text-xs p-2.5 rounded-lg bg-slate-50 border border-slate-100"
                     >
                       <div>
-                        <span className="font-bold text-[#0C3B2E]">
+                        <span className="font-bold text-[#0B1843]">
                           {getHumanStatusLabel(h.toStatus)}
                         </span>
                         {h.reason && <p className="text-slate-600 mt-0.5">{h.reason}</p>}

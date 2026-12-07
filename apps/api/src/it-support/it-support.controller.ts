@@ -6,10 +6,12 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { ActorCode } from '@mafed/shared';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
@@ -116,8 +118,15 @@ export class ItSupportController {
 
   @Get('passwords')
   @RequireActor(ActorCode.ACT_14, ActorCode.ACT_01)
-  listRecoverableAccounts() {
-    return this.itSupport.listRecoverableAccounts();
+  async listRecoverableAccounts(
+    @Query('search') search: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    // Bounded, server-searched list; the body stays an array and the exact total is a header.
+    const { items, total } = await this.itSupport.listRecoverableAccountsPage({ search, limit });
+    res.setHeader('x-total-count', String(total));
+    return items;
   }
 
   @Post('passwords')

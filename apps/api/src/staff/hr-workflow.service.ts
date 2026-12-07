@@ -37,6 +37,34 @@ export class HrWorkflowService {
     @Optional() private readonly accountService?: AccountService,
   ) {}
 
+  private catalogCache: {
+    departments: Array<{ id: string; name: string; code: string }>;
+    subjects: Array<{ id: string; code: string; name: string; departmentId: string }>;
+    expiresAt: number;
+  } | null = null;
+
+  private async getCachedDepartmentsAndSubjects() {
+    const canCache = typeof (this.prisma as any).$queryRaw === 'function';
+    if (canCache && this.catalogCache && Date.now() < this.catalogCache.expiresAt) {
+      return this.catalogCache;
+    }
+    const [departments, subjects] = await Promise.all([
+      this.prisma.department.findMany({ select: { id: true, name: true, code: true }, orderBy: { name: 'asc' } }),
+      typeof (this.prisma as any).subject?.findMany === 'function'
+        ? this.prisma.subject.findMany({
+            where: { isActive: true },
+            select: { id: true, code: true, name: true, departmentId: true },
+            orderBy: { name: 'asc' },
+          })
+        : Promise.resolve([]),
+    ]);
+    const entry = { departments, subjects, expiresAt: Date.now() + 15_000 };
+    if (canCache) {
+      this.catalogCache = entry;
+    }
+    return entry;
+  }
+
   private getWebBaseUrl(): string {
     return process.env.WEB_BASE_URL?.trim() || 'http://localhost:3000';
   }
@@ -297,14 +325,7 @@ export class HrWorkflowService {
   }
 
   async listSubjects() {
-    const [subjects, departments] = await Promise.all([
-      this.prisma.subject.findMany({
-        where: { isActive: true },
-        orderBy: { name: 'asc' },
-      }),
-      this.prisma.department.findMany({ select: { id: true, name: true, code: true } }),
-    ]);
-
+    const { subjects, departments } = await this.getCachedDepartmentsAndSubjects();
     const deptMap = new Map(departments.map((d) => [d.id, d]));
     return subjects.map((s) => ({
       id: s.id,
@@ -366,17 +387,15 @@ export class HrWorkflowService {
   }
 
   async listVacancies() {
-    const [vacancies, departments, subjects] = await Promise.all([
+    const [vacancies, { departments, subjects }] = await Promise.all([
       this.prisma.vacancy.findMany({
         orderBy: { createdAt: 'desc' },
+        take: 150,
         include: {
           _count: { select: { recruitmentApplications: true } },
         },
       }),
-      this.prisma.department.findMany({ select: { id: true, name: true } }),
-      typeof (this.prisma as any).subject?.findMany === 'function'
-        ? this.prisma.subject.findMany({ select: { id: true, name: true, code: true } })
-        : Promise.resolve([]),
+      this.getCachedDepartmentsAndSubjects(),
     ]);
 
     const deptMap = new Map(departments.map((d) => [d.id, d.name]));
@@ -864,12 +883,14 @@ export class HrWorkflowService {
   }
 
   async listApplications(filter?: {
+    applicationId?: string;
     vacancyId?: string;
     status?: string;
     search?: string;
     submittedFrom?: string;
     submittedTo?: string;
     statusIn?: string[];
+    limit?: number;
   }) {
     const normalizedFilterStatus = filter?.status?.trim();
     const search = filter?.search?.trim().toLowerCase();
@@ -882,8 +903,14 @@ export class HrWorkflowService {
 
     if (typeof (this.prisma as any).$queryRaw === 'function') {
       const hrContactEmail = this.mailer?.getHrRecruitmentEmail?.() || getHrRecruitmentEmail();
+      const hasApplicationId = Boolean(filter?.applicationId);
       const hasVacancyFilter = Boolean(filter?.vacancyId && filter.vacancyId !== 'ALL');
       const hasStatusIn = Boolean(filter?.statusIn && filter.statusIn.length > 0);
+      const hasSearch = Boolean(search);
+      const searchPattern = search ? `%${search}%` : '';
+      const hasFrom = Boolean(submittedFromDate && !isNaN(submittedFromDate.getTime()));
+      const hasTo = Boolean(submittedToDate && !isNaN(submittedToDate.getTime()));
+      const limitVal = Math.min(Math.max(Number(filter?.limit || 250), 1), 500);
       const rawApps = await this.prisma.$queryRaw<Array<Record<string, any>>>`
         SELECT
           ra.id,
@@ -1023,9 +1050,25 @@ export class HrWorkflowService {
         LEFT JOIN department d ON d.id = v.department_id
         LEFT JOIN employee he ON he.id = ra.hired_employee_id
         WHERE 1 = 1
+          ${hasApplicationId ? Prisma.sql`AND ra.id = ${filter!.applicationId}::uuid` : Prisma.empty}
           ${hasVacancyFilter ? Prisma.sql`AND ra.vacancy_id = ${filter!.vacancyId}::uuid` : Prisma.empty}
           ${hasStatusIn ? Prisma.sql`AND ra.status = ANY(${filter!.statusIn}::text[])` : Prisma.empty}
-        ORDER BY ra.submitted_at DESC`;
+          ${hasFrom ? Prisma.sql`AND ra.submitted_at >= ${submittedFromDate!}` : Prisma.empty}
+          ${hasTo ? Prisma.sql`AND ra.submitted_at <= ${submittedToDate!}` : Prisma.empty}
+          ${
+            hasSearch
+              ? Prisma.sql`AND (
+                  COALESCE(ra.application_code, '') ILIKE ${searchPattern}
+                  OR COALESCE(ra.teaching_major, '') ILIKE ${searchPattern}
+                  OR CONCAT_WS(' ', p.first_name, p.last_name) ILIKE ${searchPattern}
+                  OR COALESCE(p.primary_email, '') ILIKE ${searchPattern}
+                  OR COALESCE(c.qualification_summary, '') ILIKE ${searchPattern}
+                  OR COALESCE(v.title, '') ILIKE ${searchPattern}
+                )`
+              : Prisma.empty
+          }
+        ORDER BY ra.submitted_at DESC
+        LIMIT ${limitVal}`;
 
       return rawApps
         .map((app) => {
@@ -1403,8 +1446,8 @@ export class HrWorkflowService {
   }
 
   async getApplicationDetail(applicationId: string) {
-    const all = await this.listApplications();
-    const match = all.find((a) => a.id === applicationId);
+    const matched = await this.listApplications({ applicationId, limit: 1 });
+    const match = matched.find((a) => a.id === applicationId);
     if (!match) {
       throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
     }
@@ -1412,12 +1455,19 @@ export class HrWorkflowService {
   }
 
   async listHrCandidates() {
-    const [vacancies, applications, departments, subjects] = await Promise.all([
+    const [vacancies, applications, { departments, subjects: rawSubjects }] = await Promise.all([
       this.listVacancies(),
-      this.listApplications(),
-      this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
-      this.listSubjects(),
+      this.listApplications({ limit: 250 }),
+      this.getCachedDepartmentsAndSubjects(),
     ]);
+    const deptMap = new Map(departments.map((d) => [d.id, d]));
+    const subjects = rawSubjects.map((s) => ({
+      id: s.id,
+      code: s.code,
+      name: s.name,
+      departmentId: s.departmentId,
+      departmentName: deptMap.get(s.departmentId)?.name || 'Academic Department',
+    }));
 
     return {
       success: true,

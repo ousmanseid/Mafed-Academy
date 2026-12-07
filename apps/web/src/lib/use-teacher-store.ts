@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { extractApiError } from './api-error';
-import { createSectionLoader, onDataRetry } from './section-loader';
+import { announceDataLoad, onDataRetry } from './section-loader';
+import { invalidateClientCache } from './client-cache';
+import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
 
 export interface TeacherAssignmentSummary {
@@ -256,9 +258,30 @@ export interface TeacherGradebookData {
   }[];
 }
 
+function getTeacherSlices(pathname: string | null): string[] {
+  if (!pathname) {
+    return ['overview', 'timetable', 'assignments', 'submissions', 'lessons', 'materials', 'students', 'profile'];
+  }
+  if (pathname.startsWith('/teacher/department') || pathname.startsWith('/teacher/grade')) {
+    return [];
+  }
+  if (pathname.startsWith('/teacher/gradebook') || pathname.startsWith('/teacher/attendance')) {
+    return [];
+  }
+  if (pathname.startsWith('/teacher/timetable')) return ['timetable'];
+  if (pathname.startsWith('/teacher/assignments')) return ['assignments', 'materials'];
+  if (pathname.startsWith('/teacher/submissions')) return ['submissions', 'assignments'];
+  if (pathname.startsWith('/teacher/lessons')) return ['lessons', 'overview'];
+  if (pathname.startsWith('/teacher/students')) return ['students', 'overview'];
+  if (pathname.startsWith('/teacher/profile')) return ['profile'];
+  return ['overview'];
+}
+
 function useTeacherStoreState(enabled = true) {
+  const pathname = useOptionalPathname();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadedSlicesRef = useRef<Set<string>>(new Set());
   const [overview, setOverview] = useState<TeacherOverviewData | null>(null);
   const [timetable, setTimetable] = useState<TeacherScheduleSlot[]>([]);
   const [timetableConflicts, setTimetableConflicts] = useState<TeacherTimetableConflict[]>([]);
@@ -293,86 +316,142 @@ function useTeacherStoreState(enabled = true) {
     }[];
   } | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const sections = createSectionLoader('teacher');
-    try {
-      const [ovRes, ttRes, asgRes, subRes, lpRes, matRes, stuRes, profRes] = await Promise.all([
-        sections.fetch('/api/v1/teacher/overview', 'Overview'),
-        sections.fetch('/api/v1/teacher/timetable', 'Timetable'),
-        sections.fetch('/api/v1/teacher/assignments', 'Assignments'),
-        sections.fetch('/api/v1/teacher/submissions', 'Submissions'),
-        sections.fetch('/api/v1/teacher/lessons', 'Lessons'),
-        sections.fetch('/api/v1/teacher/materials', 'Materials'),
-        sections.fetch('/api/v1/teacher/students', 'Students'),
-        sections.fetch('/api/v1/teacher/profile', 'Profile'),
-      ]);
+  const refresh = useCallback(
+    async (force = false) => {
+      if (!enabled) return;
+      if (force) {
+        loadedSlicesRef.current.clear();
+        invalidateClientCache('/api/v1/teacher/');
+      }
+      const needed = getTeacherSlices(pathname).filter(
+        (slice) => force || !loadedSlicesRef.current.has(slice),
+      );
+      if (needed.length === 0) {
+        setLoading(false);
+        return;
+      }
 
-      if (!ovRes.ok) {
-        setError(await extractApiError(ovRes, 'Unable to load Teacher workspace data.'));
-      } else {
-        const ovData = await ovRes.json();
-        setOverview(ovData);
-        if (Array.isArray(ovData?.assignments)) {
-          setTeacherAssignments(ovData.assignments);
+      setLoading(true);
+      setError(null);
+      const failedSections: string[] = [];
+      try {
+        const jobs: Array<Promise<void>> = [];
+        for (const slice of needed) {
+          if (slice === 'overview') {
+            jobs.push(
+              cachedSectionJson<TeacherOverviewData>('/api/v1/teacher/overview', { force }).then(
+                ({ ok, data, error: errMsg }) => {
+                  if (!ok || !data) {
+                    failedSections.push('Overview');
+                    setError(errMsg || 'Unable to load Teacher workspace data.');
+                  } else {
+                    setOverview(data);
+                    if (Array.isArray(data.assignments)) setTeacherAssignments(data.assignments);
+                    loadedSlicesRef.current.add('overview');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'timetable') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/teacher/timetable', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Timetable');
+                else {
+                  if (Array.isArray(data)) {
+                    setTimetable(data);
+                    setTimetableConflicts([]);
+                  } else if (Array.isArray(data.slots)) {
+                    setTimetable(data.slots);
+                    setTimetableConflicts(Array.isArray(data.conflicts) ? data.conflicts : []);
+                  }
+                  loadedSlicesRef.current.add('timetable');
+                }
+              }),
+            );
+          } else if (slice === 'assignments') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/teacher/assignments', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Assignments');
+                  else {
+                    if (Array.isArray(data.coursework)) setCoursework(data.coursework);
+                    if (Array.isArray(data.teacherAssignments)) {
+                      setTeacherAssignments(data.teacherAssignments);
+                    }
+                    loadedSlicesRef.current.add('assignments');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'submissions') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/teacher/submissions', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Submissions');
+                  else {
+                    if (Array.isArray(data)) setSubmissions(data);
+                    loadedSlicesRef.current.add('submissions');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'lessons') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/teacher/lessons', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Lessons');
+                else {
+                  if (Array.isArray(data.lessonPlans)) setLessonPlans(data.lessonPlans);
+                  loadedSlicesRef.current.add('lessons');
+                }
+              }),
+            );
+          } else if (slice === 'materials') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/teacher/materials', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Materials');
+                else {
+                  if (Array.isArray(data)) setMaterials(data);
+                  loadedSlicesRef.current.add('materials');
+                }
+              }),
+            );
+          } else if (slice === 'students') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/teacher/students', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Students');
+                else {
+                  if (Array.isArray(data.students)) setStudents(data.students);
+                  loadedSlicesRef.current.add('students');
+                }
+              }),
+            );
+          } else if (slice === 'profile') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/teacher/profile', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Profile');
+                else {
+                  setProfile(data);
+                  loadedSlicesRef.current.add('profile');
+                }
+              }),
+            );
+          }
         }
+        await Promise.all(jobs);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to synchronize Teacher portal.');
+      } finally {
+        announceDataLoad({ source: 'teacher', failedSections });
+        setLoading(false);
       }
-
-      if (ttRes.ok) {
-        const ttData = await ttRes.json();
-        if (Array.isArray(ttData)) {
-          setTimetable(ttData);
-          setTimetableConflicts([]);
-        } else if (Array.isArray(ttData?.slots)) {
-          setTimetable(ttData.slots);
-          setTimetableConflicts(Array.isArray(ttData?.conflicts) ? ttData.conflicts : []);
-        }
-      }
-
-      if (asgRes.ok) {
-        const asgData = await asgRes.json();
-        if (Array.isArray(asgData?.coursework)) setCoursework(asgData.coursework);
-        if (Array.isArray(asgData?.teacherAssignments)) {
-          setTeacherAssignments(asgData.teacherAssignments);
-        }
-      }
-
-      if (subRes.ok) {
-        const subData = await subRes.json();
-        if (Array.isArray(subData)) setSubmissions(subData);
-      }
-
-      if (lpRes.ok) {
-        const lpData = await lpRes.json();
-        if (Array.isArray(lpData?.lessonPlans)) setLessonPlans(lpData.lessonPlans);
-      }
-
-      if (matRes.ok) {
-        const matData = await matRes.json();
-        if (Array.isArray(matData)) setMaterials(matData);
-      }
-
-      if (stuRes.ok) {
-        const stuData = await stuRes.json();
-        if (Array.isArray(stuData?.students)) setStudents(stuData.students);
-      }
-
-      if (profRes.ok) {
-        setProfile(await profRes.json());
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to synchronize Teacher portal.');
-    } finally {
-      await sections.report();
-      setLoading(false);
-    }
-  }, []);
+    },
+    [enabled, pathname],
+  );
 
   useEffect(() => {
     if (!enabled) return;
-    void refresh();
-    return onDataRetry('teacher', () => void refresh());
+    void refresh(false);
+    return onDataRetry('teacher', () => void refresh(true));
   }, [refresh, enabled]);
 
   const postJson = useCallback(
@@ -387,7 +466,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Request failed.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],
@@ -524,7 +603,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Unable to update teaching material.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],
@@ -541,7 +620,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Unable to upload supporting file for assignment.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],
@@ -559,7 +638,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Unable to update assignment status.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],
@@ -619,6 +698,6 @@ function useTeacherStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedTeacherStore = createSharedRoleStore(useTeacherStoreState, (store) => void store.refresh());
+const sharedTeacherStore = createSharedRoleStore(useTeacherStoreState, (store) => void store.refresh(true));
 export const TeacherStoreProvider = sharedTeacherStore.Provider;
 export const useTeacherStore = sharedTeacherStore.useStore;

@@ -209,7 +209,7 @@ export default function TeacherGradebookPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Examinations &amp; Weighted Gradebook · MOD-08 / WF-07
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -223,9 +223,9 @@ export default function TeacherGradebookPage() {
         <Button
           onClick={handleSubmitForModeration}
           disabled={submitting || !data?.activeExaminationId || data.components.length === 0 || Boolean(isLocked)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
         >
-          <Send className="w-4 h-4 text-[#D99B26]" />
+          <Send className="w-4 h-4 text-[#B07D4F]" />
           <span>
             {submitting
               ? 'Submitting...'
@@ -239,7 +239,7 @@ export default function TeacherGradebookPage() {
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -301,7 +301,7 @@ export default function TeacherGradebookPage() {
             <span className="font-bold text-slate-800">
               Latest Submission (v{latestSubmission.versionNo ?? data?.submissions.length ?? 1}):{' '}
             </span>
-            <span className="font-mono font-bold text-[#0C3B2E]">{latestSubmission.status}</span>
+            <span className="font-mono font-bold text-[#0B1843]">{latestSubmission.status}</span>
           </div>
           {latestSubmission.approvals[0]?.comments && (
             <span className="text-slate-700">
@@ -342,7 +342,7 @@ export default function TeacherGradebookPage() {
               />
             </div>
             <div className="flex gap-2">
-              <Button type="submit" disabled={sendingCorrection} className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+              <Button type="submit" disabled={sendingCorrection} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
                 {sendingCorrection ? 'Submitting Petition...' : 'Submit Correction Petition'}
               </Button>
               <Button type="button" variant="outline" onClick={() => setCorrectingStudent(null)} className="text-xs font-bold">
@@ -357,7 +357,7 @@ export default function TeacherGradebookPage() {
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading assessment components and student scores...</span>
           </div>
         ) : !data || data.assignments.length === 0 ? (
@@ -381,7 +381,7 @@ export default function TeacherGradebookPage() {
                   {data.components.map((comp) => (
                     <th key={comp.id} className="py-3.5 px-4">
                       <div>{comp.name}</div>
-                      <div className="text-[10px] text-[#0C3B2E] font-normal">
+                      <div className="text-[10px] text-[#0B1843] font-normal">
                         Max {comp.maxScore} ({comp.weightPercent}%)
                       </div>
                       {!isLocked && (
@@ -431,7 +431,7 @@ export default function TeacherGradebookPage() {
                           />
                         </td>
                       ))}
-                      <td className="py-3 px-5 text-right font-mono font-bold text-sm text-[#0C3B2E]">
+                      <td className="py-3 px-5 text-right font-mono font-bold text-sm text-[#0B1843]">
                         {(Math.round(computedTotal * 10) / 10).toFixed(1)}%
                       </td>
                       {data.publication && (
@@ -452,7 +452,7 @@ export default function TeacherGradebookPage() {
                                   setProposedScore(String(pubResult.finalScore));
                                   setCorrectionReason('');
                                 }}
-                                className="text-[10px] font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                                className="text-[10px] font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <FileEdit className="w-3 h-3" /> Request Correction
                               </button>
@@ -475,7 +475,7 @@ export default function TeacherGradebookPage() {
       {(data?.submissions.length ?? 0) > 0 && (
         <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <History className="w-4 h-4 text-[#0C3B2E]" />
+            <History className="w-4 h-4 text-[#0B1843]" />
             <span>Submission Versions &amp; Approval History ({data?.submissions.length})</span>
           </h2>
           <div className="space-y-3">

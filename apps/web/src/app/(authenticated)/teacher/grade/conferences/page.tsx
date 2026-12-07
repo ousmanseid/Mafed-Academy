@@ -56,7 +56,7 @@ export default function TeacherGradeConferencesPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <Link href="/teacher/grade" className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 mb-2">
+          <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
             <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
@@ -69,15 +69,15 @@ export default function TeacherGradeConferencesPage() {
 
         <Button
           onClick={() => setIsAdding((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
           {isAdding ? 'Cancel' : 'Schedule Conference'}
         </Button>
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -112,7 +112,7 @@ export default function TeacherGradeConferencesPage() {
               <Input type="datetime-local" value={proposedSlot} onChange={(e) => setProposedSlot(e.target.value)} required />
             </div>
             <div className="flex items-end">
-              <Button type="submit" disabled={submitting || !studentId} className="w-full h-10 bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+              <Button type="submit" disabled={submitting || !studentId} className="w-full h-10 bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
                 {submitting ? 'Scheduling...' : 'Confirm Meeting Slot'}
               </Button>
             </div>
@@ -122,7 +122,7 @@ export default function TeacherGradeConferencesPage() {
 
       {loading && conferencesState.conferences.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading parent conferences...</span>
         </Card>
       ) : conferencesState.conferences.length === 0 ? (
@@ -135,11 +135,11 @@ export default function TeacherGradeConferencesPage() {
             <Card key={conf.id} className="p-5 bg-white border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <HeartHandshake className="w-4 h-4 text-[#0C3B2E]" />
+                  <HeartHandshake className="w-4 h-4 text-[#0B1843]" />
                   <h3 className="text-base font-bold text-slate-900">
                     {conf.studentName} ({conf.studentCode})
                   </h3>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
                     {conf.status}
                   </span>
                 </div>
@@ -155,7 +155,7 @@ export default function TeacherGradeConferencesPage() {
                       Accept
                     </Button>
                   )}
-                  <Button size="sm" onClick={() => handleStatus(conf.id, 'Completed')} className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+                  <Button size="sm" onClick={() => handleStatus(conf.id, 'Completed')} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
                     Mark Completed
                   </Button>
                 </div>

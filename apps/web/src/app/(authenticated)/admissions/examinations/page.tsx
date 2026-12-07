@@ -40,7 +40,7 @@ export default function AdmissionsExaminationsPage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Entrance Evaluation · REQ-ADM-04
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -68,7 +68,7 @@ export default function AdmissionsExaminationsPage() {
           >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2 py-0.5 rounded">
                   {exam.examCode}
                 </span>
                 <h3 className="text-base font-serif font-bold text-slate-900 mt-2">
@@ -166,7 +166,7 @@ export default function AdmissionsExaminationsPage() {
             </Button>
             <Button
               onClick={() => handleSaveScore(scoringAppId)}
-              className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl"
+              className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl"
             >
               Save Assessment Results
             </Button>

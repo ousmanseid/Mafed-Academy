@@ -13,7 +13,6 @@ import {
   Compass,
   ArrowRight,
   Lock,
-  Sparkles,
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
 
@@ -120,10 +119,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
   const desc = currentLang === 'am' ? currentSlide?.descriptionAm : currentSlide?.description;
 
   return (
-    <div className="relative w-full bg-[#FDFBF7]">
-      {/* 1. HERO BANNER WITH CINEMATIC CAROUSEL & SOFT EMERALD OVERLAY */}
-      <section className="relative min-h-[520px] sm:min-h-[580px] lg:min-h-[620px] w-full flex items-center overflow-hidden bg-slate-900">
-        {/* Stacked Slide Layers with Ken Burns Smooth Ambient Crossfade */}
+    <div className="relative w-full bg-[#FAF9F6]">
+      {/* 1. HERO BANNER WITH ARCHITECTURAL SCRIM & SMOOTH SLIDE TRANSITION */}
+      <section className="relative min-h-[520px] sm:min-h-[580px] lg:min-h-[620px] w-full flex items-center overflow-hidden bg-[#07102E]">
+        {/* Stacked Slide Layers */}
         {HERO_SLIDES.map((slide, index) => {
           const isActive = activeSlide === index;
           return (
@@ -142,103 +141,90 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
           );
         })}
 
-        {/* Soft Emerald Gradient Overlay: Rich on the left for crisp typography, gentle across center to keep students natural */}
-        <div className="absolute inset-0 bg-gradient-to-r from-[#06241C]/85 via-[#0C3B2E]/45 via-40% to-black/20 z-[1] pointer-events-none" />
-        {/* Subtle Vertical Vignette to ground the bottom edge */}
-        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/75 via-transparent to-black/25 z-[1] pointer-events-none" />
+        {/* Crest Navy Directional Scrim for Crisp Editorial Contrast */}
+        <div className="absolute inset-0 bg-gradient-to-r from-[#07102E]/90 via-[#0B1843]/55 via-45% to-black/25 z-[1] pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#07102E]/80 via-transparent to-black/25 z-[1] pointer-events-none" />
 
         {/* Carousel Arrow Left Button */}
         <button
           type="button"
           onClick={handlePrev}
-          className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/25 hover:bg-black/50 border border-white/20 text-white/90 hover:text-white flex items-center justify-center transition-all backdrop-blur-sm shadow-md cursor-pointer focus:outline-none"
+          className="absolute left-3 sm:left-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#07102E]/65 hover:bg-[#540518] border border-white/25 text-white flex items-center justify-center transition-colors shadow-md cursor-pointer focus:outline-none"
           aria-label="Previous slide"
         >
-          <ChevronLeft className="w-5 h-5 text-white/90" />
+          <ChevronLeft className="w-5 h-5 text-white" />
         </button>
 
         {/* Carousel Arrow Right Button */}
         <button
           type="button"
           onClick={handleNext}
-          className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-black/25 hover:bg-black/50 border border-white/20 text-white/90 hover:text-white flex items-center justify-center transition-all backdrop-blur-sm shadow-md cursor-pointer focus:outline-none"
+          className="absolute right-3 sm:right-6 top-1/2 -translate-y-1/2 z-20 w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#07102E]/65 hover:bg-[#540518] border border-white/25 text-white flex items-center justify-center transition-colors shadow-md cursor-pointer focus:outline-none"
           aria-label="Next slide"
         >
-          <ChevronRight className="w-5 h-5 text-white/90" />
+          <ChevronRight className="w-5 h-5 text-white" />
         </button>
 
-        {/* Hero Content Left: Aligned to Stitch Reference */}
+        {/* Hero Content Left: Clean Architectural Typography */}
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 lg:py-24 w-full z-10 pb-24 sm:pb-28">
           <div
             key={currentSlide.id}
-            className="max-w-xl lg:max-w-2xl space-y-4 sm:space-y-5 animate-in fade-in slide-in-from-bottom-1 duration-700"
+            className="max-w-xl lg:max-w-2xl space-y-5 border-l-4 border-[#540518] pl-5 sm:pl-7 animate-in fade-in slide-in-from-bottom-1 duration-700"
           >
-            {/* Top Institutional Eyebrow Badge */}
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-[#E5A83B] text-xs font-bold uppercase tracking-wider shadow-lg">
-              <Sparkles className="w-3.5 h-3.5 text-[#E5A83B]" />
-              <span>MoE Accredited · Addis Ababa, Ethiopia</span>
-            </div>
-
-            {/* 3-Line Headline: Pure Serif, Upright Gold Accent Line */}
-            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[56px] font-bold text-white tracking-tight leading-[1.14] drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)] transition-all duration-700">
+            {/* 3-Line Headline: Clean Merriweather Editorial Type */}
+            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[54px] font-bold text-white tracking-tight leading-[1.15] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)] transition-all duration-700">
               <span>{line1}</span>
               <br />
               <span>{line2}</span>
               <br />
-              <span className="font-serif font-bold text-[#E5A93C] drop-shadow-[0_2px_12px_rgba(229,169,60,0.35)]">
+              <span className="font-serif font-bold text-[#DFB478]">
                 {accent}
               </span>
             </h1>
 
             {/* Subtitle Paragraph */}
-            <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed drop-shadow-[0_1px_6px_rgba(0,0,0,0.9)] font-sans transition-all duration-700">
+            <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] font-sans transition-all duration-700">
               {desc}
             </p>
 
             {/* Action Buttons Row */}
-            <div className="pt-2 sm:pt-3 flex flex-wrap items-center gap-3 sm:gap-4">
-              {/* Primary Button: Solid Gold Pill (Apply Now / Admission Open) */}
+            <div className="pt-2 flex flex-wrap items-center gap-3 sm:gap-4">
               {isAdmissionOpen ? (
                 <Link
                   href="/admissions/apply"
-                  className="inline-flex items-center gap-2 bg-[#E5A93C] hover:bg-[#d99b26] text-[#0C3B2E] font-extrabold text-xs sm:text-sm uppercase tracking-wider px-6 sm:px-7 py-3 sm:py-3.5 rounded-full transition-all shadow-xl shadow-amber-500/20 hover:scale-[1.02] cursor-pointer"
+                  className="inline-flex items-center gap-2.5 bg-[#DFB478] hover:bg-[#caa065] text-[#0B1843] font-extrabold text-xs sm:text-sm uppercase tracking-wider px-6 sm:px-7 py-3.5 rounded-lg transition-colors shadow-lg cursor-pointer"
                 >
-                  <span className="w-2 h-2 rounded-full bg-[#0C3B2E] animate-pulse" />
-                  <span>{currentLang === 'am' ? 'አሁን ይመዝገቡ' : 'ADMISSION OPEN'}</span>
-                  <ArrowRight className="w-4 h-4 text-[#0C3B2E] stroke-[2.5]" />
+                  <span>{currentLang === 'am' ? 'አሁን ይመዝገቡ' : 'Apply for Admission'}</span>
+                  <ArrowRight className="w-4 h-4 text-[#0B1843] stroke-[2.5]" />
                 </Link>
               ) : (
-                <div className="inline-flex items-center gap-2 bg-white/10 text-amber-200 border border-amber-300/40 font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-full backdrop-blur-sm select-none shadow-md">
-                  <Lock className="w-3.5 h-3.5 text-amber-300" />
-                  <span>{currentLang === 'am' ? 'ምዝገባ ተዘግቷል' : 'ADMISSIONS CURRENTLY CLOSED'}</span>
+                <div className="inline-flex items-center gap-2 bg-white/10 text-[#DFB478] border border-[#DFB478]/40 font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-lg select-none shadow-md">
+                  <Lock className="w-3.5 h-3.5 text-[#DFB478]" />
+                  <span>{currentLang === 'am' ? 'ምዝገባ ተዘግቷል' : 'Admissions Currently Closed'}</span>
                 </div>
               )}
 
-              {/* Secondary Button: Translucent Dark Green Pill (Explore Mafed) */}
               <a
                 href="#about"
-                className="inline-flex items-center gap-2.5 bg-[#0C3B2E]/60 hover:bg-[#0C3B2E]/80 text-white font-extrabold text-xs sm:text-sm uppercase tracking-wider px-6 sm:px-7 py-3 sm:py-3.5 rounded-full border border-white/30 backdrop-blur-sm transition-all hover:scale-[1.02] shadow-md cursor-pointer"
+                className="inline-flex items-center gap-2.5 bg-[#0B1843]/85 hover:bg-[#540518] text-white font-bold text-xs sm:text-sm uppercase tracking-wider px-6 sm:px-7 py-3.5 rounded-lg border border-white/25 transition-colors shadow-md cursor-pointer"
               >
-                <div className="w-4 h-4 rounded-full border border-amber-400/60 flex items-center justify-center text-[#E5A93C]">
-                  <Compass className="w-3 h-3 text-[#E5A93C]" />
-                </div>
-                <span>{currentLang === 'am' ? 'ማፌድን ይወቁ' : 'EXPLORE MAFED'}</span>
-                <ChevronRight className="w-4 h-4 text-white/80" />
+                <Compass className="w-4 h-4 text-[#DFB478]" />
+                <span>{currentLang === 'am' ? 'ማፌድን ይወቁ' : 'Explore Campus'}</span>
               </a>
             </div>
           </div>
         </div>
 
-        {/* Carousel 4 Indicator Dots Centered at Bottom of Hero Banner */}
+        {/* Slide Indicator Bars */}
         <div className="absolute bottom-16 sm:bottom-20 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
           {HERO_SLIDES.map((slide, idx) => (
             <button
               key={slide.id}
               onClick={() => setActiveSlide(idx)}
-              className={`h-2 rounded-full transition-all duration-500 shadow-md cursor-pointer ${
+              className={`h-1.5 rounded-full transition-all duration-500 shadow-md cursor-pointer ${
                 activeSlide === idx
-                  ? 'w-6 bg-[#E5A93C]'
-                  : 'w-2 bg-white/40 hover:bg-white/70'
+                  ? 'w-7 bg-[#DFB478]'
+                  : 'w-2.5 bg-white/40 hover:bg-white/75'
               }`}
               aria-label={`Go to slide ${idx + 1}`}
             />
@@ -246,9 +232,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
         </div>
       </section>
 
-      {/* 2. FLOATING 5-PILLAR HIGHLIGHT CARD BAR (Exact Stitch Reference Layout) */}
+      {/* 2. FLOATING 5-PILLAR ARCHITECTURAL STRIP */}
       <div className="relative -mt-10 sm:-mt-12 lg:-mt-14 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 z-30 pb-12 sm:pb-16">
-        <div className="bg-white rounded-2xl sm:rounded-3xl shadow-xl shadow-slate-900/10 border border-slate-100 p-4 sm:p-5 lg:p-6">
+        <div className="bg-white rounded-2xl shadow-xl shadow-slate-900/10 border border-[#D4DCF0] border-t-4 border-t-[#540518] p-4 sm:p-5 lg:p-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 lg:gap-0 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
             {HIGHLIGHT_PILLARS.map((pillar, idx) => {
               const IconComp = pillar.icon;
@@ -259,14 +245,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
                   key={idx}
                   className="flex items-center gap-3.5 py-3 sm:py-2 px-2 lg:px-4"
                 >
-                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-emerald-50 text-[#0C3B2E] flex items-center justify-center shrink-0 border border-emerald-100/50">
-                    <IconComp className="w-5 h-5 text-[#0C3B2E]" />
+                  <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-[#F2F4FA] text-[#0B1843] flex items-center justify-center shrink-0 border border-[#D4DCF0]">
+                    <IconComp className="w-5 h-5 text-[#0B1843]" />
                   </div>
                   <div>
-                    <h4 className="text-xs sm:text-sm font-bold text-[#0C3B2E] font-sans tracking-tight">
+                    <h4 className="text-xs sm:text-sm font-bold text-[#0B1843] font-sans tracking-tight">
                       {title}
                     </h4>
-                    <p className="text-[11px] text-slate-500 font-sans leading-tight mt-0.5">
+                    <p className="text-[11px] text-slate-600 font-sans leading-tight mt-0.5">
                       {descText}
                     </p>
                   </div>

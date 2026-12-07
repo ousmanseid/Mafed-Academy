@@ -14,7 +14,7 @@ export default function TeacherDepartmentTimetablesPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <Link href="/teacher/department" className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 mb-2">
+        <Link href="/teacher/department" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
           <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
@@ -35,7 +35,7 @@ export default function TeacherDepartmentTimetablesPage() {
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && timetables.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading department timetable slots...</span>
           </div>
         ) : timetables.length === 0 ? (
@@ -60,7 +60,7 @@ export default function TeacherDepartmentTimetablesPage() {
                     {DAYS[slot.dayOfWeek] || `Day ${slot.dayOfWeek}`} · P{slot.periodNo}{' '}
                     <span className="text-slate-400">({slot.startTime}–{slot.endTime})</span>
                   </td>
-                  <td className="py-3 px-4 font-bold text-[#0C3B2E]">{slot.subjectName}</td>
+                  <td className="py-3 px-4 font-bold text-[#0B1843]">{slot.subjectName}</td>
                   <td className="py-3 px-4">{slot.sectionName}</td>
                   <td className="py-3 px-4">{slot.teacherName}</td>
                   <td className="py-3 px-5 text-slate-500 flex items-center gap-1">

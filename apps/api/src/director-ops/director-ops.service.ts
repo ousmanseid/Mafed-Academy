@@ -58,9 +58,8 @@ export class DirectorOpsService {
 
   async getExecutiveOverview(session: SmisSession, academicYearId?: string) {
     if (typeof (this.prisma as any).$queryRaw === 'function') {
-      const [institutionalMetrics, recentHiring, profile, [summaryRow]] = await Promise.all([
+      const [institutionalMetrics, profile, [summaryRow]] = await Promise.all([
         this.metrics.getExecutiveOverview(academicYearId),
-        this.hrWorkflow.listHiringDocket(),
         this.staffProfile.getMyProfile(session.userId, session.personId).catch(() => null),
         this.prisma.$queryRaw<Array<Record<string, any>>>`
           SELECT
@@ -70,6 +69,35 @@ export class DirectorOpsService {
             (SELECT COUNT(*)::int FROM disciplinary_case WHERE severity IN ('Major', 'Severe') AND status <> 'Closed') AS "escalatedDisciplinaryCount",
             (SELECT COUNT(*)::int FROM appointment WHERE status = 'Active') AS "activeAppointmentsCount",
             (SELECT COUNT(*)::int FROM request WHERE status IN ('Submitted', 'Assigned', 'InProgress')) AS "openRequestsCount",
+            COALESCE(
+              (
+                SELECT json_agg(
+                  json_build_object(
+                    'id', ra.id,
+                    'applicationCode', ra.application_code,
+                    'status', ra.status,
+                    'teachingMajor', ra.teaching_major,
+                    'experienceYears', ra.experience_years,
+                    'submittedAt', to_char(ra.submitted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+                    'vacancyTitle', COALESCE(v.title, ''),
+                    'departmentName', COALESCE(d.name, ''),
+                    'candidateName', TRIM(CONCAT(cp.first_name, ' ', cp.last_name))
+                  )
+                  ORDER BY ra.submitted_at DESC
+                )
+                FROM (
+                  SELECT * FROM recruitment_application
+                   WHERE status IN ('SelectedForDirector', 'AwaitingDirectorApproval', 'RecommendedForHiring')
+                   ORDER BY submitted_at DESC
+                   LIMIT 5
+                ) ra
+                LEFT JOIN vacancy v ON v.id = ra.vacancy_id
+                LEFT JOIN department d ON d.id = v.department_id
+                LEFT JOIN candidate c ON c.id = ra.candidate_id
+                LEFT JOIN person cp ON cp.id = c.person_id
+              ),
+              '[]'::json
+            ) AS "pendingHiringPreview",
             COALESCE(
               (
                 SELECT json_agg(
@@ -112,9 +140,9 @@ export class DirectorOpsService {
           totalPendingApprovals:
             pendingHiringCount + pendingCorrectionsCount + pendingAppealsCount,
         },
-        pendingHiringPreview: recentHiring
-          .filter((h) => PENDING_HIRING_STATUSES.includes(h.status))
-          .slice(0, 5),
+        pendingHiringPreview: Array.isArray(summaryRow?.pendingHiringPreview)
+          ? summaryRow.pendingHiringPreview
+          : [],
         pendingCorrectionsPreview: Array.isArray(summaryRow?.pendingCorrectionsPreview)
           ? summaryRow.pendingCorrectionsPreview
           : [],
@@ -724,6 +752,7 @@ export class DirectorOpsService {
   async listCirculars() {
     const rows = await this.prisma.announcement.findMany({
       orderBy: { createdAt: 'desc' },
+      take: 200,
     });
     return rows.map((a) => ({
       id: a.id,

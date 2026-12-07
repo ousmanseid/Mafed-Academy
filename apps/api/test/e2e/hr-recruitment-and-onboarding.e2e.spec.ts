@@ -387,7 +387,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     expect(trackedA.applicationCode).toBe(appAReceipt.applicationCode);
     expect(trackedA.applicantName).toContain('Dawit');
     expect(trackedA.lastUpdatedAt).toBeTruthy();
-    expect(trackedA.hrContactEmail).toBe('mafedacademyteam@gmail.com');
+    expect(trackedA.hrContactEmail).toBe('mafedacademysupport@gmail.com');
     expect((trackedA as any).internalNotes).toBeUndefined();
 
     const lookupA = await publicService.lookupPublicApplication({
@@ -484,7 +484,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     const appADetail = filteredApps.find((a) => a.id === appAReceipt.applicationId);
     expect(appADetail).toBeTruthy();
     expect(appADetail!.statusHistory.some((h: any) => h.changedByName === 'E2E HrActor')).toBe(true);
-    expect(appADetail!.emailLogs.some((l: any) => l.recipientEmail === 'mafedacademyteam@gmail.com')).toBe(true);
+    expect(appADetail!.emailLogs.some((l: any) => l.recipientEmail === 'mafedacademysupport@gmail.com')).toBe(true);
     expect(appADetail!.emailLogs.some((l: any) => l.templateType === 'HrDirectCommunication')).toBe(true);
 
     await hrService.recommendForHiring(

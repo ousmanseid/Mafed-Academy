@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { CookieOptions } from 'express';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
@@ -25,6 +25,8 @@ export interface SmisSession {
   username?: string;
   name?: string;
   email?: string;
+  phone?: string;
+  department?: string;
   actorCode: ActorCode;
   roleTitle?: string;
   roles: string[];
@@ -32,6 +34,8 @@ export interface SmisSession {
   appointments?: ActiveAppointmentSummary[];
   dashboardUrl?: string;
   mustChangePassword?: boolean;
+  mfaEnabled?: boolean;
+  lastLoginAt?: Date | null;
   /** Live user_account.status, read in the same request as the session (lets the guard skip a query). */
   accountStatus?: string;
   mfaVerified: boolean;
@@ -119,6 +123,13 @@ export class SessionService {
       status: string;
       mustChangePassword: boolean;
       roleFingerprint: string;
+      username?: string;
+      name?: string;
+      email?: string;
+      phone?: string;
+      department?: string;
+      mfaEnabled?: boolean;
+      lastLoginAt?: Date | null;
     } | null>
   >();
   /** Bumped on every revocation so results resolved before it are never cached afterwards. */
@@ -175,7 +186,11 @@ export class SessionService {
     username?: string;
     name?: string;
     email?: string;
+    phone?: string;
+    department?: string;
     roleTitle?: string;
+    mfaEnabled?: boolean;
+    lastLoginAt?: Date | null;
   }): Promise<SmisSession> {
     const sessionToken = `sess_${randomBytes(24).toString('hex')}`;
     const tokenHash = this.hashToken(sessionToken);
@@ -196,14 +211,106 @@ export class SessionService {
       }),
     );
 
-    const createdSession: SmisSession = {
-      id: sessionToken,
+    return this.buildAndCacheSession({
+      sessionToken,
+      tokenHash,
       sessionRecordId: record.id,
+      createdAt: record.createdAt,
+      lastActivityAt: record.lastActivityAt,
+      expiresAt: record.expiresAt,
+      ipAddress: record.ipAddress ?? undefined,
+      userAgent: record.userAgent ?? undefined,
+      params,
+    });
+  }
+
+  /**
+   * Seeds the in-memory session cache when the caller persisted the session row inside an
+   * atomic login CTE, saving an extra database round-trip on immediate redirects.
+   */
+  seedPrecreatedSession(params: {
+    sessionToken: string;
+    tokenHash: string;
+    sessionRecordId: string;
+    createdAt: Date;
+    lastActivityAt: Date;
+    expiresAt: Date;
+    userId: string;
+    personId: string;
+    actorCode: ActorCode;
+    roles: string[];
+    permissions: string[];
+    appointments?: ActiveAppointmentSummary[];
+    accountStatus?: string;
+    userRoleIds?: string[];
+    mfaVerified?: boolean;
+    ipAddress?: string;
+    userAgent?: string;
+    mustChangePassword?: boolean;
+    username?: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+    department?: string;
+    roleTitle?: string;
+    mfaEnabled?: boolean;
+    lastLoginAt?: Date | null;
+  }): SmisSession {
+    return this.buildAndCacheSession({
+      sessionToken: params.sessionToken,
+      tokenHash: params.tokenHash,
+      sessionRecordId: params.sessionRecordId,
+      createdAt: params.createdAt,
+      lastActivityAt: params.lastActivityAt,
+      expiresAt: params.expiresAt,
+      ipAddress: params.ipAddress,
+      userAgent: params.userAgent,
+      params: { ...params, seedResolvedCache: true },
+    });
+  }
+
+  private buildAndCacheSession(args: {
+    sessionToken: string;
+    tokenHash: string;
+    sessionRecordId: string;
+    createdAt: Date;
+    lastActivityAt: Date;
+    expiresAt: Date;
+    ipAddress?: string;
+    userAgent?: string;
+    params: {
+      userId: string;
+      personId: string;
+      actorCode: ActorCode;
+      roles: string[];
+      permissions: string[];
+      appointments?: ActiveAppointmentSummary[];
+      accountStatus?: string;
+      userRoleIds?: string[];
+      seedResolvedCache?: boolean;
+      mfaVerified?: boolean;
+      mustChangePassword?: boolean;
+      username?: string;
+      name?: string;
+      email?: string;
+      phone?: string;
+      department?: string;
+      roleTitle?: string;
+      mfaEnabled?: boolean;
+      lastLoginAt?: Date | null;
+    };
+  }): SmisSession {
+    const { params } = args;
+    const createdSession: SmisSession = {
+      id: args.sessionToken,
+      sessionRecordId: args.sessionRecordId,
       userId: params.userId,
       personId: params.personId,
       username: params.username,
       name: params.name,
       email: params.email,
+      phone: params.phone,
+      department: params.department,
       actorCode: params.actorCode,
       roleTitle: params.roleTitle,
       roles: params.roles,
@@ -212,18 +319,20 @@ export class SessionService {
       dashboardUrl: ROLE_DASHBOARD_MAP[params.actorCode] || '/dashboard',
       mustChangePassword: params.mustChangePassword ?? false,
       accountStatus: params.accountStatus,
+      mfaEnabled: params.mfaEnabled ?? false,
+      lastLoginAt: params.lastLoginAt ?? null,
       mfaVerified: params.mfaVerified ?? true,
-      createdAt: record.createdAt,
-      lastActivityAt: record.lastActivityAt,
-      expiresAt: record.expiresAt,
-      ipAddress: record.ipAddress ?? undefined,
-      userAgent: record.userAgent ?? undefined,
+      createdAt: args.createdAt,
+      lastActivityAt: args.lastActivityAt,
+      expiresAt: args.expiresAt,
+      ipAddress: args.ipAddress,
+      userAgent: args.userAgent,
     };
 
     if (params.seedResolvedCache && Array.isArray(params.userRoleIds)) {
-      const nowMs = now.getTime();
+      const nowMs = Date.now();
       this.pruneResolvedCache(nowMs);
-      this.resolvedCache.set(tokenHash, {
+      this.resolvedCache.set(args.tokenHash, {
         session: createdSession,
         roleFingerprint: this.accessFingerprintOf(
           params.userRoleIds.map((id) => ({ id })),
@@ -298,6 +407,13 @@ export class SessionService {
           }
           return {
             ...cached.session,
+            ...(live.username !== undefined ? { username: live.username } : {}),
+            ...(live.name !== undefined ? { name: live.name } : {}),
+            ...(live.email !== undefined ? { email: live.email } : {}),
+            ...(live.phone !== undefined ? { phone: live.phone } : {}),
+            ...(live.department !== undefined ? { department: live.department } : {}),
+            ...(live.mfaEnabled !== undefined ? { mfaEnabled: live.mfaEnabled } : {}),
+            ...(live.lastLoginAt !== undefined ? { lastLoginAt: live.lastLoginAt } : {}),
             accountStatus: live.status,
             mustChangePassword: live.mustChangePassword,
             mfaVerified: live.revokeReason !== 'MFA_PENDING',
@@ -366,6 +482,13 @@ export class SessionService {
     status: string;
     mustChangePassword: boolean;
     roleFingerprint: string;
+    username?: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+    department?: string;
+    mfaEnabled?: boolean;
+    lastLoginAt?: Date | null;
   } | null> {
     const existing = this.liveCheckInFlight.get(tokenHash);
     if (existing) {
@@ -386,12 +509,25 @@ export class SessionService {
               last_activity_at: Date | null;
               status: string;
               must_change_password: boolean;
+              username: string;
+              email: string | null;
+              phone: string | null;
+              department: string | null;
+              mfa_enabled: boolean;
+              last_login_at: Date | null;
+              first_name: string | null;
+              middle_name: string | null;
+              last_name: string | null;
+              primary_phone: string | null;
+              primary_email: string | null;
               roles_fp: string | null;
               apts_fp: string | null;
             }>
           >`SELECT s.id AS session_id, s.revoked_at, s.revoke_reason,
                    s.expires_at, s.created_at, s.last_activity_at,
-                   u.status, u.must_change_password,
+                   u.status, u.must_change_password, u.username, u.email, u.phone,
+                   u.department, u.mfa_enabled, u.last_login_at,
+                   p.first_name, p.middle_name, p.last_name, p.primary_phone, p.primary_email,
                    (SELECT COALESCE(string_agg(ur.id::text, ',' ORDER BY ur.id::text), '')
                       FROM user_role ur
                      WHERE ur.user_id = u.id AND ur.revoked_at IS NULL) AS roles_fp,
@@ -404,11 +540,16 @@ export class SessionService {
                        AND a.end_date >= NOW()) AS apts_fp
               FROM session s
               JOIN user_account u ON u.id = s.user_id
+              LEFT JOIN person p ON p.id = u.person_id
              WHERE s.token_hash = ${tokenHash}
              LIMIT 1`,
         );
         const row = rows[0];
         if (!row) return null;
+        const fullName =
+          `${row.first_name ?? ''} ${row.middle_name ?? ''} ${row.last_name ?? ''}`
+            .replace(/\s+/g, ' ')
+            .trim() || row.username;
         return {
           sessionId: row.session_id,
           revokedAt: row.revoked_at,
@@ -419,6 +560,13 @@ export class SessionService {
           status: row.status,
           mustChangePassword: Boolean(row.must_change_password),
           roleFingerprint: `${row.roles_fp ?? ''}|${row.apts_fp ?? ''}`,
+          username: row.username,
+          name: fullName,
+          email: row.email || row.primary_email || '',
+          phone: row.phone || row.primary_phone || '',
+          department: row.department || '',
+          mfaEnabled: Boolean(row.mfa_enabled),
+          lastLoginAt: row.last_login_at,
         };
       }
       // Fallback for clients without raw query support (e.g. unit-test doubles).
@@ -485,6 +633,10 @@ export class SessionService {
     // appointments are all reachable from the token hash, so they are read concurrently with the
     // session itself (~3 sequential round trips). Validation below is unchanged: nothing read here is
     // used unless the session row is live, unexpired and not idle.
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      return await this.resolveSessionFromRawSql(sessionToken, tokenHash);
+    }
+
     const prismaAny = this.prisma as any;
     const parallel =
       typeof prismaAny.userRole?.findMany === 'function' &&
@@ -582,14 +734,14 @@ export class SessionService {
       throw Errors.unauthorized('Session expired due to inactivity (30 minutes).');
     }
 
-    // Idle-timeout bookkeeping: persist activity at most once per minute instead of on every request.
+    // Idle-timeout bookkeeping: persist activity asynchronously at most once per minute instead of blocking HTTP reads.
     if (now.getTime() - record.lastActivityAt.getTime() >= this.activityTouchIntervalMs) {
-      await this.withDbRetry(() =>
+      void this.withDbRetry(() =>
         this.prisma.session.update({
           where: { id: record.id },
           data: { lastActivityAt: now },
         }),
-      );
+      ).catch(() => undefined);
     }
 
     const user = record.user as typeof record.user & {
@@ -712,6 +864,8 @@ export class SessionService {
       username: user.username,
       name,
       email: user.email || user.person?.primaryEmail || '',
+      phone: (user as any).phone || (user.person as any)?.primaryPhone || '',
+      department: (user as any).department || '',
       actorCode,
       roleTitle: primaryRole?.name || 'Institutional Staff',
       roles: Array.from(roleSet),
@@ -720,6 +874,8 @@ export class SessionService {
       dashboardUrl: ROLE_DASHBOARD_MAP[actorCode] || '/dashboard',
       mustChangePassword: Boolean(user.mustChangePassword),
       accountStatus: (user as { status?: string }).status,
+      mfaEnabled: Boolean((user as any).mfaEnabled),
+      lastLoginAt: (user as any).lastLoginAt ?? null,
       mfaVerified: record.revokeReason !== 'MFA_PENDING',
       createdAt: record.createdAt,
       lastActivityAt: now,
@@ -734,6 +890,291 @@ export class SessionService {
         activeAppointments,
       ),
     };
+  }
+
+  private async resolveSessionFromRawSql(
+    sessionToken: string,
+    tokenHash: string,
+  ): Promise<{ session: SmisSession; roleFingerprint: string }> {
+    const rows = await this.withDbRetry(() =>
+      this.prisma.$queryRaw<
+        Array<{
+          session_id: string;
+          user_id: string;
+          ip_address: string | null;
+          user_agent: string | null;
+          expires_at: Date;
+          last_activity_at: Date;
+          revoked_at: Date | null;
+          revoke_reason: string | null;
+          created_at: Date;
+          person_id: string;
+          username: string;
+          email: string | null;
+          phone: string | null;
+          department: string | null;
+          account_status: string;
+          must_change_password: boolean;
+          mfa_enabled: boolean;
+          last_login_at: Date | null;
+          first_name: string | null;
+          middle_name: string | null;
+          last_name: string | null;
+          primary_phone: string | null;
+          primary_email: string | null;
+          roles_json: Array<{ id: string; roleCode: string; roleName: string }>;
+          permissions_json: Array<{ roleCode: string; permissionCode: string }>;
+          appointments_json: ActiveAppointmentSummary[];
+        }>
+      >`SELECT s.id AS session_id, s.user_id, s.ip_address, s.user_agent,
+               s.expires_at, s.last_activity_at, s.revoked_at, s.revoke_reason, s.created_at,
+               u.person_id, u.username, u.email, u.phone, u.department,
+               u.status AS account_status, u.must_change_password, u.mfa_enabled, u.last_login_at,
+               p.first_name, p.middle_name, p.last_name, p.primary_phone, p.primary_email,
+               COALESCE((
+                 SELECT json_agg(json_build_object(
+                   'id', ur.id,
+                   'roleCode', r.code,
+                   'roleName', r.name
+                 ) ORDER BY ur.assigned_at ASC)
+                   FROM user_role ur
+                   JOIN role r ON r.id = ur.role_id
+                  WHERE ur.user_id = u.id AND ur.revoked_at IS NULL
+               ), '[]'::json) AS roles_json,
+               COALESCE((
+                 SELECT json_agg(json_build_object(
+                   'roleCode', r2.code,
+                   'permissionCode', perm.code
+                 ))
+                   FROM role_permission rp
+                   JOIN role r2 ON r2.id = rp.role_id
+                   JOIN permission perm ON perm.id = rp.permission_id
+                  WHERE r2.code IN ('ACT-09', 'ACT-10')
+                     OR EXISTS (
+                       SELECT 1 FROM user_role ur2
+                        WHERE ur2.user_id = u.id
+                          AND ur2.revoked_at IS NULL
+                          AND ur2.role_id = rp.role_id
+                     )
+               ), '[]'::json) AS permissions_json,
+               COALESCE((
+                 SELECT json_agg(json_build_object(
+                   'id', a.id,
+                   'employeeId', a.employee_id,
+                   'appointmentType', a.appointment_type,
+                   'departmentId', a.department_id,
+                   'gradeId', a.grade_id,
+                   'sectionId', a.section_id,
+                   'startDate', a.start_date,
+                   'endDate', a.end_date,
+                   'status', a.status
+                 ))
+                   FROM appointment a
+                   JOIN employee e ON e.id = a.employee_id
+                  WHERE e.person_id = u.person_id
+               ), '[]'::json) AS appointments_json
+          FROM session s
+          JOIN user_account u ON u.id = s.user_id
+          LEFT JOIN person p ON p.id = u.person_id
+         WHERE s.token_hash = ${tokenHash}
+         LIMIT 1`,
+    );
+
+    const row = rows[0];
+    if (!row || row.revoked_at) {
+      throw Errors.unauthorized('Invalid or expired session. Please log in.');
+    }
+
+    const now = new Date();
+    if (
+      now.getTime() > new Date(row.expires_at).getTime() ||
+      now.getTime() - new Date(row.created_at).getTime() > this.maxAgeMs
+    ) {
+      await this.withDbRetry(() =>
+        this.prisma.session.update({
+          where: { id: row.session_id },
+          data: { revokedAt: now, revokeReason: 'ExpiredMaxAge' },
+        }),
+      );
+      throw Errors.unauthorized('Session has exceeded maximum allowable duration (8 hours).');
+    }
+
+    if (now.getTime() - new Date(row.last_activity_at).getTime() > this.idleTimeoutMs) {
+      await this.withDbRetry(() =>
+        this.prisma.session.update({
+          where: { id: row.session_id },
+          data: { revokedAt: now, revokeReason: 'IdleTimeout' },
+        }),
+      );
+      throw Errors.unauthorized('Session expired due to inactivity (30 minutes).');
+    }
+
+    if (now.getTime() - new Date(row.last_activity_at).getTime() >= this.activityTouchIntervalMs) {
+      void this.withDbRetry(() =>
+        this.prisma.session.update({
+          where: { id: row.session_id },
+          data: { lastActivityAt: now },
+        }),
+      ).catch(() => undefined);
+    }
+
+    const activeRoles = Array.isArray(row.roles_json) ? row.roles_json : [];
+    const primaryRole = activeRoles[0];
+    const actorCode = primaryRole?.roleCode as ActorCode | undefined;
+    if (!actorCode) {
+      throw Errors.forbidden('User account has no active institutional role.', 'NO_ACTIVE_ROLE');
+    }
+
+    const permissionsByRole = new Map<string, string[]>();
+    for (const rp of Array.isArray(row.permissions_json) ? row.permissions_json : []) {
+      const list = permissionsByRole.get(rp.roleCode) ?? [];
+      list.push(rp.permissionCode);
+      permissionsByRole.set(rp.roleCode, list);
+    }
+
+    const allAppointments = Array.isArray(row.appointments_json) ? row.appointments_json : [];
+    const activeAppointments = allAppointments
+      .map((apt) => ({
+        ...apt,
+        startDate: new Date(apt.startDate),
+        endDate: new Date(apt.endDate),
+      }))
+      .filter(
+        (apt) =>
+          apt.status === 'Active' &&
+          apt.startDate.getTime() <= now.getTime() &&
+          apt.endDate.getTime() >= now.getTime(),
+      );
+
+    const appointedRoleSet = new Set<string>();
+    const appointedRoleCodes: string[] = [];
+    for (const apt of activeAppointments) {
+      if (apt.appointmentType === 'DepartmentHead') {
+        appointedRoleSet.add(ActorCode.ACT_09);
+        appointedRoleCodes.push(ActorCode.ACT_09);
+      } else if (apt.appointmentType === 'HeadOfGrade') {
+        appointedRoleSet.add(ActorCode.ACT_10);
+        appointedRoleCodes.push(ActorCode.ACT_10);
+      }
+    }
+
+    const hasTeacherRole = activeRoles.some((ur) => ur.roleCode === ActorCode.ACT_08);
+    const gateLeadershipRolesByAppointment = hasTeacherRole || allAppointments.length > 0;
+    const effectiveUserRoles = gateLeadershipRolesByAppointment
+      ? activeRoles.filter((ur) =>
+          ur.roleCode === ActorCode.ACT_09 || ur.roleCode === ActorCode.ACT_10
+            ? appointedRoleSet.has(ur.roleCode)
+            : true,
+        )
+      : activeRoles;
+
+    const roleSet = new Set<string>([
+      ...effectiveUserRoles.map((ur) => ur.roleCode),
+      ...appointedRoleCodes,
+    ]);
+
+    const permissionSet = new Set<string>(
+      effectiveUserRoles.flatMap((ur) => permissionsByRole.get(ur.roleCode) ?? []),
+    );
+    for (const code of appointedRoleCodes) {
+      for (const perm of permissionsByRole.get(code) ?? []) {
+        permissionSet.add(perm);
+      }
+    }
+
+    const fullName =
+      `${row.first_name ?? ''} ${row.middle_name ?? ''} ${row.last_name ?? ''}`
+        .replace(/\s+/g, ' ')
+        .trim() || row.username;
+
+    const session: SmisSession = {
+      id: sessionToken,
+      sessionRecordId: row.session_id,
+      userId: row.user_id,
+      personId: row.person_id,
+      username: row.username,
+      name: fullName,
+      email: row.email || row.primary_email || '',
+      phone: row.phone || row.primary_phone || '',
+      department: row.department || '',
+      actorCode,
+      roleTitle: primaryRole?.roleName || 'Institutional Staff',
+      roles: Array.from(roleSet),
+      permissions: Array.from(permissionSet),
+      appointments: activeAppointments,
+      dashboardUrl: ROLE_DASHBOARD_MAP[actorCode] || '/dashboard',
+      mustChangePassword: Boolean(row.must_change_password),
+      accountStatus: row.account_status,
+      mfaEnabled: Boolean(row.mfa_enabled),
+      lastLoginAt: row.last_login_at,
+      mfaVerified: row.revoke_reason !== 'MFA_PENDING',
+      createdAt: new Date(row.created_at),
+      lastActivityAt: now,
+      expiresAt: new Date(row.expires_at),
+      ipAddress: row.ip_address ?? undefined,
+      userAgent: row.user_agent ?? undefined,
+    };
+
+    return {
+      session,
+      roleFingerprint: this.accessFingerprintOf(
+        activeRoles.map((r) => ({ id: r.id })),
+        activeAppointments,
+      ),
+    };
+  }
+
+  /**
+   * Revokes a single session and writes the immutable LOGOUT audit entry in a single atomic CTE.
+   * Bypasses full session resolution on public logout so sign-out never pays extra read round trips.
+   */
+  async revokeByRawTokenFast(
+    sessionToken: string,
+    reason = 'ExplicitLogout',
+    ipAddress?: string,
+  ): Promise<void> {
+    if (!sessionToken) return;
+    const tokenHash = this.hashToken(sessionToken);
+    this.invalidateResolvedSessions((hash) => hash === tokenHash);
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const auditId = randomUUID();
+      const safeIp = ipAddress ? ipAddress.slice(0, 45) : null;
+      await this.withDbRetry(() =>
+        this.prisma.$queryRaw`
+          WITH rev AS (
+            UPDATE "session"
+               SET "revoked_at" = NOW(),
+                   "revoke_reason" = ${reason}
+             WHERE "token_hash" = ${tokenHash}
+               AND "revoked_at" IS NULL
+            RETURNING "id", "user_id"
+          )
+          INSERT INTO "audit_log" (
+            "id", "actor_user_id", "actor_role", "event_category", "action",
+            "target_entity", "target_id", "ip_address", "created_at"
+          )
+          SELECT
+            ${auditId}::uuid,
+            rev."user_id",
+            (SELECT r."code"
+               FROM "user_role" ur
+               JOIN "role" r ON r."id" = ur."role_id"
+              WHERE ur."user_id" = rev."user_id" AND ur."revoked_at" IS NULL
+              ORDER BY ur."assigned_at" ASC
+              LIMIT 1),
+            'Auth',
+            'LOGOUT',
+            'UserAccount',
+            rev."user_id"::text,
+            ${safeIp},
+            NOW()
+          FROM rev
+          RETURNING "id"
+        `,
+      );
+      return;
+    }
+    await this.revokeSession(sessionToken, reason);
   }
 
   /**

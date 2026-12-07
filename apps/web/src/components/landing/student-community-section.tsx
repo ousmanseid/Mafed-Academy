@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Atom, Compass, Users, CheckCircle, ArrowUpRight, BookOpen, Layers } from 'lucide-react';
 import { AnimatedCounter } from '../ui/animated-counter';
+import { cachedJsonFetch } from '@/lib/client-cache';
 
 export interface StreamCommunityData {
   naturalScience: {
@@ -46,12 +47,9 @@ export const StudentCommunitySection: React.FC = () => {
     let isMounted = true;
     async function fetchStreamStats() {
       try {
-        const res = await fetch('/api/v1/reports/public-stats');
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted && data?.streams) {
-            setStreamData(data.streams);
-          }
+        const res = await cachedJsonFetch<any>('/api/v1/reports/public-stats', { ttlMs: 30_000 });
+        if (res.ok && isMounted && res.data?.streams) {
+          setStreamData(res.data.streams);
         }
       } catch {
         // Fall back gracefully
@@ -73,14 +71,14 @@ export const StudentCommunitySection: React.FC = () => {
   const socFemPct = Math.round((soc.female / (soc.total || 1)) * 100);
 
   return (
-    <section id="community" className="py-20 bg-white border-b border-emerald-950/10">
+    <section id="community" className="py-20 bg-white border-b border-[#0B1843]/10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Section Header */}
         <div className="text-center max-w-3xl mx-auto space-y-3">
-          <span className="text-xs font-black uppercase tracking-[0.25em] text-[#D99B26]">
+          <span className="text-xs font-black uppercase tracking-[0.22em] text-[#540518]">
             ACADEMIC STREAMS &amp; PATHWAYS
           </span>
-          <h2 className="font-serif text-3xl sm:text-4xl font-black text-[#0C3B2E] tracking-tight">
+          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#0B1843] tracking-tight">
             Our Student Community
           </h2>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed font-sans">
@@ -92,32 +90,31 @@ export const StudentCommunitySection: React.FC = () => {
         {/* 2-Column Comparison Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
           {/* Card 1: Natural Science Stream */}
-          <div className="bg-[#F8FAF9] rounded-2xl border-2 border-emerald-900/10 p-7 lg:p-8 flex flex-col justify-between hover:border-[#0C3B2E]/40 hover:shadow-lg transition-all relative overflow-hidden group">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-100/40 rounded-full blur-2xl pointer-events-none" />
+          <div className="bg-[#F3F5F9] rounded-2xl border border-[#D4DCF0] border-t-4 border-t-[#0B1843] p-7 lg:p-8 flex flex-col justify-between hover:border-[#0B1843] hover:shadow-lg transition-all relative overflow-hidden group">
 
             <div className="space-y-6 relative z-10">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-[#0C3B2E] text-[#D99B26] flex items-center justify-center shadow-md">
+                  <div className="w-12 h-12 rounded-xl bg-[#0B1843] text-[#DFB478] flex items-center justify-center shadow-md">
                     <Atom className="w-6 h-6" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-[#D99B26]">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-[#B07D4F]">
                       PREPARATORY TRACK 1
                     </span>
-                    <h3 className="text-xl font-serif font-black text-[#0C3B2E]">
+                    <h3 className="text-xl font-serif font-black text-[#0B1843]">
                       Natural Science Stream
                     </h3>
                   </div>
                 </div>
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100/80 text-[#0C3B2E] border border-emerald-200">
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#E4E9F5] text-[#0B1843] border border-[#D4DCF0]">
                   STEM Focused
                 </span>
               </div>
 
               {/* Total Figure */}
               <div className="flex items-baseline gap-3 pt-2">
-                <span className="text-4xl sm:text-5xl font-serif font-black text-[#0C3B2E] tracking-tight">
+                <span className="text-4xl sm:text-5xl font-serif font-black text-[#0B1843] tracking-tight">
                   <AnimatedCounter value={nat.total} />
                 </span>
                 <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">
@@ -126,7 +123,7 @@ export const StudentCommunitySection: React.FC = () => {
               </div>
 
               {/* Gender Breakdown Row */}
-              <div className="grid grid-cols-2 gap-4 bg-white rounded-xl p-4 border border-emerald-900/5 shadow-sm">
+              <div className="grid grid-cols-2 gap-4 bg-white rounded-xl p-4 border border-[#0B1843]/5 shadow-sm">
                 <div className="space-y-1">
                   <span className="text-[11px] font-bold uppercase text-slate-400 block">
                     Male Students
@@ -187,39 +184,38 @@ export const StudentCommunitySection: React.FC = () => {
               </div>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-emerald-900/10 flex items-center justify-between text-xs text-slate-500">
+            <div className="mt-6 pt-4 border-t border-[#0B1843]/10 flex items-center justify-between text-xs text-slate-500">
               <span>MoE National Exam Pass Rate: 98.4%</span>
-              <span className="font-semibold text-[#0C3B2E]">Grades 11 &amp; 12</span>
+              <span className="font-semibold text-[#0B1843]">Grades 11 &amp; 12</span>
             </div>
           </div>
 
           {/* Card 2: Social Science Stream */}
-          <div className="bg-[#FAF8F5] rounded-2xl border-2 border-amber-900/10 p-7 lg:p-8 flex flex-col justify-between hover:border-[#D99B26]/50 hover:shadow-lg transition-all relative overflow-hidden group">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-amber-100/40 rounded-full blur-2xl pointer-events-none" />
+          <div className="bg-[#FAF9F6] rounded-2xl border border-[#D4DCF0] border-t-4 border-t-[#540518] p-7 lg:p-8 flex flex-col justify-between hover:border-[#540518] hover:shadow-lg transition-all relative overflow-hidden group">
 
             <div className="space-y-6 relative z-10">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-xl bg-[#D99B26] text-[#0C3B2E] flex items-center justify-center shadow-md">
-                    <Compass className="w-6 h-6 text-[#0C3B2E]" />
+                  <div className="w-12 h-12 rounded-xl bg-[#540518] text-[#DFB478] flex items-center justify-center shadow-md">
+                    <Compass className="w-6 h-6 text-[#DFB478]" />
                   </div>
                   <div>
-                    <span className="text-[10px] font-black uppercase tracking-widest text-[#0C3B2E]">
+                    <span className="text-[10px] font-black uppercase tracking-widest text-[#540518]">
                       PREPARATORY TRACK 2
                     </span>
-                    <h3 className="text-xl font-serif font-black text-[#0C3B2E]">
+                    <h3 className="text-xl font-serif font-bold text-[#0B1843]">
                       Social Science Stream
                     </h3>
                   </div>
                 </div>
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-200">
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#FBF3F5] text-[#540518] border border-[#EED3DA]">
                   Humanities &amp; Business
                 </span>
               </div>
 
               {/* Total Figure */}
               <div className="flex items-baseline gap-3 pt-2">
-                <span className="text-4xl sm:text-5xl font-serif font-black text-[#0C3B2E] tracking-tight">
+                <span className="text-4xl sm:text-5xl font-serif font-black text-[#0B1843] tracking-tight">
                   <AnimatedCounter value={soc.total} />
                 </span>
                 <span className="text-sm font-semibold text-slate-500 uppercase tracking-wider">
@@ -291,7 +287,7 @@ export const StudentCommunitySection: React.FC = () => {
 
             <div className="mt-6 pt-4 border-t border-amber-900/10 flex items-center justify-between text-xs text-slate-500">
               <span>MoE National Exam Pass Rate: 97.9%</span>
-              <span className="font-semibold text-[#0C3B2E]">Grades 11 &amp; 12</span>
+              <span className="font-semibold text-[#0B1843]">Grades 11 &amp; 12</span>
             </div>
           </div>
         </div>

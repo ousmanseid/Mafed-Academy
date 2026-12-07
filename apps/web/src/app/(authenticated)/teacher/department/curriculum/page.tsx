@@ -58,7 +58,7 @@ export default function TeacherDepartmentCurriculumPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <Link href="/teacher/department" className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 mb-2">
+          <Link href="/teacher/department" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
             <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
           </Link>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
@@ -71,15 +71,15 @@ export default function TeacherDepartmentCurriculumPage() {
 
         <Button
           onClick={() => setIsAdding((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
           {isAdding ? 'Cancel' : 'Map Subject to Grade'}
         </Button>
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -171,7 +171,7 @@ export default function TeacherDepartmentCurriculumPage() {
             </div>
 
             <div className="md:col-span-3 flex justify-end">
-              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold px-6 cursor-pointer">
+              <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold px-6 cursor-pointer">
                 {submitting ? 'Saving...' : 'Save Curriculum Mapping'}
               </Button>
             </div>
@@ -182,7 +182,7 @@ export default function TeacherDepartmentCurriculumPage() {
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && curriculum.curricula.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading department curriculum...</span>
           </div>
         ) : curriculum.curricula.length === 0 ? (
@@ -204,11 +204,11 @@ export default function TeacherDepartmentCurriculumPage() {
               {curriculum.curricula.map((c) => (
                 <tr key={c.id} className="hover:bg-slate-50/70">
                   <td className="py-3.5 px-5 font-bold text-slate-900 flex items-center gap-2">
-                    <BookOpen className="w-4 h-4 text-[#0C3B2E]" />
+                    <BookOpen className="w-4 h-4 text-[#0B1843]" />
                     <span>{c.subjectCode} · {c.subjectName}</span>
                   </td>
                   <td className="py-3.5 px-4 text-slate-700">{c.gradeName} ({c.streamName})</td>
-                  <td className="py-3.5 px-4 font-mono font-bold text-[#0C3B2E]">{c.weeklyPeriods} periods/wk</td>
+                  <td className="py-3.5 px-4 font-mono font-bold text-[#0B1843]">{c.weeklyPeriods} periods/wk</td>
                   <td className="py-3.5 px-4 font-mono">{c.passingMark}%</td>
                   <td className="py-3.5 px-5 text-slate-500">{c.academicYearName}</td>
                 </tr>

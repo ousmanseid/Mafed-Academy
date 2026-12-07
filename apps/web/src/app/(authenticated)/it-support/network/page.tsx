@@ -52,7 +52,7 @@ export default function ItSupportNetworkPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Campus Network Registry · network_access_point
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -65,15 +65,15 @@ export default function ItSupportNetworkPage() {
 
         <Button
           onClick={() => setIsAdding((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
           {isAdding ? 'Cancel' : 'Register / Update AP'}
         </Button>
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -104,7 +104,7 @@ export default function ItSupportNetworkPage() {
               <option value="Offline">Offline</option>
             </select>
             <div className="md:col-span-3 flex justify-end">
-              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold px-6 cursor-pointer">
+              <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold px-6 cursor-pointer">
                 {submitting ? 'Saving...' : 'Save Access Point'}
               </Button>
             </div>
@@ -114,7 +114,7 @@ export default function ItSupportNetworkPage() {
 
       {loading && networkAps.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading network nodes...</span>
         </Card>
       ) : networkAps.length === 0 ? (
@@ -126,11 +126,11 @@ export default function ItSupportNetworkPage() {
           {networkAps.map((ap) => (
             <Card key={ap.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-2">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-xs font-bold text-[#0C3B2E] flex items-center gap-1.5">
+                <span className="font-mono text-xs font-bold text-[#0B1843] flex items-center gap-1.5">
                   <Activity className="w-4 h-4" />
                   {ap.apCode}
                 </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
                   {ap.status}
                 </span>
               </div>

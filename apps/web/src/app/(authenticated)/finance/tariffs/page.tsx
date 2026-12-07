@@ -142,7 +142,7 @@ export default function FeeTariffsPage() {
           </Button>
           <button
             onClick={() => setShowModal(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#c98d20] shadow-sm transition-colors"
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#B07D4F] shadow-sm transition-colors"
           >
             <Plus className="w-4 h-4" />
             Propose Fee Structure
@@ -228,7 +228,7 @@ export default function FeeTariffsPage() {
               <Button type="button" variant="outline" size="sm" onClick={() => setShowModal(false)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="bg-[#0C3B2E] text-white">
+              <Button type="submit" size="sm" className="bg-[#0B1843] text-white">
                 Submit Proposal
               </Button>
             </div>
@@ -245,7 +245,7 @@ export default function FeeTariffsPage() {
           feeVersions.map((fv) => (
             <Card key={fv.id} className="p-5 border-slate-200 bg-white space-y-3">
               <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                <span className="font-mono font-bold text-sm text-[#0C3B2E]">
+                <span className="font-mono font-bold text-sm text-[#0B1843]">
                   Fee Tariff Version v{fv.versionNo}
                 </span>
                 <Badge className={fv.status === 'Active' || fv.status === 'Approved' ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-xs' : 'bg-amber-50 text-amber-800 text-xs'}>

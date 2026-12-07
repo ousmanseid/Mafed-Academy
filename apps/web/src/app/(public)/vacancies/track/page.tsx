@@ -254,14 +254,14 @@ function ApplicationTrackerContent() {
   };
 
   const progressIdx = tracked ? getProgressIndex(tracked.status) : -1;
-  const hrEmail = tracked?.hrContactEmail || 'mafedacademyteam@gmail.com';
+  const hrEmail = tracked?.hrContactEmail || 'mafedacademysupport@gmail.com';
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-8">
       <div className="flex items-center justify-between">
         <Link
           href="/#announcements"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0C3B2E] hover:text-[#D99B26]"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B1843] hover:text-[#B07D4F]"
         >
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Back to Public Announcements</span>
@@ -311,7 +311,7 @@ function ApplicationTrackerContent() {
 
       {loading ? (
         <Card className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-5 h-5 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-5 h-5 animate-spin text-[#0B1843]" />
           <span>Verifying application access...</span>
         </Card>
       ) : tracked ? (
@@ -320,7 +320,7 @@ function ApplicationTrackerContent() {
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                  <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
                     {tracked.applicationCode}
                   </span>
                   {tracked.vacancyCode && (
@@ -336,7 +336,7 @@ function ApplicationTrackerContent() {
                   Applicant: <strong>{tracked.applicantName}</strong> ({tracked.email}) · {tracked.departmentName}
                 </p>
               </div>
-              <span className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#0C3B2E] text-white">
+              <span className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-[#0B1843] text-white">
                 {tracked.status}
               </span>
             </div>
@@ -358,7 +358,7 @@ function ApplicationTrackerContent() {
                 <span className="text-[10px] uppercase font-bold text-slate-400 block">HR Support Contact</span>
                 <a
                   href={`mailto:${hrEmail}?subject=${encodeURIComponent(`Application ${tracked.applicationCode} Inquiry`)}`}
-                  className="font-semibold text-[#0C3B2E] hover:underline break-all"
+                  className="font-semibold text-[#0B1843] hover:underline break-all"
                 >
                   {hrEmail}
                 </a>
@@ -386,7 +386,7 @@ function ApplicationTrackerContent() {
                         key={stage.key}
                         className={`p-2 rounded-xl border text-[10px] font-semibold text-center ${
                           active
-                            ? 'bg-[#0C3B2E] text-white border-[#0C3B2E]'
+                            ? 'bg-[#0B1843] text-white border-[#0B1843]'
                             : completed
                               ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
                               : 'bg-slate-50 text-slate-400 border-slate-100'
@@ -426,7 +426,7 @@ function ApplicationTrackerContent() {
 
             {tracked.offer && (
               <div className="p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3 text-xs text-slate-800">
-                <div className="font-bold text-[#0C3B2E] flex items-center gap-1.5 text-sm">
+                <div className="font-bold text-[#0B1843] flex items-center gap-1.5 text-sm">
                   <ShieldCheck className="w-4 h-4 text-emerald-700" />
                   <span>Official Employment Offer</span>
                 </div>
@@ -448,7 +448,7 @@ function ApplicationTrackerContent() {
                       <Button
                         disabled={respondingOffer}
                         onClick={() => void handleOfferDecision('Accept')}
-                        className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl"
+                        className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl"
                       >
                         <CheckCircle2 className="w-4 h-4 mr-1.5" />
                         Accept Employment Offer
@@ -503,7 +503,7 @@ function ApplicationTrackerContent() {
       <Card className="p-6 bg-white border border-slate-200 rounded-3xl shadow-sm space-y-4">
         <div className="border-b border-slate-100 pb-3">
           <h2 className="text-base font-serif font-black text-slate-900 flex items-center gap-2">
-            <Search className="w-4 h-4 text-[#0C3B2E]" />
+            <Search className="w-4 h-4 text-[#0B1843]" />
             <span>{tracked ? 'Check Another Application' : 'Access Your Application Status'}</span>
           </h2>
           <p className="text-xs text-slate-500 mt-1">
@@ -539,7 +539,7 @@ function ApplicationTrackerContent() {
             <Button
               type="submit"
               disabled={lookupBusy}
-              className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl"
+              className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl"
             >
               {lookupBusy ? (
                 <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
@@ -563,14 +563,14 @@ function ApplicationTrackerContent() {
         </form>
 
         <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center gap-1.5">
-          <Send className="w-3.5 h-3.5 text-[#0C3B2E] shrink-0" />
+          <Send className="w-3.5 h-3.5 text-[#0B1843] shrink-0" />
           <span>
             Need HR assistance? Contact{' '}
             <a
-              href="mailto:mafedacademyteam@gmail.com"
-              className="font-bold text-[#0C3B2E] hover:underline"
+              href="mailto:mafedacademysupport@gmail.com"
+              className="font-bold text-[#0B1843] hover:underline"
             >
-              mafedacademyteam@gmail.com
+              mafedacademysupport@gmail.com
             </a>
             .
           </span>

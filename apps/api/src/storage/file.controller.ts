@@ -320,6 +320,31 @@ export class FileController {
 
     await this.assertCanAccessFile(fileId, fileRecord, session);
 
+    if (typeof (this.storage as any).openReadStream === 'function') {
+      const { stream, sizeBytes } = await (this.storage as any).openReadStream(
+        fileRecord.storageKey,
+      );
+      const displayName = this.sanitizeFilename(
+        fileRecord.originalFilename || fileRecord.fileName || 'document',
+      );
+
+      await this.audit.log({
+        entityType: 'DocumentFile',
+        entityId: fileId,
+        action: 'VIEW',
+        actorCode: session?.actorCode || ActorCode.ACT_05,
+        afterState: { fileName: displayName, mode: 'inline' },
+      });
+
+      res.setHeader('Content-Type', fileRecord.mimeType);
+      res.setHeader('Content-Disposition', `inline; filename="${displayName}"`);
+      res.setHeader('Content-Length', String(sizeBytes));
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(HttpStatus.OK);
+      return stream.pipe(res);
+    }
+
     const buffer = await this.storage.read(fileRecord.storageKey);
     const displayName = this.sanitizeFilename(
       fileRecord.originalFilename || fileRecord.fileName || 'document',
@@ -406,6 +431,32 @@ export class FileController {
       this.downloadService.verifyToken(fileId, token, Number(effectiveExpiresAt));
     } else {
       await this.assertCanAccessFile(fileId, fileRecord, session);
+    }
+
+    if (typeof (this.storage as any).openReadStream === 'function') {
+      const { stream, sizeBytes } = await (this.storage as any).openReadStream(
+        fileRecord.storageKey,
+      );
+      const fileName = this.sanitizeFilename(
+        fileRecord.originalFilename || fileRecord.fileName || 'document.bin',
+      );
+      const dispMode = disposition === 'inline' ? 'inline' : 'attachment';
+
+      await this.audit.log({
+        entityType: 'DocumentAttachment',
+        entityId: fileId,
+        action: 'EXPORT',
+        actorCode: session?.actorCode || 'PUBLIC_TOKEN',
+        afterState: { fileName, accessedAt: new Date().toISOString() },
+      });
+
+      res.setHeader('Content-Type', fileRecord.mimeType);
+      res.setHeader('Content-Disposition', `${dispMode}; filename="${fileName}"`);
+      res.setHeader('Content-Length', String(sizeBytes));
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(HttpStatus.OK);
+      return stream.pipe(res);
     }
 
     const buffer = await this.storage.read(fileRecord.storageKey);
