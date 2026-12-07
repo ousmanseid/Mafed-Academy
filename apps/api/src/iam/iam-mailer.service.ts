@@ -584,6 +584,7 @@ export class IamMailerService {
     activationToken: string;
     expiresAt: Date;
     purpose: 'Activation' | 'Recovery';
+    temporaryPassword?: string;
   }): Promise<EmailDispatchResult> {
     const { webBaseUrl } = this.getSmtpConfig();
     const normalizedBaseUrl = webBaseUrl.replace(/\/$/, '');
@@ -592,33 +593,88 @@ export class IamMailerService {
     const link = `${normalizedBaseUrl}/activate?token=${encodeURIComponent(
       params.activationToken,
     )}${modeQuery}`;
+    const hasTempPassword =
+      params.purpose !== 'Recovery' &&
+      typeof params.temporaryPassword === 'string' &&
+      params.temporaryPassword.length > 0;
     const actionLabel =
-      params.purpose === 'Recovery' ? 'Reset Your Mafed Academy Password' : 'Set Your Password & Activate Account';
+      params.purpose === 'Recovery'
+        ? 'Reset Your Mafed Academy Password'
+        : hasTempPassword
+          ? 'Open Mafed Academy Login'
+          : 'Set Your Password & Activate Account';
 
     const subject =
       params.purpose === 'Recovery'
         ? `${OFFICIAL_SCHOOL_NAME} — Password Reset Instructions`
-        : `${OFFICIAL_SCHOOL_NAME} — Your Account & Password Setup (${params.roleTitle})`;
+        : hasTempPassword
+          ? `${OFFICIAL_SCHOOL_NAME} — Your Teacher Account Credentials & Temporary Password`
+          : `${OFFICIAL_SCHOOL_NAME} — Your Account & Password Setup (${params.roleTitle})`;
 
-    const text = [
-      `Hello ${params.fullName},`,
-      '',
-      params.purpose === 'Recovery'
-        ? `A password reset was requested for your ${OFFICIAL_SCHOOL_NAME} account (${params.username}).`
-        : `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account has been created.`,
-      `Username: ${params.username}`,
-      '',
-      'First-login instructions:',
-      `1. Open this secure one-time password setup link before ${params.expiresAt.toUTCString()}:`,
-      link,
-      '2. Choose a strong password (minimum 12 characters with upper/lowercase letters, digits, and symbol).',
-      `3. After activating your account, sign in at the ${OFFICIAL_SCHOOL_NAME} Portal Login page using your username (${params.username}) and new password:`,
-      loginUrl,
-      '',
-      'For security, one-time password setup links expire automatically and can only be used once.',
-    ].join('\n');
+    const text = hasTempPassword
+      ? [
+          `Hello ${params.fullName},`,
+          '',
+          `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account is ready.`,
+          `Official HR / Support Sender: ${OFFICIAL_SCHOOL_EMAIL}`,
+          '',
+          `Username: ${params.username}`,
+          `One-Time Temporary Password: ${params.temporaryPassword}`,
+          `Login Page: ${loginUrl}`,
+          `Temporary Credential Expires: ${params.expiresAt.toUTCString()}`,
+          '',
+          'First-login instructions (mandatory password change):',
+          `1. Open ${loginUrl} and sign in with your Username (${params.username}) and the One-Time Temporary Password above.`,
+          '2. Upon signing in, you will be redirected automatically to set your permanent personal password (minimum 12 characters with uppercase, lowercase, digit, and symbol).',
+          '3. Once your new password is saved, this temporary password is permanently invalidated and your Teacher Portal opens immediately.',
+          `4. Alternative one-time setup link (also expires ${params.expiresAt.toUTCString()}): ${link}`,
+        ].join('\n')
+      : [
+          `Hello ${params.fullName},`,
+          '',
+          params.purpose === 'Recovery'
+            ? `A password reset was requested for your ${OFFICIAL_SCHOOL_NAME} account (${params.username}).`
+            : `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account has been created.`,
+          `Username: ${params.username}`,
+          '',
+          'First-login instructions:',
+          `1. Open this secure one-time password setup link before ${params.expiresAt.toUTCString()}:`,
+          link,
+          '2. Choose a strong password (minimum 12 characters with upper/lowercase letters, digits, and symbol).',
+          `3. After activating your account, sign in at the ${OFFICIAL_SCHOOL_NAME} Portal Login page using your username (${params.username}) and new password:`,
+          loginUrl,
+          '',
+          'For security, one-time password setup links expire automatically and can only be used once.',
+        ].join('\n');
 
-    const bodyHtml = `
+    const bodyHtml = hasTempPassword
+      ? `
+      <p>Hello <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
+      <p>Welcome to <strong>${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}</strong>! Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong>.</p>
+      <div style="margin:14px 0;padding:14px 16px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;">
+        <p style="margin:0 0 8px;font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:0.06em;font-weight:700;">Account &amp; One-Time Temporary Credentials</p>
+        <p style="margin:0 0 6px;"><strong>Username:</strong> <code style="font-size:14px;background:#e2e8f0;padding:2px 6px;border-radius:4px;">${this.escapeHtml(params.username)}</code></p>
+        <p style="margin:0 0 6px;"><strong>One-Time Temporary Password:</strong> <code style="font-size:14px;background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:4px;border:1px solid #f59e0b;">${this.escapeHtml(params.temporaryPassword!)}</code></p>
+        <p style="margin:0 0 6px;"><strong>Login Page:</strong> <a href="${this.escapeHtml(loginUrl)}" style="color:#0B1843;font-weight:600;">${this.escapeHtml(loginUrl)}</a></p>
+        <p style="margin:0;font-size:12px;color:#475569;"><strong>Valid Until:</strong> ${this.escapeHtml(params.expiresAt.toUTCString())}</p>
+      </div>
+      <p style="margin:16px 0 8px;font-weight:700;color:#0B1843;">First-login instructions (mandatory password change):</p>
+      <ol style="margin:0 0 16px;padding-left:20px;color:#1e293b;">
+        <li>Open the <a href="${this.escapeHtml(loginUrl)}" style="color:#0B1843;font-weight:600;">Mafed Academy Login Page</a> and sign in using username <code>${this.escapeHtml(params.username)}</code> and the one-time temporary password above.</li>
+        <li>You will be guided immediately to create your private permanent password (at least 12 characters containing uppercase, lowercase, digits, and a symbol).</li>
+        <li>After saving your new password, this temporary password is permanently invalidated.</li>
+      </ol>
+      <p style="margin:22px 0;">
+        <a href="${this.escapeHtml(loginUrl)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block;margin-right:10px;">
+          Sign In Now
+        </a>
+        <a href="${this.escapeHtml(link)}" style="background:#f8fafc;color:#0B1843;border:1px solid #0B1843;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:700;display:inline-block;">
+          Set Password Directly
+        </a>
+      </p>
+      <p style="font-size:12px;color:#475569;">Sent by ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} (${this.escapeHtml(OFFICIAL_SCHOOL_EMAIL)}). This one-time credential expires on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>.</p>
+    `
+      : `
       <p>Hello <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
       <p>${
         params.purpose === 'Recovery'
@@ -655,6 +711,7 @@ export class IamMailerService {
         title: actionLabel,
         bodyHtml,
       }),
+      replyTo: OFFICIAL_SCHOOL_EMAIL,
       templateType: params.purpose === 'Recovery' ? 'PASSWORD_RECOVERY' : 'ACCOUNT_ACTIVATION',
       sensitiveCredential: true,
       dedupeKey: `iam_${params.purpose.toLowerCase()}_${params.username}_${params.activationToken.slice(0, 12)}`,

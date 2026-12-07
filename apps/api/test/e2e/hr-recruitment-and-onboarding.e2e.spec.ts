@@ -40,6 +40,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
   let announcementService: AnnouncementService;
   let accountController: AccountController;
   let authController: AuthController;
+  let sessionService: SessionService;
 
   let testDepartmentId: string;
   let mathSubjectId: string;
@@ -62,7 +63,12 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
   const createdGradeIds: string[] = [];
   const createdAcademicYearIds: string[] = [];
 
-  const capturedInvites: Array<{ toEmail: string; activationToken: string; username: string }> = [];
+  const capturedInvites: Array<{
+    toEmail: string;
+    activationToken: string;
+    username: string;
+    temporaryPassword?: string;
+  }> = [];
 
   const capturedContracts: Array<{ toEmail: string; token: string; versionNo?: number }> = [];
   const capturedEmails: Array<{ to: string; subject: string; html: string; text: string; templateType?: string }> = [];
@@ -98,7 +104,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     const fileDownload = new FileDownloadService(mockConfig);
     const accountService = new AccountService();
     const passwordService = new PasswordService();
-    const sessionService = new SessionService({ get: () => undefined } as any, prisma);
+    sessionService = new SessionService({ get: () => undefined } as any, prisma);
 
     // Real IamMailerService wrapped only to capture issued activation tokens & exercise honest unconfigured SMTP behavior
     spyMailer = new IamMailerService(mockConfig);
@@ -119,6 +125,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
         toEmail: params.toEmail,
         activationToken: params.activationToken,
         username: params.username,
+        temporaryPassword: params.temporaryPassword,
       });
       return await origActivation(params);
     });
@@ -140,6 +147,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
       fileDownload,
       spyMailer,
       accountService,
+      passwordService,
     );
     publicService = new PublicRecruitmentService(
       prisma,
@@ -149,7 +157,14 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
       storage,
       spyMailer,
     );
-    staffProfileService = new StaffProfileService(prisma, audit, spyMailer, accountService);
+    staffProfileService = new StaffProfileService(
+      prisma,
+      audit,
+      spyMailer,
+      accountService,
+      sessionService,
+      passwordService,
+    );
     assignmentService = new TeacherSubjectAssignmentService(prisma, audit);
     teacherOps = new TeacherOpsService(prisma, audit, {} as any);
     leadershipOps = new LeadershipOpsService(prisma, audit, {} as any, {} as any, {} as any, assignmentService);
@@ -631,7 +646,8 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     createdUserIds.push(onboarded.userAccountId);
 
     expect(onboarded.employee.employeeCode).toMatch(/^EMP-/);
-    expect(onboarded.accountStatus).toBe('PendingActivation');
+    expect(onboarded.accountStatus).toBe('Active');
+    expect(onboarded.mustChangePassword).toBe(true);
 
     // Linked vacancy auto-closed & public announcement withdrawn
     const closedVac = await prisma.vacancy.findUnique({ where: { id: draftVac.id } });
@@ -708,7 +724,8 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     createdUserIds.push(existingRes.userAccountId);
     createdPersonIds.push(existingRes.employee.personId);
 
-    expect(existingRes.accountStatus).toBe('PendingActivation');
+    expect(existingRes.accountStatus).toBe('Active');
+    expect(existingRes.mustChangePassword).toBe(true);
     expect(existingRes.policyConflictFlags.length).toBeGreaterThan(0);
     expect(existingRes.draftAppointments[0]?.status).toBe('Draft');
 
@@ -905,7 +922,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     const docketAfterDecline = await hrService.listHiringDocket();
     const declinedDocketRow = docketAfterDecline.find((d) => d.id === declineApp.applicationId);
     expect(declinedDocketRow?.email).toBe(declineEmail);
-    expect(declinedDocketRow?.contractStatus).toBe('REJECTED');
+    expect(declinedDocketRow?.contractStatus).toBe('DECLINED');
     expect(declinedDocketRow?.offer?.respondedAt).toBeTruthy();
 
     // Candidate Accept path: Issue offer -> block premature onboarding -> accept -> inspect docket -> simulate SMTP fail on onboard -> retry cleanly
@@ -944,7 +961,8 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     createdEmployeeIds.push(onboarded.employee.id);
     createdUserIds.push(onboarded.userAccountId);
 
-    expect(onboarded.accountStatus).toBe('PendingActivation');
+    expect(onboarded.accountStatus).toBe('Active');
+    expect(onboarded.mustChangePassword).toBe(true);
     expect(onboarded.emailDelivery.sent).toBe(false);
     expect(onboarded.emailDelivery.status).toBe('SEND_FAILED');
 
@@ -959,27 +977,91 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     expect(retried.userAccountId).toBe(onboarded.userAccountId);
 
     const latestInvite = [...capturedInvites].reverse().find((i) => i.toEmail === acceptEmail)!;
+    expect(latestInvite.temporaryPassword).toBeTruthy();
+    expect(latestInvite.temporaryPassword!.length).toBeGreaterThanOrEqual(12);
     const latestActivationMail = [...capturedEmails].reverse().find((e) => e.to === acceptEmail && e.templateType === 'ACCOUNT_ACTIVATION');
     expect(latestActivationMail?.html).toContain(latestInvite.username);
+    expect(latestActivationMail?.html).toContain(latestInvite.temporaryPassword!);
+    expect(latestActivationMail?.html).toContain('mafedacademyteam@gmail.com');
     expect(latestActivationMail?.html).toContain('First-login instructions');
     expect(latestActivationMail?.html).toContain('/login');
 
-    // Invalid activation token rejected -> valid token activates -> reuse rejected
-    await expect(accountController.inspectToken('bad-token-123')).resolves.toMatchObject({ valid: false });
-    const teacherPassword = 'StrongTeacher#2026!';
-    const actResult = await accountController.activate({
-      token: latestInvite.activationToken,
-      password: teacherPassword,
-      confirmPassword: teacherPassword,
+    // Teacher appears in HR Employee/Teacher List BEFORE password change showing Active + mustChangePassword
+    const hrEmployeesBeforeChange = await staffProfileService.listEmployees({});
+    const hrEmpBefore = hrEmployeesBeforeChange.find((e: any) => e.id === onboarded.employee.id);
+    expect(hrEmpBefore).toBeTruthy();
+    expect(hrEmpBefore.accountMustChangePassword).toBe(true);
+    expect(hrEmpBefore.accountStatusLabel).toBe('Temporary Password Issued');
+
+    // Expired temporary password MUST be rejected; valid temporary password succeeds & forces password change
+    const mockRes: any = { cookie: vi.fn(), clearCookie: vi.fn() };
+    const mockReq: any = { ip: '127.0.0.1', headers: { 'user-agent': 'vitest-e2e' } };
+    await prisma.activationToken.updateMany({
+      where: { userId: onboarded.userAccountId, consumedAt: null },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
     });
-    expect(actResult.success).toBe(true);
     await expect(
-      accountController.activate({ token: latestInvite.activationToken, password: teacherPassword, confirmPassword: teacherPassword }),
+      authController.login({ identifier: onboarded.username, password: latestInvite.temporaryPassword! }, mockReq, mockRes),
+    ).rejects.toThrow(SmisDomainError);
+    await prisma.activationToken.updateMany({
+      where: { userId: onboarded.userAccountId, consumedAt: null },
+      data: { expiresAt: new Date(Date.now() + 3600_000) },
+    });
+
+    await expect(
+      authController.login({ identifier: onboarded.username, password: 'WrongPassword!123' }, mockReq, mockRes),
     ).rejects.toThrow(SmisDomainError);
 
-    // Teacher appears in HR Employee/Teacher List AND DeptHead Faculty list with AWAITING_ASSIGNMENT
+    const tempLoginResp = await authController.login(
+      { identifier: onboarded.username, password: latestInvite.temporaryPassword! },
+      mockReq,
+      mockRes,
+    );
+    expect(tempLoginResp.user?.actorCode).toBe(ActorCode.ACT_08);
+    expect(tempLoginResp.user?.mustChangePassword).toBe(true);
+    expect(mockRes.cookie).toHaveBeenCalled();
+
+    const tempCookieCall = (mockRes.cookie as any).mock.calls[0];
+    const activeSessionToken = tempCookieCall[1] as string;
+    const tempSession = await sessionService.getSession(activeSessionToken);
+    expect(tempSession.mustChangePassword).toBe(true);
+
+    // Teacher completes mandatory password rotation on /change-password -> current session stays valid
+    // with mustChangePassword=false, and both temporary password + one-time token are invalidated.
+    const teacherPassword = 'StrongTeacher#2026!';
+    const changeRes = await authController.changePassword(
+      tempSession,
+      {
+        currentPassword: latestInvite.temporaryPassword!,
+        newPassword: teacherPassword,
+        confirmPassword: teacherPassword,
+      },
+      mockReq,
+    );
+    expect(changeRes.success).toBe(true);
+
+    const sessionAfterChange = await sessionService.getSession(activeSessionToken);
+    expect(sessionAfterChange.mustChangePassword).toBe(false);
+
+    // Temporary password is permanently invalidated after first login password change
+    await expect(
+      authController.login({ identifier: onboarded.username, password: latestInvite.temporaryPassword! }, mockReq, mockRes),
+    ).rejects.toThrow(SmisDomainError);
+    await expect(accountController.inspectToken(latestInvite.activationToken)).resolves.toMatchObject({ valid: false });
+    await expect(
+      accountController.activate({
+        token: latestInvite.activationToken,
+        password: teacherPassword,
+        confirmPassword: teacherPassword,
+      }),
+    ).rejects.toThrow(SmisDomainError);
+
+    // Teacher appears in HR Employee/Teacher List (now permanently Active) AND DeptHead Faculty list with AWAITING_ASSIGNMENT
     const hrEmployees = await staffProfileService.listEmployees({});
-    expect(hrEmployees.some((e: any) => e.id === onboarded.employee.id)).toBe(true);
+    const hrEmpAfter = hrEmployees.find((e: any) => e.id === onboarded.employee.id);
+    expect(hrEmpAfter).toBeTruthy();
+    expect(hrEmpAfter.accountMustChangePassword).toBe(false);
+    expect(hrEmpAfter.accountStatusLabel).toBe('Account Active');
 
     const deptSession = {
       userId: directorUserId,
@@ -998,14 +1080,9 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     expect(facultyRowBefore?.assignmentStatus).toBe('AWAITING_ASSIGNMENT');
     expect(facultyRowBefore?.accountStatus).toBe('Active');
 
-    // Wrong password rejected; real Teacher Login works cleanly
-    const mockRes: any = { cookie: vi.fn(), clearCookie: vi.fn() };
-    const mockReq: any = { ip: '127.0.0.1', headers: { 'user-agent': 'vitest-e2e' } };
-    await expect(
-      authController.login({ identifier: onboarded.username, password: 'WrongPassword!123' }, mockReq, mockRes),
-    ).rejects.toThrow(SmisDomainError);
-
-    const loginResp = await authController.login({ identifier: onboarded.username, password: teacherPassword }, mockReq, mockRes);
+    // Login with permanent password works cleanly
+    const mockResPerm: any = { cookie: vi.fn(), clearCookie: vi.fn() };
+    const loginResp = await authController.login({ identifier: onboarded.username, password: teacherPassword }, mockReq, mockResPerm);
     expect(loginResp.user?.actorCode).toBe(ActorCode.ACT_08);
     expect(loginResp.user?.dashboardUrl).toBe('/teacher');
     expect(loginResp.user?.mustChangePassword).toBe(false);

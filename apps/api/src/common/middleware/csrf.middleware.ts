@@ -26,6 +26,13 @@ export class CsrfMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction): void {
     const safeMethods = ['GET', 'HEAD', 'OPTIONS'];
     const isWebhook = req.originalUrl?.includes('/webhooks/');
+    const normalizedPath = (req.originalUrl ?? '').split('?')[0] ?? '';
+    // Contract accept/decline endpoints are @Public() links opened from candidate email clients
+    // and authenticate strictly via the unguessable 256-bit single-use token in the JSON body.
+    const isTokenAuthenticatedContractResponse =
+      req.method === 'POST' &&
+      (normalizedPath.endsWith('/public/vacancies/contract/respond') ||
+        normalizedPath.endsWith('/public/vacancies/track/offer-response'));
 
     // Ensure CSRF cookie exists
     let existingCookie = req.cookies?.[CSRF_COOKIE_NAME];
@@ -40,8 +47,8 @@ export class CsrfMiddleware implements NestMiddleware {
     }
     (req as Request & { csrfToken?: string }).csrfToken = existingCookie;
 
-    // Safe methods or webhooks pass through
-    if (safeMethods.includes(req.method) || isWebhook) {
+    // Safe methods, webhooks, or token-authenticated public contract responses pass through
+    if (safeMethods.includes(req.method) || isWebhook || isTokenAuthenticatedContractResponse) {
       return next();
     }
 

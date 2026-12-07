@@ -48,8 +48,11 @@ function teacherStatusLabels(emp: EmployeeRecord): Array<{ key: string; label: s
   }
   if (emp.accountStatusLabel === 'Account Active') {
     out.push({ key: 'ACCOUNT_ACTIVE', label: 'Account Active', tone: 'bg-emerald-50 text-emerald-800' });
-  } else if (emp.accountStatusLabel === 'Account Pending') {
-    out.push({ key: 'ACCOUNT_PENDING', label: 'Account Pending', tone: 'bg-amber-50 text-amber-800' });
+  } else if (
+    emp.accountStatusLabel === 'Account Pending' ||
+    emp.accountStatusLabel === 'Temporary Password Issued'
+  ) {
+    out.push({ key: 'ACCOUNT_PENDING', label: emp.accountStatusLabel, tone: 'bg-amber-50 text-amber-800' });
   } else if (emp.accountStatusLabel) {
     out.push({ key: 'ACCOUNT_OTHER', label: emp.accountStatusLabel, tone: 'bg-slate-100 text-slate-700' });
   }
@@ -374,7 +377,7 @@ export default function HrEmployeesPage() {
               <span>Register Existing Working Teacher (Direct Onboarding Without Application)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Creates 1 Employee record, 1 Teacher (ACT-08) account in PendingActivation state, and sends a secure password-setup email link. Formal Department Head / Head of Grade roles create Draft appointments for Director confirmation (BR-021).
+              Creates 1 Employee record, 1 Teacher (ACT-08) account with a unique username and one-time temporary password sent by email (mandatory first-login password change). Formal Department Head / Head of Grade roles create Draft appointments for Director confirmation (BR-021).
             </p>
           </div>
 
@@ -683,18 +686,22 @@ export default function HrEmployeesPage() {
               <p className="text-[11px] text-slate-600">
                 Leave Requests: {dossier.leaveRequests?.length || 0}
               </p>
-              {dossier.userAccount && ['PendingActivation', 'Invited'].includes(dossier.userAccount.status) && (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={submitting}
-                  onClick={() => void handleResendActivation(dossier.id)}
-                  className="bg-[#540518] text-white text-[11px] font-bold rounded-xl mt-1"
-                >
-                  <Send className="w-3 h-3 mr-1" />
-                  Resend Activation Email
-                </Button>
-              )}
+              {dossier.userAccount &&
+                (['PendingActivation', 'Invited'].includes(dossier.userAccount.status) ||
+                  (dossier.userAccount.status === 'Active' &&
+                    dossier.userAccount.mustChangePassword &&
+                    !dossier.userAccount.activatedAt)) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={submitting}
+                    onClick={() => void handleResendActivation(dossier.id)}
+                    className="bg-[#540518] text-white text-[11px] font-bold rounded-xl mt-1"
+                  >
+                    <Send className="w-3 h-3 mr-1" />
+                    Resend Credentials Email
+                  </Button>
+                )}
             </div>
           </div>
         </Card>

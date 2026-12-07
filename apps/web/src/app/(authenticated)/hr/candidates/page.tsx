@@ -788,10 +788,10 @@ function HrCandidatesContent() {
                 <div className="p-4 rounded-2xl border border-emerald-300 bg-emerald-50 space-y-2">
                   <h4 className="font-bold text-emerald-900 flex items-center gap-1.5">
                     <UserCheck className="w-4 h-4" />
-                    <span>Contract Accepted — Create Teacher Account</span>
+                    <span>Contract Accepted — Register as Teacher</span>
                   </h4>
                   <p className="text-[11px] text-emerald-800">
-                    Creates one Employee record from the accepted contract, a pending Teacher account and a one-time account setup link (no password is ever emailed). The teacher then waits for Department Head assignment.
+                    Registers this candidate as a Teacher, creates their unique username and one-time temporary password (Argon2id-hashed with mandatory first-login password change), and sends their official credentials email.
                   </p>
                   <Button
                     type="button"
@@ -799,12 +799,12 @@ function HrCandidatesContent() {
                     onClick={() =>
                       void runAction(
                         () => onboardHiredCandidate(activeApp.id),
-                        'Teacher onboarded! Single employee profile and PendingActivation user account created.',
+                        'Registered as Teacher! Username and one-time temporary password emailed.',
                       )
                     }
                     className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                   >
-                    Create Teacher Account
+                    Register as Teacher
                   </Button>
                 </div>
               )}

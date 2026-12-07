@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { EmailDispatchResult } from '../iam/iam-mailer.service.js';
 
 export const RECRUITMENT_STAGES = [
@@ -99,7 +100,7 @@ export type HiringWorkflowStage =
   | 'ACCOUNT_CREATED'
   | 'CLOSED';
 
-export type ContractStatus = 'NOT_SENT' | 'SENT' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED';
+export type ContractStatus = 'NOT_SENT' | 'SENT' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
 
 /** Statuses reached only after the Director's single approval. */
 export const POST_APPROVAL_STAGES: ReadonlySet<string> = new Set([
@@ -126,7 +127,7 @@ export function describeHiringStage(
     case 'OfferAccepted':
       return { workflowStage: 'HR_ONBOARDING', contractStatus: 'ACCEPTED' };
     case 'OfferDeclined':
-      return { workflowStage: 'CONTRACT_REJECTED', contractStatus: 'REJECTED' };
+      return { workflowStage: 'CONTRACT_REJECTED', contractStatus: 'DECLINED' };
     case 'Hired':
       return { workflowStage: 'ACCOUNT_CREATED', contractStatus: 'ACCEPTED' };
     case 'Closed':
@@ -216,4 +217,42 @@ export function parseStringList(input: unknown): string[] {
       .filter(Boolean);
   }
   return [];
+}
+
+/**
+ * Generates a policy-compliant 16-character cryptographic one-time temporary password
+ * (satisfies PasswordService.validatePasswordPolicy: >= 12 chars, upper, lower, digit, symbol).
+ */
+export function generateTemporaryPassword(): string {
+  const pick = (charset: string, count: number): string => {
+    const bytes = randomBytes(count);
+    let out = '';
+    for (let i = 0; i < count; i += 1) {
+      out += charset[(bytes[i] ?? 0) % charset.length] ?? '';
+    }
+    return out;
+  };
+  const chars = (
+    pick('ABCDEFGHJKLMNPQRSTUVWXYZ', 3) +
+    pick('abcdefghijkmnopqrstuvwxyz', 4) +
+    pick('23456789', 3) +
+    pick('@#$%!*', 2) +
+    pick('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#$%!*', 4)
+  ).split('');
+  const shuffleBytes = randomBytes(chars.length);
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = (shuffleBytes[i] ?? 0) % (i + 1);
+    const tmp = chars[i] ?? '';
+    chars[i] = chars[j] ?? '';
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
+
+export function getTemporaryPasswordTtlHours(): number {
+  const raw = Number(process.env.TEMPORARY_PASSWORD_TTL_HOURS ?? 72);
+  if (Number.isFinite(raw) && raw > 0) {
+    return Math.min(raw, 24 * 14);
+  }
+  return 72;
 }

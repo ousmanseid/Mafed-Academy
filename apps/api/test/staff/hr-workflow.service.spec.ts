@@ -283,7 +283,12 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
       userAccount: {
         findFirst: vi.fn().mockResolvedValue(null),
         findUnique: vi.fn().mockResolvedValue(null),
-        create: vi.fn().mockResolvedValue({ id: 'user-new', username: 'abebe.kebede', status: 'PendingActivation' }),
+        create: vi.fn().mockResolvedValue({
+          id: 'user-new',
+          username: 'abebe.kebede',
+          status: 'Active',
+          mustChangePassword: true,
+        }),
       },
       employmentContract: { create: vi.fn() },
       userRole: { create: vi.fn() },
@@ -310,13 +315,15 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
 
     const onboarded = await fullService.onboardHiredCandidate('app-ok', {}, 'hr-1', ActorCode.ACT_06);
     expect(onboarded.employee.employeeCode).toBe('EMP-2026-0006');
-    expect(onboarded.accountStatus).toBe('PendingActivation');
+    expect(onboarded.accountStatus).toBe('Active');
+    expect(onboarded.mustChangePassword).toBe(true);
     expect(onboarded.emailDelivery.status).toBe('SMTP_NOT_CONFIGURED');
     expect(onboarded.emailDelivery.sent).toBe(false);
     expect(mockMailer.sendActivationInvite).toHaveBeenCalledWith(
       expect.objectContaining({
         toEmail: 'abebe.math@example.com',
         activationToken: 'tok-raw-123',
+        temporaryPassword: expect.any(String),
         purpose: 'Activation',
       }),
     );

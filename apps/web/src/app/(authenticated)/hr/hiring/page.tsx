@@ -51,13 +51,13 @@ function stageLabel(item: HrCandidateRecord): { label: string; tone: string } {
         : { label: 'Contract Sent — Awaiting Candidate', tone: 'bg-sky-50 text-sky-800 border-sky-200' };
     case 'OfferAccepted':
       return {
-        label: 'Contract Accepted — Ready for Account Creation',
+        label: 'Contract Accepted — Awaiting Teacher Registration',
         tone: 'bg-emerald-50 text-emerald-800 border-emerald-200',
       };
     case 'OfferDeclined':
-      return { label: 'Contract Rejected by Candidate', tone: 'bg-red-50 text-red-700 border-red-200' };
+      return { label: 'Contract Declined by Candidate', tone: 'bg-red-50 text-red-700 border-red-200' };
     case 'Hired':
-      return { label: 'Teacher Account Created', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
+      return { label: 'Teacher Registered', tone: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
     case 'Rejected':
       return { label: 'Rejected', tone: 'bg-red-50 text-red-700 border-red-200' };
     default:
@@ -101,12 +101,14 @@ export default function HrHiringDocketPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [formFor, setFormFor] = useState<string | null>(null);
   const [form, setForm] = useState<ContractForm | null>(null);
+  const [expandedContractId, setExpandedContractId] = useState<string | null>(null);
 
+  const acceptedAwaitingRegistration = hiringDocket.filter((c) => c.status === 'OfferAccepted');
   const approvedCount = hiringDocket.filter((c) =>
     ['Approved', 'OfferIssued', 'OfferAccepted', 'Hired'].includes(c.status),
   ).length;
   const pendingCount = hiringDocket.filter((c) => PENDING_DIRECTOR.includes(c.status)).length;
-  const readyCount = hiringDocket.filter((c) => c.status === 'OfferAccepted').length;
+  const readyCount = acceptedAwaitingRegistration.length;
 
   const flash = (msg: string) => {
     setFeedback(msg);
@@ -178,13 +180,13 @@ export default function HrHiringDocketPage() {
     try {
       const res = await onboardHiredCandidate(appId);
       flash(
-        `Teacher account created: ${res?.employee?.employeeCode || ''} (username ${res?.username}). Status: awaiting Department Head assignment. ${deliveryText(
+        `Registered as Teacher (${res?.employee?.employeeCode || ''}), username "${res?.username}" with one-time temporary password. Status: awaiting Department Head assignment. ${deliveryText(
           res,
-          'Account setup email accepted by the mail provider.',
+          'Teacher credentials email accepted for delivery.',
         )}`,
       );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to create the teacher account.');
+      setActionError(err instanceof Error ? err.message : 'Unable to register the teacher.');
     } finally {
       setBusyId(null);
     }
@@ -196,7 +198,12 @@ export default function HrHiringDocketPage() {
     setActionError(null);
     try {
       const res = await resendEmployeeActivation(item.hiredEmployeeId);
-      flash(`New account setup link issued; the previous link no longer works. ${deliveryText(res, 'Email accepted by the mail provider.')}`);
+      flash(
+        `New temporary password & setup link sent to ${res?.email || item.email}; previous temporary credentials no longer work. ${deliveryText(
+          res,
+          'Email accepted by the mail provider.',
+        )}`,
+      );
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to resend the account setup email.');
     } finally {
@@ -258,7 +265,7 @@ export default function HrHiringDocketPage() {
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm flex items-center justify-between">
           <div>
-            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Ready for Account</p>
+            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Awaiting Registration</p>
             <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">{readyCount}</p>
           </div>
           <UserCheck className="w-6 h-6 text-[#0B1843]" />
@@ -271,6 +278,83 @@ export default function HrHiringDocketPage() {
           <Award className="w-6 h-6 text-[#0B1843]" />
         </Card>
       </div>
+
+      {acceptedAwaitingRegistration.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-serif font-black text-emerald-950 uppercase tracking-wider flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-emerald-700" />
+              Accepted Contracts — Awaiting Teacher Registration ({acceptedAwaitingRegistration.length})
+            </h2>
+            <span className="text-[11px] text-emerald-800 font-medium">
+              Click Register as Teacher to provision employee ID, username &amp; one-time temporary password
+            </span>
+          </div>
+          <div className="grid grid-cols-1 gap-3">
+            {acceptedAwaitingRegistration.map((item) => {
+              const busy = busyId === item.id;
+              const c = item.contract;
+              const acceptedAt = c?.respondedAt || item.offer?.respondedAt || null;
+              const expanded = expandedContractId === item.id;
+              return (
+                <Card key={`accepted-${item.id}`} className="p-5 bg-emerald-50/40 border-emerald-200 shadow-xs space-y-3">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-bold text-slate-900">{item.candidateName}</h3>
+                        <span className="font-mono text-[10px] font-bold text-[#0B1843] bg-white px-2 py-0.5 rounded border border-[#D4DCF0]">
+                          {item.applicationCode}
+                        </span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                          Contract Accepted (v{c?.acceptedVersion ?? c?.versionNo ?? 1})
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-1 text-xs text-slate-700 pt-1">
+                        <span><strong>Position:</strong> {c?.positionTitle || item.vacancyTitle}</span>
+                        <span><strong>Employer Email:</strong> {item.email || '—'}</span>
+                        <span><strong>Acceptance Date:</strong> {acceptedAt ? new Date(acceptedAt).toLocaleString() : 'Recorded'}</span>
+                        <span><strong>Teacher Registration:</strong> Pending HR Action</span>
+                        <span><strong>Account Creation:</strong> Not Created Yet</span>
+                        <span><strong>Salary / Type:</strong> {typeof c?.salaryEtb === 'number' ? `${c.salaryEtb.toLocaleString()} ETB · ${c.contractType}` : 'On file'}</span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setExpandedContractId((prev) => (prev === item.id ? null : item.id))}
+                        className="text-xs font-bold rounded-xl bg-white"
+                      >
+                        <FileSignature className="w-3.5 h-3.5 mr-1" />
+                        {expanded ? 'Hide Contract' : 'View Accepted Contract'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void handleOnboard(item.id)}
+                        className="bg-emerald-700 hover:bg-[#07102E] text-white text-xs font-bold rounded-xl"
+                      >
+                        {busy ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <UserCheck className="w-3.5 h-3.5 mr-1" />}
+                        Register as Teacher
+                      </Button>
+                    </div>
+                  </div>
+                  {expanded && c && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] text-slate-700 bg-white border border-emerald-200 rounded-xl p-3">
+                      <span><strong>Department:</strong> {c.departmentName || item.department || 'Academic'}</span>
+                      <span><strong>Start Date:</strong> {c.startDate ? String(c.startDate).split('T')[0] : '—'}</span>
+                      <span><strong>End Date:</strong> {c.endDate ? String(c.endDate).split('T')[0] : 'Permanent / Open'}</span>
+                      {c.workingHours ? <span><strong>Working Hours:</strong> {c.workingHours}</span> : null}
+                      {c.benefits ? <span className="sm:col-span-2"><strong>Benefits:</strong> {c.benefits}</span> : null}
+                      {c.otherTerms ? <span className="sm:col-span-3"><strong>Other Terms:</strong> {c.otherTerms}</span> : null}
+                    </div>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <div className="space-y-4">
         {loading && hiringDocket.length === 0 ? (
@@ -292,7 +376,9 @@ export default function HrHiringDocketPage() {
               const accountStatusLabel = !item.hiredEmployeeId
                 ? 'Not Created'
                 : item.hiredAccountStatus === 'Active'
-                  ? 'Active'
+                  ? item.hiredMustChangePassword
+                    ? 'Active (Temp Password — Must Change)'
+                    : 'Active'
                   : item.hiredAccountStatus === 'PendingActivation'
                     ? 'Pending Password Setup'
                     : item.hiredAccountStatus || 'Created';
@@ -377,22 +463,24 @@ export default function HrHiringDocketPage() {
                           className="bg-emerald-700 hover:bg-[#07102E] text-white text-xs font-bold rounded-xl"
                         >
                           {busy ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <UserCheck className="w-3.5 h-3.5 mr-1" />}
-                          Create Teacher Account
+                          Register as Teacher
                         </Button>
                       )}
-                      {item.status === 'Hired' && item.hiredEmployeeId && item.hiredAccountStatus !== 'Active' && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={busy}
-                          onClick={() => void handleResendSetup(item)}
-                          className="text-xs font-bold rounded-xl"
-                        >
-                          <Mail className="w-3.5 h-3.5 mr-1" />
-                          Resend Account Setup Email
-                        </Button>
-                      )}
-                      {item.status === 'Hired' && item.hiredAccountStatus === 'Active' && (
+                      {item.status === 'Hired' &&
+                        item.hiredEmployeeId &&
+                        (item.hiredAccountStatus !== 'Active' || item.hiredMustChangePassword) && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={busy}
+                            onClick={() => void handleResendSetup(item)}
+                            className="text-xs font-bold rounded-xl"
+                          >
+                            <Mail className="w-3.5 h-3.5 mr-1" />
+                            Resend Credentials Email
+                          </Button>
+                        )}
+                      {item.status === 'Hired' && item.hiredAccountStatus === 'Active' && !item.hiredMustChangePassword && (
                         <div className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-xl flex items-center gap-1.5">
                           <CheckCircle2 className="w-4 h-4" />
                           <span>Teacher account active</span>

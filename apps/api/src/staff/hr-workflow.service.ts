@@ -11,11 +11,14 @@ import { PrivateStorageAdapter } from '../storage/private-storage.adapter.js';
 import { FileDownloadService } from '../storage/file-download.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { AccountService } from '../auth/account.service.js';
+import { PasswordService } from '../auth/password.service.js';
 import {
   buildEmailDeliverySummary,
   describeHiringStage,
+  generateTemporaryPassword,
   getHrRecruitmentEmail,
   getMissingSmtpConfigKeys,
+  getTemporaryPasswordTtlHours,
   normalizeStage,
   parseStringList,
   POST_APPROVAL_STAGES,
@@ -39,6 +42,7 @@ export class HrWorkflowService {
     private readonly fileDownload: FileDownloadService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly accountService?: AccountService,
+    @Optional() private readonly passwordService?: PasswordService,
   ) {}
 
   private catalogCache: {
@@ -950,6 +954,7 @@ export class HrWorkflowService {
           ra.hired_employee_id AS "hiredEmployeeId",
           he.employee_code AS "hiredEmployeeCode",
           (SELECT ua.status FROM user_account ua WHERE ua.person_id = he.person_id LIMIT 1) AS "hiredAccountStatus",
+          (SELECT COALESCE(ua.must_change_password, false) FROM user_account ua WHERE ua.person_id = he.person_id LIMIT 1) AS "hiredMustChangePassword",
           ra.submitted_at AS "submittedAt",
           ra.updated_at AS "updatedAt",
           p.first_name AS "firstName",
@@ -1184,6 +1189,7 @@ export class HrWorkflowService {
             hiredEmployeeId: app.hiredEmployeeId,
             hiredEmployeeCode: app.hiredEmployeeCode || null,
             hiredAccountStatus: app.hiredAccountStatus || null,
+            hiredMustChangePassword: Boolean(app.hiredMustChangePassword),
             statusHistory: historyList.map((h: any) => {
               const actorFullName =
                 h.actorFirstName || h.actorLastName
@@ -1283,7 +1289,11 @@ export class HrWorkflowService {
       }),
       this.prisma.department.findMany({ select: { id: true, name: true } }),
       this.prisma.employee.findMany({
-        select: { id: true, employeeCode: true, person: { select: { userAccount: { select: { status: true } } } } },
+        select: {
+          id: true,
+          employeeCode: true,
+          person: { select: { userAccount: { select: { status: true, mustChangePassword: true } } } },
+        },
       }),
     ]);
 
@@ -1321,6 +1331,9 @@ export class HrWorkflowService {
     const empCodeMap = new Map(employees.map((e) => [e.id, e.employeeCode]));
     const empAccountStatusMap = new Map(
       employees.map((e: any) => [e.id, (e.person?.userAccount?.status as string | undefined) || null]),
+    );
+    const empMustChangePasswordMap = new Map(
+      employees.map((e: any) => [e.id, Boolean(e.person?.userAccount?.mustChangePassword)]),
     );
     const hrContactEmail = this.mailer?.getHrRecruitmentEmail?.() || getHrRecruitmentEmail();
 
@@ -1420,6 +1433,9 @@ export class HrWorkflowService {
           hiredEmployeeId: app.hiredEmployeeId,
           hiredEmployeeCode: app.hiredEmployeeId ? empCodeMap.get(app.hiredEmployeeId) || null : null,
           hiredAccountStatus: app.hiredEmployeeId ? empAccountStatusMap.get(app.hiredEmployeeId) || null : null,
+          hiredMustChangePassword: app.hiredEmployeeId
+            ? Boolean(empMustChangePasswordMap.get(app.hiredEmployeeId))
+            : false,
           statusHistory: historyList.map((h: any) => {
             const actorUser = h.changedByUserId ? userMap.get(h.changedByUserId) : undefined;
             return {
@@ -3001,7 +3017,12 @@ export class HrWorkflowService {
       throw Errors.conflict('The accepted contract has no valid salary on record.', 'CONTRACT_TERMS_MISSING');
     }
     const contractEndDate = acceptedTerms?.endDate ? new Date(acceptedTerms.endDate) : null;
-    const { rawToken, tokenHash, expiresAt } = this.generateToken(72);
+    const ttlHours = getTemporaryPasswordTtlHours();
+    const { rawToken, tokenHash, expiresAt } = this.generateToken(ttlHours);
+    const temporaryPassword = generateTemporaryPassword();
+    const temporaryPasswordHash = this.passwordService
+      ? await this.passwordService.hash(temporaryPassword)
+      : await new PasswordService().hash(temporaryPassword);
 
     const onboarded = await this.prisma.$transaction(async (tx) => {
       // Atomically claim the accepted application so double-clicks / concurrent HR sessions
@@ -3083,20 +3104,18 @@ export class HrWorkflowService {
         });
       }
 
-      // Create UserAccount in PendingActivation with unguessable placeholder hash (never plaintext password)
-      const placeholderHash = createHash('sha256')
-        .update(randomBytes(32).toString('hex'))
-        .digest('hex');
-
+      // Provision UserAccount in Active state requiring first-login password change via the
+      // one-time Argon2id-hashed temporary password (and optional /activate token fallback).
       const userAccount = await tx.userAccount.create({
         data: {
           personId: person.id,
           username,
           email,
           phone: person.primaryPhone || null,
-          passwordHash: placeholderHash,
-          status: 'PendingActivation',
+          passwordHash: temporaryPasswordHash,
+          status: 'Active',
           mustChangePassword: true,
+          activatedAt: null,
           department: dept?.name || null,
           createdByUserId: hrUserId,
         },
@@ -3135,7 +3154,7 @@ export class HrWorkflowService {
         'Hired',
         hrUserId,
         actorCode,
-        `HR created teacher account after contract acceptance (v${app.offerAcceptedVersion ?? app.offerVersion ?? 1}): ${employeeCode}, username ${username} (PendingActivation). No second Director approval required.`,
+        `HR created teacher account after contract acceptance (v${app.offerAcceptedVersion ?? app.offerVersion ?? 1}): ${employeeCode}, username ${username} (Active, temporary password issued with mandatory first-login password change). No second Director approval required.`,
       );
 
       // Auto-close vacancy if all openings are now filled
@@ -3169,7 +3188,8 @@ export class HrWorkflowService {
             username,
             applicationId,
             roleCode: ActorCode.ACT_08,
-            accountStatus: 'PendingActivation',
+            accountStatus: 'Active',
+            mustChangePassword: true,
           },
         },
         tx,
@@ -3194,6 +3214,7 @@ export class HrWorkflowService {
           username: onboarded.userAccount.username,
           roleTitle: 'Teacher (ACT-08)',
           activationToken: rawToken,
+          temporaryPassword,
           expiresAt,
           purpose: 'Activation',
         })
@@ -3208,7 +3229,7 @@ export class HrWorkflowService {
       recipientEmail: email,
       templateType: 'TeacherAccountSetup',
       stageAtDispatch: 'Hired',
-      fallbackSubject: 'Mafed Academy — Teacher Account Activation',
+      fallbackSubject: 'Mafed Academy — Your Teacher Account & One-Time Temporary Password',
       result: rawEmail,
       triggeredByUserId: hrUserId,
     });
@@ -3217,8 +3238,8 @@ export class HrWorkflowService {
       data: {
         recipientUserId: onboarded.userAccount.id,
         category: 'Security',
-        title: 'Teacher Account Activation Invitation',
-        body: `Your MAFED Academy employee profile (${onboarded.employee.employeeCode}) and teacher account (${onboarded.userAccount.username}) have been provisioned.`,
+        title: 'Teacher Account & Temporary Password Issued',
+        body: `Your MAFED Academy employee profile (${onboarded.employee.employeeCode}) and teacher account (${onboarded.userAccount.username}) are ready. Sign in using your one-time temporary password and set your permanent password.`,
       },
     });
     if (typeof (this.prisma as any).notificationDelivery?.create === 'function') {
@@ -3238,6 +3259,7 @@ export class HrWorkflowService {
       username: onboarded.userAccount.username,
       email,
       accountStatus: onboarded.userAccount.status,
+      mustChangePassword: true,
       assignmentStatus: 'AWAITING_ASSIGNMENT',
       application: onboarded.updatedApp,
       emailDelivery,

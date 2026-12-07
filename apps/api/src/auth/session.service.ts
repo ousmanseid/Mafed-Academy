@@ -1314,6 +1314,9 @@ export class SessionService {
     exceptSessionToken?: string,
   ): Promise<number> {
     const excludeHash = exceptSessionToken ? this.hashToken(exceptSessionToken) : undefined;
+    const isUuidId =
+      typeof exceptSessionToken === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(exceptSessionToken);
     // Drop every cached resolution for the user (including the kept session) so changed account
     // state such as mustChangePassword is re-read from PostgreSQL on the next request.
     this.invalidateUserSessionCache(userId);
@@ -1321,7 +1324,11 @@ export class SessionService {
       where: {
         userId,
         revokedAt: null,
-        ...(excludeHash ? { tokenHash: { not: excludeHash } } : {}),
+        ...(isUuidId
+          ? { id: { not: exceptSessionToken } }
+          : excludeHash
+            ? { tokenHash: { not: excludeHash } }
+            : {}),
       },
       data: {
         revokedAt: new Date(),

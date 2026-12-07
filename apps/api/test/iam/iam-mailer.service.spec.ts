@@ -139,6 +139,7 @@ describe('IamMailerService Security & Configuration', () => {
       username: 'dawit.mekonnen',
       roleTitle: 'Teacher',
       activationToken: 'raw_setup_token_xyz',
+      temporaryPassword: 'Temp#Mafed2026!Qx',
       expiresAt: new Date('2026-12-20T12:00:00Z'),
       purpose: 'Activation',
     });
@@ -146,12 +147,15 @@ describe('IamMailerService Security & Configuration', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     const payload = spy.mock.calls[0][0] as any;
     expect(payload.sensitiveCredential).toBe(true);
+    expect(payload.replyTo).toBe('mafedacademyteam@gmail.com');
     expect(payload.html).toContain('Dawit Mekonnen');
     expect(payload.html).toContain('dawit.mekonnen');
+    expect(payload.html).toContain('Temp#Mafed2026!Qx');
     expect(payload.html).toContain('https://portal.mafed.test/activate?token=raw_setup_token_xyz');
     expect(payload.html).toContain('https://portal.mafed.test/login');
     expect(payload.html).toContain('First-login instructions');
-    expect(payload.text).toContain('First-login instructions:');
+    expect(payload.text).toContain('One-Time Temporary Password: Temp#Mafed2026!Qx');
+    expect(payload.text).toContain('First-login instructions');
     expect(payload.text).toContain('https://portal.mafed.test/login');
   });
 });

@@ -145,9 +145,10 @@ export interface HrCandidateRecord extends Omit<CandidateApplication, 'status'> 
   hiredEmployeeCode?: string | null;
   /** Linked user account status of the hired teacher (PendingActivation / Active / ...). */
   hiredAccountStatus?: string | null;
+  hiredMustChangePassword?: boolean;
   /** Canonical hiring stage derived by the API (DIRECTOR_APPROVED → CONTRACT_SENT → HR_ONBOARDING …). */
   workflowStage?: string;
-  contractStatus?: 'NOT_SENT' | 'SENT' | 'EXPIRED' | 'ACCEPTED' | 'REJECTED' | string;
+  contractStatus?: 'NOT_SENT' | 'SENT' | 'EXPIRED' | 'ACCEPTED' | 'DECLINED' | 'REJECTED' | string;
   contract?: HrContractTerms | null;
   statusHistory?: RecruitmentHistoryItem[];
   decisionReason?: string | null;

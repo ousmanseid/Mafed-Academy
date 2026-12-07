@@ -71,20 +71,20 @@ function ContractPageInner() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token') || '';
   const requestedAction = (searchParams.get('action') || '').trim().toLowerCase();
-  const initialDecision: 'Accept' | 'Reject' | null =
+  const initialDecision: 'Accept' | 'Decline' | null =
     requestedAction === 'accept'
       ? 'Accept'
       : requestedAction === 'decline' || requestedAction === 'reject'
-        ? 'Reject'
+        ? 'Decline'
         : null;
 
   const [view, setView] = useState<ContractView | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [confirming, setConfirming] = useState<'Accept' | 'Reject' | null>(null);
+  const [confirming, setConfirming] = useState<'Accept' | 'Decline' | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [result, setResult] = useState<{ decision: 'Accept' | 'Reject'; emailSent: boolean } | null>(null);
+  const [result, setResult] = useState<{ decision: 'Accept' | 'Decline'; emailSent: boolean } | null>(null);
 
   const load = useCallback(async () => {
     if (!token) {
@@ -97,6 +97,7 @@ function ContractPageInner() {
     try {
       const res = await fetch(`/api/v1/public/vacancies/contract?token=${encodeURIComponent(token)}`, {
         cache: 'no-store',
+        credentials: 'include',
       });
       if (res.status === 404) {
         throw new Error('This contract link is invalid or has been replaced by a newer link.');
@@ -124,12 +125,13 @@ function ContractPageInner() {
     void load();
   }, [load]);
 
-  const respond = async (decision: 'Accept' | 'Reject') => {
+  const respond = async (decision: 'Accept' | 'Decline') => {
     setSubmitting(true);
     setError(null);
     try {
       const res = await fetch('/api/v1/public/vacancies/contract/respond', {
         method: 'POST',
+        credentials: 'include',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ token, decision, note: note.trim() || undefined }),
       });
@@ -209,12 +211,12 @@ function ContractPageInner() {
             <p className="font-bold">
               {result.decision === 'Accept'
                 ? 'You have accepted the contract. Welcome to Mafed Academy!'
-                : 'You have rejected the contract.'}
+                : 'You have declined the contract.'}
             </p>
             <p>
               {result.decision === 'Accept'
-                ? 'HR has been notified and will create your staff account. You will receive an account setup email.'
-                : 'HR has been notified. No staff account will be created.'}
+                ? 'HR has been notified and will register your teacher account and send your username and one-time temporary password.'
+                : 'HR has been notified. No teacher account will be created.'}
               {result.emailSent ? ' A confirmation email has been sent to you.' : ''}
             </p>
           </div>
@@ -236,7 +238,7 @@ function ContractPageInner() {
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
                   view.contractStatus === 'ACCEPTED'
                     ? 'bg-emerald-100 text-emerald-800'
-                    : view.contractStatus === 'REJECTED'
+                    : view.contractStatus === 'DECLINED' || view.contractStatus === 'REJECTED'
                       ? 'bg-red-100 text-red-800'
                       : view.expired
                         ? 'bg-amber-100 text-amber-800'
@@ -245,8 +247,8 @@ function ContractPageInner() {
               >
                 {view.contractStatus === 'ACCEPTED'
                   ? 'Accepted'
-                  : view.contractStatus === 'REJECTED'
-                    ? 'Rejected'
+                  : view.contractStatus === 'DECLINED' || view.contractStatus === 'REJECTED'
+                    ? 'Declined'
                     : view.expired
                       ? 'Expired'
                       : 'Awaiting your response'}
@@ -254,6 +256,45 @@ function ContractPageInner() {
               <p className="text-[10px] text-slate-400 mt-1">Contract version {terms.versionNo}</p>
             </div>
           </div>
+
+          {view.canRespond && confirming ? (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-2.5">
+              <p className="font-bold text-sm">
+                {confirming === 'Accept'
+                  ? `Confirm that you accept this employment contract (version ${terms.versionNo}).`
+                  : 'Confirm that you decline this employment contract. This action cannot be undone.'}
+              </p>
+              <Input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={1000}
+                placeholder="Optional note or comment to HR..."
+                className="bg-white text-xs rounded-xl"
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={submitting}
+                  onClick={() => void respond(confirming)}
+                  className={`text-xs font-bold rounded-xl text-white ${
+                    confirming === 'Accept'
+                      ? 'bg-[#0B1843] hover:bg-[#0B1843]/90'
+                      : 'bg-red-700 hover:bg-red-700/90'
+                  }`}
+                >
+                  {submitting ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
+                  {confirming === 'Accept' ? 'Yes, Accept Contract' : 'Yes, Decline Contract'}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={submitting}
+                  onClick={() => setConfirming(null)}
+                  className="text-xs font-bold rounded-xl bg-white"
+                >
+                  Review Full Contract First
+                </Button>
+              </div>
+            </div>
+          ) : null}
 
           <dl className="divide-y divide-slate-100">
             <TermRow label="Position" value={terms.positionTitle || '—'} />
@@ -278,45 +319,15 @@ function ContractPageInner() {
           </dl>
 
           {view.canRespond ? (
-            <div className="space-y-3 pt-3 border-t border-slate-100">
-              <Input
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                maxLength={1000}
-                placeholder="Optional note to HR..."
-                className="bg-white text-xs rounded-xl"
-              />
-              {confirming ? (
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
-                  <p className="font-bold">
-                    {confirming === 'Accept'
-                      ? 'Confirm that you accept this contract (version ' + terms.versionNo + ').'
-                      : 'Confirm that you decline this contract. This cannot be undone.'}
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <Button
-                      disabled={submitting}
-                      onClick={() => void respond(confirming)}
-                      className={`text-xs font-bold rounded-xl text-white ${
-                        confirming === 'Accept'
-                          ? 'bg-[#0B1843] hover:bg-[#0B1843]/90'
-                          : 'bg-red-700 hover:bg-red-700/90'
-                      }`}
-                    >
-                      {submitting ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
-                      {confirming === 'Accept' ? 'Yes, Accept Contract' : 'Yes, Decline Contract'}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      disabled={submitting}
-                      onClick={() => setConfirming(null)}
-                      className="text-xs font-bold rounded-xl"
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              ) : (
+            !confirming ? (
+              <div className="space-y-3 pt-3 border-t border-slate-100">
+                <Input
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  maxLength={1000}
+                  placeholder="Optional note to HR..."
+                  className="bg-white text-xs rounded-xl"
+                />
                 <div className="flex flex-wrap gap-2">
                   <Button
                     onClick={() => setConfirming('Accept')}
@@ -327,15 +338,15 @@ function ContractPageInner() {
                   </Button>
                   <Button
                     variant="outline"
-                    onClick={() => setConfirming('Reject')}
+                    onClick={() => setConfirming('Decline')}
                     className="text-red-700 border-red-200 hover:bg-red-50 text-xs font-bold rounded-xl"
                   >
                     <XCircle className="w-4 h-4 mr-1.5" />
                     Decline Contract
                   </Button>
                 </div>
-              )}
-            </div>
+              </div>
+            ) : null
           ) : (
             <div className="pt-3 border-t border-slate-100 text-xs text-slate-600 flex items-start gap-2">
               <ShieldCheck className="w-4 h-4 text-[#0B1843] shrink-0 mt-0.5" />
@@ -343,9 +354,9 @@ function ContractPageInner() {
                 {view.contractStatus === 'ACCEPTED'
                   ? `You accepted contract version ${view.acceptedVersion ?? terms.versionNo}${
                       view.respondedAt ? ` on ${new Date(view.respondedAt).toLocaleString()}` : ''
-                    }. HR will contact you about your staff account.`
-                  : view.contractStatus === 'REJECTED'
-                    ? `You rejected this contract${
+                    }. HR will register your teacher account and email your sign-in credentials.`
+                  : view.contractStatus === 'DECLINED' || view.contractStatus === 'REJECTED'
+                    ? `You declined this contract${
                         view.respondedAt ? ` on ${new Date(view.respondedAt).toLocaleString()}` : ''
                       }.`
                     : view.expired
