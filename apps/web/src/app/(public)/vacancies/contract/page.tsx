@@ -150,16 +150,16 @@ function ContractPageInner() {
   };
 
   const terms = view?.contract;
-  const hrEmail = view?.hrContactEmail || 'mafedacademyteam@gmail.com';
+  const hrEmail = view?.hrContactEmail || 'mafedacademysupport@gmail.com';
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-6">
       <Link
-        href="/vacancies"
+        href="/vacancies/track"
         className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B1843] hover:underline"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
-        Back to vacancies
+        Back to careers
       </Link>
 
       <div className="space-y-1">

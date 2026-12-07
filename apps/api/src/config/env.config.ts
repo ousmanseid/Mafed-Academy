@@ -11,6 +11,8 @@ export const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   API_BASE_URL: z.string().url().default('http://localhost:4000/api/v1'),
   WEB_BASE_URL: z.string().url().default('http://localhost:3000'),
+  // Base for links in outgoing emails (contract, tracking, account setup); falls back to WEB_BASE_URL.
+  PUBLIC_WEB_BASE_URL: z.string().url().optional(),
 
   // PostgreSQL 16 Isolated Roles (Table 5.21, SC-29)
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required for smis_app connection'),

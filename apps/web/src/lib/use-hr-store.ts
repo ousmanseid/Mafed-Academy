@@ -190,9 +190,10 @@ function getHrSlices(pathname: string | null): string[] {
   if (pathname.startsWith('/hr/hiring')) return ['hiringDocket'];
   if (pathname.startsWith('/hr/leaves')) return ['leaves', 'employees'];
   if (pathname.startsWith('/hr/credentials')) return ['credentials', 'employees'];
-  if (pathname.startsWith('/hr/contracts')) return ['contracts', 'employees'];
+  // The Contracts page also lists accepted candidate contracts awaiting teacher registration.
+  if (pathname.startsWith('/hr/contracts')) return ['contracts', 'employees', 'hiringDocket'];
   if (pathname.startsWith('/hr/profile')) return ['profile'];
-  return ['overview', 'employees', 'leaves'];
+  return ['overview', 'employees', 'leaves', 'hiringDocket'];
 }
 
 function useHrStoreState(enabled = true) {
@@ -472,6 +473,20 @@ function useHrStoreState(enabled = true) {
     void refresh(false);
     return onDataRetry('hr', () => void refresh(true));
   }, [refresh, enabled]);
+
+  /**
+   * Re-reads only the hiring docket, bypassing the client cache. Candidates accept or decline their
+   * contract outside HR's session, so pages that show contract status poll this while visible.
+   */
+  const refreshHiringDocket = useCallback(async () => {
+    if (!enabled) return;
+    invalidateClientCache('/api/v1/hr/hiring-docket');
+    const { ok, data } = await cachedSectionJson<any>('/api/v1/hr/hiring-docket', { force: true });
+    if (ok && Array.isArray(data)) {
+      setHiringDocket(data);
+      loadedSlicesRef.current.add('hiringDocket');
+    }
+  }, [enabled]);
 
   const postJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PUT' = 'POST') => {
@@ -878,6 +893,7 @@ function useHrStoreState(enabled = true) {
     vacancies,
     candidates,
     hiringDocket,
+    refreshHiringDocket,
     leaves,
     credentials,
     contracts,

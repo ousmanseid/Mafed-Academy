@@ -57,6 +57,23 @@ describe('SmisExceptionFilter (SC-08, SC-13, ERR-01..15)', () => {
     );
   });
 
+  it('maps a missing column/table (unapplied migration) to an actionable 503 without leaking SQL', () => {
+    const filter = new SmisExceptionFilter();
+    for (const code of ['P2021', 'P2022']) {
+      const { host, statusMock, jsonMock } = createMockHost();
+      const err = Object.assign(new Error('The column `recruitment_application.offer_token_hash` does not exist'), {
+        name: 'PrismaClientKnownRequestError',
+        code,
+      });
+      filter.catch(err, host);
+      expect(statusMock).toHaveBeenCalledWith(HttpStatus.SERVICE_UNAVAILABLE);
+      const body = jsonMock.mock.calls[0]![0];
+      expect(body.error.subCode).toBe('DATABASE_SCHEMA_OUTDATED');
+      expect(body.error.message).toMatch(/migration/i);
+      expect(JSON.stringify(body)).not.toContain('offer_token_hash');
+    }
+  });
+
   it('sanitizes unknown system errors to prevent SQL or stack trace leakage (SC-13)', () => {
     const filter = new SmisExceptionFilter();
     const { host, statusMock, jsonMock } = createMockHost();

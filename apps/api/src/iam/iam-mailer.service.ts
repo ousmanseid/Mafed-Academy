@@ -94,7 +94,8 @@ export class IamMailerService {
     const pass = host.toLowerCase().includes('gmail.com') ? rawPass.replace(/\s+/g, '') : rawPass;
     const from = this.readEnv('SMTP_FROM_EMAIL') || OFFICIAL_SCHOOL_EMAIL;
     const fromName = this.getFromName();
-    const webBaseUrl = this.readEnv('WEB_BASE_URL') || 'http://localhost:3000';
+    // Links in emails must open from the recipient's device: PUBLIC_WEB_BASE_URL wins over WEB_BASE_URL.
+    const webBaseUrl = (this.readEnv('PUBLIC_WEB_BASE_URL') || this.readEnv('WEB_BASE_URL') || 'http://localhost:3000').replace(/\/+$/, '');
     const configured = Boolean(host && user && pass);
     return { host, port, secure, user, pass, from, fromName, webBaseUrl, configured };
   }

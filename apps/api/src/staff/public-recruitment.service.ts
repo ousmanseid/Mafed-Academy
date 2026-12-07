@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { resolvePublicWebBaseUrl } from '../common/public-web-url.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
@@ -61,7 +62,7 @@ export class PublicRecruitmentService {
   }
 
   private getWebBaseUrl(): string {
-    return process.env.WEB_BASE_URL?.trim() || 'http://localhost:3000';
+    return resolvePublicWebBaseUrl().url;
   }
 
   async listPublicVacancies() {

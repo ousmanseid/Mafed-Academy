@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useHrStore, type HrCandidateRecord } from '@/lib/use-hr-store';
+import { useVisiblePoll } from '@/lib/use-visible-poll';
 import {
   Award,
   CheckCircle2,
@@ -88,6 +89,7 @@ function deliveryText(res: any, sentText: string): string {
 export default function HrHiringDocketPage() {
   const {
     hiringDocket,
+    refreshHiringDocket,
     loading,
     error,
     issueEmploymentOffer,
@@ -95,9 +97,14 @@ export default function HrHiringDocketPage() {
     onboardHiredCandidate,
     resendEmployeeActivation,
   } = useHrStore();
+  // Candidates accept/decline from their email link; keep the docket current while HR has it open.
+  useVisiblePoll(refreshHiringDocket, 15_000);
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  // Kept until dismissed: an unreachable link must not disappear with the success toast.
+  const [linkWarning, setLinkWarning] = useState<string | null>(null);
+  const noteLinkWarning = (res: any) => setLinkWarning(res?.emailDelivery?.linkWarning || null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [formFor, setFormFor] = useState<string | null>(null);
   const [form, setForm] = useState<ContractForm | null>(null);
@@ -148,6 +155,7 @@ export default function HrHiringDocketPage() {
       });
       setFormFor(null);
       setForm(null);
+      noteLinkWarning(res);
       flash(
         `Contract version ${res?.contract?.versionNo ?? ''} sent. ${deliveryText(
           res,
@@ -166,6 +174,7 @@ export default function HrHiringDocketPage() {
     setActionError(null);
     try {
       const res = await resendContractOffer(appId);
+      noteLinkWarning(res);
       flash(`New contract link issued; previous links no longer work. ${deliveryText(res, 'Email accepted by the mail provider.')}`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Unable to resend the contract.');
@@ -179,6 +188,7 @@ export default function HrHiringDocketPage() {
     setActionError(null);
     try {
       const res = await onboardHiredCandidate(appId);
+      noteLinkWarning(res);
       flash(
         `Registered as Teacher (${res?.employee?.employeeCode || ''}), username "${res?.username}" with one-time temporary password. Status: awaiting Department Head assignment. ${deliveryText(
           res,
@@ -245,6 +255,25 @@ export default function HrHiringDocketPage() {
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-emerald-800">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
+        </div>
+      )}
+
+      {linkWarning && (
+        <div
+          role="alert"
+          className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-start gap-3 text-xs text-amber-950"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <span className="flex-1">
+            <strong>Email link not reachable from other devices.</strong> {linkWarning}
+          </span>
+          <button
+            type="button"
+            onClick={() => setLinkWarning(null)}
+            className="font-bold underline shrink-0"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 

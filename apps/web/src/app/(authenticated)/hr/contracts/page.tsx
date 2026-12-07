@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useHrStore } from '@/lib/use-hr-store';
+import { useVisiblePoll } from '@/lib/use-visible-poll';
 import {
   FileText,
   DollarSign,
@@ -24,11 +25,13 @@ export default function HrContractsPage() {
     contractSummary,
     employees,
     hiringDocket,
+    refreshHiringDocket,
     loading,
     error,
     issueContract,
     onboardHiredCandidate,
   } = useHrStore();
+  useVisiblePoll(refreshHiringDocket, 15_000);
 
   const [onboardingId, setOnboardingId] = useState<string | null>(null);
   const acceptedAwaitingRegistration = hiringDocket.filter((c) => c.status === 'OfferAccepted');

@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { LOOPBACK_LINK_WARNING, resolvePublicWebBaseUrl } from '../common/public-web-url.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
@@ -74,7 +75,15 @@ export class HrWorkflowService {
   }
 
   private getWebBaseUrl(): string {
-    return process.env.WEB_BASE_URL?.trim() || 'http://localhost:3000';
+    return resolvePublicWebBaseUrl().url;
+  }
+
+  /** Non-null when emailed links would only open on the server machine (localhost base URL). */
+  private getEmailLinkWarning(): string | null {
+    const base = resolvePublicWebBaseUrl();
+    if (!base.isLoopback) return null;
+    this.logger.warn(`Emailed links use ${base.url} (${base.source}); recipients on other devices cannot open them.`);
+    return LOOPBACK_LINK_WARNING;
   }
 
   private generateToken(validityHours = 72): { rawToken: string; tokenHash: string; expiresAt: Date } {
@@ -2884,8 +2893,9 @@ export class HrWorkflowService {
     isReissue: boolean,
   ) {
     const email = app.candidate.person.primaryEmail?.trim().toLowerCase() || '';
+    const linkWarning = this.getEmailLinkWarning();
     if (!this.mailer || !email) {
-      return buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+      return { ...buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false), linkWarning };
     }
     const code = app.applicationCode || app.id;
     const raw = await this.mailer.sendEmploymentOfferEmail({
@@ -2913,7 +2923,7 @@ export class HrWorkflowService {
       result: raw,
       triggeredByUserId: hrUserId,
     });
-    return buildEmailDeliverySummary(raw, this.mailer.isConfigured());
+    return { ...buildEmailDeliverySummary(raw, this.mailer.isConfigured()), linkWarning };
   }
 
   async onboardHiredCandidate(
@@ -3220,10 +3230,10 @@ export class HrWorkflowService {
         })
       : undefined;
 
-    const emailDelivery = buildEmailDeliverySummary(
-      rawEmail,
-      this.mailer?.isConfigured() ?? false,
-    );
+    const emailDelivery = {
+      ...buildEmailDeliverySummary(rawEmail, this.mailer?.isConfigured() ?? false),
+      linkWarning: this.getEmailLinkWarning(),
+    };
     await this.recordEmailLog({
       recruitmentApplicationId: applicationId,
       recipientEmail: email,
