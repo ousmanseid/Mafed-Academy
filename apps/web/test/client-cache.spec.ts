@@ -47,9 +47,13 @@ describe('shared client API cache', () => {
       count: 2,
     });
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/finance/applications', {
-      credentials: 'include',
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/finance/applications',
+      expect.objectContaining({
+        credentials: 'include',
+        signal: expect.any(AbortSignal),
+      }),
+    );
   });
 
   it('isolates cached responses between user identities', async () => {

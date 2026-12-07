@@ -276,6 +276,7 @@ export class ParentStudentLinkService {
         where: { id: linkId },
         data: {
           verificationStatus: 'Revoked',
+          isActive: false,
           academicAccess: false,
           financialAccess: false,
           notificationAccess: false,

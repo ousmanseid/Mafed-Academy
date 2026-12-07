@@ -1,7 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { extractApiError } from './api-error';
+import { announceDataLoad, onDataRetry } from './section-loader';
+import { invalidateClientCache } from './client-cache';
+import { cachedSectionJson, useOptionalPathname } from './route-scope';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface GradeHeadOverviewData {
   appointment: {
@@ -64,9 +68,26 @@ export interface GradeHouseLeaderboard {
   sections: { id: string; name: string }[];
 }
 
-export function useGradeHeadStore() {
+function getGradeHeadSlices(pathname: string | null): string[] {
+  if (!pathname) {
+    return ['overview', 'cases', 'academics', 'probation', 'attendance', 'sections', 'houses', 'conferences'];
+  }
+  const sub = pathname.replace(/^\/(?:teacher\/grade|grade-head)/, '');
+  if (sub.startsWith('/cases')) return ['cases'];
+  if (sub.startsWith('/academics')) return ['academics'];
+  if (sub.startsWith('/probation')) return ['probation'];
+  if (sub.startsWith('/attendance')) return ['attendance'];
+  if (sub.startsWith('/sections')) return ['sections'];
+  if (sub.startsWith('/houses')) return ['houses'];
+  if (sub.startsWith('/conferences')) return ['conferences'];
+  return ['overview'];
+}
+
+function useGradeHeadStoreState(enabled = true) {
+  const pathname = useOptionalPathname();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadedSlicesRef = useRef<Set<string>>(new Set());
   const [overview, setOverview] = useState<GradeHeadOverviewData | null>(null);
   const [cases, setCases] = useState<GradeCaseItem[]>([]);
   const [caseStudents, setCaseStudents] = useState<
@@ -210,50 +231,137 @@ export function useGradeHeadStore() {
     }[];
   }>({ conferences: [], students: [] });
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [ovRes, caseRes, acadRes, probRes, attRes, secRes, houseRes, confRes] =
-        await Promise.all([
-          fetch('/api/v1/gradehead/overview', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/cases', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/academics', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/probation', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/attendance', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/sections', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/houses', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/gradehead/conferences', { cache: 'no-store', credentials: 'include' }),
-        ]);
-
-      if (!ovRes.ok) {
-        setError(await extractApiError(ovRes, 'Head of Grade appointment required.'));
-      } else {
-        setOverview(await ovRes.json());
+  const refresh = useCallback(
+    async (force = false) => {
+      if (!enabled) return;
+      if (force) {
+        loadedSlicesRef.current.clear();
+        invalidateClientCache('/api/v1/gradehead/');
+      }
+      const needed = getGradeHeadSlices(pathname).filter(
+        (slice) => force || !loadedSlicesRef.current.has(slice),
+      );
+      if (needed.length === 0) {
+        setLoading(false);
+        return;
       }
 
-      if (caseRes.ok) {
-        const d = await caseRes.json();
-        if (Array.isArray(d?.cases)) setCases(d.cases);
-        if (Array.isArray(d?.students)) setCaseStudents(d.students);
-        if (Array.isArray(d?.academicYears)) setAcademicYears(d.academicYears);
+      setLoading(true);
+      setError(null);
+      const failedSections: string[] = [];
+      try {
+        const jobs: Array<Promise<void>> = [];
+        for (const slice of needed) {
+          if (slice === 'overview') {
+            jobs.push(
+              cachedSectionJson<GradeHeadOverviewData>('/api/v1/gradehead/overview', { force }).then(
+                ({ ok, data, error: errMsg }) => {
+                  if (!ok || !data) {
+                    failedSections.push('Overview');
+                    setError(errMsg || 'Head of Grade appointment required.');
+                  } else {
+                    setOverview(data);
+                    loadedSlicesRef.current.add('overview');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'cases') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/gradehead/cases', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Cases');
+                else {
+                  if (Array.isArray(data.cases)) setCases(data.cases);
+                  if (Array.isArray(data.students)) setCaseStudents(data.students);
+                  if (Array.isArray(data.academicYears)) setAcademicYears(data.academicYears);
+                  loadedSlicesRef.current.add('cases');
+                }
+              }),
+            );
+          } else if (slice === 'academics') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/gradehead/academics', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Academics');
+                else {
+                  setAcademics(data);
+                  loadedSlicesRef.current.add('academics');
+                }
+              }),
+            );
+          } else if (slice === 'probation') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/gradehead/probation', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Probation');
+                else {
+                  setProbation(data);
+                  loadedSlicesRef.current.add('probation');
+                }
+              }),
+            );
+          } else if (slice === 'attendance') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/gradehead/attendance', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Attendance');
+                  else {
+                    setAttendance(data);
+                    loadedSlicesRef.current.add('attendance');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'sections') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/gradehead/sections', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Sections');
+                else {
+                  setSectionsState(data);
+                  loadedSlicesRef.current.add('sections');
+                }
+              }),
+            );
+          } else if (slice === 'houses') {
+            jobs.push(
+              cachedSectionJson<GradeHouseLeaderboard>('/api/v1/gradehead/houses', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Houses');
+                  else {
+                    setHouses(data);
+                    loadedSlicesRef.current.add('houses');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'conferences') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/gradehead/conferences', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Conferences');
+                  else {
+                    setConferencesState(data);
+                    loadedSlicesRef.current.add('conferences');
+                  }
+                },
+              ),
+            );
+          }
+        }
+        await Promise.all(jobs);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to synchronize Head of Grade desk.');
+      } finally {
+        announceDataLoad({ source: 'gradehead', failedSections });
+        setLoading(false);
       }
-      if (acadRes.ok) setAcademics(await acadRes.json());
-      if (probRes.ok) setProbation(await probRes.json());
-      if (attRes.ok) setAttendance(await attRes.json());
-      if (secRes.ok) setSectionsState(await secRes.json());
-      if (houseRes.ok) setHouses(await houseRes.json());
-      if (confRes.ok) setConferencesState(await confRes.json());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to synchronize Head of Grade desk.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [enabled, pathname],
+  );
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (!enabled) return;
+    void refresh(false);
+    return onDataRetry('gradehead', () => void refresh(true));
+  }, [refresh, enabled]);
 
   const sendJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PATCH' = 'POST') => {
@@ -267,7 +375,7 @@ export function useGradeHeadStore() {
         throw new Error(await extractApiError(res, 'Request failed.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],
@@ -352,3 +460,8 @@ export function useGradeHeadStore() {
     updateConferenceStatus,
   };
 }
+
+// One store per role section (mounted by the role's layout); see shared-role-store.tsx.
+const sharedGradeHeadStore = createSharedRoleStore(useGradeHeadStoreState, (store) => void store.refresh(true));
+export const GradeHeadStoreProvider = sharedGradeHeadStore.Provider;
+export const useGradeHeadStore = sharedGradeHeadStore.useStore;

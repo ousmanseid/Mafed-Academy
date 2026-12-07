@@ -12,7 +12,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <Link href="/teacher/department" className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 mb-2">
+        <Link href="/teacher/department" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
           <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
@@ -32,14 +32,14 @@ export default function TeacherDepartmentDiscrepanciesPage() {
 
       {loading && discrepancies.corrections.length === 0 && discrepancies.returnedSubmissions.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading discrepancy audit records...</span>
         </Card>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <Shield className="w-4 h-4 text-[#0C3B2E]" />
+              <Shield className="w-4 h-4 text-[#0B1843]" />
               <span>Returned Mark Submissions</span>
             </h2>
             {discrepancies.returnedSubmissions.length === 0 ? (
@@ -61,7 +61,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
 
           <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 text-[#D99B26]" />
+              <AlertTriangle className="w-4 h-4 text-[#B07D4F]" />
               <span>Post-Publication Correction Petitions</span>
             </h2>
             {discrepancies.corrections.length === 0 ? (
@@ -72,7 +72,7 @@ export default function TeacherDepartmentDiscrepanciesPage() {
                   <div key={c.id} className="p-3.5 rounded-xl border border-slate-200 text-xs">
                     <div className="flex justify-between font-bold text-slate-900">
                       <span>{c.studentName} ({c.studentCode})</span>
-                      <span className="text-[#0C3B2E]">{c.status}</span>
+                      <span className="text-[#0B1843]">{c.status}</span>
                     </div>
                     <p className="text-slate-600 mt-1">
                       {c.subjectName} · Proposed Score: <strong>{c.proposedScore}</strong>

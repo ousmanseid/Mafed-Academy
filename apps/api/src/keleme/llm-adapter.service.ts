@@ -120,7 +120,10 @@ export class LlmAdapterService {
   ) {}
 
   private getEnvSetting(key: string, fallback = ''): string {
-    return (this.config?.get<string>(key) ?? process.env[key] ?? fallback).trim();
+    // The validated env (env.config.ts) yields typed values, e.g. KELEME_AI_ENABLED is a boolean,
+    // so normalise to a string before trimming.
+    const value: unknown = this.config?.get<unknown>(key) ?? process.env[key] ?? fallback;
+    return String(value).trim();
   }
 
   private normalizeProvider(raw: string): KelemeProviderType {

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
@@ -7,7 +7,7 @@ import { AccountService } from '../auth/account.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { SystemHealthService } from '../health/system-health.service.js';
 import { StaffProfileService } from '../staff/staff-profile.service.js';
-import type { SmisSession } from '../auth/session.service.js';
+import { SessionService, type SmisSession } from '../auth/session.service.js';
 
 const PRIVILEGED_RECOVERY_BLOCKED_ACTORS = new Set<string>([
   ActorCode.ACT_01,
@@ -24,9 +24,138 @@ export class ItSupportService {
     private readonly mailer: IamMailerService,
     private readonly health: SystemHealthService,
     private readonly staffProfile: StaffProfileService,
+    @Optional() private readonly sessionService?: SessionService,
   ) {}
 
   async getOverview() {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const staleCutoff = new Date(Date.now() - 30 * 60_000);
+      const now = new Date();
+      const [row] = await this.prisma.$queryRaw<Array<Record<string, any>>>`
+        WITH ticket_stats AS (
+          SELECT
+            COUNT(*)::int AS total_tickets,
+            COUNT(*) FILTER (WHERE status IN ('Open', 'InProgress'))::int AS open_tickets,
+            COUNT(*) FILTER (WHERE status = 'EscalatedToSuperAdmin')::int AS escalated_tickets,
+            COUNT(*) FILTER (WHERE status IN ('Resolved', 'Closed'))::int AS resolved_tickets
+          FROM support_ticket
+        ),
+        ws_stats AS (
+          SELECT
+            COUNT(*)::int AS total_ws,
+            COUNT(*) FILTER (WHERE status = 'Online')::int AS online_ws,
+            COUNT(*) FILTER (WHERE status = 'Maintenance')::int AS maintenance_ws,
+            COUNT(*) FILTER (WHERE status = 'Offline')::int AS offline_ws
+          FROM it_workstation
+        ),
+        ap_stats AS (
+          SELECT
+            COUNT(*)::int AS total_nodes,
+            COUNT(*) FILTER (WHERE status IN ('Operational', 'Online'))::int AS operational_nodes,
+            COUNT(*) FILTER (WHERE status IN ('Degraded', 'Down', 'Offline'))::int AS degraded_nodes
+          FROM network_access_point
+        ),
+        user_stats AS (
+          SELECT
+            COUNT(*) FILTER (WHERE status = 'Locked' OR failed_login_count >= 3 OR locked_until > ${now})::int AS locked_accounts,
+            COUNT(*) FILTER (WHERE status = 'PendingActivation' OR must_change_password = TRUE)::int AS pending_activations
+          FROM user_account
+        )
+        SELECT
+          ts.*, ws.*, ap.*, us.*,
+          (SELECT COUNT(*)::int FROM hardware_asset) AS "totalHardware",
+          (SELECT COUNT(*)::int FROM software_license) AS "totalLicenses",
+          (SELECT COUNT(*)::int FROM software_license WHERE expires_at IS NOT NULL AND expires_at <= NOW() + INTERVAL '30 days') AS "expiringLicenses",
+          (SELECT COUNT(*)::int FROM session WHERE revoked_at IS NULL AND expires_at > ${now} AND last_activity_at > ${staleCutoff}) AS "activeSessions",
+          (SELECT COUNT(*)::int FROM outbox_event WHERE status = 'Pending') AS "pendingOutbox",
+          (SELECT COUNT(*)::int FROM audit_log) AS "auditLogsCount",
+          COALESCE((
+            SELECT json_agg(row_to_json(rt))
+            FROM (
+              SELECT id, ticket_code AS "ticketCode", requester_user_id AS "requesterUserId",
+                     assigned_it_user_id AS "assignedItUserId", category, status, summary,
+                     created_at AS "createdAt", updated_at AS "updatedAt"
+              FROM support_ticket
+              ORDER BY updated_at DESC
+              LIMIT 5
+            ) rt
+          ), '[]'::json) AS "recentTicketsJson",
+          1 AS "dbOk"
+        FROM ticket_stats ts, ws_stats ws, ap_stats ap, user_stats us
+      `;
+      if (row && 'dbOk' in row) {
+        const totalTickets = Number(row.total_tickets ?? 0);
+        const openTickets = Number(row.open_tickets ?? 0);
+        const escalatedTickets = Number(row.escalated_tickets ?? 0);
+        const resolvedTickets = Number(row.resolved_tickets ?? 0);
+        const totalWs = Number(row.total_ws ?? 0);
+        const onlineWs = Number(row.online_ws ?? 0);
+        const totalNodes = Number(row.total_nodes ?? 0);
+        const operationalNodes = Number(row.operational_nodes ?? 0);
+        const totalHardware = Number(row.totalHardware ?? 0);
+        const totalLicenses = Number(row.totalLicenses ?? 0);
+        const activeSessions = Number(row.activeSessions ?? 0);
+        const lockedAccounts = Number(row.locked_accounts ?? 0);
+        const pendingOutbox = Number(row.pendingOutbox ?? 0);
+
+        return {
+          metrics: {
+            openTicketsCount: openTickets,
+            escalatedTicketsCount: escalatedTickets,
+            totalTicketsCount: totalTickets,
+            onlineWorkstationsCount: onlineWs,
+            totalWorkstationsCount: totalWs,
+            operationalApsCount: operationalNodes,
+            totalApsCount: totalNodes,
+            hardwareAssetsCount: totalHardware,
+            softwareLicensesCount: totalLicenses,
+            activeSessionsCount: activeSessions,
+            lockedAccountsCount: lockedAccounts,
+            dbStatus: 'healthy',
+          },
+          recentTickets: Array.isArray(row.recentTicketsJson) ? row.recentTicketsJson : [],
+          readiness: {
+            status: 'healthy',
+            checks: { database: 'up' },
+            outboxPending: pendingOutbox,
+          },
+          health: {
+            database: 'Healthy',
+            smtpConfigured: this.mailer.isConfigured(),
+            outboxPending: pendingOutbox,
+            auditLogsCount: Number(row.auditLogsCount ?? 0),
+          },
+          tickets: {
+            total: totalTickets,
+            open: openTickets,
+            escalated: escalatedTickets,
+            resolved: resolvedTickets,
+          },
+          workstations: {
+            total: totalWs,
+            online: onlineWs,
+            maintenance: Number(row.maintenance_ws ?? 0),
+            offline: Number(row.offline_ws ?? 0),
+          },
+          network: {
+            totalNodes,
+            operational: operationalNodes,
+            degradedOrOffline: Number(row.degraded_nodes ?? 0),
+          },
+          inventory: {
+            hardwareCount: totalHardware,
+            softwareLicenseCount: totalLicenses,
+            expiringLicenses: Number(row.expiringLicenses ?? 0),
+          },
+          security: {
+            activeSessions,
+            lockedOrAtRiskAccounts: lockedAccounts,
+            pendingActivations: Number(row.pending_activations ?? 0),
+          },
+        };
+      }
+    }
+
     const [
       tickets,
       workstations,
@@ -426,13 +555,48 @@ export class ItSupportService {
     return created;
   }
 
-  async listRecoverableAccounts() {
+  /** One page of recoverable accounts, searched across all accounts, with the exact total. */
+  async listRecoverableAccountsPage(opts: { search?: string; limit?: number | string } = {}) {
+    const requested = Number(opts.limit);
+    const take = Number.isFinite(requested) && requested > 0 ? Math.min(Math.floor(requested), 1000) : 200;
+    const q = String(opts.search ?? '').trim();
+    const where: Prisma.UserAccountWhereInput = q
+      ? {
+          OR: [
+            { username: { contains: q, mode: 'insensitive' } },
+            { email: { contains: q, mode: 'insensitive' } },
+            { person: { firstName: { contains: q, mode: 'insensitive' } } },
+            { person: { lastName: { contains: q, mode: 'insensitive' } } },
+            { person: { primaryEmail: { contains: q, mode: 'insensitive' } } },
+            { userRoles: { some: { revokedAt: null, role: { name: { contains: q, mode: 'insensitive' } } } } },
+          ],
+        }
+      : {};
+    const [items, total] = await Promise.all([
+      this.listRecoverableAccounts({ where, take }),
+      this.prisma.userAccount.count({ where }),
+    ]);
+    return { items, total };
+  }
+
+  async listRecoverableAccounts(page?: { where?: Prisma.UserAccountWhereInput; take?: number }) {
+    // Narrow projection: this lists every account, so loading full person/user rows (incl. password
+    // hashes) cost ~2.7 s on the IT Support dashboard at 7k accounts. Response shape is unchanged.
     const users = await this.prisma.userAccount.findMany({
-      include: {
-        person: true,
-        userRoles: { where: { revokedAt: null }, include: { role: true } },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        status: true,
+        failedLoginCount: true,
+        mustChangePassword: true,
+        isProtected: true,
+        person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+        userRoles: { where: { revokedAt: null }, select: { role: { select: { code: true, name: true } } } },
       },
       orderBy: { username: 'asc' },
+      ...(page?.where ? { where: page.where } : {}),
+      ...(page?.take ? { take: page.take } : {}),
     });
 
     return users.map((u) => {
@@ -536,6 +700,8 @@ export class ItSupportService {
       );
     });
 
+    await this.sessionService?.revokeAllUserSessions?.(user.id, 'SupervisedPasswordRecovery');
+
     const mailResult = targetEmail
       ? await this.mailer.sendActivationInvite({
           toEmail: targetEmail,
@@ -560,14 +726,59 @@ export class ItSupportService {
   }
 
   async getTelemetry() {
-    const [readiness, activeSessionsCount, outboxPending, outboxDeadLetter, totalAuditLogs] =
-      await Promise.all([
+    let readiness: any;
+    let activeSessionsCount = 0;
+    let outboxPending = 0;
+    let outboxDeadLetter = 0;
+    let totalAuditLogs = 0;
+
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [row] = await this.prisma.$queryRaw<Array<Record<string, any>>>`
+        WITH ob AS (
+          SELECT
+            COUNT(*) FILTER (WHERE status = 'Pending')::int AS outbox_pending,
+            COUNT(*) FILTER (WHERE status = 'DeadLetter')::int AS outbox_dead_letter
+          FROM outbox_event
+        ),
+        lb AS (
+          SELECT created_at, status FROM backup_record ORDER BY created_at DESC LIMIT 1
+        )
+        SELECT
+          ob.outbox_pending,
+          ob.outbox_dead_letter,
+          (SELECT COUNT(*)::int FROM session WHERE revoked_at IS NULL AND expires_at > NOW()) AS active_sessions,
+          (SELECT COUNT(*)::int FROM audit_log) AS total_audit_logs,
+          (SELECT created_at FROM lb) AS last_backup_at,
+          (SELECT status FROM lb) AS last_backup_status
+        FROM ob
+      `;
+      activeSessionsCount = Number(row?.active_sessions ?? 0);
+      outboxPending = Number(row?.outbox_pending ?? 0);
+      outboxDeadLetter = Number(row?.outbox_dead_letter ?? 0);
+      totalAuditLogs = Number(row?.total_audit_logs ?? 0);
+      readiness = {
+        status: outboxDeadLetter > 25 ? 'degraded' : 'ready',
+        timestamp: new Date().toISOString(),
+        dependencies: { database: { status: 'connected' } },
+        outbox: { pendingEvents: outboxPending, deadLetterEvents: outboxDeadLetter },
+        latestBackup: row?.last_backup_at
+          ? { createdAt: row.last_backup_at, status: row.last_backup_status }
+          : null,
+      };
+    } else {
+      const [r, ac, op, od, al] = await Promise.all([
         this.health.getReadiness(),
         this.prisma.session.count({ where: { revokedAt: null, expiresAt: { gt: new Date() } } }),
         this.prisma.outboxEvent.count({ where: { status: 'Pending' } }),
         this.prisma.outboxEvent.count({ where: { status: 'DeadLetter' } }),
         this.prisma.auditLog.count(),
       ]);
+      readiness = r;
+      activeSessionsCount = ac;
+      outboxPending = op;
+      outboxDeadLetter = od;
+      totalAuditLogs = al;
+    }
 
     const mem = process.memoryUsage();
     return {

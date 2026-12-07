@@ -39,7 +39,7 @@ export default function AdmissionsProfilePage() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Staff Credentials · ACT-05
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -61,7 +61,7 @@ export default function AdmissionsProfilePage() {
       {/* Staff Record Card */}
       <Card className="p-8 bg-white border border-slate-200/80 rounded-3xl shadow-sm space-y-6">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 pb-6 border-b border-slate-100">
-          <div className="w-24 h-24 rounded-3xl bg-[#0C3B2E] text-[#D99B26] font-serif font-black text-3xl flex items-center justify-center border-4 border-emerald-50 shadow-md shrink-0">
+          <div className="w-24 h-24 rounded-3xl bg-[#0B1843] text-[#DFB478] font-serif font-black text-3xl flex items-center justify-center border-4 border-emerald-50 shadow-md shrink-0">
             {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'N/A'}
           </div>
 
@@ -71,7 +71,7 @@ export default function AdmissionsProfilePage() {
                 <h2 className="text-2xl font-serif font-black text-slate-900">
                   {profile.fullName}
                 </h2>
-                <span className="text-xs font-bold text-[#0C3B2E] block mt-0.5">
+                <span className="text-xs font-bold text-[#0B1843] block mt-0.5">
                   {profile.roleTitle}
                 </span>
               </div>
@@ -90,7 +90,7 @@ export default function AdmissionsProfilePage() {
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                 Tenure Start: {profile.tenureStartYear}
               </span>
-              <span className="flex items-center gap-1.5 font-mono text-[#0C3B2E]">
+              <span className="flex items-center gap-1.5 font-mono text-[#0B1843]">
                 Campaign: {profile.activeCampaignRef}
               </span>
             </div>
@@ -99,7 +99,7 @@ export default function AdmissionsProfilePage() {
 
         {/* Boundary of Authority / Statutory Duty */}
         <div className="p-5 bg-slate-50 rounded-2xl border border-slate-100 space-y-2 text-xs text-slate-700">
-          <div className="flex items-center gap-2 text-[#0C3B2E] font-bold">
+          <div className="flex items-center gap-2 text-[#0B1843] font-bold">
             <ShieldCheck className="w-4 h-4" />
             <span>Statutory Authority & Pre-Enrollment Boundary (ACT-05)</span>
           </div>
@@ -156,9 +156,9 @@ export default function AdmissionsProfilePage() {
           <div className="flex justify-end pt-2">
             <Button
               type="submit"
-              className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-5 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+              className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-5 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
             >
-              <Save className="w-3.5 h-3.5 text-[#D99B26]" />
+              <Save className="w-3.5 h-3.5 text-[#B07D4F]" />
               <span>Save Contact Updates</span>
             </Button>
           </div>

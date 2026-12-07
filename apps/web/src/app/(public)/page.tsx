@@ -15,7 +15,7 @@ import { KelemeFloatingBot } from '../../components/landing/keleme-floating-bot'
 
 export default function PublicLandingPage() {
   return (
-    <div className="space-y-0 bg-[#FDFBF7] relative min-h-screen">
+    <div className="space-y-0 bg-[#FAF9F6] relative min-h-screen">
       {/* 1. Hero Section matching Stitch Reference (Empowering Education, Building Futures + 5-Feature Bar) */}
       <HeroSection />
 

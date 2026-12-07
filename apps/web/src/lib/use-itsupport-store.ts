@@ -1,7 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { extractApiError } from './api-error';
+import { announceDataLoad, onDataRetry } from './section-loader';
+import { invalidateClientCache } from './client-cache';
+import { cachedSectionJson, useOptionalPathname } from './route-scope';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface ItSupportOverviewData {
   metrics: {
@@ -109,9 +113,26 @@ export interface ItTelemetryData {
   collectedAt: string;
 }
 
-export function useItSupportStore() {
+function getItSupportSlices(pathname: string | null): string[] {
+  if (!pathname) {
+    return ['overview', 'tickets', 'workstations', 'network', 'hardware', 'software', 'telemetry', 'profile'];
+  }
+  if (pathname.startsWith('/it-support/tickets')) return ['tickets'];
+  if (pathname.startsWith('/it-support/workstations')) return ['workstations'];
+  if (pathname.startsWith('/it-support/network')) return ['network'];
+  if (pathname.startsWith('/it-support/hardware')) return ['hardware'];
+  if (pathname.startsWith('/it-support/software')) return ['software'];
+  if (pathname.startsWith('/it-support/telemetry')) return ['telemetry'];
+  if (pathname.startsWith('/it-support/profile')) return ['profile'];
+  if (pathname.startsWith('/it-support/passwords')) return [];
+  return ['overview'];
+}
+
+function useItSupportStoreState(enabled = true) {
+  const pathname = useOptionalPathname();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadedSlicesRef = useRef<Set<string>>(new Set());
   const [overview, setOverview] = useState<ItSupportOverviewData | null>(null);
   const [tickets, setTickets] = useState<ItTicketItem[]>([]);
   const [workstations, setWorkstations] = useState<ItWorkstationItem[]>([]);
@@ -119,6 +140,35 @@ export function useItSupportStore() {
   const [hardware, setHardware] = useState<ItHardwareItem[]>([]);
   const [software, setSoftware] = useState<ItSoftwareLicenseItem[]>([]);
   const [accounts, setAccounts] = useState<ItRecoverableAccountItem[]>([]);
+  const [accountsTotal, setAccountsTotal] = useState<number | null>(null);
+  const [accountsLoading, setAccountsLoading] = useState(false);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
+  const accountsRequest = useRef(0);
+  /** Server-searched, bounded account list (exact total in x-total-count). */
+  const loadAccounts = useCallback(async (search = '', limit = 200) => {
+    const id = ++accountsRequest.current;
+    setAccountsLoading(true);
+    setAccountsError(null);
+    try {
+      const p = new URLSearchParams({ limit: String(limit) });
+      if (search.trim()) p.set('search', search.trim());
+      const res = await fetch(`/api/v1/itsupport/passwords?${p.toString()}`, { credentials: 'include' });
+      if (id !== accountsRequest.current) return; // a newer search superseded this one
+      if (!res.ok) {
+        setAccountsError(await extractApiError(res, 'Unable to load accounts.'));
+        return;
+      }
+      const d = await res.json();
+      if (id !== accountsRequest.current) return;
+      if (Array.isArray(d)) setAccounts(d);
+      const total = Number(res.headers.get('x-total-count'));
+      setAccountsTotal(Number.isFinite(total) && res.headers.has('x-total-count') ? total : Array.isArray(d) ? d.length : null);
+    } catch (err) {
+      if (id === accountsRequest.current) setAccountsError(err instanceof Error ? err.message : 'Unable to load accounts.');
+    } finally {
+      if (id === accountsRequest.current) setAccountsLoading(false);
+    }
+  }, []);
   const [telemetry, setTelemetry] = useState<ItTelemetryData | null>(null);
   const [profile, setProfile] = useState<{
     fullName: string;
@@ -130,65 +180,141 @@ export function useItSupportStore() {
     officeLocation: string;
   } | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [ovRes, tktRes, wsRes, netRes, hwRes, swRes, accRes, telRes, profRes] =
-        await Promise.all([
-          fetch('/api/v1/itsupport/overview', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/tickets', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/workstations', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/network', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/hardware', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/software', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/passwords', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/telemetry', { cache: 'no-store', credentials: 'include' }),
-          fetch('/api/v1/itsupport/profile', { cache: 'no-store', credentials: 'include' }),
-        ]);
-
-      if (!ovRes.ok) {
-        setError(await extractApiError(ovRes, 'Unable to load IT Support operations workspace.'));
-      } else {
-        setOverview(await ovRes.json());
+  const refresh = useCallback(
+    async (force = false) => {
+      if (!enabled) return;
+      if (force) {
+        loadedSlicesRef.current.clear();
+        invalidateClientCache('/api/v1/itsupport/');
+      }
+      const needed = getItSupportSlices(pathname).filter(
+        (slice) => force || !loadedSlicesRef.current.has(slice),
+      );
+      if (needed.length === 0) {
+        setLoading(false);
+        return;
       }
 
-      if (tktRes.ok) {
-        const d = await tktRes.json();
-        if (Array.isArray(d)) setTickets(d);
+      setLoading(true);
+      setError(null);
+      const failedSections: string[] = [];
+      try {
+        const jobs: Array<Promise<void>> = [];
+        for (const slice of needed) {
+          if (slice === 'overview') {
+            jobs.push(
+              cachedSectionJson<ItSupportOverviewData>('/api/v1/itsupport/overview', { force }).then(
+                ({ ok, data, error: errMsg }) => {
+                  if (!ok || !data) {
+                    failedSections.push('Overview');
+                    setError(errMsg || 'Unable to load IT Support operations workspace.');
+                  } else {
+                    setOverview(data);
+                    loadedSlicesRef.current.add('overview');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'tickets') {
+            jobs.push(
+              cachedSectionJson<ItTicketItem[]>('/api/v1/itsupport/tickets', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Tickets');
+                  else {
+                    if (Array.isArray(data)) setTickets(data);
+                    loadedSlicesRef.current.add('tickets');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'workstations') {
+            jobs.push(
+              cachedSectionJson<ItWorkstationItem[]>('/api/v1/itsupport/workstations', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Workstations');
+                  else {
+                    if (Array.isArray(data)) setWorkstations(data);
+                    loadedSlicesRef.current.add('workstations');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'network') {
+            jobs.push(
+              cachedSectionJson<ItNetworkApItem[]>('/api/v1/itsupport/network', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Network');
+                  else {
+                    if (Array.isArray(data)) setNetworkAps(data);
+                    loadedSlicesRef.current.add('network');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'hardware') {
+            jobs.push(
+              cachedSectionJson<ItHardwareItem[]>('/api/v1/itsupport/hardware', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Hardware');
+                  else {
+                    if (Array.isArray(data)) setHardware(data);
+                    loadedSlicesRef.current.add('hardware');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'software') {
+            jobs.push(
+              cachedSectionJson<ItSoftwareLicenseItem[]>('/api/v1/itsupport/software', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Software');
+                  else {
+                    if (Array.isArray(data)) setSoftware(data);
+                    loadedSlicesRef.current.add('software');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'telemetry') {
+            jobs.push(
+              cachedSectionJson<ItTelemetryData>('/api/v1/itsupport/telemetry', { force }).then(
+                ({ ok, data }) => {
+                  if (!ok || !data) failedSections.push('Telemetry');
+                  else {
+                    setTelemetry(data);
+                    loadedSlicesRef.current.add('telemetry');
+                  }
+                },
+              ),
+            );
+          } else if (slice === 'profile') {
+            jobs.push(
+              cachedSectionJson<any>('/api/v1/itsupport/profile', { force }).then(({ ok, data }) => {
+                if (!ok || !data) failedSections.push('Profile');
+                else {
+                  setProfile(data);
+                  loadedSlicesRef.current.add('profile');
+                }
+              }),
+            );
+          }
+        }
+        await Promise.all(jobs);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to synchronize IT Support workspace.');
+      } finally {
+        announceDataLoad({ source: 'itsupport', failedSections });
+        setLoading(false);
       }
-      if (wsRes.ok) {
-        const d = await wsRes.json();
-        if (Array.isArray(d)) setWorkstations(d);
-      }
-      if (netRes.ok) {
-        const d = await netRes.json();
-        if (Array.isArray(d)) setNetworkAps(d);
-      }
-      if (hwRes.ok) {
-        const d = await hwRes.json();
-        if (Array.isArray(d)) setHardware(d);
-      }
-      if (swRes.ok) {
-        const d = await swRes.json();
-        if (Array.isArray(d)) setSoftware(d);
-      }
-      if (accRes.ok) {
-        const d = await accRes.json();
-        if (Array.isArray(d)) setAccounts(d);
-      }
-      if (telRes.ok) setTelemetry(await telRes.json());
-      if (profRes.ok) setProfile(await profRes.json());
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to synchronize IT Support workspace.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    },
+    [enabled, pathname],
+  );
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (!enabled) return;
+    void refresh(false);
+    return onDataRetry('itsupport', () => void refresh(true));
+  }, [refresh, enabled]);
 
   const sendJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PATCH' | 'PUT' = 'POST') => {
@@ -202,7 +328,7 @@ export function useItSupportStore() {
         throw new Error(await extractApiError(res, 'Request failed.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],
@@ -219,6 +345,10 @@ export function useItSupportStore() {
     hardware,
     software,
     accounts,
+    accountsTotal,
+    accountsLoading,
+    accountsError,
+    loadAccounts,
     telemetry,
     profile,
     createTicket: (payload: { category: string; summary: string }) =>
@@ -265,3 +395,8 @@ export function useItSupportStore() {
       sendJson('/api/v1/itsupport/profile', { phone, officeLocation }, 'PUT'),
   };
 }
+
+// One store per role section (mounted by the role's layout); see shared-role-store.tsx.
+const sharedItSupportStore = createSharedRoleStore(useItSupportStoreState, (store) => void store.refresh(true));
+export const ItSupportStoreProvider = sharedItSupportStore.Provider;
+export const useItSupportStore = sharedItSupportStore.useStore;

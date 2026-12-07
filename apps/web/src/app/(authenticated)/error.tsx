@@ -42,7 +42,7 @@ export default function AuthenticatedErrorBoundary({
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4 border-t border-slate-100">
           <Button
             onClick={() => reset()}
-            className="w-full sm:w-auto px-6 py-2.5 bg-[#144D3D] hover:bg-[#0f3d30] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full sm:w-auto px-6 py-2.5 bg-[#162A63] hover:bg-[#122359] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Retry</span>

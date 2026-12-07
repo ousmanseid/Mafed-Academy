@@ -272,7 +272,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Cpu className="w-4 h-4 text-[#0C3B2E]" />
+              <Cpu className="w-4 h-4 text-[#0B1843]" />
               <span>AI Provider Configuration &amp; Live Connectivity</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -346,7 +346,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                 <input type="checkbox" checked={cfgEnabled} onChange={(e) => setCfgEnabled(e.target.checked)} />
                 <span>Keleme Enabled</span>
               </label>
-              <Button type="submit" disabled={savingConfig} className="bg-[#0C3B2E] text-white text-xs font-bold h-9 cursor-pointer">
+              <Button type="submit" disabled={savingConfig} className="bg-[#0B1843] text-white text-xs font-bold h-9 cursor-pointer">
                 {savingConfig ? 'Saving...' : 'Save Provider Config'}
               </Button>
             </div>
@@ -362,7 +362,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-4">
           <div>
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[#0C3B2E]" />
+              <BookOpen className="w-4 h-4 text-[#0B1843]" />
               <span>Approved RAG Knowledge Repository (SC-26 / SC-27)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -437,7 +437,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             <Button
               type="submit"
               disabled={submittingDoc || !title.trim() || !contentText.trim()}
-              className="bg-[#0C3B2E] text-white text-xs font-bold py-2.5 cursor-pointer flex items-center justify-center gap-1.5"
+              className="bg-[#0B1843] text-white text-xs font-bold py-2.5 cursor-pointer flex items-center justify-center gap-1.5"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{submittingDoc ? 'Saving...' : editingDocId ? 'Save Updated Policy' : 'Save Draft Policy'}</span>
@@ -532,7 +532,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                       type="button"
                       size="sm"
                       onClick={() => void handleApproveDoc(doc.id)}
-                      className="bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] h-7 cursor-pointer flex items-center gap-1"
+                      className="bg-emerald-700 hover:bg-[#07102E] text-white text-[11px] h-7 cursor-pointer flex items-center gap-1"
                     >
                       <CheckCircle2 className="w-3 h-3" /> Approve &amp; Index
                     </Button>
@@ -586,7 +586,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
       {/* 3. Retrieval Testing */}
       <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
         <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <Search className="w-4 h-4 text-[#0C3B2E]" />
+          <Search className="w-4 h-4 text-[#0B1843]" />
           <span>RAG Retrieval Sandbox Tester</span>
         </h2>
         <form onSubmit={handleRetrievalTest} className="flex flex-col sm:flex-row gap-2">
@@ -607,7 +607,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
             <option value="Parent">Simulate: Parent</option>
             <option value="Student">Simulate: Student</option>
           </select>
-          <Button type="submit" disabled={testLoading || !testQuery.trim()} className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+          <Button type="submit" disabled={testLoading || !testQuery.trim()} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
             {testLoading ? 'Searching...' : 'Test Retrieval'}
           </Button>
         </form>
@@ -637,7 +637,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
         <Card className="p-5 bg-white border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <Activity className="w-4 h-4 text-[#0C3B2E]" />
+              <Activity className="w-4 h-4 text-[#0B1843]" />
               <span>AI Interaction &amp; Error Monitoring</span>
             </h2>
             <span className="text-[10px] text-slate-500 font-mono">Sanitized telemetry only</span>
@@ -672,7 +672,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
         <Card className="p-5 bg-white border-slate-200 shadow-sm space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <ThumbsUp className="w-4 h-4 text-[#0C3B2E]" />
+              <ThumbsUp className="w-4 h-4 text-[#0B1843]" />
               <span>Response Feedback Review</span>
             </h2>
             {feedbackReview && (

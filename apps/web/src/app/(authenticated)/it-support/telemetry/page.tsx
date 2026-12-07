@@ -13,7 +13,7 @@ export default function ItSupportTelemetryPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Live Health Probes · MOD-16 / SC-32
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -25,7 +25,7 @@ export default function ItSupportTelemetryPage() {
         </div>
 
         <Button onClick={() => void refresh()} variant="outline" className="rounded-xl text-xs font-bold cursor-pointer">
-          <RefreshCw className="w-4 h-4 mr-1.5 text-[#0C3B2E]" />
+          <RefreshCw className="w-4 h-4 mr-1.5 text-[#0B1843]" />
           Refresh Probes
         </Button>
       </div>
@@ -39,7 +39,7 @@ export default function ItSupportTelemetryPage() {
 
       {loading && !telemetry ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Polling SystemHealthService readiness probes...</span>
         </Card>
       ) : telemetry ? (
@@ -47,15 +47,15 @@ export default function ItSupportTelemetryPage() {
           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
             <Card className="p-5 bg-white border-slate-200 shadow-sm">
               <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                <Database className="w-3.5 h-3.5 text-[#0C3B2E]" /> Readiness Status
+                <Database className="w-3.5 h-3.5 text-[#0B1843]" /> Readiness Status
               </p>
-              <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1 uppercase">
+              <p className="text-2xl font-serif font-black text-[#0B1843] mt-1 uppercase">
                 {telemetry.readiness?.status || 'UNKNOWN'}
               </p>
             </Card>
             <Card className="p-5 bg-white border-slate-200 shadow-sm">
               <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                <Server className="w-3.5 h-3.5 text-[#0C3B2E]" /> Heap Memory Used
+                <Server className="w-3.5 h-3.5 text-[#0B1843]" /> Heap Memory Used
               </p>
               <p className="text-2xl font-serif font-black text-slate-900 mt-1">
                 {telemetry.runtime.heapUsedMb} MB
@@ -64,7 +64,7 @@ export default function ItSupportTelemetryPage() {
             </Card>
             <Card className="p-5 bg-white border-slate-200 shadow-sm">
               <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-                <Activity className="w-3.5 h-3.5 text-[#D99B26]" /> Outbox Queue
+                <Activity className="w-3.5 h-3.5 text-[#B07D4F]" /> Outbox Queue
               </p>
               <p className="text-2xl font-serif font-black text-slate-900 mt-1">
                 {telemetry.database.outboxPendingCount} Pending

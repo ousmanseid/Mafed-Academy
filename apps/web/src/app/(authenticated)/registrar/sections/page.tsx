@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   AcademicYearDto,
   GradeDto,
@@ -17,24 +18,39 @@ import {
 } from '@/components/registrar/types';
 
 export default function RegistrarSectionsPage() {
-  const [sections, setSections] = useState<SectionDto[]>([]);
-  const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
-  const [years, setYears] = useState<AcademicYearDto[]>([]);
-  const [grades, setGrades] = useState<GradeDto[]>([]);
-  const [streams, setStreams] = useState<StreamDto[]>([]);
+  const [sections, setSections] = useState<SectionDto[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.sections || [];
+  });
+  const [students, setStudents] = useState<RegistrarStudentRow[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.students || [];
+  });
+  const [years, setYears] = useState<AcademicYearDto[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.academicYears || [];
+  });
+  const [grades, setGrades] = useState<GradeDto[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.grades || [];
+  });
+  const [streams, setStreams] = useState<StreamDto[]>(() => {
+    return getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.streams || [];
+  });
   const [selectedSectionId, setSelectedSectionId] = useState('ALL');
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [targetSectionId, setTargetSectionId] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.success,
+  );
 
-  const loadData = useCallback(async (silent = false) => {
+  const loadData = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/registrar/enrollments', { credentials: 'include' });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success) {
+      if (force) invalidateClientCache('/api/v1/registrar/enrollments');
+      const { ok, data: json } = await cachedJsonFetch<any>('/api/v1/registrar/enrollments', {
+        ttlMs: 15_000,
+        force,
+      });
+      if (ok && json?.success) {
         setSections(json.sections || []);
         setStudents(json.students || []);
         setYears(json.academicYears || []);
@@ -50,7 +66,7 @@ export default function RegistrarSectionsPage() {
     void loadData();
   }, [loadData]);
 
-  useRealtimeSync(['registrar', 'academics', 'students'], () => void loadData(true));
+  useRealtimeSync(['registrar', 'academics', 'students'], () => void loadData(true, true));
 
   const filteredSections =
     selectedSectionId === 'ALL' ? sections : sections.filter((s) => s.id === selectedSectionId);
@@ -66,11 +82,12 @@ export default function RegistrarSectionsPage() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
+      invalidateClientCache('/api/v1/registrar/');
       setNotice('Student successfully assigned to target section with live capacity validation.');
       setTransferModalOpen(false);
       setSelectedStudentId('');
       setTargetSectionId('');
-      await loadData(true);
+      await loadData(true, true);
     } else {
       setNotice(`Error: ${extractApiError(json, 'Section assignment failed')}`);
     }
@@ -93,7 +110,7 @@ export default function RegistrarSectionsPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void loadData(false)} className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => void loadData(false, true)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
           <Button
@@ -147,12 +164,12 @@ export default function RegistrarSectionsPage() {
                     {sec.grade?.name} {sec.stream ? `· ${sec.stream.name}` : ''} · {sec.academicYear?.code}
                   </span>
                 </div>
-                <span className="font-mono font-bold text-[#0C3B2E]">
+                <span className="font-mono font-bold text-[#0B1843]">
                   {sec.occupied}/{sec.capacity}
                 </span>
               </div>
               <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                <div className="h-full bg-[#0C3B2E]" style={{ width: `${pct}%` }} />
+                <div className="h-full bg-[#0B1843]" style={{ width: `${pct}%` }} />
               </div>
             </Card>
           );
@@ -202,7 +219,7 @@ export default function RegistrarSectionsPage() {
               <Button type="button" variant="outline" onClick={() => setTransferModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" className="bg-[#0C3B2E] text-white font-bold">
+              <Button type="submit" className="bg-[#0B1843] text-white font-bold">
                 Assign Section
               </Button>
             </div>

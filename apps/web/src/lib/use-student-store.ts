@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { createSharedRoleStore } from './shared-role-store';
 import {
   StudentProfile,
   TimetablePeriod,
@@ -57,7 +58,7 @@ function getInitialProfile(): StudentProfile {
   return EMPTY_STUDENT_PROFILE;
 }
 
-export function useStudentStore() {
+function useStudentStoreState(enabled = true) {
   const [profile, setProfileState] = useState<StudentProfile>(getInitialProfile);
   const [timetable, setTimetableState] = useState<TimetablePeriod[]>(() =>
     getStored('timetable', [])
@@ -107,7 +108,7 @@ export function useStudentStore() {
 
   // Authenticated Student Session & Live PostgreSQL Synchronization
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (!enabled || typeof window === 'undefined') return;
     let active = true;
     clearAllStudentState();
     setIsLoading(true);
@@ -182,7 +183,7 @@ export function useStudentStore() {
       active = false;
       window.clearInterval(syncInterval);
     };
-  }, []);
+  }, [enabled]);
 
   // Sync to localStorage
   const setProfile = useCallback((updater: (prev: StudentProfile) => StudentProfile) => {
@@ -591,3 +592,9 @@ export function useStudentStore() {
     unreadNotificationsCount,
   };
 }
+
+// One store per role section (mounted by the student layout); see shared-role-store.tsx. Freshness inside
+// the section comes from the store's own 60 s visible-tab sync, so navigation does not force a reload.
+const sharedStudentStore = createSharedRoleStore(useStudentStoreState, () => undefined);
+export const StudentStoreProvider = sharedStudentStore.Provider;
+export const useStudentStore = sharedStudentStore.useStore;

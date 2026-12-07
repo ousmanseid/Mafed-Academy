@@ -79,7 +79,7 @@ export class MonthlyObligationService {
     private readonly feeVersionService: FeeVersionService,
     private readonly feeItemService: FeeItemService,
     @Optional() private readonly mailer?: IamMailerService,
-  ) {}
+  ) { }
 
   /**
    * Generate prospective annual invoice with 10 monthly obligations for an enrolled student (IC-12, TC-041)
@@ -161,45 +161,56 @@ export class MonthlyObligationService {
       });
 
       // 3. Create InvoiceItems
-      for (const item of feeItems) {
-        await tx.invoiceItem.create({
-          data: {
+      if (typeof (tx.invoiceItem as any).createMany === 'function') {
+        await (tx.invoiceItem as any).createMany({
+          data: feeItems.map((item) => ({
             invoiceId: invoice.id,
             feeItemId: item.id,
             description: `${item.category} (${item.isRecurringPeriodized ? 'Monthly' : 'One-time'})`,
             amountEtb: item.amountEtb,
-          },
+          })),
         });
+      } else {
+        await Promise.all(
+          feeItems.map((item) =>
+            tx.invoiceItem.create({
+              data: {
+                invoiceId: invoice.id,
+                feeItemId: item.id,
+                description: `${item.category} (${item.isRecurringPeriodized ? 'Monthly' : 'One-time'})`,
+                amountEtb: item.amountEtb,
+              },
+            }),
+          ),
+        );
       }
 
       // 4. Generate IC-12 MonthlyObligations (periodNo = 1..periodCount)
-      const obligations = [];
       const baseDate = new Date(feeVersion.effectiveFrom);
-
-      for (let period = 1; period <= periodCount; period++) {
+      const obligationPayloads = Array.from({ length: periodCount }, (_, idx) => {
+        const period = idx + 1;
         const dueDate = new Date(baseDate);
         dueDate.setMonth(dueDate.getMonth() + (period - 1));
-        dueDate.setDate(5); // Due on the 5th of each month
-
-        const label =
-          MonthlyObligationService.PERIOD_LABELS[period - 1] ?? `Period ${period}`;
-
-        // Period 1 includes one-time fee obligations (e.g. registration/enrollment) + monthly fee
+        dueDate.setDate(5);
+        const label = MonthlyObligationService.PERIOD_LABELS[period - 1] ?? `Period ${period}`;
         const periodAmount = period === 1 ? monthlyRecurringTotal + oneTimeTotal : monthlyRecurringTotal;
+        return {
+          invoiceId: invoice.id,
+          periodNo: period,
+          periodLabel: label,
+          dueDate,
+          amountDue: new Prisma.Decimal(periodAmount),
+          amountAllocated: new Prisma.Decimal(0),
+          status: 'Unpaid',
+        };
+      });
 
-        const obligation = await tx.monthlyObligation.create({
-          data: {
-            invoiceId: invoice.id,
-            periodNo: period,
-            periodLabel: label,
-            dueDate,
-            amountDue: new Prisma.Decimal(periodAmount),
-            amountAllocated: new Prisma.Decimal(0),
-            status: 'Unpaid',
-          },
-        });
-        obligations.push(obligation);
-      }
+      const obligations =
+        typeof (tx.monthlyObligation as any).createManyAndReturn === 'function'
+          ? await (tx.monthlyObligation as any).createManyAndReturn({ data: obligationPayloads })
+          : await Promise.all(
+            obligationPayloads.map((data) => tx.monthlyObligation.create({ data })),
+          );
 
       // 5. Audit log
       await this.audit.log(
@@ -251,18 +262,21 @@ export class MonthlyObligationService {
         for (const link of student?.parentStudentLinks || []) {
           if (link.guardian?.person?.primaryEmail) emails.add(link.guardian.person.primaryEmail.trim());
         }
-        for (const toEmail of emails) {
-          await this.mailer.sendFeeInvoiceOrReminderEmail({
-            toEmail,
-            recipientName: studentName,
-            studentName,
-            studentCode: enrollment.student.studentCode,
-            invoiceNumber: createdInvoice.invoiceNumber,
-            amountEtb: Number(createdInvoice.totalAmountEtb),
-            dueDate: firstDue,
-            isOverdueReminder: false,
-          });
-        }
+        const mailer = this.mailer;
+        await Promise.allSettled(
+          Array.from(emails).map((toEmail) =>
+            mailer.sendFeeInvoiceOrReminderEmail({
+              toEmail,
+              recipientName: studentName,
+              studentName,
+              studentCode: enrollment.student.studentCode,
+              invoiceNumber: createdInvoice.invoiceNumber,
+              amountEtb: Number(createdInvoice.totalAmountEtb),
+              dueDate: firstDue,
+              isOverdueReminder: false,
+            }),
+          ),
+        );
       } catch (err: any) {
         this.logger.warn(`Non-blocking invoice email failure for ${createdInvoice.invoiceNumber}: ${err?.message || err}`);
       }
@@ -370,25 +384,27 @@ export class MonthlyObligationService {
         } as unknown as Prisma.InvoiceUncheckedCreateInput,
       });
 
-      const obligations = [];
-      for (let p = 1; p <= periodCount; p++) {
+      const obligationPayloads = Array.from({ length: periodCount }, (_, idx) => {
+        const p = idx + 1;
         const dueDate = new Date();
         dueDate.setMonth((dto.academicYearStartMonth ?? 9) - 1 + (p - 1));
         dueDate.setDate(5);
-
-        const ob = await tx.monthlyObligation.create({
-          data: {
-            invoiceId: invoice.id,
-            periodNo: p,
-            periodLabel: MonthlyObligationService.PERIOD_LABELS[p - 1] ?? `Period ${p}`,
-            dueDate,
-            amountDue: new Prisma.Decimal(monthlyRate),
-            amountAllocated: new Prisma.Decimal(0),
-            status: 'Unpaid',
-          },
-        });
-        obligations.push(ob);
-      }
+        return {
+          invoiceId: invoice.id,
+          periodNo: p,
+          periodLabel: MonthlyObligationService.PERIOD_LABELS[p - 1] ?? `Period ${p}`,
+          dueDate,
+          amountDue: new Prisma.Decimal(monthlyRate),
+          amountAllocated: new Prisma.Decimal(0),
+          status: 'Unpaid',
+        };
+      });
+      const obligations =
+        typeof (tx.monthlyObligation as any).createManyAndReturn === 'function'
+          ? await (tx.monthlyObligation as any).createManyAndReturn({ data: obligationPayloads })
+          : await Promise.all(
+            obligationPayloads.map((data) => tx.monthlyObligation.create({ data })),
+          );
 
       await this.audit.log(
         {
@@ -428,8 +444,12 @@ export class MonthlyObligationService {
     });
   }
 
+  async listUnpaidObligationsSummaryAndRows() {
+    return await this.getUnpaidObligations();
+  }
+
   /**
-   * Get unpaid or overdue obligations across the school
+   * Get unpaid or overdue obligations across the school (bounded to 250 soonest due)
    */
   async getUnpaidObligations(daysOverdue?: number) {
     const where: any = {
@@ -443,6 +463,7 @@ export class MonthlyObligationService {
     return await this.prisma.monthlyObligation.findMany({
       where,
       orderBy: { dueDate: 'asc' },
+      take: 250,
     });
   }
 }

@@ -1,3 +1,4 @@
+import { NextResponse } from 'next/server';
 import { proxyApiResponse } from '@/lib/server/api-proxy';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +32,10 @@ export async function PATCH(request: Request) {
     } catch {}
   }
   if (!targetId) {
-    return proxyApiResponse('/superadmin/actors', { method: 'PATCH', body: raw }, request);
+    return NextResponse.json(
+      { success: false, message: 'Actor id is required to update an actor account.' },
+      { status: 400 },
+    );
   }
   return proxyApiResponse(
     `/superadmin/actors/${encodeURIComponent(targetId)}`,
@@ -50,7 +54,10 @@ export async function DELETE(request: Request) {
   const hard = searchParams.get('hard');
   const reason = searchParams.get('reason');
   if (!id) {
-    return proxyApiResponse('/superadmin/actors', { method: 'DELETE' }, request);
+    return NextResponse.json(
+      { success: false, message: 'Actor id query parameter is required.' },
+      { status: 400 },
+    );
   }
   const qs = new URLSearchParams();
   if (hard) qs.set('hard', hard);

@@ -28,7 +28,7 @@ export default function SchoolDirectorOverviewPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Executive Leadership &amp; Institutional Oversight · ACT-03
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -42,14 +42,14 @@ export default function SchoolDirectorOverviewPage() {
 
         <div className="flex flex-wrap gap-2">
           <Link href="/director/appeals">
-            <Button className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer">
-              <Shield className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+            <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
+              <Shield className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
               Review Appeals &amp; Approvals ({dockets?.totalPendingApprovals ?? 0})
             </Button>
           </Link>
           <Link href="/director/appointments">
             <Button variant="outline" className="rounded-xl text-xs font-bold border-slate-200 cursor-pointer">
-              <Award className="w-4 h-4 mr-1.5 text-[#0C3B2E]" />
+              <Award className="w-4 h-4 mr-1.5 text-[#0B1843]" />
               Leadership Appointments
             </Button>
           </Link>
@@ -71,7 +71,7 @@ export default function SchoolDirectorOverviewPage() {
             {loading && !overview ? '...' : metrics?.students?.totalEnrolled ?? 0}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
-            Attendance: {metrics?.attendance?.attendanceRatePercent ?? 100}%
+            Attendance: {metrics?.attendance?.averageAttendanceRatePercent ?? metrics?.attendance?.attendanceRatePercent ?? 100}%
           </span>
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
@@ -85,7 +85,7 @@ export default function SchoolDirectorOverviewPage() {
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
           <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Active Leadership</p>
-          <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">
+          <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
             {loading && !overview ? '...' : dockets?.activeAppointmentsCount ?? 0}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
@@ -97,7 +97,7 @@ export default function SchoolDirectorOverviewPage() {
           <p className="text-2xl font-serif font-black text-slate-900 mt-1">
             {loading && !overview
               ? '...'
-              : `${Number(metrics?.finance?.totalPaidEtb ?? 0).toLocaleString()} ETB`}
+              : `${Number(metrics?.finance?.totalCollectedEtb ?? metrics?.finance?.totalPaidEtb ?? 0).toLocaleString()} ETB`}
           </p>
           <span className="text-[11px] text-slate-500 mt-1 inline-block">
             Collection Rate: {metrics?.finance?.collectionRatePercent ?? 0}%
@@ -116,21 +116,21 @@ export default function SchoolDirectorOverviewPage() {
               Statutory approvals requiring exclusive ACT-03 School Director authorization (BR-021, WF-13, WF-16).
             </p>
           </div>
-          <Link href="/director/appeals" className="text-xs font-bold text-[#0C3B2E] hover:underline flex items-center gap-1">
+          <Link href="/director/appeals" className="text-xs font-bold text-[#0B1843] hover:underline flex items-center gap-1">
             Open Full Docket <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>
 
         {loading && !overview ? (
           <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading Director executive docket...</span>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#0C3B2E]" />
+                <Users className="w-4 h-4 text-[#0B1843]" />
                 <span>HR Hiring Recommendations (BR-021)</span>
               </h3>
               {(overview?.pendingHiringPreview || []).length === 0 ? (
@@ -158,7 +158,7 @@ export default function SchoolDirectorOverviewPage() {
 
             <div className="space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-                <ClipboardCheck className="w-4 h-4 text-[#D99B26]" />
+                <ClipboardCheck className="w-4 h-4 text-[#B07D4F]" />
                 <span>Post-Publication Mark Corrections (WF-16)</span>
               </h3>
               {(overview?.pendingCorrectionsPreview || []).length === 0 ? (
@@ -192,9 +192,9 @@ export default function SchoolDirectorOverviewPage() {
       {/* Quick Navigation */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <Link href="/director/analytics">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0C3B2E] transition-colors flex items-center justify-between cursor-pointer">
+          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
             <div className="flex items-center gap-3">
-              <Activity className="w-5 h-5 text-[#0C3B2E]" />
+              <Activity className="w-5 h-5 text-[#0B1843]" />
               <div>
                 <p className="text-xs font-bold text-slate-900">Institutional Analytics</p>
                 <p className="text-[11px] text-slate-500">Enrollment, pass rates &amp; MoE exports</p>
@@ -204,9 +204,9 @@ export default function SchoolDirectorOverviewPage() {
           </Card>
         </Link>
         <Link href="/director/circulars">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0C3B2E] transition-colors flex items-center justify-between cursor-pointer">
+          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
             <div className="flex items-center gap-3">
-              <ClipboardCheck className="w-5 h-5 text-[#D99B26]" />
+              <ClipboardCheck className="w-5 h-5 text-[#B07D4F]" />
               <div>
                 <p className="text-xs font-bold text-slate-900">Official Circulars</p>
                 <p className="text-[11px] text-slate-500">Publish school-wide directives</p>
@@ -216,9 +216,9 @@ export default function SchoolDirectorOverviewPage() {
           </Card>
         </Link>
         <Link href="/director/faculty">
-          <Card className="p-4 bg-white border-slate-200 hover:border-[#0C3B2E] transition-colors flex items-center justify-between cursor-pointer">
+          <Card className="p-4 bg-white border-slate-200 hover:border-[#0B1843] transition-colors flex items-center justify-between cursor-pointer">
             <div className="flex items-center gap-3">
-              <Wallet className="w-5 h-5 text-[#0C3B2E]" />
+              <Wallet className="w-5 h-5 text-[#0B1843]" />
               <div>
                 <p className="text-xs font-bold text-slate-900">Faculty Governance</p>
                 <p className="text-[11px] text-slate-500">Staff headcount &amp; contracts overview</p>

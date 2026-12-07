@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
 import {
   AcademicYearDto,
@@ -77,6 +78,11 @@ export default function RegistrarIdCardsPage() {
   const [sections, setSections] = useState<SectionDto[]>([]);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   const [yearFilter, setYearFilter] = useState('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
   const [sectionFilter, setSectionFilter] = useState('ALL');
@@ -88,23 +94,21 @@ export default function RegistrarIdCardsPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedbackNotice, setFeedbackNotice] = useState<string | null>(null);
 
-  const loadCards = useCallback(async (silent = false) => {
+  const loadCards = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
       const qs = new URLSearchParams();
-      if (searchQuery.trim()) qs.set('q', searchQuery.trim());
+      if (debouncedSearch) qs.set('q', debouncedSearch);
       if (yearFilter !== 'ALL') qs.set('academicYearId', yearFilter);
       if (gradeFilter !== 'ALL') qs.set('gradeId', gradeFilter);
       if (sectionFilter !== 'ALL') qs.set('sectionId', sectionFilter);
       if (statusFilter !== 'ALL') qs.set('registrationStatus', statusFilter);
       if (cardStatusFilter !== 'ALL') qs.set('cardStatus', cardStatusFilter);
 
-      const res = await fetch(`/api/v1/registrar/id-cards?${qs.toString()}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success) {
+      const url = `/api/v1/registrar/id-cards?${qs.toString()}`;
+      if (force) invalidateClientCache('/api/v1/registrar/id-cards');
+      const { ok, data: json } = await cachedJsonFetch<any>(url, { ttlMs: 15_000, force });
+      if (ok && json?.success) {
         const rows: IdCardRegistryItem[] = json.items || [];
         setItems(rows);
         setStats(json.stats || { totalEligible: rows.length, activeCards: 0, unissuedCards: 0, revokedCards: 0 });
@@ -118,13 +122,13 @@ export default function RegistrarIdCardsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [searchQuery, yearFilter, gradeFilter, sectionFilter, statusFilter, cardStatusFilter]);
+  }, [debouncedSearch, yearFilter, gradeFilter, sectionFilter, statusFilter, cardStatusFilter]);
 
   useEffect(() => {
     void loadCards();
   }, [loadCards]);
 
-  useRealtimeSync(['registrar', 'students'], () => void loadCards(true));
+  useRealtimeSync(['registrar', 'students'], () => void loadCards(true, true));
 
   const selectedItem = items.find((i) => i.enrollmentId === selectedId) || items[0] || null;
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
@@ -148,7 +152,8 @@ export default function RegistrarIdCardsPage() {
         `Digital ID Card ${json.cardSerial} issued for ${item.fullName} (${item.studentCode}).`,
       );
       setSelectedId(item.enrollmentId);
-      await loadCards(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadCards(true, true);
     } finally {
       setBusyId(null);
     }
@@ -181,7 +186,8 @@ export default function RegistrarIdCardsPage() {
         `Replaced old card and issued new Digital ID ${json.cardSerial} for ${item.fullName}.`,
       );
       setSelectedId(item.enrollmentId);
-      await loadCards(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadCards(true, true);
     } finally {
       setBusyId(null);
     }
@@ -208,7 +214,8 @@ export default function RegistrarIdCardsPage() {
         return;
       }
       setFeedbackNotice(`Card ${item.card.cardSerial} has been revoked in PostgreSQL.`);
-      await loadCards(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadCards(true, true);
     } finally {
       setBusyId(null);
     }
@@ -218,10 +225,10 @@ export default function RegistrarIdCardsPage() {
     if (!item.card) return;
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>${item.card.cardSerial}</title></head>
     <body style="font-family:Arial,sans-serif;padding:32px;background:#f8fafc;">
-    <div style="max-width:420px;margin:0 auto;border-radius:16px;padding:24px;background:#0C3B2E;color:#fff;">
-    <div style="font-size:12px;color:#D99B26;letter-spacing:2px;font-weight:bold;">MAFED ACADEMY · OFFICIAL STUDENT ID</div>
+    <div style="max-width:420px;margin:0 auto;border-radius:16px;padding:24px;background:#0B1843;color:#fff;">
+    <div style="font-size:12px;color:#B07D4F;letter-spacing:2px;font-weight:bold;">MAFED ACADEMY · OFFICIAL STUDENT ID</div>
     <h2 style="margin:8px 0 4px;">${item.fullName}</h2>
-    <div style="font-family:monospace;font-size:14px;color:#D99B26;">${item.studentCode}</div>
+    <div style="font-family:monospace;font-size:14px;color:#B07D4F;">${item.studentCode}</div>
     <hr style="border-color:rgba(255,255,255,0.2);margin:14px 0;"/>
     <div style="font-size:13px;line-height:1.8;">
       <div>Grade / Section: <strong>${item.gradeName} (${item.sectionName})</strong></div>
@@ -259,7 +266,7 @@ export default function RegistrarIdCardsPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void loadCards(false)} className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => void loadCards(false, true)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
           <Button
@@ -323,7 +330,7 @@ export default function RegistrarIdCardsPage() {
 
             {selectedItem ? (
               <>
-                <div className="bg-gradient-to-br from-stitch-primary to-[#06241c] text-white rounded-2xl p-5 shadow-xl border border-stitch-primary-700/60 space-y-4 relative overflow-hidden">
+                <div className="bg-gradient-to-br from-stitch-primary to-[#07102E] text-white rounded-2xl p-5 shadow-xl border border-stitch-primary-700/60 space-y-4 relative overflow-hidden">
                   <div className="flex items-center justify-between border-b border-white/20 pb-3">
                     <div className="flex items-center gap-2">
                       <div className="w-8 h-8 rounded-lg bg-stitch-gold flex items-center justify-center font-serif font-black text-stitch-primary text-sm">
@@ -333,7 +340,7 @@ export default function RegistrarIdCardsPage() {
                         <span className="block font-serif font-black text-xs tracking-wider text-white uppercase">
                           MAFED ACADEMY
                         </span>
-                        <span className="block text-[9px] tracking-widest text-[#D99B26] font-mono">
+                        <span className="block text-[9px] tracking-widest text-[#B07D4F] font-mono">
                           OFFICIAL STUDENT ID
                         </span>
                       </div>
@@ -413,7 +420,7 @@ export default function RegistrarIdCardsPage() {
                       size="sm"
                       disabled={busyId === selectedItem.enrollmentId || selectedItem.enrollmentStatus !== 'Active'}
                       onClick={() => void handleIssue(selectedItem)}
-                      className="flex-1 bg-[#0C3B2E] text-white text-xs font-bold"
+                      className="flex-1 bg-[#0B1843] text-white text-xs font-bold"
                     >
                       <QrCode className="w-3.5 h-3.5 mr-1" /> Issue Digital ID
                     </Button>
@@ -423,7 +430,7 @@ export default function RegistrarIdCardsPage() {
                         size="sm"
                         disabled={busyId === selectedItem.enrollmentId}
                         onClick={() => void handleReissue(selectedItem)}
-                        className="bg-[#0C3B2E] text-white text-xs font-bold"
+                        className="bg-[#0B1843] text-white text-xs font-bold"
                       >
                         <RotateCw className="w-3.5 h-3.5 mr-1" /> Reissue
                       </Button>
@@ -590,7 +597,7 @@ export default function RegistrarIdCardsPage() {
                       >
                         <td className="py-3 px-3">
                           <div className="font-semibold text-slate-900">{item.fullName}</div>
-                          <div className="text-[11px] font-mono text-[#0C3B2E] font-bold">{item.studentCode}</div>
+                          <div className="text-[11px] font-mono text-[#0B1843] font-bold">{item.studentCode}</div>
                         </td>
                         <td className="py-3 px-3">
                           <div className="font-medium text-slate-800">{item.gradeName} ({item.sectionName})</div>
@@ -622,7 +629,7 @@ export default function RegistrarIdCardsPage() {
                                   e.stopPropagation();
                                   void handleIssue(item);
                                 }}
-                                className="bg-[#0C3B2E] text-white text-[11px] font-bold px-2.5 py-1"
+                                className="bg-[#0B1843] text-white text-[11px] font-bold px-2.5 py-1"
                               >
                                 Issue ID
                               </Button>

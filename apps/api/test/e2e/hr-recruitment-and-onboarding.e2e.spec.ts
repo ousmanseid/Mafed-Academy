@@ -18,6 +18,11 @@ import { HrWorkflowService } from '../../src/staff/hr-workflow.service.js';
 import { PublicRecruitmentService } from '../../src/staff/public-recruitment.service.js';
 import { StaffProfileService } from '../../src/staff/staff-profile.service.js';
 import { TeacherSubjectAssignmentService } from '../../src/staff/teacher-subject-assignment.service.js';
+import { requireLocalTestDatabase } from '../support/local-test-database.js';
+
+// Writes to a real database: refuse anything but an explicitly configured local test database,
+// before any setup or cleanup runs (never DATABASE_URL / .env, which point at production).
+const TEST_DATABASE_URL = requireLocalTestDatabase();
 
 describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suite', () => {
   let prisma: PrismaService;
@@ -55,6 +60,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     const mockConfig = {
       get: (key: string, defaultVal?: any) => {
         if (key === 'NODE_ENV') return 'test';
+        if (key === 'DATABASE_URL') return TEST_DATABASE_URL;
         if (key === 'CLAMAV_ENABLED') return false;
         if (key === 'LOCAL_STORAGE_ROOT') return './storage/private_uploads_test';
         if (key === 'SMTP_PASS') return '';
@@ -75,7 +81,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     const fileDownload = new FileDownloadService(mockConfig);
     const accountService = new AccountService();
     const passwordService = new PasswordService();
-    const sessionService = new SessionService(prisma);
+    const sessionService = new SessionService({ get: () => undefined } as any, prisma);
 
     // Real IamMailerService wrapped only to capture issued activation tokens & exercise honest unconfigured SMTP behavior
     spyMailer = new IamMailerService(mockConfig);
@@ -381,7 +387,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     expect(trackedA.applicationCode).toBe(appAReceipt.applicationCode);
     expect(trackedA.applicantName).toContain('Dawit');
     expect(trackedA.lastUpdatedAt).toBeTruthy();
-    expect(trackedA.hrContactEmail).toBe('mafedacademyteam@gmail.com');
+    expect(trackedA.hrContactEmail).toBe('mafedacademysupport@gmail.com');
     expect((trackedA as any).internalNotes).toBeUndefined();
 
     const lookupA = await publicService.lookupPublicApplication({
@@ -478,7 +484,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     const appADetail = filteredApps.find((a) => a.id === appAReceipt.applicationId);
     expect(appADetail).toBeTruthy();
     expect(appADetail!.statusHistory.some((h: any) => h.changedByName === 'E2E HrActor')).toBe(true);
-    expect(appADetail!.emailLogs.some((l: any) => l.recipientEmail === 'mafedacademyteam@gmail.com')).toBe(true);
+    expect(appADetail!.emailLogs.some((l: any) => l.recipientEmail === 'mafedacademysupport@gmail.com')).toBe(true);
     expect(appADetail!.emailLogs.some((l: any) => l.templateType === 'HrDirectCommunication')).toBe(true);
 
     await hrService.recommendForHiring(

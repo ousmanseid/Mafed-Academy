@@ -52,7 +52,7 @@ export default function TeacherProfilePage() {
     <div className="space-y-8 max-w-5xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Faculty Identity &amp; Appointments · ACT-08
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -64,14 +64,14 @@ export default function TeacherProfilePage() {
         </div>
         <Link href="/change-password">
           <Button variant="outline" className="rounded-xl text-xs font-bold border-slate-200 cursor-pointer">
-            <KeyRound className="w-4 h-4 mr-1.5 text-[#0C3B2E]" />
+            <KeyRound className="w-4 h-4 mr-1.5 text-[#0B1843]" />
             Change Password
           </Button>
         </Link>
       </div>
 
       {saved && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>Teacher contact number updated in PostgreSQL.</span>
         </div>
@@ -87,7 +87,7 @@ export default function TeacherProfilePage() {
       <Card className="p-6 bg-white border-slate-200 shadow-sm">
         {loading && !profile ? (
           <div className="py-6 flex items-center gap-2 text-xs text-slate-500">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading employee profile...</span>
           </div>
         ) : (
@@ -118,7 +118,7 @@ export default function TeacherProfilePage() {
                 {(profile?.roles?.length ? profile.roles : ['ACT-08']).map((roleCode) => (
                   <span
                     key={roleCode}
-                    className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-50 text-[#0C3B2E] border border-emerald-200"
+                    className="text-xs font-bold px-3 py-1 rounded-full bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]"
                   >
                     {roleCode}
                   </span>
@@ -154,7 +154,7 @@ export default function TeacherProfilePage() {
       {/* Assigned Subjects, Grades & Sections */}
       <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-          <BookOpen className="w-4 h-4 text-[#0C3B2E]" />
+          <BookOpen className="w-4 h-4 text-[#0B1843]" />
           <span>Active Teaching Assignments ({profile?.assignments.length ?? 0})</span>
         </h3>
         {!profile || profile.assignments.length === 0 ? (
@@ -182,7 +182,7 @@ export default function TeacherProfilePage() {
                     <td className="py-2.5 px-3">{asg.academicYearName}</td>
                     <td className="py-2.5 px-3">{asg.classroom || 'TBD'}</td>
                     <td className="py-2.5 px-3">{asg.assignmentRole}</td>
-                    <td className="py-2.5 px-3 text-right font-mono font-bold text-[#0C3B2E]">
+                    <td className="py-2.5 px-3 text-right font-mono font-bold text-[#0B1843]">
                       {asg.enrolledStudentsCount}
                     </td>
                   </tr>
@@ -195,7 +195,7 @@ export default function TeacherProfilePage() {
 
       <Card className="p-6 bg-white border-slate-200 shadow-sm">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-4">
-          <User className="w-4 h-4 text-[#0C3B2E]" />
+          <User className="w-4 h-4 text-[#0B1843]" />
           <span>Authorized Contact Settings</span>
         </h3>
         <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -214,7 +214,7 @@ export default function TeacherProfilePage() {
             </div>
           </div>
           <div className="md:col-span-2">
-            <Button type="submit" disabled={saving} className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer">
+            <Button type="submit" disabled={saving} className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer">
               {saving ? 'Updating...' : 'Save Contact Number'}
             </Button>
           </div>
@@ -223,7 +223,7 @@ export default function TeacherProfilePage() {
 
       <Card className="p-6 bg-slate-50 border-slate-200">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-2">
-          <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+          <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
           <span>Classroom Authority Boundaries (BR-017 &amp; IC-05)</span>
         </h3>
         <ul className="text-xs text-slate-600 list-disc pl-5 space-y-1">

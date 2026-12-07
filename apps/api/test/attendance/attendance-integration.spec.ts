@@ -203,7 +203,7 @@ describe('Attendance Management Integration Suite (MOD-07, WF-06, BR-008, BR-017
   });
 
   describe('Absence Threshold and Alerting Workflow (BR-008, TC-026..TC-029)', () => {
-    it('should identify student exceeding 15% warning threshold and trigger outbox event (EV-11)', async () => {
+    it('should identify student exceeding 15% warning threshold; only the explicit alert workflow emits EV-11', async () => {
       (prisma.attendanceRecord.findMany as any).mockResolvedValue([
         { id: '1', status: 'Present', attendanceDate: new Date('2026-10-01') },
         { id: '2', status: 'Present', attendanceDate: new Date('2026-10-02') },
@@ -217,11 +217,10 @@ describe('Attendance Management Integration Suite (MOD-07, WF-06, BR-008, BR-017
         { id: '10', status: 'AbsentUnexcused', attendanceDate: new Date('2026-10-10') },
       ]);
 
-      const metrics = await thresholdService.evaluateStudentAbsences(
-        enrollmentId,
-        {},
-        supervisorUserId,
-      );
+      const metrics = await thresholdService.evaluateStudentAbsences(enrollmentId, {});
+      // Reading never records or emits an alert.
+      expect(outbox.emit).not.toHaveBeenCalled();
+      expect(audit.log).not.toHaveBeenCalled();
 
       expect(metrics.totalSessions).toBe(10);
       expect(metrics.absenceRatePercentage).toBe(30);
@@ -234,6 +233,17 @@ describe('Attendance Management Integration Suite (MOD-07, WF-06, BR-008, BR-017
           expect.stringContaining('CRITICAL_ABSENCE_RATE_ALERT'),
         ]),
       );
+
+      const lock = vi.fn().mockResolvedValue(0);
+      (prisma.$transaction as any).mockImplementationOnce(async (cb: any) =>
+        cb({ $executeRaw: lock, auditLog: { findMany: vi.fn().mockResolvedValue([]) } }),
+      );
+      const alert = await thresholdService.generateStudentAbsenceAlerts(enrollmentId, {
+        userId: supervisorUserId,
+      });
+      expect(lock).toHaveBeenCalledTimes(1);
+      expect(alert.status).toBe('ALERT_RECORDED');
+      expect(alert.newAlertKinds).toEqual(['CONSECUTIVE_ABSENCE', 'CRITICAL_ABSENCE_RATE']);
       expect(outbox.emit).toHaveBeenCalledWith(
         expect.objectContaining({
           eventType: 'announcement_or_alert.published',

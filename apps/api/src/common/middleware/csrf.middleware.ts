@@ -38,6 +38,7 @@ export class CsrfMiddleware implements NestMiddleware {
         path: '/',
       });
     }
+    (req as Request & { csrfToken?: string }).csrfToken = existingCookie;
 
     // Safe methods or webhooks pass through
     if (safeMethods.includes(req.method) || isWebhook) {

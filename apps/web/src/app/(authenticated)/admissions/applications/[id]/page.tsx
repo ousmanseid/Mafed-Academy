@@ -27,6 +27,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -39,10 +40,15 @@ export default function AdmissionApplicationDetailPage() {
   const params = useParams<{ id: string }>();
   const appId = decodeURIComponent(String(params?.id || ''));
 
-  const [app, setApp] = useState<NormalizedApplicationRecord | null>(null);
+  const detailUrl = `/api/v1/admissions/applications/${encodeURIComponent(appId)}`;
+  const [app, setApp] = useState<NormalizedApplicationRecord | null>(() => {
+    if (!appId) return null;
+    const cached = getCachedSnapshot<any>(detailUrl);
+    return cached && cached?.success !== false ? normalizeApplicationRecord(cached?.data ?? cached) : null;
+  });
   const [selectedDoc, setSelectedDoc] = useState<NormalizedApplicationDocument | null>(null);
   const [fullScreenDoc, setFullScreenDoc] = useState<NormalizedApplicationDocument | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => !appId || !getCachedSnapshot<any>(detailUrl));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -52,16 +58,14 @@ export default function AdmissionApplicationDetailPage() {
   const [actionMode, setActionMode] = useState<'NONE' | 'REJECT' | 'CORRECTION' | 'WAITLIST'>('NONE');
   const [actionReason, setActionReason] = useState('');
 
-  const loadDetail = useCallback(async (silent = false) => {
+  const loadDetail = useCallback(async (silent = false, force = false) => {
     if (!appId) return;
-    if (!silent) setIsLoading(true);
+    if (!silent && !getCachedSnapshot(detailUrl)) setIsLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appId)}`, {
-        credentials: 'include',
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok || json?.success === false) {
+      if (force) invalidateClientCache(detailUrl);
+      const { ok, data: json } = await cachedJsonFetch<any>(detailUrl, { ttlMs: 15_000, force });
+      if (!ok || json?.success === false) {
         setErrorMsg(json?.error?.message || json?.error || `Failed to load application ${appId}`);
         return;
       }
@@ -80,14 +84,14 @@ export default function AdmissionApplicationDetailPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [appId]);
+  }, [appId, detailUrl]);
 
   useEffect(() => {
     void loadDetail();
   }, [loadDetail]);
 
   useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
-    void loadDetail(true);
+    void loadDetail(true, true);
   });
 
   const runAction = async (
@@ -113,11 +117,12 @@ export default function AdmissionApplicationDetailPage() {
         setErrorMsg(json?.error?.message || json?.error || 'Operation failed');
         return;
       }
+      invalidateClientCache('/api/v1/admissions/');
       setFeedback(successText);
       setActionMode('NONE');
       setActionReason('');
       setInternalRemark('');
-      await loadDetail(true);
+      await loadDetail(true, true);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Network error executing action');
     } finally {
@@ -128,7 +133,7 @@ export default function AdmissionApplicationDetailPage() {
   if (isLoading) {
     return (
       <div className="max-w-7xl mx-auto p-12 text-center space-y-3">
-        <RefreshCw className="w-8 h-8 text-[#0C3B2E] animate-spin mx-auto" />
+        <RefreshCw className="w-8 h-8 text-[#0B1843] animate-spin mx-auto" />
         <p className="text-sm text-slate-600 font-medium">
           Loading full official application dossier for {appId}...
         </p>
@@ -144,7 +149,7 @@ export default function AdmissionApplicationDetailPage() {
         <p className="text-xs text-slate-600">{errorMsg || 'Unable to locate this application.'}</p>
         <Link
           href="/admissions/portal"
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold"
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1843] text-white text-xs font-bold"
         >
           <ArrowLeft className="w-4 h-4" /> Back to Admission Queue
         </Link>
@@ -163,12 +168,12 @@ export default function AdmissionApplicationDetailPage() {
         <div className="space-y-1">
           <Link
             href="/admissions/portal"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0C3B2E] hover:underline"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0B1843] hover:underline"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to Admission Queue
           </Link>
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            <span className="font-mono text-xs font-black bg-[#0C3B2E] text-white px-2.5 py-1 rounded-md">
+            <span className="font-mono text-xs font-black bg-[#0B1843] text-white px-2.5 py-1 rounded-md">
               {app.applicationNumber}
             </span>
             <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
@@ -221,8 +226,8 @@ export default function AdmissionApplicationDetailPage() {
         <div className="lg:col-span-5 space-y-5">
           {/* Personal & Contact Card */}
           <Card className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-4">
-            <h2 className="text-sm font-bold text-[#0C3B2E] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <User className="w-4 h-4 text-[#D99B26]" />
+            <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
+              <User className="w-4 h-4 text-[#B07D4F]" />
               Applicant &amp; Guardian Details
             </h2>
             <div className="grid grid-cols-2 gap-3 text-xs">
@@ -264,8 +269,8 @@ export default function AdmissionApplicationDetailPage() {
 
           {/* Academic & Previous School Info */}
           <Card className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-3 text-xs">
-            <h2 className="text-sm font-bold text-[#0C3B2E] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <School className="w-4 h-4 text-[#D99B26]" />
+            <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
+              <School className="w-4 h-4 text-[#B07D4F]" />
               Applied Program &amp; Previous School
             </h2>
             <div className="grid grid-cols-2 gap-3">
@@ -297,8 +302,8 @@ export default function AdmissionApplicationDetailPage() {
 
           {/* Payment Status Card */}
           <Card className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-3 text-xs">
-            <h2 className="text-sm font-bold text-[#0C3B2E] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <CreditCard className="w-4 h-4 text-[#D99B26]" />
+            <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
+              <CreditCard className="w-4 h-4 text-[#B07D4F]" />
               Payment &amp; Finance Status
             </h2>
             <div className="flex items-center justify-between">
@@ -331,8 +336,8 @@ export default function AdmissionApplicationDetailPage() {
 
           {/* Admission Officer Decisions & Remarks */}
           <Card className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-4 text-xs">
-            <h2 className="text-sm font-bold text-[#0C3B2E] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
-              <ShieldCheck className="w-4 h-4 text-[#D99B26]" />
+            <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2 border-b border-slate-100 pb-2.5">
+              <ShieldCheck className="w-4 h-4 text-[#B07D4F]" />
               Admission Decisions &amp; Actions
             </h2>
 
@@ -359,7 +364,7 @@ export default function AdmissionApplicationDetailPage() {
                     'All supporting documents marked Verified.',
                   )
                 }
-                className="justify-center text-xs border-[#0C3B2E] text-[#0C3B2E] font-bold"
+                className="justify-center text-xs border-[#0B1843] text-[#0B1843] font-bold"
               >
                 <CheckCircle2 className="w-3.5 h-3.5 mr-1.5" />
                 {allDocsVerified ? 'Documents Verified' : 'Verify All Documents'}
@@ -378,7 +383,7 @@ export default function AdmissionApplicationDetailPage() {
                     `Application ${app.applicationNumber} approved and automatically forwarded to Finance.`,
                   )
                 }
-                className="justify-center text-xs bg-[#0C3B2E] hover:bg-[#07241C] text-white font-bold"
+                className="justify-center text-xs bg-[#0B1843] hover:bg-[#07102E] text-white font-bold"
               >
                 <Send className="w-3.5 h-3.5 mr-1.5" />
                 Approve &amp; Send to Finance
@@ -448,7 +453,7 @@ export default function AdmissionApplicationDetailPage() {
                       ? 'Explain which document needs replacement or clarification...'
                       : 'Optional note for waitlist placement...'
                   }
-                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-[#0C3B2E]"
+                  className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-[#0B1843]"
                 />
                 <div className="flex justify-end gap-2">
                   <Button
@@ -501,7 +506,7 @@ export default function AdmissionApplicationDetailPage() {
             {/* Add Internal Remark */}
             <div className="pt-3 border-t border-slate-100 space-y-2">
               <label className="font-bold text-slate-700 flex items-center gap-1.5">
-                <MessageSquarePlus className="w-3.5 h-3.5 text-[#0C3B2E]" />
+                <MessageSquarePlus className="w-3.5 h-3.5 text-[#0B1843]" />
                 Add Internal Officer Remark
               </label>
               <div className="flex gap-2">
@@ -510,7 +515,7 @@ export default function AdmissionApplicationDetailPage() {
                   value={internalRemark}
                   onChange={(e) => setInternalRemark(e.target.value)}
                   placeholder="Enter verification note for admissions & audit log..."
-                  className="flex-1 text-xs px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-[#0C3B2E]"
+                  className="flex-1 text-xs px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-1 focus:ring-[#0B1843]"
                 />
                 <Button
                   type="button"
@@ -561,8 +566,8 @@ export default function AdmissionApplicationDetailPage() {
           <Card className="p-5 bg-white border border-slate-200 rounded-2xl shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h2 className="text-sm font-bold text-[#0C3B2E] uppercase tracking-wider flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-[#D99B26]" />
+                <h2 className="text-sm font-bold text-[#0B1843] uppercase tracking-wider flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#B07D4F]" />
                   Supporting Documents ({app.documents.length})
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
@@ -583,7 +588,7 @@ export default function AdmissionApplicationDetailPage() {
                       onClick={() => setSelectedDoc(doc)}
                       className={`p-3 rounded-xl border cursor-pointer transition-all text-xs flex flex-col justify-between gap-2 ${
                         isActive
-                          ? 'border-[#0C3B2E] bg-[#0C3B2E]/5 ring-1 ring-[#0C3B2E]'
+                          ? 'border-[#0B1843] bg-[#0B1843]/5 ring-1 ring-[#0B1843]'
                           : 'border-slate-200 bg-slate-50/70 hover:bg-white'
                       }`}
                     >
@@ -637,7 +642,7 @@ export default function AdmissionApplicationDetailPage() {
                                 `Document "${doc.fileName}" marked Verified.`,
                               );
                             }}
-                            className="px-2.5 py-1 rounded bg-[#0C3B2E] text-white font-bold text-[11px]"
+                            className="px-2.5 py-1 rounded bg-[#0B1843] text-white font-bold text-[11px]"
                           >
                             Verify
                           </button>

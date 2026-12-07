@@ -11,7 +11,7 @@ const API_BASE_URL =
  * which reads the verified receipt ledger from PostgreSQL (IC-13).
  */
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: { receiptNumber: string } }
 ) {
   const receiptNumber = String(params.receiptNumber || '').trim();
@@ -19,10 +19,12 @@ export async function GET(
     return NextResponse.json({ valid: false, message: 'Receipt number is required.' }, { status: 400 });
   }
 
+  // QR seal code: unlocks payer name and amount (the receipt number alone does not).
+  const vfy = (new URL(req.url).searchParams.get('vfy') || '').trim().slice(0, 64);
   try {
     const upstream = await fetch(
-      `${API_BASE_URL}/finance/receipts/verify/${encodeURIComponent(receiptNumber)}`,
-      { cache: 'no-store' }
+      `${API_BASE_URL}/finance/receipts/verify/${encodeURIComponent(receiptNumber)}${vfy ? `?vfy=${encodeURIComponent(vfy)}` : ''}`,
+      { cache: 'no-store', signal: AbortSignal.timeout(15_000) }
     );
     const data = await upstream.json().catch(() => ({ valid: false, message: 'Invalid verification response.' }));
     return NextResponse.json(data, { status: upstream.status });

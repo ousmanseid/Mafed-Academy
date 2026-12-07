@@ -54,7 +54,7 @@ export default function HrEmployeesPage() {
   const [roleTitle, setRoleTitle] = useState('');
   const [employmentType, setEmploymentType] = useState<'Permanent' | 'FixedTerm' | 'Probation'>('Permanent');
   const [salary, setSalary] = useState(25000);
-  const [campus, setCampus] = useState('Bole Campus (HQ)');
+  const [campus, setCampus] = useState('Bole Bulbula Campus');
   const [hireDate, setHireDate] = useState(new Date().toISOString().split('T')[0]!);
 
   // Existing Teacher Registration form (§F)
@@ -262,7 +262,7 @@ export default function HrEmployeesPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Staff Directory &amp; Existing Teacher Onboarding · MOD-11
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -278,16 +278,16 @@ export default function HrEmployeesPage() {
             onClick={() =>
               setDrawerMode((prev) => (prev === 'existing-teacher' ? 'none' : 'existing-teacher'))
             }
-            className="bg-[#D99B26] text-white hover:bg-[#c58c1f] rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+            className="bg-[#540518] text-white hover:bg-[#3D0311] rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
           >
             <GraduationCap className="w-4 h-4" />
             <span>{drawerMode === 'existing-teacher' ? 'Close Form' : 'Register Existing Teacher'}</span>
           </Button>
           <Button
             onClick={() => setDrawerMode((prev) => (prev === 'employee' ? 'none' : 'employee'))}
-            className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+            className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
           >
-            <UserPlus className="w-4 h-4 text-[#D99B26]" />
+            <UserPlus className="w-4 h-4 text-[#B07D4F]" />
             <span>{drawerMode === 'employee' ? 'Cancel' : 'Add Employee Record'}</span>
           </Button>
         </div>
@@ -324,7 +324,7 @@ export default function HrEmployeesPage() {
         <Card className="p-6 bg-white border border-amber-200 rounded-3xl shadow-lg space-y-4">
           <div className="border-b border-slate-100 pb-3">
             <h2 className="text-base font-serif font-black text-slate-900 flex items-center gap-2">
-              <GraduationCap className="w-5 h-5 text-[#D99B26]" />
+              <GraduationCap className="w-5 h-5 text-[#B07D4F]" />
               <span>Register Existing Working Teacher (Direct Onboarding Without Application)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -410,11 +410,10 @@ export default function HrEmployeesPage() {
                         type="button"
                         key={subj.id}
                         onClick={() => toggleQualifiedSubject(subj.id)}
-                        className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${
-                          checked
-                            ? 'bg-[#0C3B2E] text-white border-[#0C3B2E]'
-                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                        }`}
+                        className={`px-3 py-1 rounded-full text-[11px] font-bold border transition-colors ${checked
+                          ? 'bg-[#0B1843] text-white border-[#0B1843]'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                          }`}
                       >
                         {subj.name} ({subj.code})
                       </button>
@@ -456,7 +455,7 @@ export default function HrEmployeesPage() {
               <Button type="button" variant="outline" onClick={() => setDrawerMode('none')} className="rounded-xl text-xs">
                 Cancel
               </Button>
-              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl">
+              <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl">
                 {submitting ? 'Provisioning...' : 'Register Existing Teacher & Send Activation'}
               </Button>
             </div>
@@ -504,9 +503,8 @@ export default function HrEmployeesPage() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Campus</label>
                 <select value={campus} onChange={(e) => setCampus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
-                  <option value="Bole Campus (HQ)">Bole Campus (HQ)</option>
-                  <option value="Saris Campus">Saris Campus</option>
-                  <option value="Consolidated">Consolidated</option>
+                  <option value="Bole Bulbula Campus">Bole Bulbula Campus</option>
+                  <option value="Main Campus">Main Campus</option>
                 </select>
               </div>
             </div>
@@ -540,7 +538,7 @@ export default function HrEmployeesPage() {
 
             <div className="flex justify-end gap-3 pt-2">
               <Button type="button" variant="outline" onClick={() => setDrawerMode('none')} className="rounded-xl text-xs">Cancel</Button>
-              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl">
+              <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold rounded-xl">
                 {submitting ? 'Saving...' : 'Create Employee Record'}
               </Button>
             </div>
@@ -550,11 +548,11 @@ export default function HrEmployeesPage() {
 
       {/* Employee Full Dossier & Edit Panel (§H) */}
       {dossier && (
-        <Card className="p-6 bg-white border-2 border-[#0C3B2E]/25 rounded-3xl shadow-xl space-y-5">
+        <Card className="p-6 bg-white border-2 border-[#0B1843]/25 rounded-3xl shadow-xl space-y-5">
           <div className="flex items-start justify-between border-b border-slate-100 pb-3">
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
                   {dossier.employeeCode}
                 </span>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
@@ -604,7 +602,7 @@ export default function HrEmployeesPage() {
               </select>
             </div>
             <div className="flex gap-2">
-              <Button type="button" disabled={submitting} onClick={() => void handleSaveDossier()} className="bg-[#0C3B2E] text-white text-xs font-bold rounded-xl w-full">
+              <Button type="button" disabled={submitting} onClick={() => void handleSaveDossier()} className="bg-[#0B1843] text-white text-xs font-bold rounded-xl w-full">
                 Save Update
               </Button>
             </div>
@@ -645,7 +643,7 @@ export default function HrEmployeesPage() {
                   size="sm"
                   disabled={submitting}
                   onClick={() => void handleResendActivation(dossier.id)}
-                  className="bg-[#D99B26] text-white text-[11px] font-bold rounded-xl mt-1"
+                  className="bg-[#540518] text-white text-[11px] font-bold rounded-xl mt-1"
                 >
                   <Send className="w-3 h-3 mr-1" />
                   Resend Activation Email
@@ -700,7 +698,7 @@ export default function HrEmployeesPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                      <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2 py-0.5 rounded">
                         {emp.employeeCode}
                       </span>
                       {emp.accountStatus && (
@@ -718,11 +716,10 @@ export default function HrEmployeesPage() {
                     </span>
                   </div>
                   <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                      emp.contractStatus === 'Active'
-                        ? 'bg-emerald-50 text-emerald-800'
-                        : 'bg-red-50 text-red-800'
-                    }`}
+                    className={`text-[10px] font-bold px-2 py-0.5 rounded ${emp.contractStatus === 'Active'
+                      ? 'bg-emerald-50 text-emerald-800'
+                      : 'bg-red-50 text-red-800'
+                      }`}
                   >
                     {emp.contractStatus}
                   </span>
@@ -754,12 +751,12 @@ export default function HrEmployeesPage() {
                 <button
                   type="button"
                   onClick={() => void openDossier(emp.id)}
-                  className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1"
+                  className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>Full Dossier</span>
                 </button>
-                <span className="font-bold text-[#0C3B2E]">
+                <span className="font-bold text-[#0B1843]">
                   {emp.salaryMonthlyEtb > 0
                     ? `${emp.salaryMonthlyEtb.toLocaleString()} ETB/mo`
                     : 'No active salary'}

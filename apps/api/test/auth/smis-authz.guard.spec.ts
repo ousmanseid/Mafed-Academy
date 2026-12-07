@@ -38,8 +38,10 @@ describe('SmisAuthzGuard 5-Layer Security Engine (SC-04..SC-08, BR-030, IC-04, I
     cookies?: Record<string, string>;
     headers?: Record<string, string>;
     params?: Record<string, string>;
+    originalUrl?: string;
   }): ExecutionContext => {
     const request = {
+      originalUrl: options?.originalUrl,
       cookies: options?.cookies || {},
       signedCookies: {},
       headers: options?.headers || {},
@@ -267,6 +269,38 @@ describe('SmisAuthzGuard 5-Layer Security Engine (SC-04..SC-08, BR-030, IC-04, I
   });
 
   describe('Layer 5: Scoped Entity Ownership & Uniform 404 (SC-08, TC-085)', () => {
+    it('finance routes require the parent link to carry financial access (IC-04)', async () => {
+      vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue(undefined);
+      vi.spyOn(sessionService, 'getSession').mockResolvedValue({
+        id: 'sess_parent',
+        userId: 'u_parent',
+        personId: 'p_parent',
+        actorCode: ActorCode.ACT_12,
+        roles: ['Parent'],
+        permissions: [],
+      } as unknown as SmisSession);
+      vi.spyOn(prisma.userAccount, 'findUnique').mockResolvedValue({ id: 'u_parent', status: 'Active' } as never);
+      const findFirst = vi.spyOn(prisma.parentStudentLink, 'findFirst').mockResolvedValue({ id: 'link' } as never);
+
+      await guard.canActivate(
+        createMockContext({
+          cookies: { [SESSION_COOKIE_NAME]: 'sess_parent' },
+          params: { studentId: 's1' },
+          originalUrl: '/api/v1/finance/obligations/student/s1',
+        }),
+      );
+      expect((findFirst.mock.calls.at(-1)![0] as any).where.financialAccess).toBe(true);
+
+      await guard.canActivate(
+        createMockContext({
+          cookies: { [SESSION_COOKIE_NAME]: 'sess_parent' },
+          params: { studentId: 's1' },
+          originalUrl: '/api/v1/governance/disciplinary-cases/student/s1',
+        }),
+      );
+      expect((findFirst.mock.calls.at(-1)![0] as any).where.financialAccess).toBeUndefined();
+    });
+
     it('throws uniform 404 when Parent attempts to view unlinked student record', async () => {
       vi.spyOn(reflector, 'getAllAndOverride').mockReturnValue(undefined);
 

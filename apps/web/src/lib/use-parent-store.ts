@@ -4,6 +4,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { createSharedRoleStore } from './shared-role-store';
 
 export interface GuardianPortalProfile {
   id: string;
@@ -153,7 +154,7 @@ const EMPTY_WARD: GuardianWardItem = {
   },
 };
 
-export function useParentStore() {
+function useParentStoreState(enabled = true) {
   const [isLoading, setIsLoading] = useState(true);
   const [profile, setProfile] = useState<GuardianPortalProfile>(EMPTY_PROFILE);
   const [wards, setWards] = useState<GuardianWardItem[]>([]);
@@ -300,10 +301,11 @@ export function useParentStore() {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void loadPortal();
-  }, [loadPortal]);
+  }, [loadPortal, enabled]);
 
-  useRealtimeSync(['parents', 'students', 'results', 'registrar'], () => void loadPortal(true));
+  useRealtimeSync(['parents', 'students', 'results', 'registrar'], () => void loadPortal(true), enabled);
 
   const selectChild = useCallback((studentCode: string) => {
     setSelectedChildCode(studentCode);
@@ -522,6 +524,7 @@ export function useParentStore() {
     isNotificationAccessAllowed,
     selectChild,
     refreshPortal: () => loadPortal(false),
+    revalidatePortal: () => loadPortal(true),
     updateProfile,
     submitAbsenceExplanation,
     submitTuitionPaymentSlip,
@@ -532,3 +535,8 @@ export function useParentStore() {
     markAllNotificationsAsRead,
   };
 }
+
+// One store per role section (mounted by the parent layout); see shared-role-store.tsx.
+const sharedParentStore = createSharedRoleStore(useParentStoreState, (store) => void store.revalidatePortal());
+export const ParentStoreProvider = sharedParentStore.Provider;
+export const useParentStore = sharedParentStore.useStore;

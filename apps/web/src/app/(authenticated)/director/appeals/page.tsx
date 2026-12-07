@@ -50,7 +50,7 @@ export default function DirectorAppealsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
           Exclusive Executive Authority · BR-021 / WF-16 / TC-058
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -62,7 +62,7 @@ export default function DirectorAppealsPage() {
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -89,7 +89,7 @@ export default function DirectorAppealsPage() {
             onClick={() => setActiveTab(tab.key as any)}
             className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
               activeTab === tab.key
-                ? 'bg-[#0C3B2E] text-white'
+                ? 'bg-[#0B1843] text-white'
                 : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
             }`}
           >
@@ -100,7 +100,7 @@ export default function DirectorAppealsPage() {
 
       {loading && appeals.hiringDocket.length === 0 && appeals.correctionRequests.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading executive appeals and approvals docket...</span>
         </Card>
       ) : null}
@@ -117,7 +117,7 @@ export default function DirectorAppealsPage() {
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-mono text-xs font-bold text-[#0C3B2E]">{item.applicationCode}</span>
+                      <span className="font-mono text-xs font-bold text-[#0B1843]">{item.applicationCode}</span>
                       <h3 className="text-base font-bold text-slate-900">{item.candidateName}</h3>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                         {item.status}
@@ -188,7 +188,7 @@ export default function DirectorAppealsPage() {
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2">
-                      <ClipboardCheck className="w-4 h-4 text-[#0C3B2E]" />
+                      <ClipboardCheck className="w-4 h-4 text-[#0B1843]" />
                       <h3 className="text-base font-bold text-slate-900">
                         {c.studentName} ({c.studentCode}) — {c.subjectName}
                       </h3>
@@ -243,7 +243,7 @@ export default function DirectorAppealsPage() {
                             'Revision N+1 published (IC-06 append-only preserved).',
                           )
                         }
-                        className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer"
+                        className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer"
                       >
                         <Award className="w-4 h-4 mr-1" /> Publish Version N+1
                       </Button>
@@ -268,7 +268,7 @@ export default function DirectorAppealsPage() {
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2">
-                      <Shield className="w-4 h-4 text-[#0C3B2E]" />
+                      <Shield className="w-4 h-4 text-[#0B1843]" />
                       <h3 className="text-base font-bold text-slate-900">
                         {r.fullName} (@{r.username})
                       </h3>
@@ -338,7 +338,7 @@ export default function DirectorAppealsPage() {
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-50 text-red-700 border border-red-200">
                         {d.severity}
                       </span>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
                         {d.status}
                       </span>
                     </div>
@@ -370,7 +370,7 @@ export default function DirectorAppealsPage() {
                             'Case closed.',
                           )
                         }
-                        className="bg-[#0C3B2E] text-white text-xs font-bold cursor-pointer"
+                        className="bg-[#0B1843] text-white text-xs font-bold cursor-pointer"
                       >
                         Close Case
                       </Button>

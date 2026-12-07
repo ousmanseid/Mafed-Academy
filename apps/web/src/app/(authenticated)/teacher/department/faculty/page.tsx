@@ -95,7 +95,7 @@ export default function TeacherDepartmentFacultyPage() {
       <div className="border-b border-slate-200 pb-5">
         <Link
           href="/teacher/department"
-          className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 mb-2"
+          className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2"
         >
           <ArrowLeft className="w-3.5 h-3.5" /> Department Head Overview
         </Link>
@@ -125,7 +125,7 @@ export default function TeacherDepartmentFacultyPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           <Card className="p-4 bg-white border-slate-200 shadow-sm">
             <p className="text-[10px] font-bold uppercase text-slate-500">Department Subject Coverage</p>
-            <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">
+            <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
               {assignmentOptions.coverage.coveragePercent}%
             </p>
             <p className="text-xs text-slate-600 mt-1">
@@ -179,7 +179,7 @@ export default function TeacherDepartmentFacultyPage() {
         <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
           <div className="border-b border-slate-100 pb-3">
             <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-[#0C3B2E]" />
+              <BookOpen className="w-4 h-4 text-[#0B1843]" />
               <span>Assign Qualified Teacher to Section &amp; Subject</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -261,9 +261,9 @@ export default function TeacherDepartmentFacultyPage() {
             <Button
               type="submit"
               disabled={submitting}
-              className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl py-2.5 flex items-center justify-center gap-1.5"
+              className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl py-2.5 flex items-center justify-center gap-1.5"
             >
-              <Plus className="w-3.5 h-3.5 text-[#D99B26]" />
+              <Plus className="w-3.5 h-3.5 text-[#B07D4F]" />
               <span>{submitting ? 'Assigning...' : 'Assign Subject'}</span>
             </Button>
           </form>
@@ -272,7 +272,7 @@ export default function TeacherDepartmentFacultyPage() {
 
       {loading && faculty.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading department teaching assignments...</span>
         </Card>
       ) : faculty.length === 0 ? (
@@ -285,10 +285,10 @@ export default function TeacherDepartmentFacultyPage() {
             <Card key={member.employeeId} className="p-5 bg-white border-slate-200 shadow-sm space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#0C3B2E]" />
+                  <Users className="w-4 h-4 text-[#0B1843]" />
                   <span>{member.fullName}</span>
                 </h3>
-                <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] px-2 py-0.5 rounded border border-[#D4DCF0]">
                   {member.employeeCode}
                 </span>
               </div>

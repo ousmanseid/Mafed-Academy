@@ -301,7 +301,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
         className={`p-4 sm:p-5 rounded-2xl border transition-all ${uploaded
           ? 'bg-emerald-50/70 border-emerald-400/60 shadow-xs'
           : slot.isRequired
-            ? 'bg-amber-50/40 border-amber-300 hover:border-[#0C3B2E]'
+            ? 'bg-amber-50/40 border-amber-300 hover:border-[#0B1843]'
             : 'bg-white border-slate-200 hover:border-slate-300'
           }`}
       >
@@ -370,7 +370,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
               <button
                 type="button"
                 onClick={() => triggerUploadForSlot(slot.docType)}
-                className="px-3 py-1.5 rounded-lg border border-emerald-300 hover:bg-emerald-50 text-emerald-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg border border-emerald-300 hover:bg-[#F2F4FA] text-emerald-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Replace
@@ -391,14 +391,14 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
           /* Empty / Upload Trigger */
           <div
             onClick={() => triggerUploadForSlot(slot.docType)}
-            className="mt-3.5 border-2 border-dashed border-slate-300 hover:border-[#0C3B2E] rounded-xl p-4 text-center cursor-pointer bg-slate-50/60 hover:bg-white transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            className="mt-3.5 border-2 border-dashed border-slate-300 hover:border-[#0B1843] rounded-xl p-4 text-center cursor-pointer bg-slate-50/60 hover:bg-white transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-3"
           >
             <div className="flex items-center gap-3 text-left">
-              <div className="w-9 h-9 rounded-lg bg-[#0C3B2E]/10 text-[#0C3B2E] flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-lg bg-[#0B1843]/10 text-[#0B1843] flex items-center justify-center shrink-0">
                 <UploadCloud className="w-5 h-5" />
               </div>
               <div>
-                <span className="text-xs font-bold text-[#0C3B2E] block">
+                <span className="text-xs font-bold text-[#0B1843] block">
                   Click to select {slot.title}
                 </span>
                 <span className="text-[11px] text-slate-500">
@@ -407,7 +407,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
               </div>
             </div>
 
-            <span className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white text-xs font-semibold self-end sm:self-auto shrink-0 shadow-xs">
+            <span className="px-3 py-1.5 rounded-lg bg-[#0B1843] text-white text-xs font-semibold self-end sm:self-auto shrink-0 shadow-xs">
               Upload File
             </span>
           </div>
@@ -432,18 +432,18 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
       />
 
       <Card className="border border-slate-200/80 shadow-md">
-        <CardHeader className="border-b border-slate-100 bg-[#FDFBF7]/60 pb-5">
+        <CardHeader className="border-b border-slate-100 bg-[#FAF9F6]/60 pb-5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#D99B26]">
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
                 Step 4 of 5
               </span>
-              <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0C3B2E] mt-1">
+              <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0B1843] mt-1">
                 Required Academic Document Upload
               </CardTitle>
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C3B2E]/5 border border-[#0C3B2E]/15 text-[#0C3B2E] text-xs font-semibold">
-              <Shield className="w-4 h-4 text-[#0C3B2E]" />
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1843]/5 border border-[#0B1843]/15 text-[#0B1843] text-xs font-semibold">
+              <Shield className="w-4 h-4 text-[#0B1843]" />
               <span>Grade Requirement Verification</span>
             </div>
           </div>
@@ -470,16 +470,16 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
           )}
 
           {/* Privacy & Grade Context Banner */}
-          <div className="p-3.5 bg-[#0C3B2E]/5 rounded-xl border border-[#0C3B2E]/15 flex items-center justify-between text-xs text-[#0C3B2E]">
+          <div className="p-3.5 bg-[#0B1843]/5 rounded-xl border border-[#0B1843]/15 flex items-center justify-between text-xs text-[#0B1843]">
             <div className="flex items-center gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-[#D99B26] shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[#B07D4F] shrink-0" />
               <span>
                 Upload requirements adjusted for{' '}
                 <strong>{targetGrade.replace('GRADE_', 'Grade ')}</strong> admission docket. All
                 transcripts are reviewed by Admissions prior to Finance clearance.
               </span>
             </div>
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0C3B2E] bg-white px-2.5 py-1 rounded-md border border-[#0C3B2E]/20">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#0B1843] bg-white px-2.5 py-1 rounded-md border border-[#0B1843]/20">
               {docs.length} of {requiredSlots.length} Mandatory Uploaded
             </span>
           </div>
@@ -487,7 +487,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
           {/* SECTION 1: MANDATORY GRADE-DEPENDENT REQUIREMENTS */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-[#0C3B2E] uppercase tracking-wider">
+              <span className="text-xs font-bold text-[#0B1843] uppercase tracking-wider">
                 1. Mandatory Academic Documents for {targetGrade.replace('GRADE_', 'Grade ')}
               </span>
               <span className="text-xs text-red-600 font-bold">
@@ -536,7 +536,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             variant="primary"
             size="md"
             rightIcon={<ArrowRight className="w-4 h-4 ml-1" />}
-            className="px-7 py-3 bg-[#0C3B2E] hover:bg-[#07241C] text-white shadow-sm font-semibold rounded-xl cursor-pointer"
+            className="px-7 py-3 bg-[#0B1843] hover:bg-[#07102E] text-white shadow-sm font-semibold rounded-xl cursor-pointer"
           >
             Continue to Step 5: Review &amp; Submit
           </Button>
@@ -550,7 +550,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             {/* Modal Header */}
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
               <div className="flex items-center gap-2">
-                <FileText className="w-5 h-5 text-[#0C3B2E]" />
+                <FileText className="w-5 h-5 text-[#0B1843]" />
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 truncate max-w-md">
                     {previewDoc.fileName}
@@ -596,7 +596,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
                   <a
                     href={previewDoc.fileDataUrl}
                     download={previewDoc.fileName}
-                    className="p-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] flex items-center gap-1 text-xs font-bold px-2.5"
+                    className="p-1.5 rounded-lg bg-[#0B1843] text-white hover:bg-[#07102E] flex items-center gap-1 text-xs font-bold px-2.5"
                     title="Download Original"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -667,7 +667,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
                     <a
                       href={previewDoc.fileDataUrl}
                       download={previewDoc.fileName}
-                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold shadow-xs hover:bg-[#07241C]"
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0B1843] text-white text-xs font-bold shadow-xs hover:bg-[#07102E]"
                     >
                       <Download className="w-4 h-4" />
                       Download Word Document

@@ -4,20 +4,26 @@ import React, { useEffect, useState } from 'react';
 import { FileSearch, Search, Loader2, Lock, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
 
 export default function SystemAuditTrailPage() {
-  const [logs, setLogs] = useState<any[]>([]);
+  const [logs, setLogs] = useState<any[]>(() => {
+    const cached = getCachedSnapshot<{ logs?: any[] }>('/api/v1/audit?limit=200');
+    return Array.isArray(cached?.logs) ? cached.logs : [];
+  });
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => !getCachedSnapshot<{ logs?: any[] }>('/api/v1/audit?limit=200')?.logs,
+  );
 
-  const loadAudit = async (q = search) => {
-    setLoading(true);
+  const loadAudit = async (q = search, force = false) => {
+    const qs = new URLSearchParams({ limit: '200' });
+    if (q.trim()) qs.set('search', q.trim());
+    const url = `/api/v1/audit?${qs.toString()}`;
+    if (force || !getCachedSnapshot(url)) setLoading(true);
     try {
-      const qs = new URLSearchParams({ limit: '200' });
-      if (q.trim()) qs.set('search', q.trim());
-      const res = await fetch(`/api/v1/audit?${qs.toString()}`, { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
+      const { ok, data } = await cachedJsonFetch<{ logs?: any[] }>(url, { ttlMs: 15_000, force });
+      if (ok && data) {
         setLogs(data.logs || []);
       }
     } finally {

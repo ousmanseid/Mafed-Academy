@@ -4,7 +4,6 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
-  Clock,
   Mail,
   MapPin,
   Search,
@@ -15,7 +14,8 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
-import { clearAllStudentState } from '@/lib/use-student-store';
+import { fetchAuthMe } from '@/lib/auth-me';
+import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
 
 export interface PublicHeaderProps {
   currentLang?: 'en' | 'am';
@@ -47,28 +47,28 @@ const NAV_ITEMS: NavItem[] = [
     id: 'about',
     labelEn: 'ABOUT US',
     labelAm: 'ስለ እኛ',
-    href: '#about',
+    href: '/#about',
   },
   {
     id: 'academics',
     labelEn: 'ACADEMICS',
     labelAm: 'አካዳሚክስ',
-    href: '#academics',
+    href: '/#academics',
     dropdown: [
       {
         labelEn: 'National Curriculum (Grades 9–12)',
         labelAm: 'ብሔራዊ ስርአተ-ትምህርት (9–12ኛ ክፍል)',
-        href: '#academics',
+        href: '/#academics',
       },
       {
         labelEn: 'Natural Science STEM Stream',
         labelAm: 'የተፈጥሮ ሳይንስ ዘርፍ',
-        href: '#academics',
+        href: '/#academics',
       },
       {
         labelEn: 'Social Science Stream',
         labelAm: 'የማህበራዊ ሳይንስ ዘርፍ',
-        href: '#academics',
+        href: '/#academics',
       },
     ],
   },
@@ -76,27 +76,27 @@ const NAV_ITEMS: NavItem[] = [
     id: 'facilities',
     labelEn: 'FACILITIES',
     labelAm: 'ግብዓቶችና ክፍሎች',
-    href: '#facilities',
+    href: '/#facilities',
     dropdown: [
       {
         labelEn: 'Smart Classrooms',
         labelAm: 'ስማርት የመማሪያ ክፍሎች',
-        href: '#facilities',
+        href: '/#facilities',
       },
       {
         labelEn: 'Science Laboratories',
         labelAm: 'የሳይንስ ቤተ-ሙከራዎች',
-        href: '#facilities',
+        href: '/#facilities',
       },
       {
         labelEn: 'Modern Library',
         labelAm: 'ዘመናዊ ቤተ-መጽሐፍት',
-        href: '#facilities',
+        href: '/#facilities',
       },
       {
         labelEn: 'Safe Transport Fleet',
         labelAm: 'አስተማማኝ የተማሪዎች ትራንስፖርት',
-        href: '#facilities',
+        href: '/#facilities',
       },
     ],
   },
@@ -104,22 +104,22 @@ const NAV_ITEMS: NavItem[] = [
     id: 'announcements',
     labelEn: 'ANNOUNCEMENTS',
     labelAm: 'ማስታወቂያዎች',
-    href: '#announcements',
+    href: '/#announcements',
     dropdown: [
       {
         labelEn: 'Official Notices & Bulletins',
         labelAm: 'ኦፊሴላዊ ማስታወቂያዎች',
-        href: '#announcements',
+        href: '/#announcements',
       },
       {
         labelEn: 'Admissions Announcements',
         labelAm: 'የምዝገባ ማስታወቂያዎች',
-        href: '#admissions-callout',
+        href: '/#admissions-callout',
       },
       {
         labelEn: 'Academic Calendar & Terms',
         labelAm: 'የትምህርት ዘመን ካላንደር',
-        href: '#announcements',
+        href: '/#announcements',
       },
     ],
   },
@@ -133,8 +133,19 @@ const NAV_ITEMS: NavItem[] = [
     id: 'contact',
     labelEn: 'CONTACT',
     labelAm: 'አድራሻ',
-    href: '#contact',
+    href: '/contact',
   },
+];
+
+const QUICK_SEARCH_DESTINATIONS = [
+  { title: 'Online Admissions Application', subtitle: 'Grades 9–12 Student Registration', href: '/admissions/apply' },
+  { title: 'Track Admission Status', subtitle: 'Check application review & ID status', href: '/admissions/status' },
+  { title: 'Natural Science & Social Science', subtitle: 'Academic streams and curriculum overview', href: '/#academics' },
+  { title: 'Campus Facilities & Labs', subtitle: 'Classrooms, labs, library & school transport', href: '/#facilities' },
+  { title: 'Campus & Contact Desk', subtitle: 'Bole Bulbula, Addis Ababa · Inquiry Form', href: '/contact' },
+  { title: 'Official Announcements', subtitle: 'Notices, vacancies, and academic updates', href: '/#announcements' },
+  { title: 'Campus Photo Gallery', subtitle: 'Student life & academy highlights', href: '/gallery' },
+  { title: 'SMIS Workspace Login', subtitle: 'Portal sign in for staff, students & parents', href: '/login' },
 ];
 
 export const PublicHeader: React.FC<PublicHeaderProps> = ({
@@ -143,6 +154,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
 
   // Authenticated User State & Profile Dropdown
@@ -206,8 +218,8 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
     }
 
     let cancelled = false;
-    fetch('/api/v1/auth/me', { cache: 'no-store', credentials: 'include' })
-      .then((res) => (res.ok ? res.json() : null))
+    fetchAuthMe()
+      .then((res) => (res.ok ? res.data : null))
       .then((data) => {
         if (cancelled) return;
         if (data?.user?.actorCode) {
@@ -234,10 +246,10 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                 dashboardUrl: data.user.dashboardUrl,
               }),
             );
-          } catch {}
+          } catch { }
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     return () => {
       cancelled = true;
@@ -245,14 +257,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
   }, []);
 
   const handleSignOut = async () => {
-    try {
-      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
-    } catch {}
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('mafed_user_session');
-      localStorage.removeItem('mafed_saved_identifier');
-      clearAllStudentState();
-    }
+    await performServerLogoutAndCleanup();
     setAuthUser(null);
     setProfileDropdownOpen(false);
     window.location.href = '/login';
@@ -308,23 +313,34 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
     return () => window.removeEventListener('resize', handleResize);
   }, [hoveredNavId, activeNavId, updateIndicatorPosition]);
 
-  // Keep activeNavId in sync if hash changes
+  // Keep activeNavId in sync with route path or hash changes
   useEffect(() => {
-    const handleHashChange = () => {
+    const handleLocationSync = () => {
+      const path = window.location.pathname;
       const hash = window.location.hash.replace('#', '');
+      if (path.startsWith('/contact')) {
+        setActiveNavId('contact');
+        return;
+      }
+      if (path.startsWith('/gallery')) {
+        setActiveNavId('gallery');
+        return;
+      }
       if (!hash) {
         setActiveNavId('home');
       } else {
-        const found = NAV_ITEMS.find((item) => item.href === `#${hash}`);
+        const found = NAV_ITEMS.find(
+          (item) => item.href === `#${hash}` || item.href === `/#${hash}`,
+        );
         if (found) {
           setActiveNavId(found.id);
         }
       }
     };
 
-    handleHashChange();
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    handleLocationSync();
+    window.addEventListener('hashchange', handleLocationSync);
+    return () => window.removeEventListener('hashchange', handleLocationSync);
   }, []);
 
   const handleItemHover = (id: string) => {
@@ -338,50 +354,53 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
     updateIndicatorPosition(activeNavId);
   };
 
+  const filteredDestinations = QUICK_SEARCH_DESTINATIONS.filter((item) => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.subtitle.toLowerCase().includes(q)
+    );
+  });
+
   return (
     <header className="sticky top-0 z-50 w-full bg-white font-sans shadow-xs">
-      {/* 1. TOP UTILITY STRIP (Exact Reference: Deep Forest Green #082D22) */}
-      <div className="bg-[#082D22] text-white text-xs py-2 px-4 sm:px-6 lg:px-8 border-b border-emerald-950/40 hidden md:block">
+      {/* 1. TOP UTILITY STRIP (Crest Navy #07102E with Crimson Accent Line) */}
+      <div className="bg-[#07102E] text-white text-xs py-2 px-4 sm:px-6 lg:px-8 border-b-2 border-[#540518] hidden md:block">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
-          {/* Contact Details Left: Email, Office Hours, Location with Amber Outline Icons */}
-          <div className="flex items-center space-x-7 text-emerald-100 text-[12px] font-medium tracking-wide">
-            {/* Primary Email */}
+          {/* Contact Details Left: Official Email & Single Campus Location */}
+          <div className="flex items-center space-x-7 text-slate-200 text-[12px] font-medium tracking-wide">
             <a
-              href="mailto:mafedacademyteam@gmail.com"
-              className="flex items-center gap-2 hover:text-[#E5A93C] transition-colors"
+              href="mailto:mafedacademysupport@gmail.com"
+              className="flex items-center gap-2 hover:text-[#DFB478] transition-colors"
             >
-              <Mail className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span className="text-white/95 font-sans font-medium">mafedacademyteam@gmail.com</span>
+              <Mail className="w-3.5 h-3.5 text-[#DFB478] stroke-[2]" />
+              <span className="text-white/95 font-sans font-medium">
+                mafedacademysupport@gmail.com
+              </span>
             </a>
 
-            {/* Office Hours */}
-            <div className="flex items-center gap-2 text-white/90 font-sans">
-              <Clock className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span>Mon–Fri: 8:00 AM – 5:00 PM</span>
-            </div>
-
-            {/* Location */}
             <div className="flex items-center gap-2 text-white/95 font-sans font-medium">
-              <MapPin className="w-3.5 h-3.5 text-[#E5A93C] stroke-[2]" />
-              <span>Bole Bulbula &amp; Saris, Addis Ababa</span>
+              <MapPin className="w-3.5 h-3.5 text-[#DFB478] stroke-[2]" />
+              <span>Bole Bulbula, Addis Ababa, Ethiopia</span>
             </div>
           </div>
 
           {/* Utility Links Right: Career | News & Events | Login | ADMISSIONS OPEN */}
           <div className="flex items-center space-x-4 lg:space-x-5 text-[12px] font-medium">
-            <a
-              href="#about"
-              className="text-white/90 hover:text-[#E5A93C] transition-colors"
+            <Link
+              href="/vacancies/track"
+              className="text-white/90 hover:text-[#DFB478] transition-colors"
             >
-              Career
-            </a>
+              Careers
+            </Link>
             <span className="text-white/30 select-none">|</span>
-            <a
-              href="#announcements"
-              className="text-white/90 hover:text-[#E5A93C] transition-colors"
+            <Link
+              href="/#announcements"
+              className="text-white/90 hover:text-[#DFB478] transition-colors"
             >
               News &amp; Events
-            </a>
+            </Link>
             <span className="text-white/30 select-none">|</span>
             {authUser ? (
               <div className="relative">
@@ -390,11 +409,11 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                   onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
                   className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer focus:outline-none border border-white/20"
                 >
-                  <div className="w-5 h-5 rounded-full bg-[#E5A93C] text-[#0C3B2E] font-bold text-[10px] flex items-center justify-center">
+                  <div className="w-5 h-5 rounded-full bg-[#DFB478] text-[#0B1843] font-bold text-[10px] flex items-center justify-center">
                     {authUser.avatarInitials}
                   </div>
                   <span className="text-[11px] font-bold max-w-[120px] truncate">{authUser.name}</span>
-                  <ChevronDown className="w-3 h-3 text-[#E5A93C]" />
+                  <ChevronDown className="w-3 h-3 text-[#DFB478]" />
                 </button>
 
                 {profileDropdownOpen && (
@@ -407,15 +426,15 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                       <Link
                         href={authUser.dashboardUrl}
                         onClick={() => setProfileDropdownOpen(false)}
-                        className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E] rounded-lg transition-colors"
+                        className="flex items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#F2F4FA] hover:text-[#0B1843] rounded-lg transition-colors"
                       >
                         <span>Workspace Dashboard</span>
-                        <ArrowRight className="w-3 h-3 text-[#E5A93C]" />
+                        <ArrowRight className="w-3 h-3 text-[#540518]" />
                       </Link>
                       <Link
                         href={`${authUser.dashboardUrl}/profile`}
                         onClick={() => setProfileDropdownOpen(false)}
-                        className="block px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-[#0C3B2E] rounded-lg transition-colors"
+                        className="block px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-[#F2F4FA] hover:text-[#0B1843] rounded-lg transition-colors"
                       >
                         My Profile
                       </Link>
@@ -435,24 +454,24 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             ) : (
               <Link
                 href="/login"
-                className="text-white hover:text-[#E5A93C] font-semibold transition-colors"
+                className="text-white hover:text-[#DFB478] font-semibold transition-colors"
               >
                 Login
               </Link>
             )}
 
-            {/* Dynamic Admission CTA Button (Exact Golden Rounded Rectangle) */}
+            {/* Dynamic Admission CTA Button */}
             <div className="ml-2">
               {isAdmissionOpen ? (
                 <Link
                   href="/admissions/apply"
-                  className="inline-flex items-center bg-[#E5A93C] hover:bg-[#d49629] text-[#0C3B2E] font-bold text-[11px] uppercase tracking-wider px-3.5 py-1.5 rounded-sm shadow-xs transition-colors"
+                  className="inline-flex items-center bg-[#DFB478] hover:bg-[#caa065] text-[#0B1843] font-bold text-[11px] uppercase tracking-wider px-3.5 py-1.5 rounded-sm shadow-xs transition-colors"
                 >
                   <span>ADMISSIONS OPEN</span>
                 </Link>
               ) : (
-                <div className="inline-flex items-center bg-white/10 text-amber-200 border border-amber-300/30 font-semibold text-[11px] uppercase tracking-wider px-3 py-1.5 rounded-sm select-none">
-                  <Lock className="w-3 h-3 text-amber-300 mr-1" />
+                <div className="inline-flex items-center bg-white/10 text-[#DFB478] border border-[#DFB478]/40 font-semibold text-[11px] uppercase tracking-wider px-3 py-1.5 rounded-sm select-none">
+                  <Lock className="w-3 h-3 text-[#DFB478] mr-1" />
                   <span>ADMISSIONS CLOSED</span>
                 </div>
               )}
@@ -461,10 +480,10 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
         </div>
       </div>
 
-      {/* 2. MAIN NAVBAR - Pure White (Exact Alignment: Left Logo, Right Nav Links + Search) */}
-      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-[82px] gap-6">
-          {/* FAR LEFT: School Logo & Crest in Soft Card */}
+      {/* 2. MAIN NAVBAR - Pure White */}
+      <div className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-b border-slate-100">
+        <div className="flex items-center justify-between h-[80px] gap-6">
+          {/* FAR LEFT: Official School Crest & Wordmark */}
           <Link
             href="/"
             onClick={() => {
@@ -474,7 +493,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             className="flex items-center gap-3 shrink-0 group focus:outline-none"
             aria-label="MAFED Academy Home"
           >
-            <div className="w-11 h-12 rounded-lg border border-slate-100 bg-white p-0.5 shadow-xs flex items-center justify-center shrink-0">
+            <div className="w-11 h-12 rounded-lg border border-[#D4DCF0] bg-white p-0.5 shadow-xs flex items-center justify-center shrink-0">
               <Image
                 src="/images/mafed-crest.png"
                 alt="MAFED Academy Crest"
@@ -485,29 +504,29 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               />
             </div>
             <div className="flex flex-col justify-center">
-              <span className="text-[25px] font-serif font-black tracking-wider text-[#0C3B2E] leading-none">
+              <span className="text-[24px] font-serif font-bold tracking-wider text-[#0B1843] leading-none">
                 MAFED
               </span>
-              <span className="text-[10px] font-extrabold uppercase tracking-[0.28em] text-slate-800 leading-tight mt-0.5">
+              <span className="text-[10px] font-extrabold uppercase tracking-[0.28em] text-[#540518] leading-tight mt-0.5">
                 ACADEMY
               </span>
-              <span className="text-[8px] font-semibold uppercase tracking-[0.16em] text-slate-400 leading-none mt-0.5">
-                ADDIS ABABA • EXCELLENCE &amp; ETHICS
+              <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-slate-500 leading-none mt-0.5">
+                BOLE BULBULA • ADDIS ABABA, ETHIOPIA
               </span>
             </div>
           </Link>
 
-          {/* RIGHT: Navigation Links with Dynamic Moving Underline + Search */}
+          {/* RIGHT: Navigation Links with Dynamic Sliding Indicator + Search */}
           <div className="hidden lg:flex items-center space-x-6 xl:space-x-8">
             <nav
               ref={navContainerRef}
               onMouseLeave={handleNavMouseLeave}
-              className="flex items-center space-x-6 xl:space-x-7 text-[12.5px] font-bold tracking-wider text-slate-700 uppercase whitespace-nowrap relative h-[82px]"
+              className="flex items-center space-x-6 xl:space-x-7 text-[12.5px] font-bold tracking-wider text-slate-700 uppercase whitespace-nowrap relative h-[80px]"
               aria-label="Main Navigation"
             >
-              {/* Dynamic Sliding Underline Indicator */}
+              {/* Dynamic Sliding Crimson-Navy Underline Indicator */}
               <span
-                className="absolute bottom-5 h-[2.5px] bg-[#0C3B2E] rounded-full transition-all duration-300 ease-out pointer-events-none"
+                className="absolute bottom-5 h-[2.5px] bg-[#540518] rounded-full transition-all duration-300 ease-out pointer-events-none"
                 style={{
                   left: `${indicatorStyle.left}px`,
                   width: `${indicatorStyle.width}px`,
@@ -545,35 +564,35 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
                         }}
-                        className={`flex items-center gap-1 py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                        className={`flex items-center gap-1 py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${isHighlighted ? 'text-[#0B1843]' : 'text-slate-700 hover:text-[#0B1843]'
                           }`}
                       >
                         <span>{label}</span>
                         <ChevronDown
                           className={`w-3.5 h-3.5 transition-transform duration-200 ${isDropdownOpen
-                            ? 'rotate-180 text-[#0C3B2E]'
-                            : 'text-slate-400 group-hover:text-[#0C3B2E]'
+                            ? 'rotate-180 text-[#0B1843]'
+                            : 'text-slate-400 group-hover:text-[#0B1843]'
                             }`}
                         />
                       </button>
 
                       {/* Dropdown Menu */}
                       {isDropdownOpen && (
-                        <div className="absolute top-[72px] left-0 w-60 bg-white rounded-lg shadow-xl border border-slate-100 py-2 px-1 z-50 normal-case animate-in fade-in slide-in-from-top-1 duration-150">
+                        <div className="absolute top-[72px] left-0 w-64 bg-white rounded-lg shadow-xl border border-[#D4DCF0] py-2 px-1.5 z-50 normal-case animate-in fade-in slide-in-from-top-1 duration-150">
                           {item.dropdown.map((sub, sIdx) => {
                             const subLabel = currentLang === 'am' ? sub.labelAm : sub.labelEn;
                             return (
-                              <a
+                              <Link
                                 key={sIdx}
                                 href={sub.href}
                                 onClick={() => {
                                   setActiveNavId(item.id);
                                   setActiveDropdown(null);
                                 }}
-                                className="block px-3 py-2 text-xs font-semibold text-slate-700 hover:text-[#0C3B2E] hover:bg-slate-50 rounded transition-colors"
+                                className="block px-3 py-2 text-xs font-semibold text-slate-700 hover:text-[#0B1843] hover:bg-[#F2F4FA] rounded transition-colors"
                               >
                                 {subLabel}
-                              </a>
+                              </Link>
                             );
                           })}
                         </div>
@@ -599,7 +618,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
                         }}
-                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${isHighlighted ? 'text-[#0B1843]' : 'text-slate-700 hover:text-[#0B1843]'
                           }`}
                       >
                         {label}
@@ -611,7 +630,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
                         }}
-                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${isHighlighted ? 'text-[#0C3B2E]' : 'text-slate-700 hover:text-[#0C3B2E]'
+                        className={`py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer ${isHighlighted ? 'text-[#0B1843]' : 'text-slate-700 hover:text-[#0B1843]'
                           }`}
                       >
                         {label}
@@ -626,7 +645,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             <button
               type="button"
               onClick={() => setSearchOpen(!searchOpen)}
-              className="text-slate-600 hover:text-[#0C3B2E] p-1.5 transition-colors focus:outline-none cursor-pointer"
+              className="text-slate-600 hover:text-[#0B1843] p-1.5 transition-colors focus:outline-none cursor-pointer"
               aria-label="Search"
             >
               <Search className="w-4 h-4 stroke-[2.2]" />
@@ -638,7 +657,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             <button
               type="button"
               onClick={() => setSearchOpen(!searchOpen)}
-              className="p-2 text-slate-600 hover:text-[#0C3B2E] focus:outline-none"
+              className="p-2 text-slate-600 hover:text-[#0B1843] focus:outline-none"
               aria-label="Search"
             >
               <Search className="w-5 h-5" />
@@ -646,7 +665,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 text-slate-700 hover:text-[#0C3B2E] focus:outline-none"
+              className="p-2 text-slate-700 hover:text-[#0B1843] focus:outline-none"
               aria-label="Toggle navigation menu"
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -657,22 +676,48 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
 
       {/* 3. SEARCH DROPDOWN DRAWER */}
       {searchOpen && (
-        <div className="border-t border-slate-100 bg-slate-50 py-3.5 px-4 sm:px-6 lg:px-8 animate-in fade-in duration-150">
-          <div className="max-w-2xl mx-auto flex items-center gap-3">
-            <Search className="w-4 h-4 text-emerald-800 shrink-0" />
-            <input
-              type="text"
-              placeholder="Search programs, admissions, faculty, or announcements..."
-              className="w-full bg-transparent border-none text-xs focus:ring-0 focus:outline-none text-slate-800 placeholder:text-slate-400"
-              autoFocus
-            />
-            <button
-              type="button"
-              onClick={() => setSearchOpen(false)}
-              className="text-slate-400 hover:text-slate-700 text-xs font-semibold px-2 py-1 rounded hover:bg-slate-200/60 transition-colors"
-            >
-              Close
-            </button>
+        <div className="border-t border-[#D4DCF0] bg-[#FAF9F6] py-4 px-4 sm:px-6 lg:px-8 animate-in fade-in duration-150">
+          <div className="max-w-3xl mx-auto space-y-3">
+            <div className="flex items-center gap-3 bg-white px-4 py-2.5 rounded-lg border border-[#D4DCF0] shadow-xs">
+              <Search className="w-4 h-4 text-[#0B1843] shrink-0" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search admissions, academic streams, facilities, gallery, or contact..."
+                className="w-full bg-transparent border-none text-xs sm:text-sm focus:ring-0 focus:outline-none text-slate-800 placeholder:text-slate-400"
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchOpen(false);
+                  setSearchQuery('');
+                }}
+                className="text-slate-500 hover:text-[#0B1843] text-xs font-semibold px-2.5 py-1 rounded hover:bg-[#F2F4FA] transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {filteredDestinations.slice(0, 6).map((dest) => (
+                <Link
+                  key={dest.href}
+                  href={dest.href}
+                  onClick={() => {
+                    setSearchOpen(false);
+                    setSearchQuery('');
+                  }}
+                  className="flex items-center justify-between px-3.5 py-2.5 bg-white rounded-lg border border-slate-200 hover:border-[#0B1843] hover:bg-[#F2F4FA] transition-colors"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#0B1843] truncate">{dest.title}</p>
+                    <p className="text-[11px] text-slate-500 truncate">{dest.subtitle}</p>
+                  </div>
+                  <ArrowRight className="w-3.5 h-3.5 text-[#540518] shrink-0 ml-2" />
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -693,7 +738,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-1.5 transition-colors ${isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
+                      className={`block py-1.5 transition-colors ${isSelected ? 'text-[#0B1843] font-bold' : 'hover:text-[#0B1843]'
                         }`}
                     >
                       {label}
@@ -705,7 +750,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                         setActiveNavId(item.id);
                         setMobileMenuOpen(false);
                       }}
-                      className={`block py-1.5 transition-colors uppercase ${isSelected ? 'text-[#0C3B2E] font-bold' : 'hover:text-[#0C3B2E]'
+                      className={`block py-1.5 transition-colors uppercase ${isSelected ? 'text-[#0B1843] font-bold' : 'hover:text-[#0B1843]'
                         }`}
                     >
                       {label}
@@ -718,14 +763,14 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                       {item.dropdown.map((sub, sIdx) => {
                         const subLabel = currentLang === 'am' ? sub.labelAm : sub.labelEn;
                         return (
-                          <a
+                          <Link
                             key={sIdx}
                             href={sub.href}
                             onClick={() => setMobileMenuOpen(false)}
-                            className="block py-1 text-xs text-slate-500 hover:text-[#0C3B2E]"
+                            className="block py-1 text-xs text-slate-500 hover:text-[#0B1843]"
                           >
                             • {subLabel}
-                          </a>
+                          </Link>
                         );
                       })}
                     </div>
@@ -742,7 +787,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                 <Link
                   href={authUser.dashboardUrl}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded block"
+                  className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0B1843] text-white rounded block"
                 >
                   Go to Dashboard ({authUser.name})
                 </Link>
@@ -758,7 +803,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               <Link
                 href="/login"
                 onClick={() => setMobileMenuOpen(false)}
-                className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0C3B2E] text-white rounded"
+                className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0B1843] text-white rounded"
               >
                 Portal Login
               </Link>
@@ -767,7 +812,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               <Link
                 href="/admissions/apply"
                 onClick={() => setMobileMenuOpen(false)}
-                className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#E5A93C] text-[#0C3B2E] rounded"
+                className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#DFB478] text-[#0B1843] rounded"
               >
                 Apply for Admission
               </Link>

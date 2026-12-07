@@ -178,8 +178,8 @@ export function DocumentViewer({ document: doc, onClose, title, inline = false }
         {/* Header Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-slate-950 border-b border-slate-800">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-lg bg-[#0C3B2E] flex items-center justify-center shrink-0">
-              <FileText className="h-4 w-4 text-[#D99B26]" />
+            <div className="h-9 w-9 rounded-lg bg-[#0B1843] flex items-center justify-center shrink-0">
+              <FileText className="h-4 w-4 text-[#B07D4F]" />
             </div>
             <div className="min-w-0">
               <p className="text-sm font-bold text-white truncate">
@@ -285,7 +285,7 @@ export function DocumentViewer({ document: doc, onClose, title, inline = false }
             <a
               href={downloadUrl}
               download={doc.fileName}
-              className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] hover:bg-[#144D3D] text-xs font-semibold flex items-center gap-1.5 text-white"
+              className="px-3 py-1.5 rounded-lg bg-[#0B1843] hover:bg-[#162A63] text-xs font-semibold flex items-center gap-1.5 text-white"
             >
               <Download className="h-3.5 w-3.5" /> Download
             </a>
@@ -307,7 +307,7 @@ export function DocumentViewer({ document: doc, onClose, title, inline = false }
         <div className="flex-1 overflow-auto bg-slate-800/80 flex items-center justify-center p-6">
           {loading ? (
             <div className="flex flex-col items-center gap-3 text-slate-300">
-              <Loader2 className="h-8 w-8 animate-spin text-[#D99B26]" />
+              <Loader2 className="h-8 w-8 animate-spin text-[#B07D4F]" />
               <p className="text-sm font-medium">Loading original quality document...</p>
             </div>
           ) : error ? (

@@ -42,8 +42,17 @@ export class IdempotencyInterceptor implements NestInterceptor {
     }
 
     const callerId = req.userSession?.userId || req.ip || 'anonymous';
-    const storeKey = `idempotency:${callerId}:${idempotencyKey.trim()}`;
+    const endpoint = req.originalUrl || req.url || req.path || '';
+    const storeKey = `idempotency:${callerId}:${req.method}:${endpoint}:${idempotencyKey.trim()}`;
     const now = Date.now();
+
+    if (this.store.size > 2000) {
+      for (const [k, v] of this.store.entries()) {
+        if (now - v.createdAt > this.ttlMs) {
+          this.store.delete(k);
+        }
+      }
+    }
 
     const cached = this.store.get(storeKey);
 

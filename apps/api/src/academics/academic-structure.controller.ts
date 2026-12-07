@@ -15,6 +15,7 @@ import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
   CurrentSession,
   PublicRoute,
+  SkipSessionHydration,
   RequireActor,
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
@@ -41,6 +42,7 @@ export class AcademicStructureController {
 
   @Get('years')
   @PublicRoute()
+  @SkipSessionHydration()
   async listYears() {
     return await this.academicYearService.listAcademicYears();
   }
@@ -66,6 +68,7 @@ export class AcademicStructureController {
 
   @Get('years/current')
   @PublicRoute()
+  @SkipSessionHydration()
   async getCurrentYear() {
     return await this.academicYearService.getCurrentAcademicYear();
   }
@@ -131,6 +134,7 @@ export class AcademicStructureController {
 
   @Get('grades')
   @PublicRoute()
+  @SkipSessionHydration()
   async listGrades(@Query('includeInactive') includeInactive?: string) {
     return await this.curriculumService.listGrades(includeInactive === 'true');
   }
@@ -156,6 +160,7 @@ export class AcademicStructureController {
 
   @Get('streams')
   @PublicRoute()
+  @SkipSessionHydration()
   async listStreams() {
     return await this.curriculumService.listStreams();
   }
@@ -290,6 +295,7 @@ export class AcademicStructureController {
 
   @Get('curriculum')
   @PublicRoute()
+  @SkipSessionHydration()
   async getCurriculum(
     @Query('academicYearId') academicYearId?: string,
     @Query('gradeId') gradeId?: string,

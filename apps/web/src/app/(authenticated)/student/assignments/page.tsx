@@ -243,7 +243,7 @@ export default function StudentAssignmentsPage() {
                           size="sm"
                           variant="outline"
                           onClick={() => setFeedbackAssignment(assignment)}
-                          className="text-xs font-bold border-emerald-300 text-emerald-800 bg-emerald-50/50 hover:bg-emerald-50"
+                          className="text-xs font-bold border-emerald-300 text-emerald-800 bg-emerald-50/50 hover:bg-[#F2F4FA]"
                         >
                           View Teacher Feedback
                         </Button>

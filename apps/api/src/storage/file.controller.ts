@@ -27,6 +27,7 @@ import { FileValidationService } from './file-validation.service.js';
 import { ClamavScannerService } from './clamav-scanner.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { RateLimiterGuard } from '../common/guards/rate-limiter.guard.js';
 
 interface DocumentAttachmentRecord {
   id: string;
@@ -46,6 +47,7 @@ const STAFF_FILE_VIEW_ACTORS = new Set<string>([
   ActorCode.ACT_03,
   ActorCode.ACT_04,
   ActorCode.ACT_05,
+  ActorCode.ACT_06,
   ActorCode.ACT_07,
   ActorCode.ACT_16,
 ]);
@@ -142,6 +144,17 @@ export class FileController {
           select: { id: true },
         });
         if (appDoc) return;
+
+        if (typeof (this.prisma as any).transferRecord?.findFirst === 'function') {
+          const transferDoc = await this.prisma.transferRecord.findFirst({
+            where: {
+              transcriptFileId: fileId,
+              application: { applicantPersonId: student.personId },
+            },
+            select: { id: true },
+          });
+          if (transferDoc) return;
+        }
       }
     }
 
@@ -173,6 +186,17 @@ export class FileController {
           select: { id: true },
         });
         if (appDoc) return;
+
+        if (typeof (this.prisma as any).transferRecord?.findFirst === 'function') {
+          const transferDoc = await this.prisma.transferRecord.findFirst({
+            where: {
+              transcriptFileId: fileId,
+              application: { applicantPersonId: { in: personIds } },
+            },
+            select: { id: true },
+          });
+          if (transferDoc) return;
+        }
       }
     }
 
@@ -185,6 +209,7 @@ export class FileController {
    */
   @Post('upload')
   @PublicRoute()
+  @UseGuards(RateLimiterGuard)
   @HttpCode(HttpStatus.CREATED)
   async uploadDocument(
     @Body()
@@ -193,6 +218,7 @@ export class FileController {
       base64Content?: string;
       mimeType?: string;
       originalName?: string;
+      fileName?: string;
     },
     @CurrentSession() session?: SmisSession,
   ) {
@@ -212,8 +238,11 @@ export class FileController {
       throw Errors.fileValidation('Document payload is empty or missing base64 data.', 'EMPTY_FILE');
     }
 
-    const originalName = this.sanitizeFilename(body?.originalName || 'document.pdf');
+    const originalName = this.sanitizeFilename(body?.originalName || body?.fileName || 'document.pdf');
     const buffer = Buffer.from(base64Raw, 'base64');
+    if (buffer.length === 0 || buffer.length > 10 * 1024 * 1024) {
+      throw Errors.fileValidation('Uploaded document must be between 1 byte and 10 MB.', 'INVALID_FILE_SIZE');
+    }
     if (this.fileValidation) {
       this.fileValidation.validate(
         buffer,
@@ -272,6 +301,7 @@ export class FileController {
     ActorCode.ACT_03,
     ActorCode.ACT_04,
     ActorCode.ACT_05,
+    ActorCode.ACT_06,
     ActorCode.ACT_07,
     ActorCode.ACT_11,
     ActorCode.ACT_12,
@@ -289,6 +319,31 @@ export class FileController {
     }
 
     await this.assertCanAccessFile(fileId, fileRecord, session);
+
+    if (typeof (this.storage as any).openReadStream === 'function') {
+      const { stream, sizeBytes } = await (this.storage as any).openReadStream(
+        fileRecord.storageKey,
+      );
+      const displayName = this.sanitizeFilename(
+        fileRecord.originalFilename || fileRecord.fileName || 'document',
+      );
+
+      await this.audit.log({
+        entityType: 'DocumentFile',
+        entityId: fileId,
+        action: 'VIEW',
+        actorCode: session?.actorCode || ActorCode.ACT_05,
+        afterState: { fileName: displayName, mode: 'inline' },
+      });
+
+      res.setHeader('Content-Type', fileRecord.mimeType);
+      res.setHeader('Content-Disposition', `inline; filename="${displayName}"`);
+      res.setHeader('Content-Length', String(sizeBytes));
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(HttpStatus.OK);
+      return stream.pipe(res);
+    }
 
     const buffer = await this.storage.read(fileRecord.storageKey);
     const displayName = this.sanitizeFilename(
@@ -321,6 +376,7 @@ export class FileController {
     ActorCode.ACT_03,
     ActorCode.ACT_04,
     ActorCode.ACT_05,
+    ActorCode.ACT_06,
     ActorCode.ACT_07,
     ActorCode.ACT_11,
     ActorCode.ACT_12,
@@ -360,6 +416,7 @@ export class FileController {
     @Res() res: Response,
     @CurrentSession() session?: SmisSession,
     @Query('disposition') disposition?: string,
+    @Query('expires') legacyExpires?: string,
   ) {
     const fileRecord = await this.findFileRecord(fileId);
     if (!fileRecord) {
@@ -369,10 +426,37 @@ export class FileController {
       throw Errors.forbidden('File is quarantined or failed security screening.', 'FILE_QUARANTINED');
     }
 
-    if (token && expiresAt) {
-      this.downloadService.verifyToken(fileId, token, Number(expiresAt));
+    const effectiveExpiresAt = expiresAt || legacyExpires;
+    if (token && effectiveExpiresAt) {
+      this.downloadService.verifyToken(fileId, token, Number(effectiveExpiresAt));
     } else {
       await this.assertCanAccessFile(fileId, fileRecord, session);
+    }
+
+    if (typeof (this.storage as any).openReadStream === 'function') {
+      const { stream, sizeBytes } = await (this.storage as any).openReadStream(
+        fileRecord.storageKey,
+      );
+      const fileName = this.sanitizeFilename(
+        fileRecord.originalFilename || fileRecord.fileName || 'document.bin',
+      );
+      const dispMode = disposition === 'inline' ? 'inline' : 'attachment';
+
+      await this.audit.log({
+        entityType: 'DocumentAttachment',
+        entityId: fileId,
+        action: 'EXPORT',
+        actorCode: session?.actorCode || 'PUBLIC_TOKEN',
+        afterState: { fileName, accessedAt: new Date().toISOString() },
+      });
+
+      res.setHeader('Content-Type', fileRecord.mimeType);
+      res.setHeader('Content-Disposition', `${dispMode}; filename="${fileName}"`);
+      res.setHeader('Content-Length', String(sizeBytes));
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(HttpStatus.OK);
+      return stream.pipe(res);
     }
 
     const buffer = await this.storage.read(fileRecord.storageKey);

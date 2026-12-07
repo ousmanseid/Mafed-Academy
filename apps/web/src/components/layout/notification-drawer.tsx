@@ -83,15 +83,15 @@ export function NotificationDrawer({
               <div
                 key={n.id}
                 className={`p-3.5 rounded-xl border text-xs ${
-                  n.readAt ? 'bg-white border-slate-100' : 'bg-emerald-50/40 border-emerald-200'
+                  n.readAt ? 'bg-white border-slate-100' : 'bg-stitch-primary-50/70 border-stitch-primary-200'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="font-bold text-slate-900 flex items-center gap-1.5">
                     {n.category === 'Security' ? (
-                      <Shield className="w-3.5 h-3.5 text-amber-600" />
+                      <Shield className="w-3.5 h-3.5 text-stitch-crimson" />
                     ) : n.category === 'Finance' ? (
-                      <AlertCircle className="w-3.5 h-3.5 text-emerald-700" />
+                      <AlertCircle className="w-3.5 h-3.5 text-stitch-gold-600" />
                     ) : (
                       <Info className="w-3.5 h-3.5 text-stitch-primary" />
                     )}

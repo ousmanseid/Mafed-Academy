@@ -271,17 +271,20 @@ export class ReceiptService {
         }
         const sName =
           `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || issued.issuedToName;
-        for (const toEmail of recipientEmails) {
-          await this.mailer.sendOfficialReceiptEmail({
-            toEmail,
-            recipientName: issued.issuedToName,
-            receiptNumber: issued.receiptNumber,
-            amountEtb: issued.amountEtb,
-            studentName: sName,
-            purpose:
-              issued.coveredPeriods.map((p) => p.periodLabel).join(', ') || 'Tuition & Fees',
-          });
-        }
+        const mailer = this.mailer;
+        await Promise.allSettled(
+          Array.from(recipientEmails).map((toEmail) =>
+            mailer.sendOfficialReceiptEmail({
+              toEmail,
+              recipientName: issued.issuedToName,
+              receiptNumber: issued.receiptNumber,
+              amountEtb: issued.amountEtb,
+              studentName: sName,
+              purpose:
+                issued.coveredPeriods.map((p) => p.periodLabel).join(', ') || 'Tuition & Fees',
+            }),
+          ),
+        );
       } catch (err: any) {
         this.logger.warn(`Non-blocking receipt email failure for ${issued.receiptNumber}: ${err?.message || err}`);
       }
@@ -318,7 +321,12 @@ export class ReceiptService {
   /**
    * Verify receipt by receipt number and hash
    */
-  async verifyReceipt(receiptNumber: string) {
+  /**
+   * Public receipt verification. Receipt numbers are sequential, so the number alone confirms only
+   * that the receipt exists and its status; payer name and amount are disclosed only with the
+   * `vfy` code printed in the receipt's QR payload (first 16 hex chars of its SHA-256 seal).
+   */
+  async verifyReceipt(receiptNumber: string, vfy?: string) {
     const receipt = await this.prisma.receipt.findUnique({
       where: { receiptNumber },
       include: { payment: true },
@@ -328,14 +336,30 @@ export class ReceiptService {
       return { valid: false, message: 'Receipt not found' };
     }
 
-    return {
+    const seal = crypto
+      .createHash('sha256')
+      .update(
+        `${receipt.receiptNumber}:${receipt.paymentId}:${Number(receipt.amountEtb)}:${new Date(receipt.issuedAt).toISOString()}:MAFED_ACADEMY`,
+      )
+      .digest('hex');
+    const code = String(vfy ?? '').trim().toLowerCase();
+    const sealVerified = code.length >= 16 && seal.startsWith(code);
+
+    const base = {
       valid: true,
       receiptNumber: receipt.receiptNumber,
-      issuedToName: receipt.issuedToName,
-      amountEtb: Number(receipt.amountEtb),
       issuedAt: receipt.issuedAt,
       paymentStatus: receipt.payment.status,
       institution: 'MAFED Academy',
+      sealVerified,
     };
+    if (!sealVerified) {
+      return {
+        ...base,
+        detailsWithheld: true,
+        message: 'Receipt exists. Scan the QR code on the receipt to confirm the payer and amount.',
+      };
+    }
+    return { ...base, issuedToName: receipt.issuedToName, amountEtb: Number(receipt.amountEtb) };
   }
 }

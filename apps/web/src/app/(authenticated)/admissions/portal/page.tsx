@@ -29,6 +29,7 @@ import { useAdmissionStatus } from '@/lib/admissions';
 import { useAdmissionsStore } from '@/lib/use-admissions-store';
 import { DocumentViewer } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -41,8 +42,15 @@ export default function AdmissionOfficerConsolePage() {
   const { isOpen: isAdmissionOpen, setAdmissionStatus, refresh: refreshAdmissionStatus } = useAdmissionStatus();
   const [isTogglingCampaign, setIsTogglingCampaign] = useState(false);
   const { profile } = useAdmissionsStore();
-  const [applications, setApplications] = useState<NormalizedApplicationRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [applications, setApplications] = useState<NormalizedApplicationRecord[]>(() => {
+    const cached = getCachedSnapshot<{ success?: boolean; data?: any[] }>(
+      '/api/v1/admissions/applications',
+    );
+    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
+  });
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
+  );
   const [filterText, setFilterText] = useState('');
   const [pathwayFilter, setPathwayFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -60,12 +68,15 @@ export default function AdmissionOfficerConsolePage() {
   // In-System Document Viewer Modal
   const [viewerDoc, setViewerDoc] = useState<NormalizedApplicationDocument | null>(null);
 
-  const fetchApplications = useCallback(async (silent = false) => {
+  const fetchApplications = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/admissions/applications', { credentials: 'include' });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.success !== false && Array.isArray(data?.data)) {
+      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      const { ok, data } = await cachedJsonFetch<{ success?: boolean; data?: any[] }>(
+        '/api/v1/admissions/applications',
+        { ttlMs: 15_000, force },
+      );
+      if (ok && data?.success !== false && Array.isArray(data?.data)) {
         const mapped = data.data.map(normalizeApplicationRecord);
         setApplications(mapped);
         setSelectedApp((prev) =>
@@ -84,7 +95,7 @@ export default function AdmissionOfficerConsolePage() {
   }, [fetchApplications]);
 
   useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
-    void fetchApplications(true);
+    void fetchApplications(true, true);
     void refreshAdmissionStatus();
   });
 
@@ -126,12 +137,13 @@ export default function AdmissionOfficerConsolePage() {
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
+        invalidateClientCache('/api/v1/admissions/');
         setActionFeedback(successMessage);
         if (closeModal) closeModal();
         setModalReason('');
         setInternalRemark('');
         if (clearSelected) setSelectedApp(null);
-        await fetchApplications(true);
+        await fetchApplications(true, true);
       } else {
         const msg =
           typeof data?.error === 'string'
@@ -299,7 +311,7 @@ export default function AdmissionOfficerConsolePage() {
           </button>
           <Link
             href="/admissions/campaigns"
-            className="text-[11px] font-bold text-[#0C3B2E] hover:underline px-1.5"
+            className="text-[11px] font-bold text-[#0B1843] hover:underline px-1.5"
           >
             Manage
           </Link>
@@ -524,9 +536,9 @@ export default function AdmissionOfficerConsolePage() {
                         <div className="flex items-center justify-end gap-1.5">
                           <Link
                             href={`/admissions/applications/${encodeURIComponent(app.applicationNumber)}`}
-                            className="px-3 py-1 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] text-[11px] font-bold inline-flex items-center gap-1 shadow-2xs"
+                            className="px-3 py-1 rounded-lg bg-[#0B1843] text-white hover:bg-[#07102E] text-[11px] font-bold inline-flex items-center gap-1 shadow-2xs"
                           >
-                            <FolderOpen className="w-3 h-3 text-[#D99B26]" />
+                            <FolderOpen className="w-3 h-3 text-[#B07D4F]" />
                             <span>Open</span>
                           </Link>
                           <button
@@ -543,7 +555,7 @@ export default function AdmissionOfficerConsolePage() {
                               type="button"
                               onClick={() => void handleApproveSendToFinance(app)}
                               disabled={isSubmittingAction}
-                              className="px-2.5 py-1 rounded-lg border border-[#0C3B2E] text-[#0C3B2E] hover:bg-[#0C3B2E]/5 text-[11px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                              className="px-2.5 py-1 rounded-lg border border-[#0B1843] text-[#0B1843] hover:bg-[#0B1843]/5 text-[11px] font-bold transition-colors flex items-center gap-1 cursor-pointer"
                             >
                               <Send className="w-3 h-3" />
                               <span>Approve</span>
@@ -576,9 +588,9 @@ export default function AdmissionOfficerConsolePage() {
               <div className="flex items-center gap-2">
                 <Link
                   href={`/admissions/applications/${encodeURIComponent(selectedApp.applicationNumber)}`}
-                  className="px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white text-xs font-bold inline-flex items-center gap-1"
+                  className="px-3 py-1.5 rounded-lg bg-[#0B1843] text-white text-xs font-bold inline-flex items-center gap-1"
                 >
-                  <FolderOpen className="w-3.5 h-3.5 text-[#D99B26]" />
+                  <FolderOpen className="w-3.5 h-3.5 text-[#B07D4F]" />
                   Open Full Dossier Page
                 </Link>
                 <button
@@ -656,7 +668,7 @@ export default function AdmissionOfficerConsolePage() {
                   size="sm"
                   onClick={() => void handleVerifyDocuments(selectedApp)}
                   disabled={isSubmittingAction || selectedApp.documents.length === 0}
-                  className="text-xs border-[#0C3B2E] text-[#0C3B2E] font-bold"
+                  className="text-xs border-[#0B1843] text-[#0B1843] font-bold"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 mr-1" />
                   Verify All Documents
@@ -673,7 +685,7 @@ export default function AdmissionOfficerConsolePage() {
                       className="flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-xl border border-slate-200 bg-white text-xs gap-3"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <FileText className="w-5 h-5 text-[#0C3B2E] shrink-0" />
+                        <FileText className="w-5 h-5 text-[#0B1843] shrink-0" />
                         <div className="min-w-0">
                           <span className="font-bold text-slate-900 block truncate">{doc.fileName}</span>
                           <span className="text-[11px] text-slate-500">
@@ -698,7 +710,7 @@ export default function AdmissionOfficerConsolePage() {
                           <a
                             href={doc.downloadUrl}
                             download={doc.fileName}
-                            className="px-2.5 py-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] font-bold flex items-center gap-1 cursor-pointer"
+                            className="px-2.5 py-1.5 rounded-lg bg-[#0B1843] text-white hover:bg-[#07102E] font-bold flex items-center gap-1 cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
                             Download
@@ -714,7 +726,7 @@ export default function AdmissionOfficerConsolePage() {
             {/* Internal Remarks Quick Input */}
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
               <label className="font-bold text-slate-700 flex items-center gap-1.5">
-                <MessageSquarePlus className="w-3.5 h-3.5 text-[#0C3B2E]" />
+                <MessageSquarePlus className="w-3.5 h-3.5 text-[#0B1843]" />
                 Internal Officer Remarks
               </label>
               <div className="flex gap-2">
@@ -789,7 +801,7 @@ export default function AdmissionOfficerConsolePage() {
                 size="sm"
                 onClick={() => void handleApproveSendToFinance(selectedApp)}
                 disabled={isSubmittingAction}
-                className="text-xs bg-[#0C3B2E] hover:bg-[#08281F] text-white flex items-center gap-1.5 shadow-sm font-semibold"
+                className="text-xs bg-[#0B1843] hover:bg-[#07102E] text-white flex items-center gap-1.5 shadow-sm font-semibold"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Approve &amp; Send to Finance</span>

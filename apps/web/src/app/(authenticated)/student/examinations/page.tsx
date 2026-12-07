@@ -147,7 +147,7 @@ export default function StudentExaminationsPage() {
                 <FileCheck className="w-5 h-5 text-stitch-primary" />
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Official Exam Admission Ticket</h3>
-                  <p className="text-xs text-slate-500">Dual-stamped by Bole Campus Examination Board</p>
+                  <p className="text-xs text-slate-500">Dual-stamped by Bole Bulbula Campus Examination Board</p>
                 </div>
               </div>
               <span className="text-xs font-mono font-bold text-slate-700 bg-white border border-slate-300 px-3 py-1 rounded-lg">

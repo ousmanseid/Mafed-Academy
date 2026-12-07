@@ -9,42 +9,56 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        // Stitch Primary Forest Green
+        // Mafed Academy Crest Primary Oxford Navy (#0B1843 extracted from mafed-logo.png)
         stitch: {
           primary: {
-            DEFAULT: '#0C3B2E',
-            50: '#F0F7F4',
-            100: '#DCEEE6',
-            200: '#BCDECF',
-            300: '#94C7B4',
-            400: '#64AC94',
-            500: '#3D8F76',
-            600: '#23735B',
-            700: '#165744',
-            800: '#0C3B2E', // Brand Master
-            900: '#07241C',
-            950: '#03140F',
+            DEFAULT: '#0B1843',
+            50: '#F2F4FA',
+            100: '#E4E9F5',
+            200: '#C5D0EA',
+            300: '#9DB0DB',
+            400: '#6B86C4',
+            500: '#3E5CA5',
+            600: '#223B82',
+            700: '#162A63',
+            800: '#0B1843', // Crest Navy Master
+            900: '#07102E',
+            950: '#04091B',
           },
-          // Stitch Accent Royal Gold
+          // Mafed Academy Crest Secondary Crimson / Burgundy (#540518 extracted from mafed-logo.png)
+          crimson: {
+            DEFAULT: '#540518',
+            50: '#FDF2F4',
+            100: '#FCE7EB',
+            200: '#F5C2CD',
+            300: '#EA98AB',
+            400: '#CE536E',
+            500: '#9E1B39',
+            600: '#7A0E27',
+            700: '#540518',
+            800: '#3D0311',
+            900: '#28010A',
+          },
+          // Mafed Academy Crest Trim Bronze-Gold (#987057 / #A77958 from mafed-logo.png)
           gold: {
-            DEFAULT: '#D99B26',
-            50: '#FEF9EE',
-            100: '#FCF1D6',
-            200: '#F8E0AB',
-            300: '#F3CB77',
-            400: '#EDB143',
-            500: '#D99B26', // Brand Accent
-            600: '#B87B19',
-            700: '#915B16',
-            800: '#754718',
-            900: '#613B18',
-            950: '#381E0A',
+            DEFAULT: '#B07D4F',
+            50: '#FBF7F2',
+            100: '#F5ECE0',
+            200: '#E9D4B8',
+            300: '#DFB478',
+            400: '#C9985E',
+            500: '#B07D4F', // Crest Rim Accent
+            600: '#98673C',
+            700: '#7A502C',
+            800: '#5F3E22',
+            900: '#492E18',
+            950: '#2A180B',
           },
-          // Stitch Canvas & Surfaces
+          // Neutral Academic Canvas & Surfaces
           surface: {
-            DEFAULT: '#FDFBF7', // Cream background
+            DEFAULT: '#FAF9F6',
             card: '#FFFFFF',
-            muted: '#F8F6F0',
+            muted: '#F3F5F9',
             elevated: '#FFFFFF',
           },
           // Typography neutrals
@@ -59,29 +73,30 @@ const config: Config = {
           border: {
             DEFAULT: '#E2E8F0',
             strong: '#CBD5E1',
-            accent: '#D99B26',
-            green: '#0C3B2E',
+            accent: '#540518',
+            navy: '#0B1843',
+            green: '#0B1843',
           },
-          // Functional status indicators
+          // Functional status indicators (kept distinct & clear)
           status: {
-            active: '#10B981',
-            pending: '#F59E0B',
+            active: '#059669',
+            pending: '#D97706',
             verified: '#0284C7',
-            error: '#EF4444',
-            quarantine: '#DC2626',
+            error: '#DC2626',
+            quarantine: '#991B1B',
           },
         },
       },
       fontFamily: {
         sans: ['Inter', 'Plus Jakarta Sans', 'system-ui', 'sans-serif'],
         heading: ['Plus Jakarta Sans', 'Inter', 'sans-serif'],
-        serif: ['"Playfair Display"', 'Merriweather', 'Georgia', 'serif'],
+        serif: ['Merriweather', 'Georgia', '"Times New Roman"', 'serif'],
         ethiopic: ['Noto Sans Ethiopic', 'Abyssinica SIL', 'sans-serif'],
       },
       boxShadow: {
-        'stitch-card': '0 2px 8px -2px rgba(12, 59, 46, 0.06), 0 1px 4px -1px rgba(0, 0, 0, 0.04)',
-        'stitch-hover': '0 10px 25px -5px rgba(12, 59, 46, 0.12), 0 8px 10px -6px rgba(0, 0, 0, 0.05)',
-        'stitch-gold': '0 4px 14px 0 rgba(217, 155, 38, 0.35)',
+        'stitch-card': '0 2px 8px -2px rgba(11, 24, 67, 0.06), 0 1px 4px -1px rgba(0, 0, 0, 0.04)',
+        'stitch-hover': '0 10px 25px -5px rgba(11, 24, 67, 0.14), 0 8px 10px -6px rgba(0, 0, 0, 0.05)',
+        'stitch-gold': '0 4px 14px 0 rgba(176, 125, 79, 0.30)',
       },
       keyframes: {
         'fade-in-up': {

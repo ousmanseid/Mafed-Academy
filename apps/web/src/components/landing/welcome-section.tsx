@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import { ArrowRight, Sparkles, Award, CheckCircle2, Compass } from 'lucide-react';
+import { ArrowRight, MapPin, Compass } from 'lucide-react';
 import { AnimatedCounter } from '../ui/animated-counter';
 
 export const WelcomeSection: React.FC = () => {
@@ -27,20 +27,20 @@ export const WelcomeSection: React.FC = () => {
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent pointer-events-none" />
               <div className="absolute inset-0 bg-gradient-to-r from-black/40 via-transparent to-transparent pointer-events-none" />
 
-              {/* Top Floating Badge */}
+              {/* Top Campus Badge */}
               <div className="absolute top-5 left-5 z-10">
-                <div className="px-3.5 py-1.5 rounded-full bg-black/40 backdrop-blur-md border border-white/20 text-white flex items-center gap-2 text-xs font-semibold shadow-lg">
-                  <span className="w-2 h-2 rounded-full bg-[#E5A83B] animate-pulse" />
-                  <span>Bole Bulbula &amp; Saris Campuses</span>
+                <div className="px-3.5 py-1.5 rounded-lg bg-[#07102E]/90 border border-[#DFB478]/35 text-white flex items-center gap-2 text-xs font-semibold shadow-lg">
+                  <MapPin className="w-3.5 h-3.5 text-[#DFB478]" />
+                  <span>Bole Bulbula, Addis Ababa, Ethiopia</span>
                 </div>
               </div>
 
               {/* Bottom Infrastructure Caption */}
               <div className="absolute bottom-6 left-6 right-6 text-white z-10 space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#D48B38] text-[10px] font-black uppercase tracking-[0.2em] text-[#0B3A2C]">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-[#540518] border border-[#DFB478]/35 text-[10px] font-black uppercase tracking-[0.2em] text-[#DFB478]">
                   <span>CAMPUS INFRASTRUCTURE</span>
                 </div>
-                <h3 className="text-xl sm:text-2xl font-serif font-black text-white tracking-tight drop-shadow-sm">
+                <h3 className="text-xl sm:text-2xl font-serif font-bold text-white tracking-tight drop-shadow-sm">
                   Modern Multi-Story Campus Facility
                 </h3>
                 <p className="text-xs text-slate-200/90 font-sans line-clamp-2">
@@ -54,13 +54,13 @@ export const WelcomeSection: React.FC = () => {
           <div className="lg:col-span-6 space-y-6">
             {/* Eyebrow & Title */}
             <div>
-              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-900/5 border border-emerald-900/10 text-[#0B3A2C] mb-3">
-                <Sparkles className="w-3.5 h-3.5 text-[#D48B38]" />
-                <span className="text-[11px] font-black uppercase tracking-[0.25em] text-[#D48B38]">
+              <div className="inline-flex items-center gap-2.5 mb-3">
+                <span className="h-0.5 w-7 bg-[#540518]" />
+                <span className="text-[11px] font-black uppercase tracking-[0.22em] text-[#540518]">
                   WELCOME TO MAFED ACADEMY
                 </span>
               </div>
-              <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-serif font-black text-[#0B3A2C] tracking-tight leading-tight">
+              <h2 className="text-3xl sm:text-4xl lg:text-[42px] font-serif font-bold text-[#0B1843] tracking-tight leading-tight">
                 Developing Confident, Principled Global Citizens
               </h2>
             </div>
@@ -71,25 +71,25 @@ export const WelcomeSection: React.FC = () => {
             </p>
 
             {/* Mission Quote Accent */}
-            <div className="p-4 rounded-xl bg-slate-50 border-l-4 border-[#D48B38] text-xs sm:text-sm text-slate-700 italic font-serif">
+            <div className="p-4 rounded-xl bg-[#FAF9F6] border-l-4 border-[#540518] text-xs sm:text-sm text-slate-700 italic font-serif">
               &ldquo;Rooted in moral excellence, elevated by rigorous scholarship, and empowered for the global stage.&rdquo;
             </div>
 
             {/* 4 Key Institutional Metrics Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 py-3">
               {/* Stat 1: MoE */}
-              <div className="p-3.5 rounded-xl bg-[#F9FBFA] border border-slate-100 hover:border-emerald-200 transition-colors">
-                <span className="block text-2xl sm:text-3xl font-serif font-black text-[#0B3A2C]">
+              <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#D4DCF0] hover:border-[#0B1843] transition-colors">
+                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0B1843]">
                   MoE
                 </span>
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
-                  National Accredited
+                  National Curriculum
                 </span>
               </div>
 
               {/* Stat 2: 1:20 */}
-              <div className="p-3.5 rounded-xl bg-[#F9FBFA] border border-slate-100 hover:border-emerald-200 transition-colors">
-                <span className="block text-2xl sm:text-3xl font-serif font-black text-[#0B3A2C]">
+              <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#D4DCF0] hover:border-[#0B1843] transition-colors">
+                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0B1843]">
                   1:<AnimatedCounter value={20} format={false} />
                 </span>
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
@@ -98,8 +98,8 @@ export const WelcomeSection: React.FC = () => {
               </div>
 
               {/* Stat 3: 10+ */}
-              <div className="p-3.5 rounded-xl bg-[#F9FBFA] border border-slate-100 hover:border-emerald-200 transition-colors">
-                <span className="block text-2xl sm:text-3xl font-serif font-black text-[#0B3A2C]">
+              <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#D4DCF0] hover:border-[#0B1843] transition-colors">
+                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0B1843]">
                   <AnimatedCounter value={10} suffix="+" format={false} />
                 </span>
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
@@ -108,8 +108,8 @@ export const WelcomeSection: React.FC = () => {
               </div>
 
               {/* Stat 4: 100% */}
-              <div className="p-3.5 rounded-xl bg-[#F9FBFA] border border-slate-100 hover:border-emerald-200 transition-colors">
-                <span className="block text-2xl sm:text-3xl font-serif font-black text-[#0B3A2C]">
+              <div className="p-3.5 rounded-xl bg-[#FAF9F6] border border-[#D4DCF0] hover:border-[#0B1843] transition-colors">
+                <span className="block text-2xl sm:text-3xl font-serif font-bold text-[#0B1843]">
                   <AnimatedCounter value={100} suffix="%" format={false} />
                 </span>
                 <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mt-1">
@@ -122,17 +122,17 @@ export const WelcomeSection: React.FC = () => {
             <div className="pt-2 flex flex-wrap items-center gap-4">
               <a
                 href="#academics"
-                className="inline-flex items-center gap-2 bg-[#0B3A2C] hover:bg-[#07241C] text-white font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-xl transition-all shadow-md hover:shadow-lg cursor-pointer"
+                className="inline-flex items-center gap-2 bg-[#0B1843] hover:bg-[#540518] text-white font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-lg transition-colors shadow-md cursor-pointer"
               >
                 <span>Read More About Us</span>
-                <ArrowRight className="w-4 h-4 text-[#E5A83B]" />
+                <ArrowRight className="w-4 h-4 text-[#DFB478]" />
               </a>
 
               <a
                 href="#gallery"
-                className="inline-flex items-center gap-2 border border-slate-200 hover:border-[#0B3A2C] text-slate-700 hover:text-[#0B3A2C] font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-xl transition-colors bg-white shadow-xs cursor-pointer"
+                className="inline-flex items-center gap-2 border border-[#D4DCF0] hover:border-[#0B1843] text-[#0B1843] font-bold text-xs uppercase tracking-wider px-6 py-3.5 rounded-lg transition-colors bg-white shadow-xs cursor-pointer"
               >
-                <Compass className="w-4 h-4 text-[#D48B38]" />
+                <Compass className="w-4 h-4 text-[#540518]" />
                 <span>Explore Campus Life</span>
               </a>
             </div>

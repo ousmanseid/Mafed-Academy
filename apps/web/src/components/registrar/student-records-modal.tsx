@@ -108,7 +108,7 @@ export function StudentRecordsModal({
     <div className="space-y-6">
       <div className="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
-          <span className="font-mono text-xs font-bold text-[#0C3B2E]">
+          <span className="font-mono text-xs font-bold text-[#0B1843]">
             {history?.student.studentCode || studentIdOrCode}
           </span>
           <h3 className="text-lg font-bold text-slate-900 font-serif">
@@ -159,7 +159,7 @@ export function StudentRecordsModal({
                     <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900">
                       Annual Total: {grp.annual.totalMarks} / {grp.annual.maxTotalMarks}
                     </span>
-                    <span className="px-2 py-0.5 rounded bg-[#0C3B2E] text-white">
+                    <span className="px-2 py-0.5 rounded bg-[#0B1843] text-white">
                       Annual Avg: {grp.annual.average}%
                     </span>
                     {grp.annual.annualRank && (
@@ -180,7 +180,7 @@ export function StudentRecordsModal({
                     <div className="flex items-center justify-between font-bold text-slate-800 border-b pb-1.5">
                       <span>{sem.label}</span>
                       {sem.data ? (
-                        <span className="font-mono text-[11px] text-[#0C3B2E]">
+                        <span className="font-mono text-[11px] text-[#0B1843]">
                           Total {sem.data.totalMarks}/{sem.data.maxTotalMarks} · Avg {sem.data.average}% ·{' '}
                           {sem.data.rank ? `Rank #${sem.data.rank}/${sem.data.cohortSize}` : 'Unranked'}
                         </span>
@@ -208,7 +208,7 @@ export function StudentRecordsModal({
       {/* Enter / Update Numerical Record Form */}
       <form onSubmit={handleSaveRecord} className="p-4 rounded-xl bg-white border border-slate-200 space-y-3 text-xs">
         <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
-          <Award className="w-4 h-4 text-[#0C3B2E]" />
+          <Award className="w-4 h-4 text-[#0B1843]" />
           Enter / Update Semester Subject Scores
         </h4>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -298,14 +298,14 @@ export function StudentRecordsModal({
           <button
             type="button"
             onClick={() => setRecSubjects((p) => [...p, { subjectName: '', score: 0, maxMarks: 100 }])}
-            className="text-[#0C3B2E] font-bold hover:underline inline-flex items-center gap-1"
+            className="text-[#0B1843] font-bold hover:underline inline-flex items-center gap-1"
           >
             <Plus className="w-3.5 h-3.5" /> Add Subject Row
           </button>
         </div>
 
         <div className="flex justify-end">
-          <Button type="submit" disabled={isSaving} className="bg-[#0C3B2E] text-white font-bold">
+          <Button type="submit" disabled={isSaving} className="bg-[#0B1843] text-white font-bold">
             {isSaving ? 'Saving...' : 'Save Semester Record'}
           </Button>
         </div>
@@ -408,7 +408,7 @@ export function ReturningAndWithdrawnPanel({
     <Card className="p-6 bg-white border-slate-200 space-y-5 text-xs">
       <div>
         <h3 className="text-base font-bold text-slate-900 font-serif flex items-center gap-2">
-          <UserCheck className="w-4 h-4 text-[#0C3B2E]" />
+          <UserCheck className="w-4 h-4 text-[#0B1843]" />
           Withdrawn &amp; Returning Student Search &amp; Reactivation
         </h3>
         <p className="text-slate-500 mt-0.5">
@@ -427,7 +427,7 @@ export function ReturningAndWithdrawnPanel({
             className="w-full pl-8 pr-3 py-2 rounded-lg border border-slate-300"
           />
         </div>
-        <Button type="submit" disabled={isSearching} className="bg-[#0C3B2E] text-white font-bold">
+        <Button type="submit" disabled={isSearching} className="bg-[#0B1843] text-white font-bold">
           {isSearching ? 'Searching...' : 'Search'}
         </Button>
       </form>
@@ -443,7 +443,7 @@ export function ReturningAndWithdrawnPanel({
             >
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono font-bold text-[#0C3B2E]">{st.studentCode}</span>
+                  <span className="font-mono font-bold text-[#0B1843]">{st.studentCode}</span>
                   <span className="font-bold text-slate-900 text-sm">{st.fullName}</span>
                   <span
                     className={`px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -468,7 +468,7 @@ export function ReturningAndWithdrawnPanel({
                   setReactivatingStudent(st);
                   setRemarks('');
                 }}
-                className="bg-[#0C3B2E] text-white font-bold text-xs shrink-0"
+                className="bg-[#0B1843] text-white font-bold text-xs shrink-0"
               >
                 Reactivate &amp; Assign Grade/Section
               </Button>
@@ -540,7 +540,7 @@ export function ReturningAndWithdrawnPanel({
             <Button variant="outline" size="sm" onClick={() => setReactivatingStudent(null)}>
               Cancel
             </Button>
-            <Button size="sm" onClick={() => void handleReactivate()} className="bg-[#0C3B2E] text-white font-bold">
+            <Button size="sm" onClick={() => void handleReactivate()} className="bg-[#0B1843] text-white font-bold">
               Confirm Reactivation
             </Button>
           </div>

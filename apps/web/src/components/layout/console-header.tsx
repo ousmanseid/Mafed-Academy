@@ -17,7 +17,7 @@ export function ConsoleHeader({
   const [timeStr, setTimeStr] = useState('');
   const [ethDateStr, setEthDateStr] = useState('');
   const [gregDateStr, setGregDateStr] = useState('');
-  const [currentYearLabel, setCurrentYearLabel] = useState('Active Academic Year');
+  const currentYearLabel = 'Active Academic Year';
 
   useEffect(() => {
     const updateTime = () => {
@@ -50,15 +50,6 @@ export function ConsoleHeader({
     return () => clearInterval(interval);
   }, []);
 
-  useEffect(() => {
-    fetch('/api/v1/reports/public-stats', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.academicYear) setCurrentYearLabel(data.academicYear);
-      })
-      .catch(() => {});
-  }, []);
-
   return (
     <header className="h-16 bg-white border-b border-stitch-border px-4 sm:px-6 lg:px-8 flex items-center justify-between sticky top-0 z-20 shrink-0">
       <div className="flex items-center gap-4">
@@ -77,14 +68,14 @@ export function ConsoleHeader({
         </div>
 
         <div className="hidden sm:flex items-center gap-1.5 text-xs font-medium text-slate-500">
-          <MapPin className="w-3.5 h-3.5 text-stitch-primary" />
-          <span>{user.scope || 'MAFED Academy Campus'}</span>
+          <MapPin className="w-3.5 h-3.5 text-stitch-crimson" />
+          <span>{user.scope || 'Bole Bulbula, Addis Ababa, Ethiopia'}</span>
         </div>
       </div>
 
       <div className="flex items-center gap-3">
-        <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
-          <CheckCircle2 className="w-3.5 h-3.5" />
+        <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stitch-primary-50 text-stitch-primary text-xs font-semibold border border-stitch-primary-200">
+          <CheckCircle2 className="w-3.5 h-3.5 text-stitch-crimson" />
           {currentYearLabel}
         </span>
 

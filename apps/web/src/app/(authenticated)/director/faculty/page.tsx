@@ -20,7 +20,7 @@ export default function DirectorFacultyPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
           Faculty &amp; Workforce Governance · ACT-03
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -47,7 +47,7 @@ export default function DirectorFacultyPage() {
         </Card>
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
           <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Monthly Base Payroll</p>
-          <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">
+          <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
             {facultyState.contractSummary.monthlyPayrollEtb.toLocaleString()} ETB
           </p>
         </Card>
@@ -72,7 +72,7 @@ export default function DirectorFacultyPage() {
       <Card className="bg-white border-slate-200 shadow-sm overflow-x-auto">
         {loading && facultyState.employees.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-            <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+            <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
             <span>Loading institutional staff directory...</span>
           </div>
         ) : filtered.length === 0 ? (
@@ -92,7 +92,7 @@ export default function DirectorFacultyPage() {
                 <tr key={emp.id} className="hover:bg-slate-50/70">
                   <td className="py-3 px-5">
                     <p className="font-bold text-slate-900 flex items-center gap-1.5">
-                      <Users className="w-3.5 h-3.5 text-[#0C3B2E]" />
+                      <Users className="w-3.5 h-3.5 text-[#0B1843]" />
                       <span>{emp.fullName}</span>
                     </p>
                     <p className="text-[11px] font-mono text-slate-500">{emp.employeeCode}</p>
@@ -103,7 +103,7 @@ export default function DirectorFacultyPage() {
                   </td>
                   <td className="py-3 px-4">{emp.employmentType || 'Permanent'}</td>
                   <td className="py-3 px-5">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
                       {emp.status || 'Active'}
                     </span>
                   </td>

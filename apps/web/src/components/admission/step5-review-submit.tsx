@@ -250,20 +250,20 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   if (submissionResult) {
     return (
       <Card className="border-2 border-emerald-600/60 shadow-xl overflow-hidden bg-white">
-        <div className="bg-[#0C3B2E] text-white p-8 text-center space-y-4">
-          <div className="w-16 h-16 rounded-full bg-white/10 border border-white/20 flex items-center justify-center mx-auto text-[#D99B26] shadow-sm">
+        <div className="bg-[#0B1843] text-white p-8 text-center space-y-4">
+          <div className="w-16 h-16 rounded-full bg-white/10 border border-white/20 flex items-center justify-center mx-auto text-[#DFB478] shadow-sm">
             <CheckCircle2 className="w-10 h-10" />
           </div>
 
           <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 text-xs font-bold uppercase tracking-wider">
-              <Sparkles className="w-3.5 h-3.5 text-[#D99B26]" />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-slate-200 text-xs font-bold uppercase tracking-wider">
+              <Sparkles className="w-3.5 h-3.5 text-[#B07D4F]" />
               Application Successfully Registered &amp; Verified
             </span>
             <h2 className="text-2xl sm:text-3xl font-serif font-black text-white tracking-tight">
               Welcome to the MAFED Scholar Registry
             </h2>
-            <p className="text-sm text-emerald-100/90 max-w-lg mx-auto font-normal">
+            <p className="text-sm text-slate-200/90 max-w-lg mx-auto font-normal">
               Your admissions docket has been created and securely forwarded to the Admission Officer screening pool.
             </p>
           </div>
@@ -271,18 +271,18 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
         <CardContent className="p-6 sm:p-10 space-y-8">
           {/* Official Tracking Number Box */}
-          <div className="p-6 rounded-2xl bg-[#FDFBF7] border-2 border-[#D99B26]/40 text-center space-y-3">
-            <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#D99B26] block">
+          <div className="p-6 rounded-2xl bg-[#FAF9F6] border-2 border-[#B07D4F]/40 text-center space-y-3">
+            <span className="text-xs font-bold uppercase tracking-[0.25em] text-[#B07D4F] block">
               Official Application Reference Code
             </span>
             <div className="inline-flex items-center gap-3 px-5 py-3 rounded-xl bg-white border border-slate-200 shadow-xs">
-              <span className="font-mono text-2xl sm:text-3xl font-black text-[#0C3B2E] tracking-wider">
+              <span className="font-mono text-2xl sm:text-3xl font-black text-[#0B1843] tracking-wider">
                 {submissionResult.trackingCode}
               </span>
               <button
                 type="button"
                 onClick={copyToClipboard}
-                className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-[#0C3B2E] transition-colors cursor-pointer"
+                className="p-2 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-[#0B1843] transition-colors cursor-pointer"
                 title="Copy reference code"
                 aria-label="Copy reference code"
               >
@@ -315,7 +315,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               </span>
               {submissionResult.portalUsername && (
                 <div className="mt-2 p-3 rounded-lg bg-white border border-emerald-200/80 text-xs space-y-1">
-                  <span className="font-bold text-[#0C3B2E] block">Applicant Tracking Credentials (Save Now)</span>
+                  <span className="font-bold text-[#0B1843] block">Applicant Tracking Credentials (Save Now)</span>
                   <div className="flex flex-wrap gap-4 font-mono text-slate-800">
                     <span>Username: <strong>{submissionResult.portalUsername}</strong></span>
                     {submissionResult.applicantPasscode && (
@@ -334,24 +334,24 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
-                <span className="text-[10px] font-bold uppercase text-[#D99B26] block">Step 01</span>
-                <span className="text-xs font-bold text-[#0C3B2E] block">Admission Review</span>
+                <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 01</span>
+                <span className="text-xs font-bold text-[#0B1843] block">Admission Review</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
                   Admission committee reviews your Grade 8 Ministry result and academic standing.
                 </p>
               </div>
 
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
-                <span className="text-[10px] font-bold uppercase text-[#D99B26] block">Step 02</span>
-                <span className="text-xs font-bold text-[#0C3B2E] block">Finance Verification</span>
+                <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 02</span>
+                <span className="text-xs font-bold text-[#0B1843] block">Finance Verification</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
                   Finance Office generates your official tuition invoice with verified receipt tokens.
                 </p>
               </div>
 
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
-                <span className="text-[10px] font-bold uppercase text-[#D99B26] block">Step 03</span>
-                <span className="text-xs font-bold text-[#0C3B2E] block">Registrar Matriculation</span>
+                <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 03</span>
+                <span className="text-xs font-bold text-[#0B1843] block">Registrar Matriculation</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
                   Registrar mints your unique Student ID (STU-YYYY-NNNN) and sends student portal credentials.
                 </p>
@@ -363,10 +363,10 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-4 border-t border-slate-100">
             <Link
               href={`/admissions/status?code=${submissionResult.trackingCode}`}
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0C3B2E] text-white text-xs font-bold hover:bg-[#07241C] transition-all shadow-sm"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0B1843] text-white text-xs font-bold hover:bg-[#07102E] transition-all shadow-sm"
             >
               <span>Track Application Status</span>
-              <ExternalLink className="w-4 h-4 text-[#D99B26]" />
+              <ExternalLink className="w-4 h-4 text-[#B07D4F]" />
             </Link>
 
             <button
@@ -380,7 +380,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
             <Link
               href="/"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border border-transparent text-slate-600 text-xs font-medium hover:text-[#0C3B2E] transition-colors"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl border border-transparent text-slate-600 text-xs font-medium hover:text-[#0B1843] transition-colors"
             >
               <span>Return to Homepage</span>
             </Link>
@@ -394,18 +394,18 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   return (
     <form onSubmit={handleFinalSubmit} noValidate>
       <Card className="border border-slate-200/80 shadow-md">
-        <CardHeader className="border-b border-slate-100 bg-[#FDFBF7]/60 pb-5">
+        <CardHeader className="border-b border-slate-100 bg-[#FAF9F6]/60 pb-5">
           <div className="flex items-center justify-between">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#D99B26]">
+              <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#B07D4F]">
                 Step 5 of 5
               </span>
-              <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0C3B2E] mt-1">
+              <CardTitle className="text-xl sm:text-2xl font-serif font-bold text-[#0B1843] mt-1">
                 Review &amp; Submit Application
               </CardTitle>
             </div>
-            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C3B2E]/5 border border-[#0C3B2E]/15 text-[#0C3B2E] text-xs font-semibold">
-              <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+            <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1843]/5 border border-[#0B1843]/15 text-[#0B1843] text-xs font-semibold">
+              <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
               <span>Final Review</span>
             </div>
           </div>
@@ -429,15 +429,15 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           {/* 1. STUDENT INFORMATION SUMMARY CARD */}
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
-                <User className="w-4 h-4 text-[#D99B26]" />
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
+                <User className="w-4 h-4 text-[#B07D4F]" />
                 <span>1. Student Profile</span>
               </div>
               {onEditStep && (
                 <button
                   type="button"
                   onClick={() => onEditStep(1)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0C3B2E] hover:text-[#D99B26] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1843] hover:text-[#B07D4F] transition-colors cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Edit</span>
@@ -467,7 +467,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
               <div>
                 <span className="text-slate-400 block font-medium">Requested Grade</span>
-                <span className="font-bold text-[#0C3B2E]">
+                <span className="font-bold text-[#0B1843]">
                   {(formData.step1?.targetGrade || (formData as any).step2?.targetGrade || 'GRADE_9').replace('GRADE_', 'Grade ')}
                 </span>
               </div>
@@ -484,15 +484,15 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           {/* 2. PARENT / GUARDIAN SUMMARY CARD */}
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
-                <Users className="w-4 h-4 text-[#D99B26]" />
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
+                <Users className="w-4 h-4 text-[#B07D4F]" />
                 <span>2. Parent / Guardian Information</span>
               </div>
               {onEditStep && (
                 <button
                   type="button"
                   onClick={() => onEditStep(2)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0C3B2E] hover:text-[#D99B26] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1843] hover:text-[#B07D4F] transition-colors cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Edit</span>
@@ -537,15 +537,15 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           {/* 3. ACADEMIC BACKGROUND SUMMARY CARD */}
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
-                <GraduationCap className="w-4 h-4 text-[#D99B26]" />
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
+                <GraduationCap className="w-4 h-4 text-[#B07D4F]" />
                 <span>3. Academic History &amp; Standing</span>
               </div>
               {onEditStep && (
                 <button
                   type="button"
                   onClick={() => onEditStep(3)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0C3B2E] hover:text-[#D99B26] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1843] hover:text-[#B07D4F] transition-colors cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Edit</span>
@@ -573,7 +573,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
               <div>
                 <span className="text-slate-400 block font-medium">Academic Average</span>
-                <span className="font-bold text-[#0C3B2E]">
+                <span className="font-bold text-[#0B1843]">
                   {formData.step3?.previousGradeAverage || (formData as any).step2?.previousGradeAverage
                     ? `${formData.step3?.previousGradeAverage || (formData as any).step2?.previousGradeAverage}%`
                     : '—'}
@@ -596,15 +596,15 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           {/* 4. DOCUMENT VERIFICATION SUMMARY CARD */}
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-3 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
-                <FileCheck className="w-4 h-4 text-[#D99B26]" />
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
+                <FileCheck className="w-4 h-4 text-[#B07D4F]" />
                 <span>4. Required Document Verification</span>
               </div>
               {onEditStep && (
                 <button
                   type="button"
                   onClick={() => onEditStep(4)}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0C3B2E] hover:text-[#D99B26] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0B1843] hover:text-[#B07D4F] transition-colors cursor-pointer"
                 >
                   <Edit3 className="w-3.5 h-3.5" />
                   <span>Edit / Replace</span>
@@ -661,8 +661,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           {/* 5. APPLICATION & REGISTRATION FEE PAYMENT INFORMATION */}
           <div className="border border-slate-200 rounded-2xl p-5 bg-white space-y-4 shadow-xs">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-              <div className="flex items-center gap-2 text-sm font-bold text-[#0C3B2E]">
-                <Receipt className="w-4 h-4 text-[#D99B26]" />
+              <div className="flex items-center gap-2 text-sm font-bold text-[#0B1843]">
+                <Receipt className="w-4 h-4 text-[#B07D4F]" />
                 <span>5. Admission &amp; Registration Fee Payment</span>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold font-mono border border-emerald-200">
@@ -692,7 +692,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                       onClick={() => setPaymentMethod(ch.value as any)}
                       className={`p-2.5 rounded-xl border text-left text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
                         paymentMethod === ch.value
-                          ? 'border-[#0C3B2E] bg-[#0C3B2E]/5 text-[#0C3B2E] ring-1 ring-[#0C3B2E]'
+                          ? 'border-[#0B1843] bg-[#0B1843]/5 text-[#0B1843] ring-1 ring-[#0B1843]'
                           : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white'
                       }`}
                     >
@@ -736,7 +736,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           </div>
 
           {/* 6. LEGAL DECLARATION & SIGNATURE */}
-          <div className="p-5 sm:p-6 rounded-2xl bg-[#FDFBF7] border border-slate-200/90 space-y-4">
+          <div className="p-5 sm:p-6 rounded-2xl bg-[#FAF9F6] border border-slate-200/90 space-y-4">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
               6. Guardian Legal Declaration &amp; Electronic Signature
             </span>
@@ -747,7 +747,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 type="checkbox"
                 checked={agreed}
                 onChange={(e) => setAgreed(e.target.checked)}
-                className="mt-1 w-4 h-4 text-[#0C3B2E] rounded-md border-slate-300 focus:ring-[#0C3B2E] cursor-pointer"
+                className="mt-1 w-4 h-4 text-[#0B1843] rounded-md border-slate-300 focus:ring-[#0B1843] cursor-pointer"
               />
               <span className="text-xs sm:text-sm text-slate-700 leading-relaxed font-normal">
                 I, as the parent or authorized legal guardian of the candidate, hereby solemnly declare
@@ -790,7 +790,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             size="md"
             isLoading={isSubmitting}
             rightIcon={<Send className="w-4 h-4 ml-1" />}
-            className="px-8 py-3.5 bg-[#0C3B2E] hover:bg-[#07241C] text-white shadow-md font-bold rounded-xl"
+            className="px-8 py-3.5 bg-[#0B1843] hover:bg-[#07102E] text-white shadow-md font-bold rounded-xl"
           >
             {isSubmitting ? 'Submitting Application...' : 'Submit Admission Application'}
           </Button>

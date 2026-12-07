@@ -14,19 +14,24 @@ import {
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
 import { ForensicAuditEntry } from '@/lib/superadmin-data';
+import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
 
 export default function ForensicAuditTrailPage() {
-  const [realAuditLogs, setRealAuditLogs] = useState<any[]>([]);
+  const [realAuditLogs, setRealAuditLogs] = useState<any[]>(() => {
+    const cached = getCachedSnapshot<any>('/api/v1/superadmin/audit?limit=200');
+    const rows = cached?.logs || cached?.data;
+    return cached?.success && Array.isArray(rows) ? rows : [];
+  });
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch('/api/v1/superadmin/audit?limit=200')
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.success && Array.isArray(data.data)) {
-          setRealAuditLogs(data.data);
+    cachedJsonFetch<any>('/api/v1/superadmin/audit?limit=200', { ttlMs: 15_000 })
+      .then(({ ok, data }) => {
+        const rows = data?.logs || data?.data;
+        if (ok && data?.success && Array.isArray(rows)) {
+          setRealAuditLogs(rows);
         }
       })
       .catch(() => {});

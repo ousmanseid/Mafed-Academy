@@ -2,7 +2,11 @@
 
 // ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { fetchAuthMe } from './auth-me';
+import { invalidateClientCache } from './client-cache';
+import { cachedSectionJson, useOptionalPathname } from './route-scope';
+import { createSharedRoleStore } from './shared-role-store';
 import {
   AdminProfile,
   MasterCourseItem,
@@ -13,8 +17,6 @@ import {
   AssetIssuanceItem,
   AdminMetrics,
 } from './admin-data';
-
-const STORAGE_KEY = 'mafed_admin_store_v1';
 
 const EMPTY_ADMIN_PROFILE: AdminProfile = {
   id: '',
@@ -51,7 +53,19 @@ interface AdminStoreState {
   metrics: AdminMetrics;
 }
 
-export function useAdminStore() {
+function getAdminSlices(pathname: string | null): string[] {
+  if (!pathname) return ['overview', 'facilities', 'announcements', 'calendar', 'courses', 'profile'];
+  if (pathname.startsWith('/admin/facilities')) return ['facilities'];
+  if (pathname.startsWith('/admin/announcements')) return ['announcements', 'profile'];
+  if (pathname.startsWith('/admin/calendar')) return ['calendar', 'overview'];
+  if (pathname.startsWith('/admin/master-data')) return ['courses'];
+  if (pathname.startsWith('/admin/sections')) return ['overview'];
+  if (pathname.startsWith('/admin/profile')) return ['profile'];
+  return ['overview', 'facilities', 'announcements'];
+}
+
+function useAdminStoreState(enabled = true) {
+  const pathname = useOptionalPathname();
   const [state, setState] = useState<AdminStoreState>({
     profile: EMPTY_ADMIN_PROFILE,
     courses: [],
@@ -64,35 +78,195 @@ export function useAdminStore() {
   });
 
   const [isLoaded, setIsLoaded] = useState(false);
+  const loadedSlicesRef = useRef<Set<string>>(new Set());
 
-  // Hydrate from localStorage
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setState((prev) => ({
-          ...prev,
-          ...parsed,
-        }));
+  const refresh = useCallback(
+    async (force = false) => {
+      if (!enabled) return;
+      if (force) {
+        loadedSlicesRef.current.clear();
+        invalidateClientCache('/api/v1/admin/');
+        invalidateClientCache('/api/v1/reports/executive-overview');
+        invalidateClientCache('/api/v1/academics/');
       }
-    } catch {
-      // SSR fallback
-    } finally {
-      setIsLoaded(true);
-    }
-  }, []);
+      const needed = getAdminSlices(pathname).filter(
+        (slice) => force || !loadedSlicesRef.current.has(slice),
+      );
+      if (needed.length === 0) {
+        setIsLoaded(true);
+        return;
+      }
+
+      const jobs: Array<Promise<void>> = [];
+      for (const slice of needed) {
+        if (slice === 'overview') {
+          jobs.push(
+            cachedSectionJson<any>('/api/v1/reports/executive-overview', { force }).then(
+              ({ ok, data }) => {
+                if (!ok || !data) return;
+                loadedSlicesRef.current.add('overview');
+                const m = data.metrics || data;
+                setState((prev) => ({
+                  ...prev,
+                  metrics: {
+                    ...prev.metrics,
+                    totalSections: Number(m?.sections?.totalCount ?? m?.totalSections ?? prev.metrics.totalSections),
+                    activeCoursesCount: Number(m?.subjects?.totalCount ?? prev.metrics.activeCoursesCount),
+                    timetableParityPct: Number(m?.attendance?.averageAttendanceRatePercent ?? 100),
+                  },
+                }));
+              },
+            ),
+          );
+        } else if (slice === 'facilities') {
+          jobs.push(
+            cachedSectionJson<any>('/api/v1/admin/facilities', { force }).then(({ ok, data }) => {
+              if (!ok || !data) return;
+              loadedSlicesRef.current.add('facilities');
+              const classrooms = Array.isArray(data.classrooms) ? data.classrooms : [];
+              const mapped: CampusFacilityItem[] = classrooms.map((c: any) => ({
+                id: c.id,
+                facilityCode: c.roomCode || c.id,
+                name: `${c.roomCode || 'Room'} — ${c.building || 'Campus'}`,
+                building: c.building || 'Main Campus',
+                category: c.roomType || 'Standard',
+                capacity: Number(c.capacity ?? 40),
+                status: 'OPERATIONAL',
+              }));
+              setState((prev) => ({
+                ...prev,
+                facilities: mapped,
+                metrics: {
+                  ...prev.metrics,
+                  totalFacilities: mapped.length,
+                  operationalFacilities: mapped.length,
+                },
+              }));
+            }),
+          );
+        } else if (slice === 'announcements') {
+          jobs.push(
+            cachedSectionJson<any>('/api/v1/admin/announcements', { force }).then(({ ok, data }) => {
+              if (!ok || !data) return;
+              loadedSlicesRef.current.add('announcements');
+              const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+              const mapped: AnnouncementItem[] = list.map((a: any) => ({
+                id: a.id,
+                announcementCode: String(a.id).slice(0, 8).toUpperCase(),
+                title: a.title || '',
+                content: a.content || a.bodySanitized || '',
+                audience: a.audienceScope || 'ALL',
+                priority: 'ROUTINE',
+                publishedBy: a.authorName || 'Institutional Administration',
+                publishedAt: a.publishedAt ? String(a.publishedAt).slice(0, 10) : 'Live',
+                pinned: Boolean(a.pinned),
+                status: a.status === 'Withdrawn' ? 'ARCHIVED' : 'PUBLISHED',
+              }));
+              setState((prev) => ({
+                ...prev,
+                announcements: mapped,
+                metrics: {
+                  ...prev.metrics,
+                  publishedNoticesCount: mapped.filter((x) => x.status === 'PUBLISHED').length,
+                },
+              }));
+            }),
+          );
+        } else if (slice === 'calendar') {
+          jobs.push(
+            cachedSectionJson<any>('/api/v1/academics/years', { force, ttlMs: 60_000 }).then(
+              ({ ok, data }) => {
+                if (!ok || !data) return;
+                loadedSlicesRef.current.add('calendar');
+                const years = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+                const activeYear = years.find((y: any) => y.isCurrent) || years[0];
+                const rawTerms = Array.isArray(activeYear?.terms) ? activeYear.terms : [];
+                const mappedTerms: AcademicCalendarTerm[] = rawTerms.map((t: any) => ({
+                  id: t.id,
+                  name: t.name,
+                  code: `T${t.sequenceNo ?? ''}`,
+                  startDate: t.startDate ? String(t.startDate).slice(0, 10) : '',
+                  endDate: t.endDate ? String(t.endDate).slice(0, 10) : '',
+                  status: activeYear?.isCurrent ? 'ACTIVE' : 'UPCOMING',
+                  academicYear: activeYear?.name || activeYear?.code || '',
+                }));
+                setState((prev) => ({
+                  ...prev,
+                  terms: mappedTerms,
+                  profile: activeYear?.name
+                    ? { ...prev.profile, academicYear: activeYear.name }
+                    : prev.profile,
+                }));
+              },
+            ),
+          );
+        } else if (slice === 'courses') {
+          jobs.push(
+            cachedSectionJson<any>('/api/v1/academics/subjects', { force, ttlMs: 60_000 }).then(
+              ({ ok, data }) => {
+                if (!ok || !data) return;
+                loadedSlicesRef.current.add('courses');
+                const subs = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
+                const mappedCourses: MasterCourseItem[] = subs.map((s: any) => ({
+                  id: s.id,
+                  courseCode: s.code || '',
+                  title: s.name || '',
+                  department: s.department?.name || 'Academic Department',
+                  gradeBand: 'Grades 9-12',
+                  credits: 1,
+                  weeklyPeriods: 4,
+                  status: s.isActive === false ? 'INACTIVE' : 'ACTIVE',
+                }));
+                setState((prev) => ({
+                  ...prev,
+                  courses: mappedCourses,
+                  metrics: { ...prev.metrics, activeCoursesCount: mappedCourses.length },
+                }));
+              },
+            ),
+          );
+        } else if (slice === 'profile') {
+          jobs.push(
+            fetchAuthMe().then((me) => {
+              if (!me.ok || !me.data?.user) return;
+              loadedSlicesRef.current.add('profile');
+              const u = me.data.user;
+              setState((prev) => ({
+                ...prev,
+                profile: {
+                  ...prev.profile,
+                  id: u.id || prev.profile.id,
+                  fullName: u.name || u.username || prev.profile.fullName,
+                  staffId: u.username || prev.profile.staffId,
+                  roleTitle: u.roleTitle || 'Administrator',
+                  email: u.email || prev.profile.email,
+                  phone: u.phone || prev.profile.phone,
+                  officeLocation: 'Bole Bulbula, Addis Ababa, Ethiopia',
+                  department: u.department || 'Administration',
+                  authorityStatement: 'Institutional Operations & Facilities Administration (ACT-02)',
+                },
+              }));
+            }),
+          );
+        }
+      }
+
+      try {
+        await Promise.all(jobs);
+      } finally {
+        setIsLoaded(true);
+      }
+    },
+    [enabled, pathname],
+  );
+
+  useEffect(() => {
+    if (!enabled) return;
+    void refresh(false);
+  }, [refresh, enabled]);
 
   const persistState = useCallback((updater: (prev: AdminStoreState) => AdminStoreState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // SSR
-      }
-      return next;
-    });
+    setState((prev) => updater(prev));
   }, []);
 
   /**
@@ -288,6 +462,7 @@ export function useAdminStore() {
 
   return {
     isLoaded,
+    refresh,
     profile: state.profile,
     courses: state.courses,
     terms: state.terms,
@@ -307,3 +482,8 @@ export function useAdminStore() {
     updateProfile,
   };
 }
+
+const sharedAdminStore = createSharedRoleStore(useAdminStoreState, (store) => void (store as any).refresh?.(true));
+
+export const AdminStoreProvider = sharedAdminStore.Provider;
+export const useAdminStore = sharedAdminStore.useStore;

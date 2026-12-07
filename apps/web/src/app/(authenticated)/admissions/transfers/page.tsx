@@ -12,6 +12,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -20,18 +21,27 @@ import {
 } from '@/lib/admissions-normalize';
 
 export default function AdmissionsTransfersPage() {
-  const [transfers, setTransfers] = useState<NormalizedApplicationRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [transfers, setTransfers] = useState<NormalizedApplicationRecord[]>(() => {
+    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications?pathway=Transfer');
+    return Array.isArray(cached?.data)
+      ? cached.data.map(normalizeApplicationRecord).filter((a) => a.pathway.toLowerCase() === 'transfer')
+      : [];
+  });
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications?pathway=Transfer')?.data,
+  );
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  const loadTransfers = useCallback(async (silent = false) => {
+  const loadTransfers = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/admissions/applications?pathway=Transfer', {
-        credentials: 'include',
+      const url = '/api/v1/admissions/applications?pathway=Transfer';
+      if (force) invalidateClientCache(url);
+      const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(url, {
+        ttlMs: 15_000,
+        force,
       });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.data) {
+      if (ok && json?.data) {
         const list = (json.data as any[])
           .map(normalizeApplicationRecord)
           .filter((a) => a.pathway.toLowerCase() === 'transfer');
@@ -46,7 +56,7 @@ export default function AdmissionsTransfersPage() {
     void loadTransfers();
   }, [loadTransfers]);
 
-  useRealtimeSync(['admissions'], () => void loadTransfers(true));
+  useRealtimeSync(['admissions'], () => void loadTransfers(true, true));
 
   const runAction = async (appNumber: string, payload: Record<string, any>, msg: string) => {
     const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appNumber)}`, {
@@ -57,8 +67,9 @@ export default function AdmissionsTransfersPage() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
+      invalidateClientCache('/api/v1/admissions/');
       setFeedback(msg);
-      await loadTransfers(true);
+      await loadTransfers(true, true);
     } else {
       setFeedback(`Error: ${json?.error?.message || json?.error || 'Action failed'}`);
     }
@@ -68,7 +79,7 @@ export default function AdmissionsTransfersPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Transfer Governance · Grade 10+ Intake
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -78,7 +89,7 @@ export default function AdmissionsTransfersPage() {
             Inspect Grade 8 Ministry certificates, prior secondary transcripts, and inter-school transfer clearance documents.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadTransfers(false)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadTransfers(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
@@ -93,8 +104,8 @@ export default function AdmissionsTransfersPage() {
         </div>
       )}
 
-      <Card className="p-5 bg-gradient-to-r from-emerald-50 to-blue-50/60 border border-emerald-200/80 rounded-3xl text-xs text-slate-800 space-y-2">
-        <div className="flex items-center gap-2 font-bold text-[#0C3B2E]">
+      <Card className="p-5 bg-gradient-to-r from-[#F2F4FA] to-blue-50/60 border border-emerald-200/80 rounded-3xl text-xs text-slate-800 space-y-2">
+        <div className="flex items-center gap-2 font-bold text-[#0B1843]">
           <ShieldCheck className="w-4 h-4 text-emerald-700" />
           <span>Transfer Verification Rule</span>
         </div>
@@ -114,7 +125,7 @@ export default function AdmissionsTransfersPage() {
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                    <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
                       {tr.applicationNumber}
                     </span>
                     <span className="text-sm font-bold text-slate-900">{tr.studentFullName}</span>
@@ -146,7 +157,7 @@ export default function AdmissionsTransfersPage() {
                           `Transfer documents for ${tr.applicationNumber} marked Verified.`,
                         )
                       }
-                      className="bg-[#0C3B2E] text-white hover:bg-[#07241C] text-xs font-bold rounded-xl px-3.5 py-1.5"
+                      className="bg-[#0B1843] text-white hover:bg-[#07102E] text-xs font-bold rounded-xl px-3.5 py-1.5"
                     >
                       Verify Transfer Docs
                     </Button>

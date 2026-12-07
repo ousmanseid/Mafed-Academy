@@ -30,11 +30,11 @@ export default function TeacherGradeOverviewPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <div className="flex items-center gap-2">
-            <Link href="/teacher" className="text-xs font-bold text-[#0C3B2E] hover:underline flex items-center gap-1">
+            <Link href="/teacher" className="text-xs font-bold text-[#0B1843] hover:underline flex items-center gap-1">
               <ArrowLeft className="w-3.5 h-3.5" /> Teacher Overview
             </Link>
             <span className="text-slate-300">|</span>
-            <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-0.5 rounded-md border border-emerald-200">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-0.5 rounded-md border border-[#D4DCF0]">
               Integrated Head of Grade · ACT-10 / IC-11
             </span>
           </div>
@@ -48,8 +48,8 @@ export default function TeacherGradeOverviewPage() {
         </div>
 
         <Link href="/teacher/grade/academics">
-          <Button className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer">
-            <GraduationCap className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+          <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
+            <GraduationCap className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
             Tier 2 Mark Approvals ({metrics?.pendingGradeMarkApprovals ?? 0})
           </Button>
         </Link>
@@ -64,7 +64,7 @@ export default function TeacherGradeOverviewPage() {
 
       {loading && !overview ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading grade cohort metrics...</span>
         </Card>
       ) : (
@@ -90,7 +90,7 @@ export default function TeacherGradeOverviewPage() {
             </Card>
             <Card className="p-5 bg-white border-slate-200 shadow-sm">
               <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Cohort Attendance</p>
-              <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">
+              <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
                 {metrics?.cohortAttendanceRate ?? 100}%
               </p>
               <span className="text-[11px] text-slate-500 mt-1 inline-block">Measured across grade</span>
@@ -119,13 +119,13 @@ export default function TeacherGradeOverviewPage() {
               const Icon = item.icon;
               return (
                 <Link key={item.href} href={item.href}>
-                  <Card className="p-5 bg-white border-slate-200 hover:border-[#0C3B2E] transition-colors h-full flex flex-col justify-between cursor-pointer">
+                  <Card className="p-5 bg-white border-slate-200 hover:border-[#0B1843] transition-colors h-full flex flex-col justify-between cursor-pointer">
                     <div>
-                      <Icon className="w-5 h-5 text-[#0C3B2E]" />
+                      <Icon className="w-5 h-5 text-[#0B1843]" />
                       <h3 className="text-sm font-bold text-slate-900 mt-3">{item.title}</h3>
                       <p className="text-xs text-slate-500 mt-1">{item.desc}</p>
                     </div>
-                    <span className="text-xs font-bold text-[#0C3B2E] mt-4 inline-flex items-center gap-1">
+                    <span className="text-xs font-bold text-[#0B1843] mt-4 inline-flex items-center gap-1">
                       Open <ArrowRight className="w-3.5 h-3.5" />
                     </span>
                   </Card>

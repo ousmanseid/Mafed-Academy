@@ -470,11 +470,11 @@ export default function FinanceOfficerConsolePage() {
       </Card>
 
       {/* WORKFLOW QUEUE 2: RETURNING STUDENT 1-MONTH TUITION DESK */}
-      <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#C9973E]">
+      <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#B07D4F]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
           <div>
             <div className="flex items-center gap-2">
-              <UserCheck className="w-4 h-4 text-[#C9973E]" />
+              <UserCheck className="w-4 h-4 text-[#B07D4F]" />
               <h2 className="text-base font-bold text-slate-900 font-heading">
                 Step 2 — Returning Students 1-Month Tuition Re-Enrollment Desk
               </h2>
@@ -519,7 +519,7 @@ export default function FinanceOfficerConsolePage() {
                       <Button
                         size="sm"
                         onClick={() => setSelectedReturningCase(rc)}
-                        className="bg-[#C9973E] text-slate-950 font-bold text-xs"
+                        className="bg-[#B07D4F] text-slate-950 font-bold text-xs"
                       >
                         Record Payment
                       </Button>
@@ -814,7 +814,7 @@ export default function FinanceOfficerConsolePage() {
                   variant="primary"
                   size="sm"
                   disabled={isSubmitting}
-                  className="text-xs bg-[#C9973E] hover:bg-[#B8862D] text-slate-950 font-bold flex items-center gap-1.5"
+                  className="text-xs bg-[#DFB478] hover:bg-[#C99B5D] text-[#0B1843] font-bold flex items-center gap-1.5"
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>{isSubmitting ? 'Verifying...' : 'Record Payment & Send to Registrar'}</span>

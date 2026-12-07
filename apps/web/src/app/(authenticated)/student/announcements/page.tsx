@@ -62,7 +62,7 @@ export default function StudentAnnouncementsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_11}
-        customNotice="Official Announcement Feed: Broadcasts are target-filtered for Grade 11 Secondary Scholars and Bole Bulbula Campus. Pinned messages take precedence."
+        customNotice="Official Announcement Feed: Broadcasts are target-filtered for Grade 11 Secondary Scholars and Bole Bulbula, Addis Ababa, Ethiopia Campus. Pinned messages take precedence."
       />
 
       {/* Category Filter Pills */}

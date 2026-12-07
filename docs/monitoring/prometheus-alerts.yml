@@ -1,0 +1,82 @@
+# Optional: Prometheus alerting rules for the SMIS API metrics endpoint (GET /api/v1/metrics,
+# enabled by METRICS_TOKEN). They mirror the API's built-in PERF_ALERT rules
+# (apps/api/src/observability/alert-rules.ts), so the same thresholds apply with or without Prometheus.
+groups:
+  - name: smis-performance
+    rules:
+      - alert: SmisApiLatencyP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(smis_http_request_duration_ms_bucket[5m]))) > 1500
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: API P95 latency above 1.5 s for 5 minutes
+          action: Check /api/v1/observability/summary slowest routes and DB P95; compare with the last deploy.
+
+      - alert: SmisApiErrorRateHigh
+        expr: sum(rate(smis_http_requests_total{code=~"5.."}[5m])) / sum(rate(smis_http_requests_total[5m])) > 0.02
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 2% of API requests fail with 5xx
+          action: Check API logs for failing route templates and database connectivity.
+
+      - alert: SmisDbPoolTimeouts
+        expr: increase(smis_db_pool_timeouts_total[5m]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: Prisma pool timeouts (P2024) - users are getting 503s
+          action: Check the pgbouncer flag and connection_limit on DATABASE_URL, slow queries and traffic.
+
+      - alert: SmisDbPoolSaturation
+        expr: quantile_over_time(0.5, smis_db_in_flight[5m]) / smis_db_connection_limit >= 0.9
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Concurrent DB operations at 90% of connection_limit
+          action: Expect queueing; look for slow or high fan-out endpoints, consider raising connection_limit.
+
+      - alert: SmisDbLatencyP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(smis_db_operation_duration_ms_bucket[5m]))) > 300
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Database operation P95 above 300 ms
+          action: Check slow_db_operation log lines; verify indexes and database region latency.
+
+      - alert: SmisEventLoopLag
+        expr: quantile_over_time(0.5, smis_event_loop_delay_p99_ms[5m]) > 200
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Node event loop blocked (p99 delay > 200 ms)
+          action: Check CPU; large list endpoints, report generation and login bursts are the usual causes.
+
+      - alert: SmisHeapHigh
+        expr: smis_process_heap_used_ratio > 0.85
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: V8 heap above 85% of its limit
+          action: Compare heap trend since restart; inspect unbounded list endpoints and in-memory caches.
+
+      - alert: SmisFailedLoginSpike
+        expr: increase(smis_auth_login_total{outcome="failed"}[5m]) > 50
+        labels: { severity: warning }
+        annotations:
+          summary: More than 50 failed logins in 5 minutes
+          action: Review the audit log for LOGIN_FAILED by IP; rate limits and lockout remain in force.
+
+      - alert: SmisRateLimitedSpike
+        expr: increase(smis_rate_limited_total[5m]) > 100
+        labels: { severity: warning }
+        annotations:
+          summary: More than 100 requests rejected with 429 in 5 minutes
+          action: If real users behind one NAT are blocked, check TRUST_PROXY and RATE_LIMIT_AUTH_IP_MAX.
+
+      - alert: SmisWebLcpPoor
+        expr: histogram_quantile(0.95, sum by (le) (rate(smis_web_vitals_bucket{metric="LCP"}[15m]))) > 4000
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: Real-user LCP P95 above 4 s
+          action: Check which page templates regress in /api/v1/observability/summary webVitals.

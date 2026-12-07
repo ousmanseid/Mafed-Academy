@@ -12,6 +12,7 @@ interface VerifiedReceipt {
   valid: boolean;
   receiptNumber?: string;
   issuedToName?: string;
+  detailsWithheld?: boolean;
   amountEtb?: number;
   issuedAt?: string;
   paymentStatus?: string;
@@ -56,8 +57,10 @@ export default function ReceiptVerificationPage({
     setState('loading');
     setReceipt(null);
     try {
+      const vfy =
+        typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('vfy') || '' : '';
       const response = await fetch(
-        `/api/v1/finance/receipts/verify/${encodeURIComponent(clean)}`,
+        `/api/v1/finance/receipts/verify/${encodeURIComponent(clean)}${vfy ? `?vfy=${encodeURIComponent(vfy)}` : ''}`,
         { cache: 'no-store' }
       );
       const data: VerifiedReceipt = await response.json();
@@ -145,7 +148,7 @@ export default function ReceiptVerificationPage({
                   Official Institutional Receipt • ይፋዊ ደረሰኝ
                 </span>
                 <span className="text-[11px] text-stitch-slate-muted block mt-1">
-                  Bole Bulbula Campus, Bole Sub-City, Addis Ababa, Ethiopia
+                  Bole Bulbula Campus, Addis Ababa, Ethiopia
                 </span>
               </div>
 
@@ -167,7 +170,7 @@ export default function ReceiptVerificationPage({
                 <div>
                   <span className="text-stitch-slate-muted block">Received From (Payer):</span>
                   <span className="font-bold text-stitch-slate-dark text-sm block">
-                    {receipt.issuedToName}
+                    {receipt.detailsWithheld ? 'Withheld — scan the receipt QR code' : receipt.issuedToName}
                   </span>
                 </div>
               </div>
@@ -181,7 +184,7 @@ export default function ReceiptVerificationPage({
                 <div>
                   <span className="text-stitch-slate-muted block">Verified Amount:</span>
                   <span className="font-mono font-bold text-stitch-primary block text-sm">
-                    {formatEtb(receipt.amountEtb)}
+                    {receipt.detailsWithheld ? 'Withheld' : formatEtb(receipt.amountEtb)}
                   </span>
                 </div>
               </div>

@@ -13,6 +13,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { AnimatedCounter } from '../ui/animated-counter';
+import { cachedJsonFetch } from '@/lib/client-cache';
 
 export interface SchoolStatsData {
   totalStudents: number;
@@ -44,10 +45,9 @@ export const SchoolStatsSection: React.FC = () => {
     let isMounted = true;
     async function fetchStats() {
       try {
-        const res = await fetch('/api/v1/reports/public-stats');
-        if (res.ok && isMounted) {
-          const data = await res.json();
-          if (data?.overview) setStats(data.overview);
+        const res = await cachedJsonFetch<any>('/api/v1/reports/public-stats', { ttlMs: 30_000 });
+        if (res.ok && isMounted && res.data?.overview) {
+          setStats(res.data.overview);
         }
       } catch {
         // Leave zeroed live values; never substitute fabricated statistics.
@@ -65,18 +65,18 @@ export const SchoolStatsSection: React.FC = () => {
   const femalePercent = Math.round((stats.totalFemaleStudents / (stats.totalStudents || 1)) * 100);
 
   return (
-    <section id="statistics" className="py-20 bg-[#F4F7F5] border-b border-emerald-950/10">
+    <section id="statistics" className="py-20 bg-[#F3F5F9] border-b border-[#0B1843]/10">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Section Header */}
         <div className="text-center max-w-3xl mx-auto space-y-3">
-          <span className="text-xs font-black uppercase tracking-[0.25em] text-[#D99B26]">
+          <span className="text-xs font-black uppercase tracking-[0.22em] text-[#540518]">
             INSTITUTIONAL METRICS
           </span>
-          <h2 className="font-serif text-3xl sm:text-4xl font-black text-[#0C3B2E] tracking-tight">
-            Mafed School at a Glance
+          <h2 className="font-serif text-3xl sm:text-4xl font-bold text-[#0B1843] tracking-tight">
+            Mafed Academy at a Glance
           </h2>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed font-sans">
-            Official enrollment metrics, faculty records, alumni achievements, and multi-campus educational footprint
+            Official enrollment metrics, faculty records, alumni achievements, and campus footprint
             verified by institutional administration and Ministry of Education standards.
           </p>
         </div>
@@ -84,32 +84,32 @@ export const SchoolStatsSection: React.FC = () => {
         {/* 4 Primary Metric Cards: Students, Teachers, Graduates, Campuses */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           {/* Card 1: Total Enrolled Students */}
-          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-emerald-900/10 shadow-sm hover:shadow-xl hover:border-[#0B3A2C]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#0B1843]/10 shadow-sm hover:shadow-xl hover:border-[#0B1843]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Total Enrolled
               </span>
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#0B3A2C] group-hover:bg-[#0B3A2C] group-hover:text-white transition-colors flex items-center justify-center">
+              <div className="w-12 h-12 rounded-2xl bg-[#F2F4FA] text-[#0B1843] group-hover:bg-[#0B1843] group-hover:text-white transition-colors flex items-center justify-center">
                 <Users className="w-5 h-5" />
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
+              <div className="text-4xl font-serif font-black text-[#0B1843] tracking-tight">
                 <AnimatedCounter value={stats.totalStudents} />
               </div>
-              <p className="text-xs font-bold text-[#D48B38] mt-1 flex items-center gap-1.5">
+              <p className="text-xs font-bold text-[#B07D4F] mt-1 flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Active School Body</span>
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
               <span>Grades 9 through 12</span>
-              <span className="font-bold text-[#0B3A2C]">Active Registry</span>
+              <span className="font-bold text-[#0B1843]">Active Registry</span>
             </div>
           </div>
 
           {/* Card 2: Faculty & Teachers */}
-          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-emerald-900/10 shadow-sm hover:shadow-xl hover:border-[#0B3A2C]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#0B1843]/10 shadow-sm hover:shadow-xl hover:border-[#0B1843]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Faculty &amp; Teachers
@@ -119,7 +119,7 @@ export const SchoolStatsSection: React.FC = () => {
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
+              <div className="text-4xl font-serif font-black text-[#0B1843] tracking-tight">
                 <AnimatedCounter value={stats.totalTeachers ?? 0} />
               </div>
               <p className="text-xs font-bold text-blue-700 mt-1">
@@ -137,7 +137,7 @@ export const SchoolStatsSection: React.FC = () => {
           </div>
 
           {/* Card 3: Alumni Graduates */}
-          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-emerald-900/10 shadow-sm hover:shadow-xl hover:border-[#0B3A2C]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#0B1843]/10 shadow-sm hover:shadow-xl hover:border-[#0B1843]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
                 Alumni Graduates
@@ -147,7 +147,7 @@ export const SchoolStatsSection: React.FC = () => {
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
+              <div className="text-4xl font-serif font-black text-[#0B1843] tracking-tight">
                 <AnimatedCounter value={stats.totalGraduates ?? 0} />
               </div>
               <p className="text-xs font-bold text-purple-700 mt-1">
@@ -160,35 +160,35 @@ export const SchoolStatsSection: React.FC = () => {
             </div>
           </div>
 
-          {/* Card 4: Campuses */}
-          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-emerald-900/10 shadow-sm hover:shadow-xl hover:border-[#0B3A2C]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
+          {/* Card 4: Campus */}
+          <div className="bg-white rounded-3xl p-6 sm:p-7 border border-[#0B1843]/10 shadow-sm hover:shadow-xl hover:border-[#0B1843]/30 hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Total Campuses
+                Official Campus
               </span>
-              <div className="w-12 h-12 rounded-2xl bg-amber-50 text-[#D48B38] group-hover:bg-[#0B3A2C] group-hover:text-white transition-colors flex items-center justify-center">
+              <div className="w-12 h-12 rounded-2xl bg-[#FBF3F5] text-[#540518] group-hover:bg-[#540518] group-hover:text-white transition-colors flex items-center justify-center">
                 <Building2 className="w-5 h-5" />
               </div>
             </div>
             <div className="mt-4">
-              <div className="text-4xl font-serif font-black text-[#0B3A2C] tracking-tight">
-                <AnimatedCounter value={stats.totalCampuses} format={false} />
+              <div className="text-4xl font-serif font-black text-[#0B1843] tracking-tight">
+                <AnimatedCounter value={Math.max(1, Number(stats.totalCampuses || 1))} format={false} />
               </div>
-              <p className="text-xs font-bold text-emerald-800 mt-1">
+              <p className="text-xs font-bold text-[#540518] mt-1">
                 Addis Ababa, Ethiopia
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-600 flex items-center justify-between">
-              <span className="font-medium">Bole Bulbula &amp; Saris Adey Ababa</span>
-              <span className="font-bold text-[#D48B38] bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200/60">
-                {stats.totalCampuses} Campus{stats.totalCampuses === 1 ? '' : 'es'}
+              <span className="font-medium">Bole Bulbula, Addis Ababa</span>
+              <span className="font-bold text-[#0B1843] bg-[#F2F4FA] px-2 py-0.5 rounded-md border border-[#D4DCF0]">
+                Main Campus
               </span>
             </div>
           </div>
         </div>
 
         {/* Gender Demographics Bar */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-emerald-900/10 shadow-sm">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#0B1843]/10 shadow-sm">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
             {/* Male Students */}
             <div className="space-y-3">
@@ -200,7 +200,7 @@ export const SchoolStatsSection: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-xl font-serif font-black text-[#0B3A2C]">
+                  <span className="text-xl font-serif font-black text-[#0B1843]">
                     <AnimatedCounter value={stats.totalMaleStudents} />
                   </span>
                   <span className="text-xs font-bold text-blue-700 ml-2">
@@ -226,7 +226,7 @@ export const SchoolStatsSection: React.FC = () => {
                   </span>
                 </div>
                 <div className="text-right">
-                  <span className="text-xl font-serif font-black text-[#0B3A2C]">
+                  <span className="text-xl font-serif font-black text-[#0B1843]">
                     <AnimatedCounter value={stats.totalFemaleStudents} />
                   </span>
                   <span className="text-xs font-bold text-purple-700 ml-2">
@@ -246,7 +246,7 @@ export const SchoolStatsSection: React.FC = () => {
 
         {/* Verification Footer Note */}
         <div className="flex items-center justify-center gap-2 text-xs text-slate-500">
-          <Award className="w-4 h-4 text-[#D99B26]" />
+          <Award className="w-4 h-4 text-[#B07D4F]" />
           <span>
             Records certified by the Office of the Registrar under Ethiopian Ministry of Education accreditation.
           </span>

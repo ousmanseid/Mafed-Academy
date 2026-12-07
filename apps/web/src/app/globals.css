@@ -4,9 +4,10 @@
 
 @layer base {
   :root {
-    --stitch-primary: #0C3B2E;
-    --stitch-gold: #D99B26;
-    --stitch-surface: #FDFBF7;
+    --stitch-primary: #0B1843;
+    --stitch-crimson: #540518;
+    --stitch-gold: #B07D4F;
+    --stitch-surface: #FAF9F6;
     --stitch-slate: #1E293B;
     --stitch-border: #E2E8F0;
   }
@@ -15,6 +16,8 @@
     background-color: var(--stitch-surface);
     color: var(--stitch-slate);
     font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif;
+    font-variant-ligatures: no-discretionary-ligatures;
+    font-feature-settings: "dlig" 0, "calt" 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     min-height: 100vh;
@@ -26,14 +29,18 @@
   }
 
   h1, h2, h3, h4, h5, h6 {
-    font-family: 'Playfair Display', 'Plus Jakarta Sans', Georgia, serif;
-    color: #0C3B2E;
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    color: #0B1843;
+    font-variant-ligatures: no-discretionary-ligatures;
+    font-feature-settings: "dlig" 0, "calt" 0;
   }
 }
 
 @layer utilities {
   .font-serif {
-    font-family: 'Playfair Display', Georgia, serif;
+    font-family: 'Merriweather', Georgia, 'Times New Roman', serif;
+    font-variant-ligatures: no-discretionary-ligatures;
+    font-feature-settings: "dlig" 0, "calt" 0;
   }
   .text-balance {
     text-wrap: balance;

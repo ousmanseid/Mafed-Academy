@@ -55,20 +55,22 @@ export class OperationsPortalController {
     return this.ops.listStaffAppointments();
   }
 
+  // School-wide mark listings: approvers and leadership only. Teachers use their scoped gradebook.
   @Get('examinations/marks')
-  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
   getExamMarks() {
     return this.ops.listMarksAndSubmissions();
   }
 
   @Get('examinations/marks/submissions')
-  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_08)
+  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
   getExamSubmissions() {
     return this.ops.listMarksAndSubmissions();
   }
 
+  // Whole-school directory with contact details: registrar office and leadership only (least privilege).
   @Get('students')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   listStudents() {
     return this.ops.listStudentsDirectory();
   }

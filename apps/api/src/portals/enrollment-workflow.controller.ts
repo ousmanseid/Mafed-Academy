@@ -1,5 +1,6 @@
 import {
   Body,
+  Headers,
   Controller,
   Get,
   HttpCode,
@@ -25,6 +26,31 @@ import type { SmisSession } from '../auth/session.service.js';
 import { EnrollmentWorkflowService } from './enrollment-workflow.service.js';
 import { AcademicRecordsService } from './academic-records.service.js';
 
+/**
+ * Who may record an admission workflow decision (verify, approve, reject, waitlist, request correction,
+ * remark). Mirrors the staff actors of PATCH /admissions/applications' @RequireActor list. RESUBMIT is the
+ * applicant's own correction and stays open (the service enforces the NeedsCorrection state and, for a
+ * signed-in applicant, ownership); every other action needs one of these staff sessions. Without this,
+ * the public PATCH /admissions/applications/:id/status let any signed-in actor (e.g. a student or parent),
+ * and the root PATCH let an applicant (ACT-13), approve or reject applications.
+ */
+export const ADMISSION_DECISION_ACTORS: readonly string[] = [
+  ActorCode.ACT_05,
+  ActorCode.ACT_04,
+  ActorCode.ACT_02,
+  ActorCode.ACT_01,
+];
+
+export function assertAdmissionWorkflowActionAllowed(action: unknown, session?: SmisSession): void {
+  if (String(action || '').toUpperCase() === 'RESUBMIT') return;
+  if (!session) {
+    throw Errors.unauthorized('Admission staff authentication is required for this decision.');
+  }
+  if (!ADMISSION_DECISION_ACTORS.includes(session.actorCode)) {
+    throw Errors.forbidden('Your role is not authorized to record admission decisions.');
+  }
+}
+
 @Controller('admissions')
 @UseGuards(SmisAuthzGuard)
 export class AdmissionsWorkflowController {
@@ -39,10 +65,11 @@ export class AdmissionsWorkflowController {
     @Query('pathway') pathway?: string,
     @Query('search') search?: string,
     @CurrentSession() session?: SmisSession,
+    @Headers('x-applicant-email') email?: string,
   ) {
     const queryCode = (code || trackingCode || '').trim();
     if (queryCode) {
-      return await this.workflow.trackByApplicationNumber(queryCode, session);
+      return await this.workflow.trackByApplicationNumber(queryCode, session, email);
     }
 
     if (!session) {
@@ -89,8 +116,9 @@ export class AdmissionsWorkflowController {
   async getApplicationTimeline(
     @Param('id') id: string,
     @CurrentSession() session?: SmisSession,
+    @Headers('x-applicant-email') email?: string,
   ) {
-    return await this.workflow.trackByApplicationNumber(id, session);
+    return await this.workflow.trackByApplicationNumber(id, session, email);
   }
 
   @PublicRoute()
@@ -101,9 +129,11 @@ export class AdmissionsWorkflowController {
     @CurrentSession() session?: SmisSession,
     @Req() req?: Request,
   ) {
+    assertAdmissionWorkflowActionAllowed(body?.action, session);
     return await this.workflow.updateApplicationWorkflow(id, body, {
       userId: session?.userId,
       actorCode: session?.actorCode,
+      email: session?.email,
       ipAddress: req?.ip,
     });
   }
@@ -115,10 +145,12 @@ export class AdmissionsWorkflowController {
     @CurrentSession() session: SmisSession,
     @Req() req?: Request,
   ) {
+    assertAdmissionWorkflowActionAllowed(body?.action, session);
     const idOrCode = body.applicationId || body.applicationNumber || body.id;
     return await this.workflow.updateApplicationWorkflow(idOrCode, body, {
       userId: session.userId,
       actorCode: session.actorCode,
+      email: session.email,
       ipAddress: req?.ip,
     });
   }
@@ -241,16 +273,10 @@ export class RegistrarWorkflowController {
     });
   }
 
+  // Whole-school roster with contact PII and applicant data: registrar office and leadership only.
+  // Teaching staff read their own class rosters through scoped endpoints (BR-017, least privilege).
   @Get('students')
-  @RequireActor(
-    ActorCode.ACT_04,
-    ActorCode.ACT_03,
-    ActorCode.ACT_02,
-    ActorCode.ACT_01,
-    ActorCode.ACT_08,
-    ActorCode.ACT_09,
-    ActorCode.ACT_10,
-  )
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
   async listStudents(
     @Query('q') q?: string,
     @Query('academicYearId') academicYearId?: string,

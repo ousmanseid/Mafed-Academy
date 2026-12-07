@@ -12,6 +12,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -20,18 +21,26 @@ import {
 } from '@/lib/admissions-normalize';
 
 export default function AdmissionsApplicantsPage() {
-  const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>(() => {
+    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications');
+    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
+  });
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications')?.data,
+  );
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
 
-  const fetchApplicants = useCallback(async (silent = false) => {
+  const fetchApplicants = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/admissions/applications', { credentials: 'include' });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.data) {
+      if (force) invalidateClientCache('/api/v1/admissions/applications');
+      const { ok, data: json } = await cachedJsonFetch<{ data?: any[] }>(
+        '/api/v1/admissions/applications',
+        { ttlMs: 15_000, force },
+      );
+      if (ok && json?.data) {
         setApplicants((json.data as any[]).map(normalizeApplicationRecord));
       }
     } finally {
@@ -44,7 +53,7 @@ export default function AdmissionsApplicantsPage() {
   }, [fetchApplicants]);
 
   useRealtimeSync(['admissions', 'finance', 'registrar'], () => {
-    void fetchApplicants(true);
+    void fetchApplicants(true, true);
   });
 
   const filteredApplicants = applicants.filter((app) => {
@@ -64,7 +73,7 @@ export default function AdmissionsApplicantsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Intake Queue &amp; Triage · Live Database Dossiers
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -76,7 +85,7 @@ export default function AdmissionsApplicantsPage() {
         </div>
         <button
           type="button"
-          onClick={() => void fetchApplicants(false)}
+          onClick={() => void fetchApplicants(false, true)}
           className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5 self-start cursor-pointer"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
@@ -168,7 +177,7 @@ export default function AdmissionsApplicantsPage() {
                       <td className="py-4 px-4">
                         <span className="font-semibold text-slate-800 block">{app.targetGrade}</span>
                         <span className="text-[11px] text-slate-500 block">{app.streamPreference}</span>
-                        <span className="text-[10px] font-bold text-[#0C3B2E] bg-emerald-50 px-1.5 py-0.5 rounded mt-1 inline-block">
+                        <span className="text-[10px] font-bold text-[#0B1843] bg-[#F2F4FA] px-1.5 py-0.5 rounded mt-1 inline-block">
                           {app.pathway} Student
                         </span>
                       </td>
@@ -191,9 +200,9 @@ export default function AdmissionsApplicantsPage() {
                       <td className="py-4 px-6 text-right">
                         <Link
                           href={`/admissions/applications/${encodeURIComponent(app.applicationNumber)}`}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white hover:bg-[#07241C] font-bold text-xs"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1843] text-white hover:bg-[#07102E] font-bold text-xs"
                         >
-                          <FolderOpen className="w-3.5 h-3.5 text-[#D99B26]" />
+                          <FolderOpen className="w-3.5 h-3.5 text-[#B07D4F]" />
                           Open
                         </Link>
                       </td>

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Shield, CheckCircle2, Lock, AlertTriangle, Loader2, Save } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 interface RoleRecord {
   id: string;
@@ -30,12 +31,15 @@ export default function RolesAndPbacMatrixPage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const loadMatrix = async () => {
-    setLoading(true);
+  const loadMatrix = async (force = false) => {
+    if (force || !getCachedSnapshot('/api/v1/superadmin/roles')) setLoading(true);
     try {
-      const res = await fetch('/api/v1/superadmin/roles', { cache: 'no-store' });
-      const data = await res.json();
-      if (res.ok && Array.isArray(data?.roles)) {
+      if (force) invalidateClientCache('/api/v1/superadmin/roles');
+      const { ok, data } = await cachedJsonFetch<any>('/api/v1/superadmin/roles', {
+        ttlMs: 15_000,
+        force,
+      });
+      if (ok && Array.isArray(data?.roles)) {
         setRoles(data.roles);
         setPermissions(data.permissions || []);
         const first = data.roles.find((r: RoleRecord) => r.code === selectedCode) || data.roles[0];
@@ -80,8 +84,9 @@ export default function RolesAndPbacMatrixPage() {
         setNotice({ type: 'err', text: data.message || data.error || 'Could not save permissions.' });
         return;
       }
+      invalidateClientCache('/api/v1/superadmin/roles');
       setNotice({ type: 'ok', text: `Updated permissions for ${selectedCode} in PostgreSQL and logged to Audit Trail.` });
-      await loadMatrix();
+      await loadMatrix(true);
     } catch {
       setNotice({ type: 'err', text: 'Network error updating permissions.' });
     } finally {
@@ -105,11 +110,10 @@ export default function RolesAndPbacMatrixPage() {
 
       {notice && (
         <div
-          className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${
-            notice.type === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
+          className={`p-3 rounded-xl border text-xs flex items-center gap-2 ${notice.type === 'ok'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}
         >
           {notice.type === 'ok' ? <CheckCircle2 className="w-4 h-4" /> : <AlertTriangle className="w-4 h-4" />}
           <span>{notice.text}</span>
@@ -131,15 +135,14 @@ export default function RolesAndPbacMatrixPage() {
                 <button
                   key={r.code}
                   onClick={() => handleSelectRole(r)}
-                  className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs transition-colors flex items-center justify-between cursor-pointer ${
-                    r.code === selectedCode
-                      ? 'bg-stitch-primary text-white border-stitch-primary'
-                      : 'bg-white border-slate-100 hover:bg-slate-50 text-slate-800'
-                  }`}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs transition-colors flex items-center justify-between cursor-pointer ${r.code === selectedCode
+                    ? 'bg-stitch-primary text-white border-stitch-primary'
+                    : 'bg-white border-slate-100 hover:bg-slate-50 text-slate-800'
+                    }`}
                 >
                   <div>
                     <div className="font-bold">{r.name}</div>
-                    <div className={`text-[10px] font-mono ${r.code === selectedCode ? 'text-emerald-200' : 'text-slate-400'}`}>
+                    <div className={`text-[10px] font-mono ${r.code === selectedCode ? 'text-slate-200' : 'text-slate-400'}`}>
                       {r.code} · {r.permissions.length} perms
                     </div>
                   </div>
@@ -186,15 +189,14 @@ export default function RolesAndPbacMatrixPage() {
                     return (
                       <label
                         key={perm.code}
-                        className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 cursor-pointer transition-colors ${
-                          checked ? 'bg-emerald-50/50 border-emerald-300' : 'bg-slate-50/50 border-slate-200'
-                        }`}
+                        className={`p-3 rounded-xl border text-xs flex items-start gap-2.5 cursor-pointer transition-colors ${checked ? 'bg-emerald-50/50 border-emerald-300' : 'bg-slate-50/50 border-slate-200'
+                          }`}
                       >
                         <input
                           type="checkbox"
                           checked={checked}
                           onChange={() => togglePerm(perm.code)}
-                          className="mt-0.5 accent-[#144D3D]"
+                          className="mt-0.5 accent-[#162A63]"
                         />
                         <div>
                           <div className="font-mono font-bold text-slate-900">{perm.code}</div>

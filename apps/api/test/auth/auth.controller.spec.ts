@@ -139,4 +139,16 @@ describe('AuthController Login & Session Endpoints (UC-01..04, SC-02, SC-11)', (
     expect(mockSession.revokeSession).toHaveBeenCalledWith('sess_to_logout', 'ExplicitLogout');
     expect(clearCookieMock).toHaveBeenCalledWith('mafed_session', { path: '/' });
   });
+
+  it('logout is reachable without a valid session and still clears a stale cookie (no 401 loop)', async () => {
+    const { IS_PUBLIC_KEY } = await import('../../src/auth/decorators/auth.decorators.js');
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, AuthController.prototype.logout)).toBe(true);
+
+    const { res, clearCookieMock } = createReqRes();
+    const result = await controller.logout(undefined as unknown as SmisSession, res);
+
+    expect(result.success).toBe(true);
+    expect(mockSession.revokeSession).not.toHaveBeenCalled();
+    expect(clearCookieMock).toHaveBeenCalledWith('mafed_session', { path: '/' });
+  });
 });

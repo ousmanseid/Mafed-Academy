@@ -21,7 +21,7 @@ export async function GET(
   try {
     const upstream = await fetch(
       `${API_BASE_URL}/student-services/id-cards/verify/${encodeURIComponent(serial)}`,
-      { cache: 'no-store' }
+      { cache: 'no-store', signal: AbortSignal.timeout(15_000) }
     );
     const data = await upstream.json().catch(() => ({ valid: false, message: 'Invalid verification response.' }));
     return NextResponse.json(data, { status: upstream.status });

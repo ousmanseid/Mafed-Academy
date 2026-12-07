@@ -3,7 +3,8 @@ import { proxyApiResponse } from '@/lib/server/api-proxy';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  return proxyApiResponse('/itsupport/passwords', {}, request);
+  const q = new URL(request.url).searchParams.toString();
+  return proxyApiResponse(`/itsupport/passwords${q ? `?${q}` : ''}`, {}, request);
 }
 
 export async function POST(request: Request) {

@@ -9,7 +9,7 @@ import {
   ParseUUIDPipe,
 } from '@nestjs/common';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
-import { CurrentSession, RequireActor, PublicRoute } from '../auth/decorators/auth.decorators.js';
+import { CurrentSession, RequireActor, PublicRoute, SkipSessionHydration } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode } from '@mafed/shared';
 import { InstitutionalMetricsService } from './institutional-metrics.service.js';
@@ -33,6 +33,7 @@ export class ReportsController {
    */
   @Get('public-stats')
   @PublicRoute()
+  @SkipSessionHydration()
   async getPublicLandingStats() {
     return await this.metricsService.getPublicLandingStats();
   }

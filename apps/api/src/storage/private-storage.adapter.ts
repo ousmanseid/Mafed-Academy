@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as fsSync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { randomBytes, createHash } from 'node:crypto';
@@ -52,6 +53,24 @@ export class PrivateStorageAdapter {
       sha256Checksum,
       sizeBytes: buffer.length,
     };
+  }
+
+  /**
+   * Streams a stored file from private storage without loading multi-MB buffers into memory.
+   */
+  async openReadStream(
+    storageKey: string,
+  ): Promise<{ stream: fsSync.ReadStream; sizeBytes: number }> {
+    const safePath = this.resolveSafePath(storageKey);
+    try {
+      const stat = await fs.stat(safePath);
+      return {
+        stream: fsSync.createReadStream(safePath),
+        sizeBytes: stat.size,
+      };
+    } catch {
+      throw Errors.notFound('The requested file was not found.');
+    }
   }
 
   /**

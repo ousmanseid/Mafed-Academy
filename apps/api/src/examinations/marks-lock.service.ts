@@ -145,31 +145,56 @@ export class MarksLockService {
       });
 
       // 3. Snapshot lines into immutable published_result table (IC-06)
-      const publishedResults = [];
+      const rowsToCreate: Array<{
+        resultPublicationId: string;
+        studentEnrollmentId: string;
+        subjectId: string;
+        finalScore: Prisma.Decimal;
+        letterGrade: null;
+        componentSnapshotJson: any;
+      }> = [];
       for (const submission of submissions) {
         for (const line of submission.markSubmissionLines) {
           const finalScore = Number(line.totalWeightedScore);
-          const evaluation = this.gradeScale.evaluateScore(finalScore);
-
-          const publishedRow = await tx.publishedResult.create({
-            data: {
-              resultPublicationId: publication.id,
-              studentEnrollmentId: line.studentEnrollmentId,
-              subjectId: submission.subjectId,
-              finalScore: new Prisma.Decimal(finalScore),
-              letterGrade: null,
-              componentSnapshotJson: line.componentBreakdown as any,
-            },
+          this.gradeScale.evaluateScore(finalScore);
+          rowsToCreate.push({
+            resultPublicationId: publication.id,
+            studentEnrollmentId: line.studentEnrollmentId,
+            subjectId: submission.subjectId,
+            finalScore: new Prisma.Decimal(finalScore),
+            letterGrade: null,
+            componentSnapshotJson: line.componentBreakdown as any,
           });
-          publishedResults.push(publishedRow);
         }
-
-        // Transition MarkSubmission to Published
-        await tx.markSubmission.update({
-          where: { id: submission.id },
-          data: { status: 'Published' },
-        });
       }
+
+      if (rowsToCreate.length > 0) {
+        if (typeof (tx.publishedResult as any).createMany === 'function') {
+          await (tx.publishedResult as any).createMany({ data: rowsToCreate });
+        } else {
+          await Promise.all(rowsToCreate.map((data) => tx.publishedResult.create({ data })));
+        }
+      }
+
+      const submissionIds = submissions.map((s) => s.id);
+      if (submissionIds.length > 0) {
+        if (typeof (tx.markSubmission as any).updateMany === 'function') {
+          await (tx.markSubmission as any).updateMany({
+            where: { id: { in: submissionIds } },
+            data: { status: 'Published' },
+          });
+        } else {
+          await Promise.all(
+            submissionIds.map((id) =>
+              tx.markSubmission.update({
+                where: { id },
+                data: { status: 'Published' },
+              }),
+            ),
+          );
+        }
+      }
+      const publishedResults = rowsToCreate;
 
       // 4. Emit EV-06: results.published event
       await this.outbox.emit(
@@ -242,6 +267,7 @@ export class MarksLockService {
             },
           },
         });
+        const emailJobs: Promise<unknown>[] = [];
         for (const enr of enrollments) {
           const sName =
             `${enr.student?.person?.firstName ?? ''} ${enr.student?.person?.lastName ?? ''}`.trim() ||
@@ -253,15 +279,18 @@ export class MarksLockService {
             if (l.guardian?.person?.primaryEmail) emails.add(l.guardian.person.primaryEmail.trim());
           }
           for (const toEmail of emails) {
-            await this.mailer.sendExamResultsPublishedEmail({
-              toEmail,
-              recipientName: sName,
-              studentName: sName,
-              examTitle: exam.name,
-              gradeName: gradeObj?.name,
-            });
+            emailJobs.push(
+              this.mailer!.sendExamResultsPublishedEmail({
+                toEmail,
+                recipientName: sName,
+                studentName: sName,
+                examTitle: exam.name,
+                gradeName: gradeObj?.name,
+              }),
+            );
           }
         }
+        await Promise.allSettled(emailJobs);
       } catch (err: any) {
         this.logger.warn(`Non-blocking exam result email failed: ${err?.message || err}`);
       }

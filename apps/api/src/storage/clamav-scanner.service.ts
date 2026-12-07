@@ -5,6 +5,7 @@ import { Errors } from '@mafed/shared';
 
 export const EICAR_TEST_STRING =
   'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
+const EICAR_TEST_BUFFER = Buffer.from(EICAR_TEST_STRING, 'ascii');
 
 export interface ScanResult {
   isInfected: boolean;
@@ -27,17 +28,20 @@ export class ClamavScannerService {
 
   constructor(config: ConfigService) {
     this.host = config.get<string>('CLAMAV_HOST', 'localhost');
-    this.port = config.get<number>('CLAMAV_PORT', 3310);
-    this.enabled = config.get<boolean>('CLAMAV_ENABLED', false);
+    this.port = Number(config.get<number | string>('CLAMAV_PORT', 3310)) || 3310;
+    const rawEnabled = config.get<boolean | string>('CLAMAV_ENABLED', false);
+    this.enabled =
+      typeof rawEnabled === 'boolean'
+        ? rawEnabled
+        : String(rawEnabled ?? '').trim().toLowerCase() === 'true';
   }
 
   /**
    * Scans a file buffer for viruses/malware (TC-089)
    */
   async scan(buffer: Buffer): Promise<ScanResult> {
-    // 1. In-memory heuristic & EICAR test signature check (always active)
-    const contentStr = buffer.toString('utf8');
-    if (contentStr.includes(EICAR_TEST_STRING)) {
+    // 1. In-memory heuristic & EICAR test signature check (always active, zero-copy raw byte search)
+    if (buffer.includes(EICAR_TEST_BUFFER)) {
       this.logger.warn('Malware detected: Eicar-Test-Signature identified in upload.');
       throw Errors.fileValidation(
         'File failed security screening: malware detected (Eicar-Test-Signature).',
@@ -65,8 +69,10 @@ export class ClamavScannerService {
         throw err;
       }
       this.logger.error(`ClamAV socket communication failed: ${(err as Error).message}`);
-      // In production, fail closed or fallback based on system config
-      return { isInfected: false };
+      throw Errors.fileValidation(
+        'Antivirus scanner is temporarily unavailable. Upload rejected cleanly (fail-closed security policy).',
+        'ANTIVIRUS_UNAVAILABLE',
+      );
     }
   }
 

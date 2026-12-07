@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   AcademicYearDto,
   GradeDto,
@@ -47,6 +48,11 @@ export default function RegistrarStudentsPage() {
   const [curricula, setCurricula] = useState<CurriculumItemDto[]>([]);
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   const [yearFilter, setYearFilter] = useState('ALL');
   const [gradeFilter, setGradeFilter] = useState('ALL');
   const [sectionFilter, setSectionFilter] = useState('ALL');
@@ -63,11 +69,14 @@ export default function RegistrarStudentsPage() {
   const [editStudent, setEditStudent] = useState<RegistrarStudentRow | null>(null);
   const [profileStudent, setProfileStudent] = useState<RegistrarStudentRow | null>(null);
 
-  const loadRoster = useCallback(async (silent = false) => {
-    if (!silent) setIsLoading(true);
+  const loadRoster = useCallback(async (silent = false, force = false) => {
+    if (!silent) {
+      const warm = !force && getCachedSnapshot<any>('/api/v1/registrar/students?');
+      if (!warm) setIsLoading(true);
+    }
     try {
       const qs = new URLSearchParams();
-      if (searchQuery.trim()) qs.set('q', searchQuery.trim());
+      if (debouncedSearch) qs.set('q', debouncedSearch);
       if (yearFilter !== 'ALL') qs.set('academicYearId', yearFilter);
       if (gradeFilter !== 'ALL') qs.set('gradeId', gradeFilter);
       if (sectionFilter !== 'ALL') qs.set('sectionId', sectionFilter);
@@ -76,12 +85,10 @@ export default function RegistrarStudentsPage() {
       if (pathwayFilter !== 'ALL') qs.set('pathway', pathwayFilter);
       if (modeFilter !== 'ALL') qs.set('accountManagementMode', modeFilter);
 
-      const res = await fetch(`/api/v1/registrar/students?${qs.toString()}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const json = await res.json().catch(() => null);
-      if (res.ok && json?.success) {
+      const url = `/api/v1/registrar/students?${qs.toString()}`;
+      if (force) invalidateClientCache('/api/v1/registrar/students');
+      const { ok, data: json } = await cachedJsonFetch<any>(url, { ttlMs: 15_000, force });
+      if (ok && json?.success) {
         setStudents(json.students || []);
         setYears(json.academicYears || []);
         setGrades(json.grades || []);
@@ -92,13 +99,13 @@ export default function RegistrarStudentsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [searchQuery, yearFilter, gradeFilter, sectionFilter, semesterFilter, statusFilter, pathwayFilter, modeFilter]);
+  }, [debouncedSearch, yearFilter, gradeFilter, sectionFilter, semesterFilter, statusFilter, pathwayFilter, modeFilter]);
 
   useEffect(() => {
     void loadRoster();
   }, [loadRoster]);
 
-  useRealtimeSync(['registrar', 'students', 'parents'], () => void loadRoster(true));
+  useRealtimeSync(['registrar', 'students', 'parents'], () => void loadRoster(true, true));
 
   const handleWithdraw = async (student: RegistrarStudentRow) => {
     const reason = window.prompt(`Enter mandatory withdrawal reason for ${student.fullName}:`);
@@ -111,8 +118,9 @@ export default function RegistrarStudentsPage() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
+      invalidateClientCache('/api/v1/registrar/');
       setFeedbackNotice(`Student ${student.studentCode} marked Withdrawn with full history preserved.`);
-      await loadRoster(true);
+      await loadRoster(true, true);
     } else {
       setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to withdraw student')}`);
     }
@@ -133,7 +141,8 @@ export default function RegistrarStudentsPage() {
           ? `Portal credentials email dispatched for ${student.studentCode}.`
           : `Email dispatch status for ${student.studentCode}: ${json.emailStatus || json.emailError || 'CHECK_SMTP'}.`,
       );
-      await loadRoster(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadRoster(true, true);
     } else {
       setFeedbackNotice(`Error: ${extractApiError(json, 'Failed to resend email')}`);
     }
@@ -156,7 +165,7 @@ export default function RegistrarStudentsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void loadRoster(false)} className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => void loadRoster(false, true)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
           <Link href="/registrar/sections">
@@ -167,13 +176,13 @@ export default function RegistrarStudentsPage() {
           </Link>
           <Link href="/registrar/guardians">
             <Button variant="outline" className="text-xs border-stitch-border">
-              <ShieldCheck className="w-4 h-4 mr-1 text-[#0C3B2E]" />
+              <ShieldCheck className="w-4 h-4 mr-1 text-[#0B1843]" />
               Guardians
             </Button>
           </Link>
           <Link href="/registrar/id-cards">
             <Button variant="outline" className="text-xs border-stitch-border">
-              <QrCode className="w-4 h-4 mr-1 text-[#0C3B2E]" />
+              <QrCode className="w-4 h-4 mr-1 text-[#0B1843]" />
               Digital IDs
             </Button>
           </Link>
@@ -314,7 +323,7 @@ export default function RegistrarStudentsPage() {
               ) : (
                 students.map((st) => (
                   <tr key={st.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 font-mono font-bold text-[#0C3B2E]">
+                    <td className="py-3 px-3 font-mono font-bold text-[#0B1843]">
                       <div>{st.studentCode}</div>
                       <div className="text-[10px] text-slate-500 font-normal">
                         {(st.enrollments?.length || 0)} Year(s)

@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import { DocumentViewer, type ViewableDocumentItem } from '@/components/documents/document-viewer';
 import {
   GuardianDirectoryRow,
@@ -34,23 +35,52 @@ import {
   extractApiError,
 } from '@/components/registrar/types';
 
+// Lists are bounded server-side (exact totals are returned); search covers all records.
+const GUARDIAN_LIST_PAGE = 100;
+const GUARDIANS_SNAPSHOT_URL = `/api/v1/registrar/guardians?limit=${GUARDIAN_LIST_PAGE}`;
+
 export default function RegistrarGuardiansPage() {
   const [activeTab, setActiveTab] = useState<'VERIFICATION' | 'DIRECTORY' | 'LINK_BUILDER'>('VERIFICATION');
   const [searchQuery, setSearchQuery] = useState('');
-  const [stats, setStats] = useState({
-    totalGuardians: 0,
-    pendingCount: 0,
-    verifiedCount: 0,
-    rejectedCount: 0,
-    revokedCount: 0,
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+  const [listLimit, setListLimit] = useState(GUARDIAN_LIST_PAGE);
+  const [totals, setTotals] = useState<Record<string, number>>(
+    () => getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.totals || {},
+  );
+  const [stats, setStats] = useState(() => {
+    return (
+      getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.stats || {
+        totalGuardians: 0,
+        pendingCount: 0,
+        verifiedCount: 0,
+        rejectedCount: 0,
+        revokedCount: 0,
+      }
+    );
   });
-  const [pendingLinks, setPendingLinks] = useState<GuardianLinkRow[]>([]);
-  const [historyLinks, setHistoryLinks] = useState<GuardianLinkRow[]>([]);
-  const [allLinks, setAllLinks] = useState<GuardianLinkRow[]>([]);
-  const [guardians, setGuardians] = useState<GuardianDirectoryRow[]>([]);
-  const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
+  const [pendingLinks, setPendingLinks] = useState<GuardianLinkRow[]>(
+    () => getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.pendingLinks || [],
+  );
+  const [historyLinks, setHistoryLinks] = useState<GuardianLinkRow[]>(
+    () => getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.historyLinks || [],
+  );
+  const [allLinks, setAllLinks] = useState<GuardianLinkRow[]>(
+    () => getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.allLinks || [],
+  );
+  const [guardians, setGuardians] = useState<GuardianDirectoryRow[]>(
+    () => getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.guardians || [],
+  );
+  const [students, setStudents] = useState<RegistrarStudentRow[]>(
+    () => getCachedSnapshot<any>('/api/v1/registrar/students')?.students || [],
+  );
 
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.success,
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -90,36 +120,48 @@ export default function RegistrarGuardiansPage() {
   const [linkDocFileName, setLinkDocFileName] = useState('');
   const [uploadingDoc, setUploadingDoc] = useState(false);
 
-  const loadData = useCallback(async (silent = false) => {
+  const loadData = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const qs = searchQuery.trim() ? `?q=${encodeURIComponent(searchQuery.trim())}` : '';
-      const [gRes, sRes] = await Promise.all([
-        fetch(`/api/v1/registrar/guardians${qs}`, { credentials: 'include', cache: 'no-store' }),
-        fetch('/api/v1/registrar/students', { credentials: 'include', cache: 'no-store' }),
-      ]);
-      const gJson = await gRes.json().catch(() => null);
-      const sJson = await sRes.json().catch(() => null);
-      if (gRes.ok && gJson?.success) {
+      const params = new URLSearchParams();
+      if (debouncedSearch) params.set('q', debouncedSearch);
+      params.set('limit', String(listLimit));
+      const guardiansUrl = `/api/v1/registrar/guardians?${params.toString()}`;
+      if (force) {
+        invalidateClientCache('/api/v1/registrar/guardians');
+      }
+      const gOut = await cachedJsonFetch<any>(guardiansUrl, { ttlMs: 15_000, force });
+      const gJson = gOut.data;
+      if (gOut.ok && gJson?.success) {
         setStats(gJson.stats || { totalGuardians: 0, pendingCount: 0, verifiedCount: 0, rejectedCount: 0, revokedCount: 0 });
         setPendingLinks(gJson.pendingLinks || []);
         setHistoryLinks(gJson.historyLinks || []);
         setAllLinks(gJson.allLinks || []);
         setGuardians(gJson.guardians || []);
-      }
-      if (sRes.ok && sJson?.success) {
-        setStudents(sJson.students || []);
+        setTotals(gJson.totals || {});
       }
     } finally {
       setIsLoading(false);
     }
-  }, [searchQuery]);
+  }, [debouncedSearch, listLimit]);
+
+  useEffect(() => {
+    if (activeTab !== 'LINK_BUILDER' && students.length > 0) return;
+    if (students.length > 0) return;
+    cachedJsonFetch<any>('/api/v1/registrar/students', { ttlMs: 30_000 })
+      .then((sOut) => {
+        if (sOut.ok && sOut.data?.success) {
+          setStudents(sOut.data.students || []);
+        }
+      })
+      .catch(() => {});
+  }, [activeTab, students.length]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
-  useRealtimeSync(['registrar', 'parents', 'students'], () => void loadData(true));
+  useRealtimeSync(['registrar', 'parents', 'students'], () => void loadData(true, true));
 
   const openInspectionModal = (link: GuardianLinkRow) => {
     setSelectedLink(link);
@@ -167,7 +209,8 @@ export default function RegistrarGuardiansPage() {
           : 'Guardian relationship request rejected with recorded audit reason.',
       );
       setSelectedLink(null);
-      await loadData(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadData(true, true);
     } finally {
       setBusyKey(null);
     }
@@ -215,7 +258,8 @@ export default function RegistrarGuardiansPage() {
       }
       setCreateGuardianOpen(false);
       setEditingGuardian(null);
-      await loadData(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadData(true, true);
     } finally {
       setBusyKey(null);
     }
@@ -238,7 +282,8 @@ export default function RegistrarGuardiansPage() {
           ? `Activation email sent to ${json.toEmail} (username: ${json.username}).`
           : `Activation email NOT delivered to ${json.toEmail} (${json.emailStatus}: ${json.emailError || 'SMTP failure'}).`,
       );
-      await loadData(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadData(true, true);
     } finally {
       setBusyKey(null);
     }
@@ -309,7 +354,8 @@ export default function RegistrarGuardiansPage() {
       setLinkDocFileId('');
       setLinkDocFileName('');
       setLinkRemarks('');
-      await loadData(true);
+      invalidateClientCache('/api/v1/registrar/');
+      await loadData(true, true);
     } finally {
       setBusyKey(null);
     }
@@ -427,7 +473,7 @@ export default function RegistrarGuardiansPage() {
           <Button variant="outline" size="sm" onClick={() => void loadData(false)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
-          <Button onClick={openNewGuardianModal} className="bg-[#0C3B2E] text-white text-xs font-bold">
+          <Button onClick={openNewGuardianModal} className="bg-[#0B1843] text-white text-xs font-bold">
             <PlusCircle className="w-4 h-4 mr-1.5" /> Create Guardian
           </Button>
         </div>
@@ -475,13 +521,30 @@ export default function RegistrarGuardiansPage() {
         </Card>
       </div>
 
+      {Math.max(totals.guardians ?? 0, totals.allLinks ?? 0, totals.historyLinks ?? 0, totals.pendingLinks ?? 0) > listLimit && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
+          <span>
+            Showing the first {listLimit} records of each list ({totals.guardians ?? 0} guardians,{' '}
+            {totals.allLinks ?? 0} relationships). Search to find any record.
+          </span>
+          <button
+            type="button"
+            onClick={() => setListLimit((n) => Math.min(n + 200, 1000))}
+            disabled={listLimit >= 1000 || isLoading}
+            className="font-bold text-blue-700 underline disabled:opacity-50"
+          >
+            Show more
+          </button>
+        </div>
+      )}
+
       {/* Search & Navigation Tabs */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
           {[
-            { key: 'VERIFICATION', label: `Custody Verification (${pendingLinks.length} Pending)` },
-            { key: 'DIRECTORY', label: `Guardian Directory (${guardians.length})` },
-            { key: 'LINK_BUILDER', label: `Link Guardian & Student (${allLinks.length})` },
+            { key: 'VERIFICATION', label: `Custody Verification (${totals.pendingLinks ?? pendingLinks.length} Pending)` },
+            { key: 'DIRECTORY', label: `Guardian Directory (${totals.guardians ?? guardians.length})` },
+            { key: 'LINK_BUILDER', label: `Link Guardian & Student (${totals.allLinks ?? allLinks.length})` },
           ].map((tab) => (
             <button
               key={tab.key}
@@ -489,7 +552,7 @@ export default function RegistrarGuardiansPage() {
               onClick={() => setActiveTab(tab.key as any)}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                 activeTab === tab.key
-                  ? 'bg-[#0C3B2E] text-white'
+                  ? 'bg-[#0B1843] text-white'
                   : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -553,7 +616,7 @@ export default function RegistrarGuardiansPage() {
                       </div>
                       <div className="flex justify-between font-mono">
                         <span className="text-slate-500">Permanent ID:</span>
-                        <strong className="text-[#0C3B2E]">{req.studentCode}</strong>
+                        <strong className="text-[#0B1843]">{req.studentCode}</strong>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-slate-500">Cohort:</span>
@@ -565,7 +628,7 @@ export default function RegistrarGuardiansPage() {
                           <button
                             type="button"
                             onClick={() => setPreviewDoc(req.legalDocument!)}
-                            className="text-[#0C3B2E] font-bold hover:underline inline-flex items-center gap-1"
+                            className="text-[#0B1843] font-bold hover:underline inline-flex items-center gap-1"
                           >
                             <Eye className="w-3.5 h-3.5" /> {req.legalDocument.fileName}
                           </button>
@@ -579,7 +642,7 @@ export default function RegistrarGuardiansPage() {
                       <Button
                         size="sm"
                         onClick={() => openInspectionModal(req)}
-                        className="bg-[#0C3B2E] text-white text-xs px-4 font-bold"
+                        className="bg-[#0B1843] text-white text-xs px-4 font-bold"
                       >
                         Inspect &amp; Decide
                       </Button>
@@ -593,7 +656,7 @@ export default function RegistrarGuardiansPage() {
           <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 pb-3 border-b border-slate-100">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Audited Custodianship Verification History ({historyLinks.length})</span>
+              <span>Audited Custodianship Verification History ({historyLinks.length < (totals.historyLinks ?? 0) ? `${historyLinks.length} of ${totals.historyLinks}` : historyLinks.length})</span>
             </h3>
 
             <div className="overflow-x-auto">
@@ -624,7 +687,7 @@ export default function RegistrarGuardiansPage() {
                         </td>
                         <td className="py-3 px-3">
                           <div className="font-semibold text-slate-800">{h.studentName}</div>
-                          <div className="font-mono font-bold text-[#0C3B2E]">{h.studentCode}</div>
+                          <div className="font-mono font-bold text-[#0B1843]">{h.studentCode}</div>
                         </td>
                         <td className="py-3 px-3">
                           {h.relationshipType} {h.isPrimary ? '· Primary' : ''}
@@ -653,7 +716,7 @@ export default function RegistrarGuardiansPage() {
                             <button
                               type="button"
                               onClick={() => setPreviewDoc(h.legalDocument!)}
-                              className="text-[#0C3B2E] font-semibold hover:underline block mb-0.5"
+                              className="text-[#0B1843] font-semibold hover:underline block mb-0.5"
                             >
                               View {h.legalDocument.fileName}
                             </button>
@@ -680,7 +743,7 @@ export default function RegistrarGuardiansPage() {
               <h3 className="text-sm font-bold text-slate-900">Guardian Account Registry (ACT-12)</h3>
               <p className="text-slate-500">Independent guardian accounts synced with PostgreSQL &amp; Nodemailer SMTP</p>
             </div>
-            <Button size="sm" onClick={openNewGuardianModal} className="bg-[#0C3B2E] text-white font-bold">
+            <Button size="sm" onClick={openNewGuardianModal} className="bg-[#0B1843] text-white font-bold">
               <PlusCircle className="w-3.5 h-3.5 mr-1" /> Add Guardian
             </Button>
           </div>
@@ -740,7 +803,7 @@ export default function RegistrarGuardiansPage() {
                           <div className="space-y-1">
                             {g.links.map((l) => (
                               <div key={l.linkId} className="flex items-center gap-1.5">
-                                <span className="font-mono font-bold text-[#0C3B2E]">{l.studentCode}</span>
+                                <span className="font-mono font-bold text-[#0B1843]">{l.studentCode}</span>
                                 <span className="text-slate-700">{l.studentName}</span>
                                 <span className="px-1.5 py-0.2 rounded bg-slate-100 text-[10px]">
                                   {l.verificationStatus}
@@ -777,7 +840,7 @@ export default function RegistrarGuardiansPage() {
                               setLinkGuardianId(g.id);
                               setActiveTab('LINK_BUILDER');
                             }}
-                            className="text-[11px] text-[#0C3B2E]"
+                            className="text-[11px] text-[#0B1843]"
                           >
                             <Link2 className="w-3 h-3 mr-1" /> Link Student
                           </Button>
@@ -797,7 +860,7 @@ export default function RegistrarGuardiansPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 text-xs">
           <Card className="lg:col-span-5 p-6 bg-white border-stitch-border space-y-4">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b pb-3">
-              <Link2 className="w-4 h-4 text-[#0C3B2E]" />
+              <Link2 className="w-4 h-4 text-[#0B1843]" />
               <span>Attach Guardian to Student</span>
             </h3>
 
@@ -923,7 +986,7 @@ export default function RegistrarGuardiansPage() {
               <Button
                 type="submit"
                 disabled={busyKey === 'create-link'}
-                className="w-full bg-[#0C3B2E] text-white font-bold py-2.5"
+                className="w-full bg-[#0B1843] text-white font-bold py-2.5"
               >
                 {busyKey === 'create-link' ? 'Saving Link...' : 'Link Guardian to Student'}
               </Button>
@@ -932,7 +995,7 @@ export default function RegistrarGuardiansPage() {
 
           <Card className="lg:col-span-7 p-6 bg-white border-stitch-border space-y-4">
             <h3 className="text-sm font-bold text-slate-900 border-b pb-3">
-              All Guardian-Student Relationships ({allLinks.length})
+              All Guardian-Student Relationships ({allLinks.length < (totals.allLinks ?? 0) ? `${allLinks.length} of ${totals.allLinks}` : allLinks.length})
             </h3>
             <div className="space-y-2.5 max-h-[600px] overflow-y-auto">
               {allLinks.map((l) => (
@@ -946,7 +1009,7 @@ export default function RegistrarGuardiansPage() {
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-slate-900">{l.guardianName}</span>
                       <span className="text-slate-400">↔</span>
-                      <span className="font-bold text-[#0C3B2E] font-mono">{l.studentCode}</span>
+                      <span className="font-bold text-[#0B1843] font-mono">{l.studentCode}</span>
                       <span className="font-semibold text-slate-800">{l.studentName}</span>
                       {l.isPrimary && (
                         <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold inline-flex items-center gap-0.5">
@@ -1007,7 +1070,7 @@ export default function RegistrarGuardiansPage() {
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200 space-y-4 text-xs">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
-                <FileText className="w-5 h-5 text-[#0C3B2E]" />
+                <FileText className="w-5 h-5 text-[#0B1843]" />
                 <span>Guardian Relationship &amp; Legal Document Inspection</span>
               </h3>
               <button onClick={() => setSelectedLink(null)} className="text-slate-400 hover:text-slate-700 font-bold">
@@ -1024,7 +1087,7 @@ export default function RegistrarGuardiansPage() {
               </div>
               <div className="space-y-1">
                 <div><strong>Student:</strong> {selectedLink.studentName}</div>
-                <div><strong>Student ID:</strong> <span className="font-mono font-bold text-[#0C3B2E]">{selectedLink.studentCode}</span></div>
+                <div><strong>Student ID:</strong> <span className="font-mono font-bold text-[#0B1843]">{selectedLink.studentCode}</span></div>
                 <div><strong>Relationship:</strong> {selectedLink.relationshipType}</div>
                 <div><strong>Current Status:</strong> {selectedLink.verificationStatus}</div>
               </div>
@@ -1035,7 +1098,7 @@ export default function RegistrarGuardiansPage() {
                 <span>
                   Attached Document: <strong className="font-mono">{selectedLink.legalDocument.fileName}</strong>
                 </span>
-                <Button size="sm" onClick={() => setPreviewDoc(selectedLink.legalDocument!)} className="bg-[#0C3B2E] text-white">
+                <Button size="sm" onClick={() => setPreviewDoc(selectedLink.legalDocument!)} className="bg-[#0B1843] text-white">
                   <Eye className="w-3.5 h-3.5 mr-1" /> Open Full Quality Viewer
                 </Button>
               </div>
@@ -1097,7 +1160,7 @@ export default function RegistrarGuardiansPage() {
                 <Button
                   disabled={busyKey === selectedLink.id}
                   onClick={() => void handleDecision(selectedLink.id, 'Verified')}
-                  className="bg-[#0C3B2E] text-white font-bold"
+                  className="bg-[#0B1843] text-white font-bold"
                 >
                   <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve &amp; Unlock Access
                 </Button>
@@ -1180,7 +1243,7 @@ export default function RegistrarGuardiansPage() {
 
             <div className="flex justify-end gap-2 pt-3 border-t">
               <Button type="button" variant="outline" onClick={() => setCreateGuardianOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={busyKey === 'save-guardian'} className="bg-[#0C3B2E] text-white font-bold">
+              <Button type="submit" disabled={busyKey === 'save-guardian'} className="bg-[#0B1843] text-white font-bold">
                 {busyKey === 'save-guardian'
                   ? 'Saving...'
                   : editingGuardian

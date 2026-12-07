@@ -32,13 +32,27 @@ async function bootstrap() {
   app.use(cookieParser(cookieSigningSecret));
 
   // CORS (SC-10)
-  const allowedOrigins = config.get<string>('CORS_ALLOWED_ORIGINS')?.split(',') || [];
+  const allowedOrigins = (config.get<string>('CORS_ALLOWED_ORIGINS')?.split(',') || [])
+    .map((origin) => origin.trim())
+    .filter(Boolean);
   app.enableCors({
     origin: allowedOrigins,
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Idempotency-Key'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-CSRF-Token',
+      'X-Idempotency-Key',
+      'X-Child-Student-Id',
+    ],
   });
+
+  // Client IP for rate limiting and audit: honour X-Forwarded-For only from trusted proxy hops
+  // (Next.js server, Nginx/Caddy). Without this every browser request appears to come from the web
+  // server, so all users would share one rate-limit bucket.
+  const trustProxy = String(config.get<string>('TRUST_PROXY') ?? 'loopback, linklocal, uniquelocal').trim();
+  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'false' ? false : trustProxy);
 
   // Global Prefix for API endpoints
   app.setGlobalPrefix('api/v1');

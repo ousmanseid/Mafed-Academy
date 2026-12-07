@@ -115,13 +115,31 @@ describe('DigitalStudentCardService (MOD-14, FR-023, TC-064, TC-065)', () => {
       },
     });
 
-    const verification = await service.verifyDigitalCard('MAFED-ID-2026-000008', 'abcdef01');
+    // The QR code carries the first 16 hex characters of the token hash.
+    const verification = await service.verifyDigitalCard('MAFED-ID-2026-000008', 'abcdef0123456789');
 
     expect(verification.valid).toBe(true);
     expect(verification.studentName).toBe('Bethlehem Tefera');
     expect(verification.grade).toBe('Grade 10');
     expect(verification.section).toBe('Section A');
     expect(verification.institution).toBe('MAFED Academy');
+  });
+
+  it('never reveals the holder from the sequential serial alone (prefix required, >= 16 chars)', async () => {
+    mockPrisma.digitalIdCard.findUnique.mockResolvedValue({
+      id: 'card-1',
+      cardSerial: 'MAFED-ID-2026-000008',
+      studentEnrollmentId: 'enr-101',
+      qrTokenHash: 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789',
+      status: 'Active',
+      issuedAt: new Date('2026-09-10T08:00:00Z'),
+    });
+    for (const prefix of [undefined, '', 'abcdef01', 'ffffffffffffffff']) {
+      const verification = await service.verifyDigitalCard('MAFED-ID-2026-000008', prefix);
+      expect(verification.valid).toBe(false);
+      expect(verification.studentName).toBeUndefined();
+    }
+    expect(mockPrisma.studentEnrollment.findUnique).not.toHaveBeenCalled();
   });
 
   it('rejects verification for revoked cards', async () => {

@@ -101,11 +101,11 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
       <CardHeader className="bg-slate-50/70 border-b border-slate-100 pb-5">
         <div className="flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-[#0C3B2E] text-[#D99B26] flex items-center justify-center shrink-0">
+            <div className="h-10 w-10 rounded-xl bg-[#0B1843] text-[#DFB478] flex items-center justify-center shrink-0">
               <GraduationCap className="h-5 w-5" />
             </div>
             <div>
-              <CardTitle className="text-lg font-bold text-[#0C3B2E]">
+              <CardTitle className="text-lg font-bold text-[#0B1843]">
                 Academic Background &amp; Placement Details
               </CardTitle>
               <CardDescription className="text-xs text-slate-600 mt-0.5">
@@ -120,16 +120,16 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
       </CardHeader>
 
       <CardContent className="p-6 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[#0C3B2E]/5 border border-[#0C3B2E]/15">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-[#0B1843]/5 border border-[#0B1843]/15">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-lg bg-[#0C3B2E] text-white flex items-center justify-center font-bold text-sm">
+            <div className="h-10 w-10 rounded-lg bg-[#0B1843] text-white flex items-center justify-center font-bold text-sm">
               {targetGrade.replace('GRADE_', 'G-')}
             </div>
             <div>
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block">
                 Requested Admission Placement
               </span>
-              <span className="text-sm font-bold text-[#0C3B2E]">
+              <span className="text-sm font-bold text-[#0B1843]">
                 {targetGrade.replace('GRADE_', 'Grade ')} &bull; {formData?.academicYear || initialData?.academicYear || 'Active Year'}
               </span>
             </div>
@@ -154,7 +154,7 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <div className="space-y-1.5">
             <label className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-              <Building className="h-3.5 w-3.5 text-[#0C3B2E]" />
+              <Building className="h-3.5 w-3.5 text-[#0B1843]" />
               Previous / Current School Name {isTransfer ? <span className="text-rose-600">*</span> : '(Optional)'}
             </label>
             <Input
@@ -202,7 +202,7 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
           {isStreamRequired ? (
             <div className="space-y-1.5">
               <label className="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
-                <BookOpen className="h-3.5 w-3.5 text-[#0C3B2E]" />
+                <BookOpen className="h-3.5 w-3.5 text-[#0B1843]" />
                 Senior Secondary Stream <span className="text-rose-600">*</span>
               </label>
               <Select
@@ -221,7 +221,7 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
             </div>
           ) : (
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-2.5 text-xs text-slate-700">
-              <ShieldCheck className="h-4 w-4 text-[#0C3B2E] shrink-0" />
+              <ShieldCheck className="h-4 w-4 text-[#0B1843] shrink-0" />
               General Secondary Curriculum (No stream specialization required before Grade 11)
             </div>
           )}
@@ -234,7 +234,7 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
           <Button
             type="button"
             onClick={validateAndNext}
-            className="bg-[#0C3B2E] hover:bg-[#144D3D] text-white"
+            className="bg-[#0B1843] hover:bg-[#162A63] text-white"
           >
             Continue to Step 4: Document Upload
           </Button>

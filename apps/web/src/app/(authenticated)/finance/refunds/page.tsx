@@ -83,7 +83,7 @@ export default function RefundsAdjustmentsPage() {
 
         <button
           onClick={() => setShowModal(true)}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#c98d20] shadow-sm transition-colors"
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#B07D4F] shadow-sm transition-colors"
         >
           <Plus className="w-4 h-4" />
           Request Adjustment

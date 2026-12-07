@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 export type RealtimeSyncDomain =
   | 'admissions'
@@ -22,18 +22,32 @@ export function useRealtimeSync(
   enabled = true,
 ) {
   const domainsKey = domains.join(',');
+  // Callers pass inline callbacks (a new function every render). Keeping the latest one in a ref means
+  // the EventSource lives as long as the domains/enabled flag stay the same, instead of being closed and
+  // reopened on every render (each reopen was a new /realtime/stream request and session check, and
+  // events published during the reconnect gap were lost).
+  const onUpdateRef = useRef(onUpdate);
+  onUpdateRef.current = onUpdate;
 
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
 
     const allowed = new Set(domainsKey.split(',').filter(Boolean));
+    const MIN_FOCUS_REVALIDATE_MS = 30_000;
+    let lastRefreshAt = Date.now();
     let timer: ReturnType<typeof setTimeout> | null = null;
 
     const scheduleRefresh = () => {
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
-        onUpdate();
+        lastRefreshAt = Date.now();
+        onUpdateRef.current();
       }, 250);
+    };
+
+    const scheduleFocusRefresh = () => {
+      if (Date.now() - lastRefreshAt < MIN_FOCUS_REVALIDATE_MS) return;
+      scheduleRefresh();
     };
 
     let es: EventSource | null = null;
@@ -53,20 +67,32 @@ export function useRealtimeSync(
       // Fallback to focus/visibility refresh when SSE is unavailable in test/SSR
     }
 
+    const closeStream = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (es) {
+        es.close();
+        es = null;
+      }
+    };
+
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
-        scheduleRefresh();
+        scheduleFocusRefresh();
       }
     };
 
     window.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('focus', scheduleRefresh);
+    window.addEventListener('focus', scheduleFocusRefresh);
+    window.addEventListener('mafed:logout', closeStream);
 
     return () => {
-      if (timer) clearTimeout(timer);
-      if (es) es.close();
+      closeStream();
       window.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('focus', scheduleRefresh);
+      window.removeEventListener('focus', scheduleFocusRefresh);
+      window.removeEventListener('mafed:logout', closeStream);
     };
-  }, [domainsKey, onUpdate, enabled]);
+  }, [domainsKey, enabled]);
 }

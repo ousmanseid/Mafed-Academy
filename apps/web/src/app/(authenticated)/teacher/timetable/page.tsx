@@ -51,7 +51,7 @@ export default function TeacherTimetablePage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
               Academic Master Schedule · MOD-06
             </span>
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 bg-slate-100 px-2 py-1 rounded-md inline-flex items-center gap-1">
@@ -72,7 +72,7 @@ export default function TeacherTimetablePage() {
             variant={viewMode === 'daily' ? 'primary' : 'outline'}
             onClick={() => setViewMode('daily')}
             className={`text-xs font-bold rounded-xl cursor-pointer ${
-              viewMode === 'daily' ? 'bg-[#0C3B2E] text-white' : ''
+              viewMode === 'daily' ? 'bg-[#0B1843] text-white' : ''
             }`}
           >
             Daily View
@@ -82,7 +82,7 @@ export default function TeacherTimetablePage() {
             variant={viewMode === 'weekly' ? 'primary' : 'outline'}
             onClick={() => setViewMode('weekly')}
             className={`text-xs font-bold rounded-xl cursor-pointer ${
-              viewMode === 'weekly' ? 'bg-[#0C3B2E] text-white' : ''
+              viewMode === 'weekly' ? 'bg-[#0B1843] text-white' : ''
             }`}
           >
             Weekly View
@@ -99,7 +99,7 @@ export default function TeacherTimetablePage() {
               onClick={() => setSelectedDay(dayNum)}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
                 selectedDay === dayNum
-                  ? 'bg-[#0C3B2E] text-white border-[#0C3B2E]'
+                  ? 'bg-[#0B1843] text-white border-[#0B1843]'
                   : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
               }`}
             >
@@ -135,7 +135,7 @@ export default function TeacherTimetablePage() {
 
       {loading && timetable.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading published timetable slots from PostgreSQL...</span>
         </Card>
       ) : displayedSlots.length === 0 ? (
@@ -156,11 +156,11 @@ export default function TeacherTimetablePage() {
                 }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
                     {DAY_NAMES[slot.dayOfWeek || 1] || `Day ${slot.dayOfWeek}`} · Period {slot.periodNo}
                   </span>
                   <span className="font-mono text-xs font-bold text-slate-600 flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-[#D99B26]" />
+                    <Clock className="w-3.5 h-3.5 text-[#B07D4F]" />
                     {slot.startTime}–{slot.endTime}
                   </span>
                 </div>
@@ -206,7 +206,7 @@ export default function TeacherTimetablePage() {
                           }`}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-[#0C3B2E]">Period {slot.periodNo}</span>
+                            <span className="font-bold text-[#0B1843]">Period {slot.periodNo}</span>
                             <span className="font-mono text-[11px] text-slate-600">
                               {slot.startTime}–{slot.endTime}
                             </span>

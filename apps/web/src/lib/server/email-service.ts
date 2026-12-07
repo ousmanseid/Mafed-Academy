@@ -246,7 +246,7 @@ class EmailService {
       smtpPort: port || 587,
       smtpUser: user || undefined,
       smtpPass: pass || undefined,
-      fromEmail: from || 'mafedacademyteam@gmail.com',
+      fromEmail: from || 'mafedacademysupport@gmail.com',
     };
   }
 
@@ -396,12 +396,12 @@ Administration Office`;
 <html>
 <body style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b;">
   <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-    <div style="background-color: #0C3B2E; padding: 32px 24px; text-align: center; color: white;">
+    <div style="background-color: #0B1843; padding: 32px 24px; text-align: center; color: white;">
       <h1 style="margin: 0; font-size: 24px; font-family: Georgia, serif; letter-spacing: 1px;">MAFED ACADEMY</h1>
-      <p style="margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #E5A93C;">Administration Office · Registration Confirmation</p>
+      <p style="margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #DFB478;">Administration Office · Registration Confirmation</p>
     </div>
     <div style="padding: 32px 28px;">
-      <h2 style="font-size: 20px; color: #0C3B2E; margin-top: 0;">Your Student Account Has Been Created Successfully</h2>
+      <h2 style="font-size: 20px; color: #0B1843; margin-top: 0;">Your Student Account Has Been Created Successfully</h2>
       <p>Dear <strong>${data.studentFullName}</strong>,</p>
       <p>Your registration at our school has been completed successfully.</p>
       <p>Your student login credentials are provided below:</p>
@@ -412,22 +412,22 @@ Administration Office`;
         <div style="margin-bottom: 10px;"><strong>Username:</strong> <span style="font-family: monospace; font-size: 15px; color: #0f172a; font-weight: bold;">${data.username}</span></div>
         <div style="margin-bottom: 10px;"><strong>Temporary Password:</strong> <span style="font-family: monospace; font-size: 15px; color: #b45309; font-weight: bold; background: #fef3c7; padding: 2px 8px; border-radius: 4px;">${data.temporaryPassword}</span></div>
         ${data.grade ? `<div style="margin-bottom: 10px;"><strong>Assigned Class:</strong> ${data.grade} ${data.section ? `(${data.section})` : ''}</div>` : ''}
-        <div><strong>Login Website:</strong> <a href="${loginWebsite}" style="color: #0C3B2E; font-weight: bold;">${loginWebsite}</a></div>
+        <div><strong>Login Website:</strong> <a href="${loginWebsite}" style="color: #0B1843; font-weight: bold;">${loginWebsite}</a></div>
       </div>
 
       <p>Please log in using these credentials and change your temporary password after your first login.</p>
 
       <div style="text-align: center; margin: 32px 0;">
-        <a href="${loginWebsite}" style="background-color: #0C3B2E; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">
+        <a href="${loginWebsite}" style="background-color: #0B1843; color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block;">
           Sign In to Student Workspace &rarr;
         </a>
       </div>
 
       <p style="margin-top: 24px;">Welcome to our school!</p>
-      <p style="font-weight: bold; color: #0C3B2E; margin-bottom: 0;">Administration Office</p>
+      <p style="font-weight: bold; color: #0B1843; margin-bottom: 0;">Administration Office</p>
 
       <p style="font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
-        Mafed Academy · Bole Bulbula &amp; Saris Campuses, Addis Ababa, Ethiopia · mafedacademyteam@gmail.com
+        Mafed Academy · Bole Bulbula, Addis Ababa, Ethiopia · mafedacademysupport@gmail.com
       </p>
     </div>
   </div>
@@ -470,17 +470,17 @@ Administration Office`;
 <html>
 <body style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b;">
   <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
-    <div style="background-color: #0C3B2E; padding: 32px 24px; text-align: center; color: white;">
+    <div style="background-color: #0B1843; padding: 32px 24px; text-align: center; color: white;">
       <h1 style="margin: 0; font-size: 24px; font-family: Georgia, serif; letter-spacing: 1px;">MAFED ACADEMY</h1>
-      <p style="margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #E5A93C;">Office of Admissions & Records</p>
+      <p style="margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #DFB478;">Office of Admissions & Records</p>
     </div>
     <div style="padding: 32px 28px;">
       <h2 style="font-size: 18px; color: #0f172a; margin-top: 0;">Admission Application Received</h2>
       <p>Dear ${data.guardianFullName},</p>
       <p>We are pleased to confirm that the admission application for <strong>${data.studentFullName}</strong> has been successfully submitted and logged into the MAFED Academy School Management System.</p>
       
-      <div style="background: #f1f5f9; border-left: 4px solid #0C3B2E; padding: 16px; border-radius: 8px; margin: 24px 0;">
-        <p style="margin: 0 0 8px;"><strong>Application Reference:</strong> <span style="font-family: monospace; font-size: 15px; color: #0C3B2E; font-weight: bold;">${data.applicationNumber}</span></p>
+      <div style="background: #f1f5f9; border-left: 4px solid #0B1843; padding: 16px; border-radius: 8px; margin: 24px 0;">
+        <p style="margin: 0 0 8px;"><strong>Application Reference:</strong> <span style="font-family: monospace; font-size: 15px; color: #0B1843; font-weight: bold;">${data.applicationNumber}</span></p>
         <p style="margin: 0 0 8px;"><strong>Student Name:</strong> ${data.studentFullName}</p>
         <p style="margin: 0 0 8px;"><strong>Target Grade:</strong> ${data.targetGrade} (${data.streamPreference})</p>
         <p style="margin: 0;"><strong>Admission Type:</strong> ${data.pathway === 'TRANSFER' ? 'Transfer Student' : 'First-Time Applicant'}</p>
@@ -494,12 +494,12 @@ Administration Office`;
       </ol>
 
       <div style="text-align: center; margin: 32px 0;">
-        <a href="${statusUrl}" style="background-color: #0C3B2E; color: white; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 13px; display: inline-block;">Track Application Status</a>
+        <a href="${statusUrl}" style="background-color: #0B1843; color: white; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 13px; display: inline-block;">Track Application Status</a>
       </div>
 
       <p style="font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
-        MAFED Academy · Bole Bulbula & Saris Campuses, Addis Ababa, Ethiopia<br/>
-        Email: mafedacademyteam@gmail.com | Phone: +251 11 629 8899
+        MAFED Academy · Bole Bulbula, Addis Ababa, Ethiopia<br/>
+        Email: mafedacademysupport@gmail.com | Phone: +251 11 629 8899
       </p>
     </div>
   </div>
@@ -590,7 +590,7 @@ Administration Office`;
       ? 'Application Placed on Waiting List'
       : 'Application Decision: Not Accepted';
 
-    const headerColor = isApproved ? '#0C3B2E' : isWaitlisted ? '#0284c7' : '#dc2626';
+    const headerColor = isApproved ? '#0B1843' : isWaitlisted ? '#0284c7' : '#dc2626';
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 
     const htmlContent = `
@@ -669,12 +669,12 @@ Administration Office`;
 <html>
 <body style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b;">
   <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
-    <div style="background-color: #0C3B2E; padding: 32px 24px; text-align: center; color: white;">
+    <div style="background-color: #0B1843; padding: 32px 24px; text-align: center; color: white;">
       <h1 style="margin: 0; font-size: 24px; font-family: Georgia, serif; letter-spacing: 1px;">MAFED ACADEMY</h1>
-      <p style="margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #E5A93C;">Office of the Registrar · Official Registration Complete</p>
+      <p style="margin: 6px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #DFB478;">Office of the Registrar · Official Registration Complete</p>
     </div>
     <div style="padding: 32px 28px;">
-      <h2 style="font-size: 20px; color: #0C3B2E; margin-top: 0;">Welcome to MAFED Academy, ${data.studentFullName}!</h2>
+      <h2 style="font-size: 20px; color: #0B1843; margin-top: 0;">Welcome to MAFED Academy, ${data.studentFullName}!</h2>
       <p>We are delighted to confirm that your official registration has been completed by the Registrar. Your academic profile and institutional student account have been created.</p>
       
       <div style="background: #f0fdf4; border: 1px solid #bbf7d0; padding: 20px; border-radius: 12px; margin: 24px 0;">
@@ -692,17 +692,17 @@ Administration Office`;
       </div>
 
       <div style="text-align: center; margin: 32px 0;">
-        <a href="${data.activationUrl}" style="background-color: #E5A93C; color: #0C3B2E; padding: 15px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block; box-shadow: 0 2px 6px rgba(229,169,60,0.4);">
+        <a href="${data.activationUrl}" style="background-color: #DFB478; color: #0B1843; padding: 15px 32px; text-decoration: none; border-radius: 8px; font-weight: bold; font-size: 14px; display: inline-block; box-shadow: 0 2px 6px rgba(229,169,60,0.4);">
           Activate Account &amp; Create Password &rarr;
         </a>
       </div>
 
       <p style="font-size: 12px; color: #64748b; line-height: 1.5;">
-        <strong>Notice:</strong> This activation link will expire in 72 hours. Once activated, you can log in at <a href="${loginUrl}" style="color: #0C3B2E;">${loginUrl}</a> to access your class timetable, digital ID card, assignments, and financial receipts.
+        <strong>Notice:</strong> This activation link will expire in 72 hours. Once activated, you can log in at <a href="${loginUrl}" style="color: #0B1843;">${loginUrl}</a> to access your class timetable, digital ID card, assignments, and financial receipts.
       </p>
 
       <p style="font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
-        Mafed Academy Registrar Office · Addis Ababa, Ethiopia · mafedacademyteam@gmail.com
+        Mafed Academy Registrar Office · Addis Ababa, Ethiopia · mafedacademysupport@gmail.com
       </p>
     </div>
   </div>
@@ -741,19 +741,19 @@ Administration Office`;
 <html>
 <body style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b;">
   <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden;">
-    <div style="background-color: #0C3B2E; padding: 28px 24px; text-align: center; color: white;">
+    <div style="background-color: #0B1843; padding: 28px 24px; text-align: center; color: white;">
       <h1 style="margin: 0; font-size: 22px; font-family: Georgia, serif;">MAFED ACADEMY</h1>
-      <p style="margin: 4px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #E5A93C;">Bursar &amp; Finance Directorate · Official Payment Receipt</p>
+      <p style="margin: 4px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #DFB478;">Bursar &amp; Finance Directorate · Official Payment Receipt</p>
     </div>
     <div style="padding: 32px 28px;">
-      <h2 style="font-size: 18px; color: #0C3B2E; margin-top: 0;">Electronic Payment Confirmation</h2>
+      <h2 style="font-size: 18px; color: #0B1843; margin-top: 0;">Electronic Payment Confirmation</h2>
       <p>Dear ${data.recipientName},</p>
       <p>This serves as institutional confirmation that the following payment has been received, reconciled, and credited to the student ledger for <strong>${data.studentName}</strong>:</p>
 
       <div style="background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 12px; padding: 20px; margin: 20px 0;">
         <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
           <span style="color: #64748b;">Receipt Number:</span>
-          <strong style="color: #0C3B2E; font-family: monospace;">${data.receiptNumber}</strong>
+          <strong style="color: #0B1843; font-family: monospace;">${data.receiptNumber}</strong>
         </div>
         <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
           <span style="color: #64748b;">Amount Credited:</span>
@@ -809,17 +809,17 @@ Administration Office`;
 <html>
 <body style="font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #1e293b;">
   <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden;">
-    <div style="background-color: #0C3B2E; padding: 28px 24px; text-align: center; color: white;">
+    <div style="background-color: #0B1843; padding: 28px 24px; text-align: center; color: white;">
       <h1 style="margin: 0; font-size: 22px; font-family: Georgia, serif;">MAFED ACADEMY</h1>
-      <p style="margin: 4px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #E5A93C;">Returning Student Reporting Docket</p>
+      <p style="margin: 4px 0 0; font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #DFB478;">Returning Student Reporting Docket</p>
     </div>
     <div style="padding: 32px 28px;">
-      <h2 style="font-size: 18px; color: #0C3B2E; margin-top: 0;">Re-Enrollment Intent Received</h2>
+      <h2 style="font-size: 18px; color: #0B1843; margin-top: 0;">Re-Enrollment Intent Received</h2>
       <p>Dear ${data.studentFullName},</p>
       <p>Your intent to register for the upcoming academic year <strong>${data.targetAcademicYear}</strong> in <strong>${data.targetGrade}</strong> has been received by the Registrar.</p>
 
-      <div style="background: #f1f5f9; border-left: 4px solid #0C3B2E; padding: 16px; border-radius: 8px; margin: 20px 0;">
-        <p style="margin: 0 0 6px;"><strong>Docket ID:</strong> <span style="font-family: monospace; color: #0C3B2E; font-weight: bold;">${data.caseId}</span></p>
+      <div style="background: #f1f5f9; border-left: 4px solid #0B1843; padding: 16px; border-radius: 8px; margin: 20px 0;">
+        <p style="margin: 0 0 6px;"><strong>Docket ID:</strong> <span style="font-family: monospace; color: #0B1843; font-weight: bold;">${data.caseId}</span></p>
         <p style="margin: 0 0 6px;"><strong>Student ID:</strong> ${data.studentId}</p>
         <p style="margin: 0;"><strong>Advancing Grade:</strong> ${data.targetGrade}</p>
       </div>

@@ -50,7 +50,7 @@ export default function ItSupportTicketsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Incident Response · ACT-14
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -63,15 +63,15 @@ export default function ItSupportTicketsPage() {
 
         <Button
           onClick={() => setIsCreating((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl text-xs font-bold cursor-pointer"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer"
         >
-          <Plus className="w-4 h-4 mr-1.5 text-[#D99B26]" />
+          <Plus className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
           {isCreating ? 'Cancel' : 'Log Support Ticket'}
         </Button>
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -110,7 +110,7 @@ export default function ItSupportTicketsPage() {
               />
             </div>
             <div className="md:col-span-3 flex justify-end">
-              <Button type="submit" disabled={submitting} className="bg-[#0C3B2E] text-white text-xs font-bold px-6 cursor-pointer">
+              <Button type="submit" disabled={submitting} className="bg-[#0B1843] text-white text-xs font-bold px-6 cursor-pointer">
                 {submitting ? 'Creating...' : 'Create Ticket'}
               </Button>
             </div>
@@ -120,7 +120,7 @@ export default function ItSupportTicketsPage() {
 
       {loading && tickets.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading IT support tickets...</span>
         </Card>
       ) : tickets.length === 0 ? (
@@ -133,8 +133,8 @@ export default function ItSupportTicketsPage() {
             <Card key={t.id} className="p-5 bg-white border-slate-200 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <ClipboardCheck className="w-4 h-4 text-[#0C3B2E]" />
-                  <span className="font-mono text-xs font-bold text-[#0C3B2E]">{t.ticketCode}</span>
+                  <ClipboardCheck className="w-4 h-4 text-[#0B1843]" />
+                  <span className="font-mono text-xs font-bold text-[#0B1843]">{t.ticketCode}</span>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
                     {t.category}
                   </span>

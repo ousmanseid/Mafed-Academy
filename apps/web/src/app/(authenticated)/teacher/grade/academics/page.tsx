@@ -63,7 +63,7 @@ export default function TeacherGradeAcademicsPage() {
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
-        <Link href="/teacher/grade" className="text-xs font-bold text-[#0C3B2E] hover:underline inline-flex items-center gap-1 mb-2">
+        <Link href="/teacher/grade" className="text-xs font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 mb-2">
           <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
@@ -75,7 +75,7 @@ export default function TeacherGradeAcademicsPage() {
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -98,7 +98,7 @@ export default function TeacherGradeAcademicsPage() {
                 {academics.teacherCoverage.coveredSlotsCount} / {academics.teacherCoverage.totalExpectedSlots} section-subject slots covered
               </p>
             </div>
-            <span className="text-lg font-serif font-black text-[#0C3B2E]">
+            <span className="text-lg font-serif font-black text-[#0B1843]">
               {academics.teacherCoverage.coveragePercent}%
             </span>
           </div>
@@ -121,7 +121,7 @@ export default function TeacherGradeAcademicsPage() {
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-900">{pkg.examinationName}</h3>
                 {pkg.latestPublicationVersion && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
                     Published v{pkg.latestPublicationVersion}
                   </span>
                 )}
@@ -129,7 +129,7 @@ export default function TeacherGradeAcademicsPage() {
               <p className="text-xs text-slate-600">
                 Dept Pending: <strong>{pkg.submittedCount}</strong> · Ready for Grade Head:{' '}
                 <strong className="text-amber-700">{pkg.subjectApprovedCount}</strong> · Grade Approved:{' '}
-                <strong className="text-[#0C3B2E]">{pkg.gradeApprovedCount}</strong> · Published:{' '}
+                <strong className="text-[#0B1843]">{pkg.gradeApprovedCount}</strong> · Published:{' '}
                 <strong>{pkg.publishedCount}</strong>
               </p>
             </Card>
@@ -142,7 +142,7 @@ export default function TeacherGradeAcademicsPage() {
         {academics.sectionSummaries.map((sec) => (
           <Card key={sec.sectionId} className="p-5 bg-white border-slate-200 shadow-sm">
             <p className="text-xs font-bold text-slate-900">{sec.sectionName}</p>
-            <p className="text-2xl font-serif font-black text-[#0C3B2E] mt-1">{sec.averageScore}%</p>
+            <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">{sec.averageScore}%</p>
             <p className="text-[11px] text-slate-500 mt-1">
               {sec.gradeApprovedCount} / {sec.submissionCount} batch(es) GradeApproved ·{' '}
               {sec.subjectApprovedCount ?? 0} awaiting review
@@ -176,7 +176,7 @@ export default function TeacherGradeAcademicsPage() {
 
       {loading && academics.submissions.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading grade submissions...</span>
         </Card>
       ) : academics.submissions.length === 0 ? (
@@ -192,7 +192,7 @@ export default function TeacherGradeAcademicsPage() {
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
                         {sub.subjectName} · {sub.sectionName}
                       </span>
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
@@ -200,7 +200,7 @@ export default function TeacherGradeAcademicsPage() {
                       </span>
                     </div>
                     <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
-                      <GraduationCap className="w-4 h-4 text-[#0C3B2E]" />
+                      <GraduationCap className="w-4 h-4 text-[#0B1843]" />
                       <span>{sub.examinationName}</span>
                     </h3>
                     <p className="text-xs text-slate-600 mt-1">
@@ -271,7 +271,7 @@ export default function TeacherGradeAcademicsPage() {
                               <tr key={line.id}>
                                 <td className="py-2 px-3 font-mono font-bold">{line.studentCode}</td>
                                 <td className="py-2 px-3">{line.studentName}</td>
-                                <td className="py-2 px-3 text-right font-mono font-bold text-[#0C3B2E]">
+                                <td className="py-2 px-3 text-right font-mono font-bold text-[#0B1843]">
                                   {line.totalWeightedScore}%
                                 </td>
                               </tr>
@@ -303,7 +303,7 @@ export default function TeacherGradeAcademicsPage() {
       {academics.approvalHistory && academics.approvalHistory.length > 0 && (
         <Card className="p-5 bg-white border-slate-200 shadow-sm space-y-3">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <History className="w-4 h-4 text-[#0C3B2E]" />
+            <History className="w-4 h-4 text-[#0B1843]" />
             <span>Grade Approval History ({academics.approvalHistory.length})</span>
           </h2>
           <div className="space-y-2 text-xs">

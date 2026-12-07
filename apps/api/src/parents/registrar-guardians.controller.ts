@@ -32,8 +32,9 @@ export class RegistrarGuardiansController {
   async listGuardiansAndLinks(
     @Query('q') q?: string,
     @Query('status') status?: string,
+    @Query('limit') limit?: string,
   ) {
-    return await this.guardianMgmt.listRegistrarGuardiansAndLinks({ q, status });
+    return await this.guardianMgmt.listRegistrarGuardiansAndLinks({ q, status, limit });
   }
 
   @Post()

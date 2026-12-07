@@ -60,7 +60,7 @@ export default function AdministratorProfilePage() {
       <Card className="p-6 bg-white border-stitch-border">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-slate-100">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-[#08261E] border border-white/20 text-[#D99B26] flex items-center justify-center font-serif font-black text-2xl shadow-md">
+            <div className="w-16 h-16 rounded-2xl bg-[#07102E] border border-white/20 text-[#DFB478] flex items-center justify-center font-serif font-black text-2xl shadow-md">
               {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'N/A'}
             </div>
             <div>

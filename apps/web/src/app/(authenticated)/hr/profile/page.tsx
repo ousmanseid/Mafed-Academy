@@ -57,7 +57,7 @@ export default function HrProfilePage() {
     <div className="space-y-8 max-w-4xl mx-auto pb-12">
       {/* Page Header */}
       <div className="border-b border-slate-200 pb-5">
-        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+        <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
           HR Officer Identity · ACT-06
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -69,7 +69,7 @@ export default function HrProfilePage() {
       </div>
 
       {savedSuccess && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>HR Officer contact settings persisted to PostgreSQL.</span>
         </div>
@@ -84,7 +84,7 @@ export default function HrProfilePage() {
 
       {/* Identity Overview Card */}
       <Card className="p-6 bg-white border-slate-200 shadow-sm flex flex-col sm:flex-row items-start sm:items-center gap-6">
-        <div className="w-20 h-20 rounded-2xl bg-[#0C3B2E] text-white flex items-center justify-center font-serif font-black text-2xl shrink-0 shadow-sm">
+        <div className="w-20 h-20 rounded-2xl bg-[#0B1843] text-white flex items-center justify-center font-serif font-black text-2xl shrink-0 shadow-sm">
           {loading && !profile.fullName ? (
             <Loader2 className="w-6 h-6 animate-spin" />
           ) : (
@@ -96,7 +96,7 @@ export default function HrProfilePage() {
             <h2 className="text-xl font-serif font-black text-slate-900">
               {profile.fullName || 'Loading profile...'}
             </h2>
-            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
               {profile.staffId || 'ACT-06'}
             </span>
           </div>
@@ -105,7 +105,7 @@ export default function HrProfilePage() {
           </p>
           <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-2">
             <span className="flex items-center gap-1.5">
-              <Award className="w-3.5 h-3.5 text-[#D99B26]" />
+              <Award className="w-3.5 h-3.5 text-[#B07D4F]" />
               Tenure Start: {profile.tenureStartYear}
             </span>
             <span className="flex items-center gap-1.5">
@@ -119,7 +119,7 @@ export default function HrProfilePage() {
       {/* Contact Update Form */}
       <Card className="p-6 bg-white border-slate-200 shadow-sm">
         <h3 className="text-base font-bold text-slate-900 flex items-center gap-2 mb-4">
-          <User className="w-4 h-4 text-[#0C3B2E]" />
+          <User className="w-4 h-4 text-[#0B1843]" />
           <span>Contact &amp; Dispatch Settings</span>
         </h3>
         <form onSubmit={handleSave} className="space-y-4">
@@ -147,7 +147,7 @@ export default function HrProfilePage() {
             <Button
               type="submit"
               disabled={saving}
-              className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 font-bold text-xs px-5 cursor-pointer"
+              className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 font-bold text-xs px-5 cursor-pointer"
             >
               {saving ? 'Updating...' : 'Update Contact Details'}
             </Button>
@@ -158,7 +158,7 @@ export default function HrProfilePage() {
       {/* Security & RBAC Boundaries */}
       <Card className="p-6 bg-slate-50 border-slate-200">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
-          <ShieldCheck className="w-4 h-4 text-[#0C3B2E]" />
+          <ShieldCheck className="w-4 h-4 text-[#0B1843]" />
           <span>Active Authorizations &amp; BR-021 Governance Boundaries</span>
         </h3>
         <ul className="space-y-2 text-xs text-slate-600 list-disc pl-5">

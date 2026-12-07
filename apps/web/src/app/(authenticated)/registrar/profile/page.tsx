@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { fetchAuthMe } from '@/lib/auth-me';
 import {
   User,
   Award,
@@ -28,8 +29,8 @@ export default function RegistrarProfilePage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
+    fetchAuthMe()
+      .then((r) => (r.ok ? r.data : null))
       .then((j) => {
         if (j?.user) setUser(j.user);
       })
@@ -103,7 +104,7 @@ export default function RegistrarProfilePage() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-2 p-6 bg-white border-stitch-border space-y-4 text-xs">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b pb-3">
-            <Award className="w-4 h-4 text-[#0C3B2E]" />
+            <Award className="w-4 h-4 text-[#0B1843]" />
             <span>Authenticated Registrar Account Details</span>
           </h3>
 
@@ -114,7 +115,7 @@ export default function RegistrarProfilePage() {
             </div>
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
               <span className="text-slate-500 block">Username</span>
-              <strong className="font-mono text-[#0C3B2E] text-sm">{user?.username || '—'}</strong>
+              <strong className="font-mono text-[#0B1843] text-sm">{user?.username || '—'}</strong>
             </div>
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
               <span className="text-slate-500 block flex items-center gap-1"><Mail className="w-3 h-3" /> Email</span>
@@ -129,7 +130,7 @@ export default function RegistrarProfilePage() {
 
         <Card className="p-6 bg-white border-stitch-border space-y-4 text-xs">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 border-b pb-3">
-            <KeyRound className="w-4 h-4 text-[#0C3B2E]" />
+            <KeyRound className="w-4 h-4 text-[#0B1843]" />
             <span>Change Password</span>
           </h3>
 
@@ -178,7 +179,7 @@ export default function RegistrarProfilePage() {
                 className="w-full p-2 rounded-lg border border-slate-300"
               />
             </div>
-            <Button type="submit" disabled={busy} className="w-full bg-[#0C3B2E] text-white font-bold">
+            <Button type="submit" disabled={busy} className="w-full bg-[#0B1843] text-white font-bold">
               <Lock className="w-3.5 h-3.5 mr-1" />
               {busy ? 'Updating...' : 'Update Password'}
             </Button>

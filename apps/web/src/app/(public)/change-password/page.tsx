@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import { clearAuthMeCache, fetchAuthMe } from '@/lib/auth-me';
 import { KeyRound, AlertCircle, CheckCircle2, Loader2, ArrowRight } from 'lucide-react';
 
 export default function MandatoryChangePasswordPage() {
@@ -18,15 +19,13 @@ export default function MandatoryChangePasswordPage() {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    fetch('/api/v1/auth/me', { cache: 'no-store' })
+    fetchAuthMe()
       .then((res) => {
         if (!res.ok) {
           router.replace('/login');
-          return null;
+          return;
         }
-        return res.json();
-      })
-      .then((data) => {
+        const data = res.data;
         if (data?.user) {
           setUserName(data.user.name || data.user.username);
           setDashboardUrl(data.user.dashboardUrl || '/dashboard');
@@ -59,6 +58,7 @@ export default function MandatoryChangePasswordPage() {
         setErrorMsg(data.message || data.error || 'Could not update password.');
         return;
       }
+      clearAuthMeCache();
       setDone(true);
       setTimeout(() => router.replace(data.dashboardUrl || dashboardUrl), 1200);
     } catch {
@@ -70,20 +70,20 @@ export default function MandatoryChangePasswordPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#144D3D] flex items-center justify-center">
+      <div className="min-h-screen bg-[#162A63] flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-white animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#144D3D] flex flex-col justify-center items-center p-4">
+    <div className="min-h-screen bg-[#162A63] flex flex-col justify-center items-center p-4">
       <div className="w-full max-w-md bg-white rounded-[32px] shadow-2xl p-8 space-y-6">
         <div className="text-center space-y-2">
           <div className="w-16 h-16 rounded-2xl bg-slate-50 border border-slate-100 flex items-center justify-center mx-auto">
             <Image src="/images/mafed-crest.png" alt="MAFED Crest" width={48} height={52} className="object-contain" />
           </div>
-          <h1 className="text-xl font-black text-[#144D3D] font-heading">Update Your Password</h1>
+          <h1 className="text-xl font-black text-[#162A63] font-heading">Update Your Password</h1>
           <p className="text-xs text-slate-500">
             Account security rotation for <strong>{userName}</strong>. Choose a private 12+ character password.
           </p>
@@ -139,7 +139,7 @@ export default function MandatoryChangePasswordPage() {
             <button
               type="submit"
               disabled={submitting}
-              className="w-full py-3 rounded-xl bg-[#144D3D] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 rounded-xl bg-[#162A63] text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
               <span>{submitting ? 'Saving...' : 'Save Password & Continue'}</span>

@@ -32,7 +32,9 @@ export class SystemConfigController {
 
   /**
    * Retrieves all institutional system configurations (MOD-01, MOD-12)
+   * Restricted to Super Admin (ACT-01) so config secrets and newsletter subscriber data are protected.
    */
+  @RequireActor(ActorCode.ACT_01)
   @Get()
   async getAll(): Promise<Record<string, unknown>> {
     const configs = await this.prisma.systemConfig.findMany({
@@ -52,6 +54,7 @@ export class SystemConfigController {
   /**
    * Retrieves a specific configuration key
    */
+  @RequireActor(ActorCode.ACT_01)
   @Get(':key')
   async getByKey(@Param('key') key: string): Promise<{ key: string; value: unknown }> {
     const val = await this.configService.get<unknown>(key, null);

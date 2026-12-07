@@ -155,7 +155,7 @@ export default function ParentPortalPage() {
             </p>
             <Link
               href="/parent/children"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0C3B2E] text-white font-bold"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1843] text-white font-bold"
             >
               <span>Request Guardian-Student Link</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -191,7 +191,7 @@ export default function ParentPortalPage() {
                       <span className="block text-[11px] text-slate-500">
                         {ward.grade} · {ward.relationshipType} {ward.isPrimary ? '· Primary' : ''}
                       </span>
-                      <span className="font-mono text-[10px] text-[#0C3B2E] font-bold">{ward.studentCode}</span>
+                      <span className="font-mono text-[10px] text-[#0B1843] font-bold">{ward.studentCode}</span>
                     </div>
                   </div>
                   <span
@@ -304,7 +304,7 @@ export default function ParentPortalPage() {
             <Card className="p-5 bg-white border-stitch-border">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Enrollment &amp; Digital ID</span>
               <div className="mt-2">
-                <div className="text-base font-extrabold text-[#0C3B2E]">
+                <div className="text-base font-extrabold text-[#0B1843]">
                   {activeWard.grade} ({activeWard.section})
                 </div>
                 <div className="text-[11px] text-slate-500">{activeWard.academicYear}</div>
@@ -331,7 +331,7 @@ export default function ParentPortalPage() {
                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                      <BookOpen className="w-4 h-4 text-[#0C3B2E]" />
+                      <BookOpen className="w-4 h-4 text-[#0B1843]" />
                       Registered Subjects &amp; Curriculum ({activeWard.enrolledSubjects.length})
                     </h3>
                     <p className="text-xs text-slate-500">
@@ -351,7 +351,7 @@ export default function ParentPortalPage() {
                             {sub.code} · {sub.semester}
                           </span>
                         </div>
-                        <span className="font-mono text-[11px] text-[#0C3B2E] font-bold">
+                        <span className="font-mono text-[11px] text-[#0B1843] font-bold">
                           Max {sub.maxMarks || 100}
                         </span>
                       </div>
@@ -399,7 +399,7 @@ export default function ParentPortalPage() {
                               <td className="py-2.5 px-3 font-bold text-slate-900">{s.subjectName}</td>
                               <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{s.score}</td>
                               <td className="py-2.5 px-3 font-mono text-slate-600">{maxM}</td>
-                              <td className="py-2.5 px-3 font-mono text-[#0C3B2E] font-bold">{pct.toFixed(1)}%</td>
+                              <td className="py-2.5 px-3 font-mono text-[#0B1843] font-bold">{pct.toFixed(1)}%</td>
                               <td className="py-2.5 px-3 font-mono text-right">{s.rank ? `#${s.rank}` : '—'}</td>
                             </tr>
                           );
@@ -428,7 +428,7 @@ export default function ParentPortalPage() {
                     {activeAttendance.slice(0, 6).map((a) => (
                       <div key={a.id} className="flex justify-between items-center py-1 border-b border-slate-50">
                         <span className="font-mono text-slate-700">{a.attendanceDate} (P{a.periodNo})</span>
-                        <span className="font-bold text-[#0C3B2E]">{a.status}</span>
+                        <span className="font-bold text-[#0B1843]">{a.status}</span>
                       </div>
                     ))}
                   </div>
@@ -469,7 +469,7 @@ export default function ParentPortalPage() {
                 <textarea rows={3} required value={absenceReason} onChange={(e) => setAbsenceReason(e.target.value)} placeholder="Provide reason for absence..." className="w-full p-2 border rounded-lg" />
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setAbsenceModalOpen(false)}>Cancel</Button>
-                  <Button type="submit" className="bg-[#0C3B2E] text-white font-bold">Submit Note</Button>
+                  <Button type="submit" className="bg-[#0B1843] text-white font-bold">Submit Note</Button>
                 </div>
               </form>
             )}
@@ -493,7 +493,7 @@ export default function ParentPortalPage() {
                 <textarea rows={3} required value={conferenceNotes} onChange={(e) => setConferenceNotes(e.target.value)} placeholder="Questions or preferred times..." className="w-full p-2 border rounded-lg" />
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setConferenceModalOpen(false)}>Cancel</Button>
-                  <Button type="submit" className="bg-[#0C3B2E] text-white font-bold">Send Request</Button>
+                  <Button type="submit" className="bg-[#0B1843] text-white font-bold">Send Request</Button>
                 </div>
               </form>
             )}

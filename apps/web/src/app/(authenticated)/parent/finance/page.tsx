@@ -394,7 +394,7 @@ export default function ParentFinancePage() {
             <span className="text-sm font-mono font-bold text-slate-900 mt-1 block">
               492019
             </span>
-            <span className="text-[10px] text-slate-500 mt-0.5 block">MAFED Bole Campus Payment</span>
+            <span className="text-[10px] text-slate-500 mt-0.5 block">MAFED Bole Bulbula Campus Payment</span>
           </div>
 
           <div className="p-3 bg-white rounded-xl border border-slate-200">

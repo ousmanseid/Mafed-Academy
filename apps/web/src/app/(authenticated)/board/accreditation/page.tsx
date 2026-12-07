@@ -57,7 +57,7 @@ export default function BoardAccreditationPage() {
       <Card className="p-6 bg-white border-stitch-border">
         <div className="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-slate-100 gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-[#08261E] border-2 border-stitch-gold text-stitch-gold flex items-center justify-center font-bold text-2xl shadow-md">
+            <div className="w-16 h-16 rounded-2xl bg-[#07102E] border-2 border-stitch-gold text-stitch-gold flex items-center justify-center font-bold text-2xl shadow-md">
               MoE
             </div>
             <div>

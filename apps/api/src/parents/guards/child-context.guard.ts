@@ -65,25 +65,83 @@ export class ChildContextGuard implements CanActivate {
       );
     }
 
-    // Find guardian profile associated with the logged-in session person
-    const guardian = await this.prisma.guardian.findUnique({
-      where: { personId: session.personId },
-    });
-
-    if (!guardian) {
-      // Uniform 404 (SC-08, TC-085)
-      throw Errors.notFound('Requested resource not found.');
+    // Reuse Layer 5 validated link from SmisAuthzGuard when present to avoid duplicate DB lookups
+    const prevalidatedLink = (request as { verifiedParentStudentLink?: any }).verifiedParentStudentLink;
+    if (
+      prevalidatedLink &&
+      prevalidatedLink.studentId === studentId &&
+      prevalidatedLink.isActive !== false &&
+      prevalidatedLink.verificationStatus === 'Verified'
+    ) {
+      request.childContext = {
+        studentId: prevalidatedLink.studentId,
+        guardianId: prevalidatedLink.guardianId,
+        academicAccess: Boolean(prevalidatedLink.academicAccess),
+        financialAccess: Boolean(prevalidatedLink.financialAccess),
+        notificationAccess: Boolean(prevalidatedLink.notificationAccess),
+      };
+      return true;
     }
 
-    // Check link between guardian and target student
-    const link = await this.prisma.parentStudentLink.findUnique({
-      where: {
-        ic_03_unique_guardian_student: {
-          guardianId: guardian.id,
-          studentId,
+    let link: {
+      studentId: string;
+      guardianId: string;
+      isActive: boolean;
+      verificationStatus: string;
+      academicAccess: boolean;
+      financialAccess: boolean;
+      notificationAccess: boolean;
+    } | null = null;
+
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const rows = await this.prisma.$queryRaw<
+        Array<{
+          student_id: string;
+          guardian_id: string;
+          is_active: boolean;
+          verification_status: string;
+          academic_access: boolean;
+          financial_access: boolean;
+          notification_access: boolean;
+        }>
+      >`SELECT l.student_id, l.guardian_id, l.is_active, l.verification_status,
+               l.academic_access, l.financial_access, l.notification_access
+          FROM parent_student_link l
+          JOIN guardian g ON g.id = l.guardian_id
+         WHERE g.person_id = ${session.personId}::uuid
+           AND l.student_id = ${studentId}::uuid
+         LIMIT 1`;
+      const row = rows[0];
+      if (row) {
+        link = {
+          studentId: row.student_id,
+          guardianId: row.guardian_id,
+          isActive: Boolean(row.is_active),
+          verificationStatus: row.verification_status,
+          academicAccess: Boolean(row.academic_access),
+          financialAccess: Boolean(row.financial_access),
+          notificationAccess: Boolean(row.notification_access),
+        };
+      }
+    } else {
+      // Fallback for mocked unit tests without $queryRaw
+      const guardian = await this.prisma.guardian.findUnique({
+        where: { personId: session.personId },
+      });
+
+      if (!guardian) {
+        throw Errors.notFound('Requested resource not found.');
+      }
+
+      link = await this.prisma.parentStudentLink.findUnique({
+        where: {
+          ic_03_unique_guardian_student: {
+            guardianId: guardian.id,
+            studentId,
+          },
         },
-      },
-    });
+      });
+    }
 
     // Enforce SC-08 & TC-085: link must exist, be active, and be 'Verified'
     if (!link || link.isActive === false || link.verificationStatus !== 'Verified') {

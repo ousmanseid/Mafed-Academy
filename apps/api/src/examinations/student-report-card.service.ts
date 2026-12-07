@@ -194,17 +194,15 @@ export class StudentReportCardService {
     // Calculate numerical totals, percentage average, and promotion status
     const summaryResult = this.gradeScale.calculateNumericalSummary(scoreInputs);
 
-    // Calculate Section Rank
-    const sectionRank = await this.calculateSectionRank(
-      enrollment.sectionId ?? undefined,
-      examinationId,
-      summaryResult.averageScore,
-    );
-
-    // Fetch Attendance Summary
-    const attendanceMetrics = await this.thresholdService.evaluateStudentAbsences(
-      studentEnrollmentId,
-    );
+    // Calculate Section Rank & Attendance Summary concurrently
+    const [sectionRank, attendanceMetrics] = await Promise.all([
+      this.calculateSectionRank(
+        enrollment.sectionId ?? undefined,
+        examinationId,
+        summaryResult.averageScore,
+      ),
+      this.thresholdService.evaluateStudentAbsences(studentEnrollmentId),
+    ]);
 
     const person = enrollment.student.person as LegacyEnrollmentContext['student']['person'];
     const fullName = [
@@ -274,18 +272,29 @@ export class StudentReportCardService {
     const totalStudents = peers.length;
     let rank = 1;
 
-    for (const peer of peers) {
-      const peerResults = await this.prisma.publishedResult.findMany({
-        where: {
-          studentEnrollmentId: peer.id,
-          resultPublication: { examinationId, isCurrent: true },
-        },
-        select: { finalScore: true },
-      });
+    // One query for the whole section instead of one sequential query per classmate (N+1).
+    const peerResults =
+      peers.length > 0
+        ? await this.prisma.publishedResult.findMany({
+            where: {
+              studentEnrollmentId: { in: peers.map((peer) => peer.id) },
+              resultPublication: { examinationId, isCurrent: true },
+            },
+            select: { studentEnrollmentId: true, finalScore: true },
+          })
+        : [];
+    const scoresByPeer = new Map<string, number[]>();
+    for (const result of peerResults) {
+      const scores = scoresByPeer.get(result.studentEnrollmentId) ?? [];
+      scores.push(Number(result.finalScore));
+      scoresByPeer.set(result.studentEnrollmentId, scores);
+    }
 
-      if (peerResults.length > 0) {
-        const sum = peerResults.reduce((s, r) => s + Number(r.finalScore), 0);
-        const peerAvg = sum / peerResults.length;
+    for (const peer of peers) {
+      const scores = scoresByPeer.get(peer.id) ?? [];
+      if (scores.length > 0) {
+        const sum = scores.reduce((s, score) => s + score, 0);
+        const peerAvg = sum / scores.length;
         if (peerAvg > studentAvgScore) {
           rank++;
         }

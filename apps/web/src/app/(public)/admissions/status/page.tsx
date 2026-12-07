@@ -43,6 +43,8 @@ interface TrackedApplicationRecord {
 
 export default function AdmissionStatusPage() {
   const [searchCode, setSearchCode] = useState('');
+  // Applicant email proof: application numbers are sequential, so the number alone is not enough.
+  const [applicantEmail, setApplicantEmail] = useState('');
   const [result, setResult] = useState<TrackedApplicationRecord | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -58,7 +60,7 @@ export default function AdmissionStatusPage() {
   const [isSubmittingCorrection, setIsSubmittingCorrection] = useState(false);
   const [correctionSuccess, setCorrectionSuccess] = useState<string | null>(null);
 
-  const fetchStatus = useCallback(async (code: string) => {
+  const fetchStatus = useCallback(async (code: string, email: string) => {
     const clean = code.trim();
     if (!clean) return;
     setIsLoading(true);
@@ -67,7 +69,10 @@ export default function AdmissionStatusPage() {
     try {
       const res = await fetch(
         `/api/v1/admissions/applications?code=${encodeURIComponent(clean)}`,
-        { cache: 'no-store' },
+        {
+          cache: 'no-store',
+          headers: email.trim() ? { 'x-applicant-email': email.trim() } : undefined,
+        },
       );
       const json = await res.json();
 
@@ -77,7 +82,11 @@ export default function AdmissionStatusPage() {
       } else {
         setResult(null);
         if (!res.ok) {
-          setErrorMessage(json.message || json.error || 'No matching application found.');
+          setErrorMessage(
+            res.status === 404
+              ? 'No application matches this Application Number and email address. Check both and try again.'
+              : json.message || json.error || 'No matching application found.',
+          );
         }
       }
     } catch (err: any) {
@@ -94,14 +103,14 @@ export default function AdmissionStatusPage() {
     const params = new URLSearchParams(window.location.search);
     const codeParam = params.get('code') || params.get('ref') || params.get('applicationNumber');
     if (codeParam) {
+      // Prefill only: the applicant still confirms the email used on the application.
       setSearchCode(codeParam);
-      fetchStatus(codeParam);
     }
   }, [fetchStatus]);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    fetchStatus(searchCode);
+    fetchStatus(searchCode, applicantEmail);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -135,6 +144,7 @@ export default function AdmissionStatusPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             action: 'RESUBMIT',
+            verificationEmail: applicantEmail.trim() || undefined,
             notes: correctionNotes || 'Updated documents uploaded by applicant.',
             updatedData: {
               documents: replacementFile
@@ -157,7 +167,7 @@ export default function AdmissionStatusPage() {
         setShowCorrectionForm(false);
         setReplacementFile(null);
         setCorrectionNotes('');
-        await fetchStatus(result.applicationNumber);
+        await fetchStatus(result.applicationNumber, applicantEmail);
       } else {
         setErrorMessage(data.message || data.error || 'Failed to resubmit correction.');
       }
@@ -169,17 +179,17 @@ export default function AdmissionStatusPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FDFBF7] py-10 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-[#FAF9F6] py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <Link
               href="/admissions/apply"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0C3B2E] hover:underline mb-2"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B1843] hover:underline mb-2"
             >
               <ArrowLeft className="h-3.5 w-3.5" /> Back to Application Portal
             </Link>
-            <Heading level="h1" className="text-2xl sm:text-3xl font-bold text-[#0C3B2E]">
+            <Heading level="h1" className="text-2xl sm:text-3xl font-bold text-[#0B1843]">
               Track Admission Application
             </Heading>
             <Text className="text-sm text-slate-600 mt-1">
@@ -187,7 +197,7 @@ export default function AdmissionStatusPage() {
             </Text>
           </div>
           <Link href="/login">
-            <Button variant="outline" className="border-[#0C3B2E] text-[#0C3B2E]">
+            <Button variant="outline" className="border-[#0B1843] text-[#0B1843]">
               <ShieldCheck className="h-4 w-4 mr-1.5" /> Applicant Login
             </Button>
           </Link>
@@ -203,12 +213,24 @@ export default function AdmissionStatusPage() {
                   onChange={(e) => setSearchCode(e.target.value)}
                   placeholder="Enter Application Number (e.g., APP-2026-0001)..."
                   className="pl-9 border-slate-300"
+                  aria-label="Application Number"
+                />
+              </div>
+              <div className="flex-1">
+                <Input
+                  type="email"
+                  value={applicantEmail}
+                  onChange={(e) => setApplicantEmail(e.target.value)}
+                  placeholder="Email used on the application"
+                  autoComplete="email"
+                  className="border-slate-300"
+                  aria-label="Email used on the application"
                 />
               </div>
               <Button
                 type="submit"
-                disabled={isLoading || !searchCode.trim()}
-                className="bg-[#0C3B2E] hover:bg-[#144D3D] text-white"
+                disabled={isLoading || !searchCode.trim() || !applicantEmail.trim()}
+                className="bg-[#0B1843] hover:bg-[#162A63] text-white"
               >
                 {isLoading ? 'Checking...' : 'Track Status'}
               </Button>
@@ -298,7 +320,7 @@ export default function AdmissionStatusPage() {
                     <Button
                       type="submit"
                       disabled={isSubmittingCorrection}
-                      className="bg-[#0C3B2E] hover:bg-[#144D3D] text-white"
+                      className="bg-[#0B1843] hover:bg-[#162A63] text-white"
                     >
                       <Send className="h-4 w-4 mr-1.5" />
                       {isSubmittingCorrection ? 'Resubmitting...' : 'Resubmit to Admission Office'}
@@ -322,7 +344,7 @@ export default function AdmissionStatusPage() {
                       className="flex flex-wrap items-center justify-between gap-2 text-xs p-2.5 rounded-lg bg-slate-50 border border-slate-100"
                     >
                       <div>
-                        <span className="font-bold text-[#0C3B2E]">
+                        <span className="font-bold text-[#0B1843]">
                           {getHumanStatusLabel(h.toStatus)}
                         </span>
                         {h.reason && <p className="text-slate-600 mt-0.5">{h.reason}</p>}

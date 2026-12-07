@@ -66,7 +66,7 @@ export default function AccountantProfilePage() {
 
         <button
           onClick={() => setEditing(!editing)}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#c98d20] shadow-sm transition-colors"
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-gold text-slate-950 hover:bg-[#B07D4F] shadow-sm transition-colors"
         >
           {editing ? (
             <>Cancel Editing</>
@@ -95,7 +95,7 @@ export default function AccountantProfilePage() {
       {/* Profile Overview Card */}
       <Card className="p-6 border-slate-200 bg-white">
         <div className="flex flex-col md:flex-row md:items-center gap-6 pb-6 border-b border-slate-100">
-          <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-stitch-primary to-[#08261E] border border-stitch-primary-700 flex items-center justify-center text-stitch-gold font-serif font-black text-3xl shadow-lg">
+          <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-stitch-primary to-[#07102E] border border-stitch-primary-700 flex items-center justify-center text-stitch-gold font-serif font-black text-3xl shadow-lg">
             Y
           </div>
 

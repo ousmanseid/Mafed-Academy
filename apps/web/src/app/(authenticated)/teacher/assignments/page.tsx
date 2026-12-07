@@ -115,7 +115,7 @@ export default function TeacherAssignmentsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Classroom Coursework · MOD-07
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -128,15 +128,15 @@ export default function TeacherAssignmentsPage() {
 
         <Button
           onClick={() => setIsCreating((prev) => !prev)}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
         >
-          <Plus className="w-4 h-4 text-[#D99B26]" />
+          <Plus className="w-4 h-4 text-[#B07D4F]" />
           <span>{isCreating ? 'Cancel' : 'Create Assignment'}</span>
         </Button>
       </div>
 
       {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0C3B2E]">
+        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
@@ -241,7 +241,7 @@ export default function TeacherAssignmentsPage() {
               <Button
                 type="submit"
                 disabled={submitting || !teacherAssignmentId}
-                className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold px-6 cursor-pointer"
+                className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold px-6 cursor-pointer"
               >
                 {submitting ? 'Publishing...' : 'Publish Assignment'}
               </Button>
@@ -252,7 +252,7 @@ export default function TeacherAssignmentsPage() {
 
       {loading && coursework.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
-          <Loader2 className="w-4 h-4 animate-spin text-[#0C3B2E]" />
+          <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
           <span>Loading published assignments...</span>
         </Card>
       ) : coursework.length === 0 ? (
@@ -266,7 +266,7 @@ export default function TeacherAssignmentsPage() {
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-[#0C3B2E] border border-emerald-200">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
                       {item.subjectName} · {item.sectionName}
                     </span>
                     {item.academicYearName && (
@@ -288,7 +288,7 @@ export default function TeacherAssignmentsPage() {
                     </span>
                   </div>
                   <h3 className="text-base font-bold text-slate-900 mt-2 flex items-center gap-2">
-                    <FileText className="w-4 h-4 text-[#0C3B2E]" />
+                    <FileText className="w-4 h-4 text-[#0B1843]" />
                     <span>{item.title}</span>
                   </h3>
                   <p className="text-xs text-slate-600 mt-1">{item.instructions}</p>
@@ -321,7 +321,7 @@ export default function TeacherAssignmentsPage() {
                       <Button
                         size="sm"
                         onClick={() => handleToggleStatus(item.id, 'Published')}
-                        className="bg-[#0C3B2E] text-white text-[11px] h-7 px-2.5 font-bold cursor-pointer"
+                        className="bg-[#0B1843] text-white text-[11px] h-7 px-2.5 font-bold cursor-pointer"
                       >
                         Publish
                       </Button>
@@ -338,13 +338,13 @@ export default function TeacherAssignmentsPage() {
                       href={mat.downloadUrl || '#'}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-lg hover:bg-emerald-100"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-1 rounded-lg hover:bg-[#E4E9F5]"
                     >
                       <Download className="w-3 h-3" /> {mat.originalFilename}
                     </a>
                   ))}
                 </div>
-                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 hover:text-[#0C3B2E] cursor-pointer">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600 hover:text-[#0B1843] cursor-pointer">
                   <Upload className="w-3.5 h-3.5" />
                   <span>{uploadingForId === item.id ? 'Uploading...' : 'Attach Supporting File'}</span>
                   <input

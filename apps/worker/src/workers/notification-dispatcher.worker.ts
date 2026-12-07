@@ -199,7 +199,7 @@ export class NotificationDispatcherWorker {
             const fromEmail =
               process.env.SMTP_FROM_EMAIL?.trim() ||
               process.env.SMTP_FROM?.trim() ||
-              'mafedacademyteam@gmail.com';
+              'mafedacademysupport@gmail.com';
             const fromName = process.env.SMTP_FROM_NAME?.trim() || 'Mafed Academy';
             const transporter = mailer.createTransport({
               host,

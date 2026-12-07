@@ -169,12 +169,12 @@ export default function HrOfficerConsolePage() {
           <div className="flex flex-wrap items-center gap-2">
             {metrics.smtpConfigured === false && (
               <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-                Email delivery pending: configure {(metrics.missingSmtpConfig || []).join(', ')} (HR Inbox: mafedacademyteam@gmail.com)
+                Email delivery pending: configure {(metrics.missingSmtpConfig || []).join(', ')} (HR Inbox: mafedacademysupport@gmail.com)
               </span>
             )}
             <Link
               href="/hr/candidates"
-              className="px-3 py-1 rounded-lg bg-[#0C3B2E] text-white font-bold text-[11px] hover:bg-[#0C3B2E]/90"
+              className="px-3 py-1 rounded-lg bg-[#0B1843] text-white font-bold text-[11px] hover:bg-[#0B1843]/90"
             >
               Manage Recruitment &amp; Emails &rarr;
             </Link>
@@ -214,7 +214,7 @@ export default function HrOfficerConsolePage() {
           ) : leaves.length === 0 ? (
             <div className="py-8 text-center text-xs text-slate-500">
               No leave requests recorded in PostgreSQL yet.{' '}
-              <Link href="/hr/leaves" className="text-[#0C3B2E] font-bold hover:underline">
+              <Link href="/hr/leaves" className="text-[#0B1843] font-bold hover:underline">
                 Open Leave Administration
               </Link>
             </div>
@@ -251,7 +251,7 @@ export default function HrOfficerConsolePage() {
                     <Button
                       disabled={busyLeaveId === leave.id}
                       onClick={() => void handleLeaveDecision(leave.id, 'APPROVED')}
-                      className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-lg px-3 py-1.5"
+                      className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-lg px-3 py-1.5"
                     >
                       Approve
                     </Button>

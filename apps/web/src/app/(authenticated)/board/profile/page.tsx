@@ -63,7 +63,7 @@ export default function BoardProfilePage() {
       <Card className="p-6 bg-white border-stitch-border">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-6 border-b border-slate-100 gap-4">
           <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-[#08261E] text-stitch-gold flex items-center justify-center font-bold text-2xl shadow-md border-2 border-stitch-gold">
+            <div className="w-16 h-16 rounded-2xl bg-[#07102E] text-stitch-gold flex items-center justify-center font-bold text-2xl shadow-md border-2 border-stitch-gold">
               {profile.fullName ? profile.fullName.charAt(0).toUpperCase() : 'N/A'}
             </div>
             <div>

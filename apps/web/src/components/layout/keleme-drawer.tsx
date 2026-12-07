@@ -91,13 +91,13 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-heading font-bold text-sm tracking-wide">Keleme AI Assistant</h3>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
+                <h3 className="font-heading font-bold text-sm tracking-wide text-white">Keleme AI Assistant</h3>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-white/15 text-stitch-gold-300 border border-white/20">
                   Read-Only RAG
                 </span>
               </div>
               <p className="text-[11px] text-stitch-primary-200">
-                Grounded Institutional Intelligence · Bole Campus
+                Grounded Institutional Intelligence · Bole Bulbula, Addis Ababa Campus
               </p>
             </div>
           </div>

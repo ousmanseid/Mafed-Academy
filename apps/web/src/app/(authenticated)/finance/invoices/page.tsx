@@ -7,19 +7,28 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 export default function StudentInvoicesPage() {
-  const [obligations, setObligations] = useState<any[]>([]);
+  const [obligations, setObligations] = useState<any[]>(() => {
+    const cached = getCachedSnapshot<any[]>('/api/v1/finance/invoices');
+    return Array.isArray(cached) ? cached : [];
+  });
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !Array.isArray(getCachedSnapshot<any[]>('/api/v1/finance/invoices')),
+  );
 
-  const loadObligations = useCallback(async (silent = false) => {
+  const loadObligations = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/finance/invoices', { credentials: 'include' });
-      const data = await res.json().catch(() => null);
-      if (res.ok && Array.isArray(data)) {
+      if (force) invalidateClientCache('/api/v1/finance/invoices');
+      const { ok, data } = await cachedJsonFetch<any[]>('/api/v1/finance/invoices', {
+        ttlMs: 15_000,
+        force,
+      });
+      if (ok && Array.isArray(data)) {
         setObligations(data);
       }
     } finally {
@@ -31,7 +40,7 @@ export default function StudentInvoicesPage() {
     void loadObligations();
   }, [loadObligations]);
 
-  useRealtimeSync(['finance'], () => void loadObligations(true));
+  useRealtimeSync(['finance'], () => void loadObligations(true, true));
 
   const filtered = obligations.filter((inv) => {
     const q = search.trim().toLowerCase();
@@ -62,7 +71,7 @@ export default function StudentInvoicesPage() {
             Live student monthly billing obligations and settlement balances from PostgreSQL
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadObligations(false)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadObligations(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
@@ -136,7 +145,7 @@ export default function StudentInvoicesPage() {
                       </Badge>
                     </td>
                     <td className="py-3 px-3 text-right">
-                      <Link href="/finance/payments" className="text-xs font-bold text-[#0C3B2E] hover:underline">
+                      <Link href="/finance/payments" className="text-xs font-bold text-[#0B1843] hover:underline">
                         Verify Payment
                       </Link>
                     </td>

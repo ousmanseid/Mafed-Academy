@@ -11,7 +11,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { PasswordService } from './password.service.js';
 import { SessionService, type SmisSession } from './session.service.js';
 import { MfaService } from './mfa.service.js';
@@ -19,7 +19,7 @@ import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { RateLimiterGuard, AuthRateLimit } from '../common/guards/rate-limiter.guard.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
-import { PublicRoute, CurrentSession } from './decorators/auth.decorators.js';
+import { PublicRoute, SkipSessionHydration, CurrentSession } from './decorators/auth.decorators.js';
 import {
   ActorCode,
   BootstrapAdminSchema,
@@ -115,21 +115,24 @@ export class AuthController {
    * `_` can never match (or lock out) an unrelated account.
    */
   private async findLoginAccount(normalizedIdentifier: string) {
+    const hasFlatPermissions = typeof (this.prisma as any).rolePermission?.findMany === 'function';
     const include = {
       person: true,
       userRoles: {
         where: { revokedAt: null },
         orderBy: { assignedAt: 'asc' as const },
         include: {
-          role: {
-            include: {
-              rolePermissions: {
+          role: hasFlatPermissions
+            ? true
+            : {
                 include: {
-                  permission: true,
+                  rolePermissions: {
+                    include: {
+                      permission: true,
+                    },
+                  },
                 },
               },
-            },
-          },
         },
       },
     };
@@ -163,6 +166,222 @@ export class AuthController {
         include,
       }),
     );
+  }
+
+  /**
+   * Single-roundtrip PostgreSQL login bundle: resolves account + person + latest activation
+   * token + active user roles + employee appointments + role permissions in one query using
+   * LOWER(username)/LOWER(email)/LOWER(primary_email) B-tree indexes.
+   */
+  private async findLoginBundleRaw(normalizedIdentifier: string): Promise<{
+    user: any;
+    latestActivation: { consumedAt: Date | null; expiresAt: Date } | null;
+    activeAppointments: Array<{
+      id: string;
+      employeeId: string;
+      appointmentType: string;
+      departmentId: string | null;
+      gradeId: string | null;
+      sectionId: string | null;
+      startDate: Date;
+      endDate: Date;
+      status: string;
+      departmentName: string | null;
+      gradeName: string | null;
+    }>;
+    appointmentCount: number;
+    flatPermissionRows: Array<{ role: { code: string }; permission: { code: string } }>;
+  } | null> {
+    const rows = await this.withDbRetry(() =>
+      this.prisma.$queryRaw<
+        Array<{
+          id: string;
+          person_id: string;
+          username: string;
+          email: string | null;
+          phone: string | null;
+          department: string | null;
+          password_hash: string;
+          status: string;
+          failed_login_count: number;
+          locked_until: Date | null;
+          mfa_enabled: boolean;
+          must_change_password: boolean;
+          activated_at: Date | null;
+          last_login_at: Date | null;
+          first_name: string | null;
+          middle_name: string | null;
+          last_name: string | null;
+          primary_phone: string | null;
+          primary_email: string | null;
+          user_roles_json: Array<{ id: string; roleId: string; roleCode: string; roleName: string }>;
+          latest_activation_json: { consumedAt: string | null; expiresAt: string } | null;
+          appointments_json: Array<{
+            id: string;
+            employeeId: string;
+            appointmentType: string;
+            departmentId: string | null;
+            gradeId: string | null;
+            sectionId: string | null;
+            startDate: string;
+            endDate: string;
+            status: string;
+            departmentName: string | null;
+            gradeName: string | null;
+          }>;
+          permissions_json: Array<{ roleCode: string; permissionCode: string }>;
+        }>
+      >`
+        WITH matched_user AS (
+          SELECT ua.id, ua.person_id, ua.username, ua.email, ua.phone, ua.department,
+                 ua.password_hash, ua.status, ua.failed_login_count, ua.locked_until,
+                 ua.mfa_enabled, ua.must_change_password, ua.activated_at, ua.last_login_at,
+                 p.first_name, p.middle_name, p.last_name, p.primary_phone, p.primary_email
+            FROM user_account ua
+            LEFT JOIN person p ON p.id = ua.person_id
+           WHERE LOWER(ua.username) = ${normalizedIdentifier}
+              OR LOWER(ua.email) = ${normalizedIdentifier}
+              OR LOWER(p.primary_email) = ${normalizedIdentifier}
+           ORDER BY CASE
+             WHEN ua.username = ${normalizedIdentifier} THEN 0
+             WHEN ua.email = ${normalizedIdentifier} THEN 1
+             WHEN p.primary_email = ${normalizedIdentifier} THEN 2
+             ELSE 3
+           END ASC
+           LIMIT 1
+        )
+        SELECT mu.*,
+               COALESCE((
+                 SELECT json_agg(json_build_object(
+                   'id', ur.id,
+                   'roleId', ur.role_id,
+                   'roleCode', r.code,
+                   'roleName', r.name
+                 ) ORDER BY ur.assigned_at ASC)
+                   FROM user_role ur
+                   JOIN role r ON r.id = ur.role_id
+                  WHERE ur.user_id = mu.id AND ur.revoked_at IS NULL
+               ), '[]'::json) AS user_roles_json,
+               (
+                 SELECT json_build_object(
+                   'consumedAt', atok.consumed_at,
+                   'expiresAt', atok.expires_at
+                 )
+                   FROM activation_token atok
+                  WHERE atok.user_id = mu.id AND atok.purpose = 'Activation'
+                  ORDER BY atok.created_at DESC
+                  LIMIT 1
+               ) AS latest_activation_json,
+               COALESCE((
+                 SELECT json_agg(json_build_object(
+                   'id', a.id,
+                   'employeeId', a.employee_id,
+                   'appointmentType', a.appointment_type,
+                   'departmentId', a.department_id,
+                   'gradeId', a.grade_id,
+                   'sectionId', a.section_id,
+                   'startDate', a.start_date,
+                   'endDate', a.end_date,
+                   'status', a.status,
+                   'departmentName', d.name,
+                   'gradeName', g.name
+                 ))
+                   FROM appointment a
+                   JOIN employee e ON e.id = a.employee_id
+                   LEFT JOIN department d ON d.id = a.department_id
+                   LEFT JOIN grade g ON g.id = a.grade_id
+                  WHERE e.person_id = mu.person_id
+               ), '[]'::json) AS appointments_json,
+               COALESCE((
+                 SELECT json_agg(json_build_object(
+                   'roleCode', r2.code,
+                   'permissionCode', perm.code
+                 ))
+                   FROM role_permission rp
+                   JOIN role r2 ON r2.id = rp.role_id
+                   JOIN permission perm ON perm.id = rp.permission_id
+                  WHERE r2.code IN ('ACT-09', 'ACT-10')
+                     OR EXISTS (
+                       SELECT 1 FROM user_role ur2
+                        WHERE ur2.user_id = mu.id
+                          AND ur2.revoked_at IS NULL
+                          AND ur2.role_id = rp.role_id
+                     )
+               ), '[]'::json) AS permissions_json
+          FROM matched_user mu
+      `,
+    );
+
+    const row = rows[0];
+    if (!row) return null;
+
+    const nowMs = Date.now();
+    const allAppointments = Array.isArray(row.appointments_json) ? row.appointments_json : [];
+    const activeAppointments = allAppointments
+      .map((apt) => ({
+        ...apt,
+        startDate: new Date(apt.startDate),
+        endDate: new Date(apt.endDate),
+      }))
+      .filter(
+        (apt) =>
+          apt.status === 'Active' &&
+          apt.startDate.getTime() <= nowMs &&
+          apt.endDate.getTime() >= nowMs,
+      );
+
+    const user = {
+      id: row.id,
+      personId: row.person_id,
+      username: row.username,
+      email: row.email,
+      phone: row.phone,
+      department: row.department,
+      passwordHash: row.password_hash,
+      status: row.status,
+      failedLoginCount: row.failed_login_count,
+      lockedUntil: row.locked_until ? new Date(row.locked_until) : null,
+      mfaEnabled: Boolean(row.mfa_enabled),
+      mustChangePassword: Boolean(row.must_change_password),
+      activatedAt: row.activated_at ? new Date(row.activated_at) : null,
+      lastLoginAt: row.last_login_at ? new Date(row.last_login_at) : null,
+      person: {
+        firstName: row.first_name,
+        middleName: row.middle_name,
+        lastName: row.last_name,
+        primaryPhone: row.primary_phone,
+        primaryEmail: row.primary_email,
+      },
+      userRoles: (Array.isArray(row.user_roles_json) ? row.user_roles_json : []).map((ur) => ({
+        id: ur.id,
+        roleId: ur.roleId,
+        role: { id: ur.roleId, code: ur.roleCode, name: ur.roleName },
+      })),
+    };
+
+    const latestActivation = row.latest_activation_json
+      ? {
+          consumedAt: row.latest_activation_json.consumedAt
+            ? new Date(row.latest_activation_json.consumedAt)
+            : null,
+          expiresAt: new Date(row.latest_activation_json.expiresAt),
+        }
+      : null;
+
+    const flatPermissionRows = (Array.isArray(row.permissions_json) ? row.permissions_json : []).map(
+      (p) => ({
+        role: { code: p.roleCode },
+        permission: { code: p.permissionCode },
+      }),
+    );
+
+    return {
+      user,
+      latestActivation,
+      activeAppointments,
+      appointmentCount: allAppointments.length,
+      flatPermissionRows,
+    };
   }
 
   private async loadActiveAppointments(personId: string) {
@@ -225,6 +444,7 @@ export class AuthController {
    * One-time initial bootstrap check (no credentials or user data leaked)
    */
   @PublicRoute()
+  @SkipSessionHydration()
   @Get('bootstrap/status')
   async bootstrapStatus() {
     const [flag, activeSuperAdminCount] = await Promise.all([
@@ -253,6 +473,7 @@ export class AuthController {
    * Permanently self-disables after the primary ACT-01 administrator is provisioned.
    */
   @PublicRoute()
+  @SkipSessionHydration()
   @UseGuards(RateLimiterGuard)
   @AuthRateLimit()
   @Post('bootstrap')
@@ -423,6 +644,7 @@ export class AuthController {
    * Secure Login Endpoint (UC-03, SC-02, SC-11, SC-12)
    */
   @PublicRoute()
+  @SkipSessionHydration()
   @UseGuards(RateLimiterGuard)
   @AuthRateLimit()
   @Post('login')
@@ -436,9 +658,13 @@ export class AuthController {
     mustChangePassword?: boolean;
     user?: {
       id: string;
+      personId?: string;
       username: string;
       name: string;
       email: string;
+      phone?: string;
+      department?: string;
+      status?: string;
       actorCode: ActorCode;
       roleTitle: string;
       roles: string[];
@@ -446,6 +672,8 @@ export class AuthController {
       appointments?: unknown[];
       dashboardUrl: string;
       mustChangePassword: boolean;
+      mfaEnabled?: boolean;
+      lastLoginAt?: Date | null;
     };
   }> {
     const parsed = LoginSchema.safeParse(body);
@@ -468,7 +696,11 @@ export class AuthController {
       );
     }
 
-    const user = await this.findLoginAccount(normalizedIdentifier);
+    const rawBundle =
+      typeof (this.prisma as any).$queryRaw === 'function'
+        ? await this.findLoginBundleRaw(normalizedIdentifier)
+        : null;
+    const user = rawBundle ? rawBundle.user : typeof (this.prisma as any).$queryRaw === 'function' ? null : await this.findLoginAccount(normalizedIdentifier);
 
     if (user?.lockedUntil && user.lockedUntil.getTime() > Date.now()) {
       await this.recordLoginAttempt({
@@ -569,15 +801,15 @@ export class AuthController {
     this.rateLimiter.resetFailedLogins(normalizedIdentifier);
 
     // Enforce expiration when logging in with unactivated temporary credentials that carry an Activation token window
-    if (
-      user.mustChangePassword === true &&
-      !user.activatedAt &&
-      typeof (this.prisma as any).activationToken?.findFirst === 'function'
-    ) {
-      const latestActivation = await this.prisma.activationToken.findFirst({
-        where: { userId: user.id, purpose: 'Activation' },
-        orderBy: { createdAt: 'desc' },
-      });
+    if (user.mustChangePassword === true && !user.activatedAt) {
+      const latestActivation = rawBundle
+        ? rawBundle.latestActivation
+        : typeof (this.prisma as any).activationToken?.findFirst === 'function'
+          ? await this.prisma.activationToken.findFirst({
+              where: { userId: user.id, purpose: 'Activation' },
+              orderBy: { createdAt: 'desc' },
+            })
+          : null;
       if (latestActivation && (latestActivation.consumedAt || latestActivation.expiresAt < new Date())) {
         throw Errors.forbidden(
           'Your temporary credential has expired. Please request a fresh credential from the Registrar or use password recovery.',
@@ -595,24 +827,68 @@ export class AuthController {
       );
     }
 
-    // Independent post-verification work runs concurrently (was 3 sequential round-trips).
-    const [, activeAppointments, appointmentCount] = await Promise.all([
-      this.prisma.userAccount?.update
-        ? this.prisma.userAccount.update({
-            where: { id: user.id },
-            data: {
-              failedLoginCount: 0,
-              lockedUntil: null,
-              lastLoginAt: new Date(),
-              ...(user.status === 'Locked' ? { status: 'Active' } : {}),
-            },
-          })
-        : Promise.resolve(null),
-      this.loadActiveAppointments(user.personId),
-      typeof (this.prisma as any).appointment?.count === 'function'
-        ? this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
-        : Promise.resolve(0),
-    ]);
+    const hasTeacherRole = userRoles.some((ur: any) => ur.role?.code === ActorCode.ACT_08);
+    const hasLeadershipGrant = userRoles.some(
+      (ur: any) => ur.role?.code === ActorCode.ACT_09 || ur.role?.code === ActorCode.ACT_10,
+    );
+    const assignedRoleIds = userRoles
+      .map((ur: any) => ur.role?.id || ur.roleId)
+      .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+    const canQueryFlatPerms = typeof (this.prisma as any).rolePermission?.findMany === 'function';
+    const loginTimestamp = new Date();
+    const needsHashUpgrade =
+      typeof (this.passwordService as any).needsRehash === 'function' &&
+      this.passwordService.needsRehash(user.passwordHash);
+    const upgradedPasswordHash = needsHashUpgrade
+      ? await this.passwordService.hash(password).catch(() => null)
+      : null;
+
+    let activeAppointments: any[];
+    let appointmentCount: number;
+    let flatPermissionRows: any[] | null;
+
+    if (rawBundle) {
+      activeAppointments = rawBundle.activeAppointments;
+      appointmentCount = rawBundle.appointmentCount;
+      flatPermissionRows = rawBundle.flatPermissionRows;
+    } else {
+      const [, loadedApts, countedApts, loadedPerms] = await Promise.all([
+        this.prisma.userAccount?.update
+          ? this.prisma.userAccount.update({
+              where: { id: user.id },
+              data: {
+                failedLoginCount: 0,
+                lockedUntil: null,
+                lastLoginAt: loginTimestamp,
+                ...(upgradedPasswordHash ? { passwordHash: upgradedPasswordHash } : {}),
+                ...(user.status === 'Locked' ? { status: 'Active' } : {}),
+              },
+            })
+          : Promise.resolve(null),
+        this.loadActiveAppointments(user.personId),
+        !hasTeacherRole && hasLeadershipGrant && typeof (this.prisma as any).appointment?.count === 'function'
+          ? this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
+          : Promise.resolve(0),
+        canQueryFlatPerms
+          ? this.withDbRetry(() =>
+              this.prisma.rolePermission.findMany({
+                where: {
+                  role: {
+                    OR: [
+                      ...(assignedRoleIds.length > 0 ? [{ id: { in: assignedRoleIds } }] : []),
+                      { code: { in: [ActorCode.ACT_09, ActorCode.ACT_10] } },
+                    ],
+                  },
+                },
+                select: { role: { select: { code: true } }, permission: { select: { code: true } } },
+              }),
+            )
+          : Promise.resolve(null),
+      ]);
+      activeAppointments = loadedApts;
+      appointmentCount = countedApts;
+      flatPermissionRows = loadedPerms;
+    }
     const appointedRoleCodes = activeAppointments.flatMap((a) =>
       a.appointmentType === 'DepartmentHead'
         ? [ActorCode.ACT_09]
@@ -621,8 +897,8 @@ export class AuthController {
           : [],
     );
 
-    const hasTeacherRole = userRoles.some((ur: any) => ur.role?.code === ActorCode.ACT_08);
-    const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
+    const gateLeadershipRolesByAppointment =
+      hasTeacherRole || activeAppointments.length > 0 || appointmentCount > 0;
     const effectiveUserRoles = gateLeadershipRolesByAppointment
       ? userRoles.filter((ur: any) => {
           const code = ur.role?.code;
@@ -642,23 +918,34 @@ export class AuthController {
         ...appointedRoleCodes,
       ]),
     );
-    const permissionSet = new Set<string>(
-      effectiveUserRoles.length > 0
-        ? effectiveUserRoles.flatMap((ur: any) =>
-            ur.role?.rolePermissions
-              ? ur.role.rolePermissions.map((rp: any) => rp.permission.code)
-              : [],
-          )
-        : [],
-    );
-    if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
-      const appointedRoles = await this.prisma.role.findMany({
-        where: { code: { in: appointedRoleCodes } },
-        include: { rolePermissions: { include: { permission: true } } },
-      });
-      for (const r of appointedRoles) {
-        for (const rp of r.rolePermissions ?? []) {
+    const permissionSet = new Set<string>();
+    if (flatPermissionRows) {
+      const permissionsByRole = new Map<string, string[]>();
+      for (const rp of flatPermissionRows) {
+        const list = permissionsByRole.get(rp.role.code) ?? [];
+        list.push(rp.permission.code);
+        permissionsByRole.set(rp.role.code, list);
+      }
+      for (const code of roles) {
+        for (const permission of permissionsByRole.get(code) ?? []) {
+          permissionSet.add(permission);
+        }
+      }
+    } else {
+      for (const ur of effectiveUserRoles) {
+        for (const rp of ur.role?.rolePermissions ?? []) {
           permissionSet.add(rp.permission.code);
+        }
+      }
+      if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
+        const appointedRoles = await this.prisma.role.findMany({
+          where: { code: { in: appointedRoleCodes } },
+          include: { rolePermissions: { include: { permission: true } } },
+        });
+        for (const r of appointedRoles) {
+          for (const rp of r.rolePermissions ?? []) {
+            permissionSet.add(rp.permission.code);
+          }
         }
       }
     }
@@ -670,7 +957,22 @@ export class AuthController {
     const userEmail = user.email || user.person?.primaryEmail || '';
     const mustChangePassword = Boolean(user.mustChangePassword);
 
+    const userPhone = user.phone || user.person?.primaryPhone || '';
+    const userDepartment = user.department || '';
+
     if (user.mfaEnabled) {
+      if (rawBundle && this.prisma.userAccount?.update) {
+        await this.prisma.userAccount.update({
+          where: { id: user.id },
+          data: {
+            failedLoginCount: 0,
+            lockedUntil: null,
+            lastLoginAt: loginTimestamp,
+            ...(upgradedPasswordHash ? { passwordHash: upgradedPasswordHash } : {}),
+            ...(user.status === 'Locked' ? { status: 'Active' } : {}),
+          },
+        });
+      }
       const mfaSession = await this.sessionService.createSession({
         userId: user.id,
         personId: user.personId,
@@ -682,7 +984,11 @@ export class AuthController {
         username: user.username,
         name: fullName,
         email: userEmail,
+        phone: userPhone,
+        department: userDepartment,
         roleTitle,
+        mfaEnabled: true,
+        lastLoginAt: loginTimestamp,
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
       });
@@ -699,53 +1005,169 @@ export class AuthController {
       return { requiresMfa: true };
     }
 
-    const session = await this.sessionService.createSession({
-      userId: user.id,
-      personId: user.personId,
-      actorCode,
-      roles,
-      permissions,
-      mfaVerified: true,
-      mustChangePassword,
-      username: user.username,
-      name: fullName,
-      email: userEmail,
-      roleTitle,
-      ipAddress: req.ip,
-      userAgent: req.headers['user-agent'],
-    });
+    const userRoleIds = effectiveUserRoles
+      .map((ur: any) => ur.id)
+      .filter((id: unknown): id is string => typeof id === 'string' && id.length > 0);
+    const effectiveStatus = user.status === 'Locked' ? 'Active' : user.status;
+    let sessionIdToken: string;
 
-    res.cookie(SESSION_COOKIE_NAME, session.id, this.sessionService.getCookieOptions());
-
-    await Promise.all([
-      this.recordLoginAttempt({
-        userId: user.id,
-        identifier,
-        outcome: 'Success',
-        ipAddress: req.ip,
-        userAgent: req.headers['user-agent'],
-      }),
-      this.audit.log({
-        entityType: 'UserAccount',
-        entityId: user.id,
-        eventCategory: 'Auth',
-        action: 'LOGIN',
+    if (
+      rawBundle &&
+      typeof (this.prisma as any).$queryRaw === 'function' &&
+      typeof (this.sessionService as any).seedPrecreatedSession === 'function'
+    ) {
+      // Single atomic PostgreSQL CTE performs account login update + session insert +
+      // login history insert + audit log insert in 1 round-trip.
+      const rawToken = `sess_${randomBytes(24).toString('hex')}`;
+      const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+      const sessionRecordId = randomUUID();
+      const loginHistoryId = randomUUID();
+      const auditId = randomUUID();
+      const expiresAt = new Date(loginTimestamp.getTime() + 8 * 60 * 60 * 1000);
+      const safeIp = req.ip ? req.ip.slice(0, 45) : null;
+      const ua = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : null;
+      const identifierHash = hashIdentifier(identifier);
+      const afterJson = JSON.stringify({
+        username: user.username,
         actorCode,
-        actorUserId: user.id,
+        ...(ua ? { userAgent: ua } : {}),
+      });
+
+      await this.withDbRetry(() =>
+        this.prisma.$queryRaw`
+          WITH upd_user AS (
+            UPDATE "user_account"
+               SET "failed_login_count" = 0,
+                   "locked_until" = NULL,
+                   "last_login_at" = ${loginTimestamp},
+                   "status" = CASE WHEN "status" = 'Locked' THEN 'Active' ELSE "status" END,
+                   "password_hash" = COALESCE(${upgradedPasswordHash}, "password_hash"),
+                   "updated_at" = ${loginTimestamp}
+             WHERE "id" = ${user.id}::uuid
+             RETURNING "id"
+          ),
+          ins_sess AS (
+            INSERT INTO "session" (
+              "id", "user_id", "token_hash", "ip_address", "user_agent",
+              "expires_at", "last_activity_at", "created_at"
+            )
+            SELECT
+              ${sessionRecordId}::uuid, ${user.id}::uuid, ${tokenHash},
+              ${safeIp}, ${ua}, ${expiresAt}, ${loginTimestamp}, ${loginTimestamp}
+            FROM upd_user
+            RETURNING "id"
+          ),
+          ins_hist AS (
+            INSERT INTO "login_history" (
+              "id", "user_id", "identifier_hash", "outcome", "ip_address", "user_agent", "created_at"
+            )
+            VALUES (
+              ${loginHistoryId}::uuid, ${user.id}::uuid, ${identifierHash},
+              'Success', ${safeIp}, ${ua}, ${loginTimestamp}
+            )
+          )
+          INSERT INTO "audit_log" (
+            "id", "actor_user_id", "actor_role", "event_category", "action",
+            "target_entity", "target_id", "after_redacted", "ip_address", "created_at"
+          )
+          VALUES (
+            ${auditId}::uuid, ${user.id}::uuid, ${actorCode}, 'Auth', 'LOGIN',
+            'UserAccount', ${user.id}::text, ${afterJson}::jsonb, ${safeIp}, ${loginTimestamp}
+          )
+        `,
+      );
+
+      this.sessionService.seedPrecreatedSession({
+        sessionToken: rawToken,
+        tokenHash,
+        sessionRecordId,
+        createdAt: loginTimestamp,
+        lastActivityAt: loginTimestamp,
+        expiresAt,
+        userId: user.id,
+        personId: user.personId,
+        actorCode,
+        roles,
+        permissions,
+        appointments: activeAppointments,
+        accountStatus: effectiveStatus,
+        userRoleIds,
+        mfaVerified: true,
+        mustChangePassword,
+        username: user.username,
+        name: fullName,
+        email: userEmail,
+        phone: userPhone,
+        department: userDepartment,
+        roleTitle,
+        mfaEnabled: false,
+        lastLoginAt: loginTimestamp,
+        ipAddress: safeIp ?? undefined,
+        userAgent: ua ?? undefined,
+      });
+      sessionIdToken = rawToken;
+    } else {
+      const session = await this.sessionService.createSession({
+        userId: user.id,
+        personId: user.personId,
+        actorCode,
+        roles,
+        permissions,
+        appointments: activeAppointments,
+        accountStatus: effectiveStatus,
+        userRoleIds,
+        seedResolvedCache: true,
+        mfaVerified: true,
+        mustChangePassword,
+        username: user.username,
+        name: fullName,
+        email: userEmail,
+        phone: userPhone,
+        department: userDepartment,
+        roleTitle,
+        mfaEnabled: false,
+        lastLoginAt: loginTimestamp,
         ipAddress: req.ip,
         userAgent: req.headers['user-agent'],
-        afterState: { username: user.username, actorCode },
-      }),
-    ]);
+      });
+      sessionIdToken = session.id;
+
+      await Promise.all([
+        this.recordLoginAttempt({
+          userId: user.id,
+          identifier,
+          outcome: 'Success',
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+        }),
+        this.audit.log({
+          entityType: 'UserAccount',
+          entityId: user.id,
+          eventCategory: 'Auth',
+          action: 'LOGIN',
+          actorCode,
+          actorUserId: user.id,
+          ipAddress: req.ip,
+          userAgent: req.headers['user-agent'],
+          afterState: { username: user.username, actorCode },
+        }),
+      ]);
+    }
+
+    res.cookie(SESSION_COOKIE_NAME, sessionIdToken, this.sessionService.getCookieOptions());
 
     return {
       requiresMfa: false,
       mustChangePassword,
       user: {
         id: user.id,
+        personId: user.personId,
         username: user.username,
         name: fullName,
         email: userEmail,
+        phone: user.phone || user.person?.primaryPhone || '',
+        department: user.department || '',
+        status: user.status === 'Locked' ? 'Active' : user.status,
         actorCode,
         roleTitle,
         roles,
@@ -753,6 +1175,8 @@ export class AuthController {
         appointments: activeAppointments,
         dashboardUrl,
         mustChangePassword,
+        mfaEnabled: Boolean(user.mfaEnabled),
+        lastLoginAt: loginTimestamp,
       },
     };
   }
@@ -833,14 +1257,35 @@ export class AuthController {
 
   /**
    * Logout Endpoint (UC-04)
+   *
+   * Idempotent: a valid session is revoked (the guard hydrates it on public routes); an expired or
+   * already-revoked session still gets its stale cookie cleared instead of a 401, so the browser
+   * stops sending a dead cookie on every request.
    */
   @Post('logout')
+  @PublicRoute()
+  @SkipSessionHydration()
   @HttpCode(HttpStatus.OK)
   async logout(
     @CurrentSession() session: SmisSession,
     @Res({ passthrough: true }) res: Response,
+    @Req() req?: Request,
   ): Promise<{ success: boolean }> {
-    if (session?.id) {
+    const cookieToken =
+      req?.signedCookies?.[SESSION_COOKIE_NAME] ||
+      req?.cookies?.[SESSION_COOKIE_NAME] ||
+      (req?.headers?.authorization?.startsWith('Bearer ')
+        ? req.headers.authorization.substring(7).trim()
+        : undefined);
+    const rawToken = cookieToken || session?.id;
+
+    if (
+      rawToken &&
+      req &&
+      typeof (this.sessionService as any).revokeByRawTokenFast === 'function'
+    ) {
+      await this.sessionService.revokeByRawTokenFast(rawToken, 'ExplicitLogout', req.ip);
+    } else if (session?.id) {
       await this.sessionService.revokeSession(session.id, 'ExplicitLogout');
       await this.audit.log({
         entityType: 'UserAccount',
@@ -857,57 +1302,244 @@ export class AuthController {
   }
 
   /**
+   * Double-Submit CSRF Bootstrap Endpoint
+   * CsrfMiddleware issues the readable XSRF-TOKEN cookie on safe GET requests.
+   */
+  @PublicRoute()
+  @SkipSessionHydration()
+  @Get('csrf')
+  getCsrfToken(@Req() req: Request): { csrfToken: string } {
+    const token =
+      (req as Request & { csrfToken?: string }).csrfToken ||
+      req.cookies?.['XSRF-TOKEN'] ||
+      '';
+    return { csrfToken: token };
+  }
+
+  /**
    * Current Authenticated Profile Endpoint (live from PostgreSQL)
    */
   @Get('me')
   async me(@CurrentSession() session: SmisSession) {
-    const user = await this.prisma.userAccount.findUnique({
-      where: { id: session.userId },
-      select: {
-        id: true,
-        personId: true,
-        username: true,
-        email: true,
-        phone: true,
-        department: true,
-        status: true,
-        mustChangePassword: true,
-        mfaEnabled: true,
-        lastLoginAt: true,
-        person: {
-          select: {
-            firstName: true,
-            middleName: true,
-            lastName: true,
-            primaryPhone: true,
-            primaryEmail: true,
+    const userId = session.userId;
+    const hasResolvedSessionAccess =
+      Array.isArray((session as any).roles) &&
+      Array.isArray((session as any).permissions) &&
+      Array.isArray((session as any).appointments);
+
+    if (hasResolvedSessionAccess) {
+      // Fast path: SessionService already loaded live profile fields from PostgreSQL during guard auth
+      if (session.phone !== undefined && session.accountStatus !== undefined) {
+        const actorCode = session.actorCode;
+        return {
+          authenticated: true,
+          user: {
+            id: session.userId,
+            personId: session.personId,
+            username: session.username || '',
+            name: session.name || session.username || 'User',
+            email: session.email || '',
+            phone: session.phone || '',
+            department: session.department || '',
+            status: session.accountStatus,
+            actorCode,
+            roleTitle: session.roleTitle || 'Institutional Staff',
+            roles: session.roles,
+            permissions: session.permissions,
+            appointments: session.appointments,
+            dashboardUrl: ACTOR_DASHBOARDS[actorCode] || '/dashboard',
+            mustChangePassword: Boolean(session.mustChangePassword),
+            mfaEnabled: Boolean(session.mfaEnabled),
+            lastLoginAt: session.lastLoginAt ?? null,
           },
-        },
-        userRoles: {
-          where: { revokedAt: null },
-          include: {
-            role: {
+        };
+      }
+
+      let user: any = null;
+      if (typeof (this.prisma as any).$queryRaw === 'function') {
+        const rows = await this.withDbRetry(() =>
+          this.prisma.$queryRaw<
+            Array<{
+              id: string;
+              person_id: string;
+              username: string;
+              email: string | null;
+              phone: string | null;
+              department: string | null;
+              status: string;
+              must_change_password: boolean;
+              mfa_enabled: boolean;
+              last_login_at: Date | null;
+              first_name: string | null;
+              middle_name: string | null;
+              last_name: string | null;
+              primary_phone: string | null;
+              primary_email: string | null;
+            }>
+          >`SELECT ua.id, ua.person_id, ua.username, ua.email, ua.phone, ua.department,
+                   ua.status, ua.must_change_password, ua.mfa_enabled, ua.last_login_at,
+                   p.first_name, p.middle_name, p.last_name, p.primary_phone, p.primary_email
+              FROM user_account ua
+              LEFT JOIN person p ON p.id = ua.person_id
+             WHERE ua.id = ${userId}::uuid
+             LIMIT 1`,
+        );
+        const r = rows[0];
+        if (r) {
+          user = {
+            id: r.id,
+            personId: r.person_id,
+            username: r.username,
+            email: r.email,
+            phone: r.phone,
+            department: r.department,
+            status: r.status,
+            mustChangePassword: r.must_change_password,
+            mfaEnabled: r.mfa_enabled,
+            lastLoginAt: r.last_login_at,
+            person: {
+              firstName: r.first_name,
+              middleName: r.middle_name,
+              lastName: r.last_name,
+              primaryPhone: r.primary_phone,
+              primaryEmail: r.primary_email,
+            },
+          };
+        }
+      } else {
+        user = await this.prisma.userAccount.findUnique({
+          where: { id: userId },
+          select: {
+            id: true,
+            personId: true,
+            username: true,
+            email: true,
+            phone: true,
+            department: true,
+            status: true,
+            mustChangePassword: true,
+            mfaEnabled: true,
+            lastLoginAt: true,
+            person: {
               select: {
-                code: true,
-                name: true,
-                rolePermissions: {
-                  select: { permission: { select: { code: true } } },
-                },
+                firstName: true,
+                middleName: true,
+                lastName: true,
+                primaryPhone: true,
+                primaryEmail: true,
               },
             },
           },
+        });
+      }
+
+      if (!user) {
+        throw Errors.unauthorized('Authenticated account not found.');
+      }
+
+      const fullName =
+        `${user.person?.firstName ?? ''} ${user.person?.middleName ?? ''} ${user.person?.lastName ?? ''}`
+          .replace(/\s+/g, ' ')
+          .trim() || user.username;
+      const actorCode = session.actorCode;
+      return {
+        authenticated: true,
+        user: {
+          id: user.id,
+          personId: user.personId,
+          username: user.username,
+          name: fullName,
+          email: user.email || user.person?.primaryEmail || '',
+          phone: user.phone || user.person?.primaryPhone || '',
+          department: user.department || '',
+          status: user.status,
+          actorCode,
+          roleTitle: session.roleTitle || 'Institutional Staff',
+          roles: session.roles,
+          permissions: session.permissions,
+          appointments: session.appointments,
+          dashboardUrl: ACTOR_DASHBOARDS[actorCode] || '/dashboard',
+          mustChangePassword: user.mustChangePassword,
+          mfaEnabled: user.mfaEnabled,
+          lastLoginAt: user.lastLoginAt,
         },
-      },
-    });
+      };
+    }
+
+    // Fallback when caller does not supply pre-resolved roles/permissions (e.g. unit-test doubles):
+    // issue independent reads concurrently.
+    const appointmentCountFor = (personId: string) =>
+      typeof (this.prisma as any).appointment?.count === 'function'
+        ? this.prisma.appointment.count({ where: { employee: { personId } } })
+        : Promise.resolve(0);
+    const [user, userRoles, rolePermissionRows, sessionAppointments, sessionAppointmentCount] =
+      await Promise.all([
+        this.prisma.userAccount.findUnique({
+          where: { id: userId },
+          select: {
+            id: true,
+            personId: true,
+            username: true,
+            email: true,
+            phone: true,
+            department: true,
+            status: true,
+            mustChangePassword: true,
+            mfaEnabled: true,
+            lastLoginAt: true,
+            person: {
+              select: {
+                firstName: true,
+                middleName: true,
+                lastName: true,
+                primaryPhone: true,
+                primaryEmail: true,
+              },
+            },
+          },
+        }),
+        this.prisma.userRole.findMany({
+          where: { userId, revokedAt: null },
+          select: { role: { select: { code: true, name: true } } },
+        }),
+        this.prisma.rolePermission.findMany({
+          where: {
+            role: {
+              OR: [
+                { userRoles: { some: { userId, revokedAt: null } } },
+                { code: { in: [ActorCode.ACT_09, ActorCode.ACT_10] } },
+              ],
+            },
+          },
+          select: { role: { select: { code: true } }, permission: { select: { code: true } } },
+        }),
+        session.personId ? this.loadActiveAppointments(session.personId) : Promise.resolve([]),
+        session.personId ? appointmentCountFor(session.personId) : Promise.resolve(0),
+      ]);
 
     if (!user) {
       throw Errors.unauthorized('Authenticated account not found.');
     }
 
-    const activeRoles = user.userRoles ?? [];
+    // The session carries the account's (immutable) personId; fall back to the account row if not.
+    const personMatches = session.personId === user.personId;
+    const [activeAppointments, appointmentCount] = personMatches
+      ? [sessionAppointments, sessionAppointmentCount]
+      : await Promise.all([
+          this.loadActiveAppointments(user.personId),
+          appointmentCountFor(user.personId),
+        ]);
+
+    const permissionsByRole = new Map<string, string[]>();
+    for (const rp of rolePermissionRows) {
+      const list = permissionsByRole.get(rp.role.code) ?? [];
+      list.push(rp.permission.code);
+      permissionsByRole.set(rp.role.code, list);
+    }
+
+    const activeRoles = userRoles ?? [];
     const actorCode = (activeRoles[0]?.role?.code as ActorCode) || session.actorCode;
     const roleTitle = activeRoles[0]?.role?.name || session.roleTitle || 'Institutional Staff';
-    const activeAppointments = await this.loadActiveAppointments(user.personId);
     const appointedRoleCodes = activeAppointments.flatMap((a) =>
       a.appointmentType === 'DepartmentHead'
         ? [ActorCode.ACT_09]
@@ -917,10 +1549,6 @@ export class AuthController {
     );
 
     const hasTeacherRole = activeRoles.some((ur) => ur.role.code === ActorCode.ACT_08);
-    const appointmentCount =
-      typeof (this.prisma as any).appointment?.count === 'function'
-        ? await this.prisma.appointment.count({ where: { employee: { personId: user.personId } } })
-        : 0;
     const gateLeadershipRolesByAppointment = hasTeacherRole || appointmentCount > 0;
     const effectiveActiveRoles = gateLeadershipRolesByAppointment
       ? activeRoles.filter((ur) => {
@@ -933,17 +1561,11 @@ export class AuthController {
       : activeRoles;
 
     const permissionSet = new Set<string>(
-      effectiveActiveRoles.flatMap((ur) => ur.role.rolePermissions.map((rp) => rp.permission.code)),
+      effectiveActiveRoles.flatMap((ur) => permissionsByRole.get(ur.role.code) ?? []),
     );
-    if (appointedRoleCodes.length > 0 && this.prisma.role?.findMany) {
-      const appointedRoles = await this.prisma.role.findMany({
-        where: { code: { in: appointedRoleCodes } },
-        include: { rolePermissions: { include: { permission: true } } },
-      });
-      for (const r of appointedRoles) {
-        for (const rp of r.rolePermissions ?? []) {
-          permissionSet.add(rp.permission.code);
-        }
+    for (const code of appointedRoleCodes) {
+      for (const permission of permissionsByRole.get(code) ?? []) {
+        permissionSet.add(permission);
       }
     }
 

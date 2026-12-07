@@ -3,6 +3,7 @@
 // ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
 
 import { useState, useEffect, useCallback } from 'react';
+import { createSharedRoleStore } from './shared-role-store';
 import {
   AccountantProfile,
   FeeStructureItem,
@@ -48,7 +49,7 @@ interface FinanceStoreState {
   metrics: FinanceMetrics;
 }
 
-export function useFinanceStore() {
+function useFinanceStoreState() {
   const [state, setState] = useState<FinanceStoreState>({
     profile: EMPTY_ACCOUNTANT_PROFILE,
     feeStructures: [],
@@ -496,3 +497,8 @@ export function useFinanceStore() {
     updateProfile,
   };
 }
+
+const sharedFinanceStore = createSharedRoleStore(useFinanceStoreState, () => undefined);
+
+export const FinanceStoreProvider = sharedFinanceStore.Provider;
+export const useFinanceStore = sharedFinanceStore.useStore;

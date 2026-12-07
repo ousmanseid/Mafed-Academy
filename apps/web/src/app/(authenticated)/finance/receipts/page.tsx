@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 interface ReceiptRow {
   id: string;
@@ -25,17 +26,25 @@ interface ReceiptRow {
 }
 
 export default function OfficialReceiptsRegisterPage() {
-  const [receipts, setReceipts] = useState<ReceiptRow[]>([]);
+  const [receipts, setReceipts] = useState<ReceiptRow[]>(() => {
+    const cached = getCachedSnapshot<ReceiptRow[]>('/api/v1/finance/receipts');
+    return Array.isArray(cached) ? cached : [];
+  });
   const [search, setSearch] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !Array.isArray(getCachedSnapshot<ReceiptRow[]>('/api/v1/finance/receipts')),
+  );
   const [selectedReceipt, setSelectedReceipt] = useState<ReceiptRow | null>(null);
 
-  const loadReceipts = useCallback(async (silent = false) => {
+  const loadReceipts = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const res = await fetch('/api/v1/finance/receipts', { credentials: 'include' });
-      const data = await res.json().catch(() => null);
-      if (res.ok && Array.isArray(data)) {
+      if (force) invalidateClientCache('/api/v1/finance/receipts');
+      const { ok, data } = await cachedJsonFetch<ReceiptRow[]>('/api/v1/finance/receipts', {
+        ttlMs: 15_000,
+        force,
+      });
+      if (ok && Array.isArray(data)) {
         setReceipts(data);
       }
     } finally {
@@ -47,7 +56,7 @@ export default function OfficialReceiptsRegisterPage() {
     void loadReceipts();
   }, [loadReceipts]);
 
-  useRealtimeSync(['finance'], () => void loadReceipts(true));
+  useRealtimeSync(['finance'], () => void loadReceipts(true, true));
 
   const filtered = receipts.filter((r) => {
     const q = search.trim().toLowerCase();
@@ -90,7 +99,7 @@ export default function OfficialReceiptsRegisterPage() {
               className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg w-64"
             />
           </div>
-          <Button variant="outline" size="sm" onClick={() => void loadReceipts(false)} className="text-xs">
+          <Button variant="outline" size="sm" onClick={() => void loadReceipts(false, true)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           </Button>
         </div>
@@ -137,7 +146,7 @@ export default function OfficialReceiptsRegisterPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedReceipt(r)}
-                        className="px-2.5 py-1 rounded border border-slate-200 text-xs font-bold text-[#0C3B2E] hover:bg-slate-50"
+                        className="px-2.5 py-1 rounded border border-slate-200 text-xs font-bold text-[#0B1843] hover:bg-slate-50"
                       >
                         View Voucher
                       </button>
@@ -155,7 +164,7 @@ export default function OfficialReceiptsRegisterPage() {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
-                <Shield className="w-5 h-5 text-[#0C3B2E]" />
+                <Shield className="w-5 h-5 text-[#0B1843]" />
                 <span className="font-bold text-sm text-slate-900">MAFED Official Payment Receipt</span>
               </div>
               <button onClick={() => setSelectedReceipt(null)} className="text-slate-400 font-bold">✕</button>
@@ -190,7 +199,7 @@ export default function OfficialReceiptsRegisterPage() {
               <Button variant="outline" size="sm" onClick={() => typeof window !== 'undefined' && window.print()}>
                 <Printer className="w-3.5 h-3.5 mr-1" /> Print
               </Button>
-              <Button size="sm" onClick={() => setSelectedReceipt(null)} className="bg-[#0C3B2E] text-white">
+              <Button size="sm" onClick={() => setSelectedReceipt(null)} className="bg-[#0B1843] text-white">
                 Close
               </Button>
             </div>

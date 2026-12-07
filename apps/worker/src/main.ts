@@ -10,6 +10,17 @@ import { NotificationDispatcherWorker } from './workers/notification-dispatcher.
 import { AppointmentExpirySweeperWorker } from './workers/appointment-expiry-sweeper.worker.js';
 import { OfferExpirySweeperWorker } from './workers/offer-expiry-sweeper.worker.js';
 
+const SLOW_TICK_MS = Number(process.env.SLOW_JOB_MS || '30000');
+
+/** Logs a structured warning when a scheduled tick runs longer than SLOW_JOB_MS (no payload data). */
+export function reportTickDuration(job: string, startedAt: number, ok: boolean, slowMs = SLOW_TICK_MS): number {
+  const durationMs = Date.now() - startedAt;
+  if (durationMs >= slowMs) {
+    console.warn(JSON.stringify({ event: 'slow_background_job', job, durationMs, ok }));
+  }
+  return durationMs;
+}
+
 export async function bootstrapWorker() {
   if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
     loadWorkerEnv();
@@ -38,6 +49,8 @@ export async function bootstrapWorker() {
   const runOutboxTick = async () => {
     if (!prisma || pollingBusy) return;
     pollingBusy = true;
+    const startedAt = Date.now();
+    let ok = false;
     try {
       const res = await outboxPoller.pollAndProcess();
       if (res.processedCount > 0) {
@@ -45,9 +58,11 @@ export async function bootstrapWorker() {
           `[MAFED Worker] Outbox batch processed=${res.processedCount} ok=${res.successCount} failed=${res.failureCount} dlq=${res.deadLetterCount}`,
         );
       }
+      ok = true;
     } catch (err) {
       console.error('[MAFED Worker] Outbox poll tick failed:', err);
     } finally {
+      reportTickDuration('outbox-poll', startedAt, ok);
       pollingBusy = false;
     }
   };
@@ -55,6 +70,8 @@ export async function bootstrapWorker() {
   const runSweeps = async () => {
     if (!prisma || sweepBusy) return;
     sweepBusy = true;
+    const startedAt = Date.now();
+    let ok = false;
     try {
       const appts = await appointmentSweeper.sweepExpiredAppointments();
       const offers = await offerSweeper.sweepExpiredOffers();
@@ -63,9 +80,11 @@ export async function bootstrapWorker() {
           `[MAFED Worker] Sweeps completed: expiredAppointments=${appts.expiredCount} expiredOffers=${offers.expiredCount} seatsReleased=${offers.seatsReleased}`,
         );
       }
+      ok = true;
     } catch (err) {
       console.error('[MAFED Worker] Expiry sweep tick failed:', err);
     } finally {
+      reportTickDuration('expiry-sweeps', startedAt, ok);
       sweepBusy = false;
     }
   };

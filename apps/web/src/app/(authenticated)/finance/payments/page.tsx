@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -44,26 +45,57 @@ interface PaymentRecord {
 }
 
 export default function PaymentVerificationDeskPage() {
-  const [payments, setPayments] = useState<PaymentRecord[]>([]);
-  const [apps, setApps] = useState<NormalizedApplicationRecord[]>([]);
+  const [payments, setPayments] = useState<PaymentRecord[]>(() => {
+    const cached = getCachedSnapshot<PaymentRecord[]>('/api/v1/finance/payments/verify');
+    return Array.isArray(cached) ? cached : [];
+  });
+  const [apps, setApps] = useState<NormalizedApplicationRecord[]>(() => {
+    const cached = getCachedSnapshot<{ data?: any[] }>('/api/v1/finance/applications');
+    return Array.isArray(cached?.data) ? cached.data.map(normalizeApplicationRecord) : [];
+  });
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(
+    () => !Array.isArray(getCachedSnapshot<PaymentRecord[]>('/api/v1/finance/payments/verify')),
+  );
   const [feedback, setFeedback] = useState<string | null>(null);
   const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
-  const loadPayments = useCallback(async (silent = false) => {
+  const loadPayments = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
     try {
-      const [payRes, appRes] = await Promise.all([
-        fetch('/api/v1/finance/payments/verify', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetch('/api/v1/finance/applications', { credentials: 'include' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-      ]);
-      if (Array.isArray(payRes)) {
-        setPayments(payRes);
-      }
-      if (Array.isArray(appRes?.data)) {
-        setApps(appRes.data.map(normalizeApplicationRecord));
+      if (force) invalidateClientCache('/api/v1/finance/');
+      const payOut = await cachedJsonFetch<any[]>('/api/v1/finance/payments/verify', {
+        ttlMs: 15_000,
+        force,
+      }).catch(() => null);
+      if (payOut?.ok && Array.isArray(payOut.data)) {
+        setPayments(payOut.data);
+        const synthesizedApps = payOut.data
+          .filter((p) => p.applicationId && p.applicationNumber)
+          .map((p) =>
+            normalizeApplicationRecord({
+              id: p.applicationId,
+              applicationNumber: p.applicationNumber,
+              studentFullName: p.applicantName || p.studentName || p.receipt?.issuedToName || 'Candidate',
+              paymentRequiredEtb: p.paymentRequiredEtb ?? p.amount,
+              targetGrade: p.targetGrade || '',
+            }),
+          );
+        const needsFallbackApps = payOut.data.some((p) => p.applicationId && !p.applicationNumber);
+        if (needsFallbackApps) {
+          const appOut = await cachedJsonFetch<{ data?: any[] }>('/api/v1/finance/applications', {
+            ttlMs: 15_000,
+            force,
+          }).catch(() => null);
+          if (appOut?.ok && Array.isArray(appOut.data?.data)) {
+            setApps(appOut.data.data.map(normalizeApplicationRecord));
+          } else {
+            setApps(synthesizedApps);
+          }
+        } else {
+          setApps(synthesizedApps);
+        }
       }
     } finally {
       setIsLoading(false);
@@ -74,7 +106,7 @@ export default function PaymentVerificationDeskPage() {
     void loadPayments();
   }, [loadPayments]);
 
-  useRealtimeSync(['finance', 'admissions', 'registrar'], () => void loadPayments(true));
+  useRealtimeSync(['finance', 'admissions', 'registrar'], () => void loadPayments(true, true));
 
   const appById = new Map(apps.map((a) => [a.id, a]));
 
@@ -107,12 +139,14 @@ export default function PaymentVerificationDeskPage() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
+      invalidateClientCache('/api/v1/finance/');
+      invalidateClientCache('/api/v1/registrar/');
       setFeedback(
         action === 'VERIFY'
           ? `Payment ${pay.providerReference} verified and forwarded to Registrar.`
           : `Payment ${pay.providerReference} rejected in PostgreSQL.`,
       );
-      await loadPayments(true);
+      await loadPayments(true, true);
     } else {
       setFeedback(`Error: ${json?.error?.message || json?.error || 'Action failed'}`);
     }
@@ -152,7 +186,7 @@ export default function PaymentVerificationDeskPage() {
           </p>
         </div>
 
-        <Button variant="outline" size="sm" onClick={() => void loadPayments(false)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadPayments(false, true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
@@ -254,7 +288,8 @@ export default function PaymentVerificationDeskPage() {
                         </div>
                         {linkedApp && (
                           <div className="text-[10px] text-slate-400 font-mono">
-                            {linkedApp.applicationNumber} · {linkedApp.targetGrade}
+                            {linkedApp.applicationNumber}
+                            {linkedApp.targetGrade ? ` · ${linkedApp.targetGrade}` : ''}
                           </div>
                         )}
                       </td>
@@ -276,7 +311,7 @@ export default function PaymentVerificationDeskPage() {
                                 downloadUrl: `/api/v1/files/${t.evidenceFileId}/download`,
                               })
                             }
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#0C3B2E]"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 text-[11px] font-semibold text-[#0B1843]"
                           >
                             <Eye className="w-3 h-3" /> View Slip
                           </button>
@@ -303,7 +338,7 @@ export default function PaymentVerificationDeskPage() {
                             <button
                               type="button"
                               onClick={() => void handleApplicationAction(linkedApp, t, 'VERIFY')}
-                              className="px-2.5 py-1 rounded bg-[#0C3B2E] text-white text-[11px] font-bold"
+                              className="px-2.5 py-1 rounded bg-[#0B1843] text-white text-[11px] font-bold"
                             >
                               Verify
                             </button>
@@ -318,7 +353,7 @@ export default function PaymentVerificationDeskPage() {
                         ) : (
                           <Link
                             href="/finance/receipts"
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0C3B2E] hover:underline"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0B1843] hover:underline"
                           >
                             <Receipt className="w-3 h-3" /> Receipt
                           </Link>

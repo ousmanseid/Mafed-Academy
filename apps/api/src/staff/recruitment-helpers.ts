@@ -32,7 +32,7 @@ export interface EmailDeliverySummary {
 }
 
 export function getHrRecruitmentEmail(): string {
-  return process.env.HR_RECRUITMENT_EMAIL?.trim() || 'mafedacademyteam@gmail.com';
+  return process.env.HR_RECRUITMENT_EMAIL?.trim() || 'mafedacademysupport@gmail.com';
 }
 
 export function getMissingSmtpConfigKeys(): string[] {

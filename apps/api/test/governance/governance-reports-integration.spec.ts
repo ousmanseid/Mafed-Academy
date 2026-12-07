@@ -72,13 +72,13 @@ describe('MOD-11 & MOD-12 Governance & Reports Integration Suite (TC-058, TC-059
         count: vi.fn(),
       },
       attendanceRecord: {
-        findMany: vi.fn(),
+        groupBy: vi.fn(),
       },
       invoice: {
-        findMany: vi.fn(),
+        aggregate: vi.fn(),
       },
       payment: {
-        findMany: vi.fn(),
+        aggregate: vi.fn(),
       },
       seatCapacity: {
         findMany: vi.fn(),
@@ -292,13 +292,13 @@ describe('MOD-11 & MOD-12 Governance & Reports Integration Suite (TC-058, TC-059
     mockPrisma.employee.count.mockResolvedValue(55);
     mockPrisma.employmentContract.count.mockResolvedValue(50);
     mockPrisma.userRole.count.mockResolvedValue(32);
-    mockPrisma.attendanceRecord.findMany.mockResolvedValue([{ status: 'Present' }]);
-    mockPrisma.invoice.findMany.mockResolvedValue([
-      { totalAmountEtb: new Prisma.Decimal(100000) },
-    ]);
-    mockPrisma.payment.findMany.mockResolvedValue([
-      { amount: new Prisma.Decimal(92000) },
-    ]);
+    mockPrisma.attendanceRecord.groupBy.mockResolvedValue([{ status: 'Present', _count: { _all: 1 } }]);
+    mockPrisma.invoice.aggregate.mockResolvedValue({
+      _sum: { totalAmountEtb: new Prisma.Decimal(100000) },
+    });
+    mockPrisma.payment.aggregate.mockResolvedValue({
+      _sum: { amount: new Prisma.Decimal(92000) },
+    });
 
     const metrics = await metricsService.getExecutiveOverview('ay-2026');
     expect(metrics.students.totalEnrolled).toBe(1);

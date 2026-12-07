@@ -95,14 +95,14 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
 
         {/* Official Admissions Badge */}
         <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0C3B2E]/5 border border-[#0C3B2E]/15 text-[#0C3B2E] text-[11px] font-bold uppercase tracking-[0.2em]">
-            <Sparkles className="w-3 h-3 text-[#D99B26]" />
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0B1843]/5 border border-[#0B1843]/15 text-[#0B1843] text-[11px] font-bold uppercase tracking-[0.2em]">
+            <Sparkles className="w-3 h-3 text-[#B07D4F]" />
             Official Admissions Portal • 2026/2027 Academic Year (2017 E.C.)
           </span>
         </div>
 
         {/* Title */}
-        <h1 className="text-3xl sm:text-4xl font-serif font-black text-[#0C3B2E] tracking-tight">
+        <h1 className="text-3xl sm:text-4xl font-serif font-black text-[#0B1843] tracking-tight">
           New Student Online Admission
         </h1>
 
@@ -130,7 +130,7 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
                 disabled={isUpcoming}
                 className={cn(
                   'flex items-center gap-2.5 p-2 sm:p-2.5 rounded-xl text-left transition-all',
-                  isActive && 'bg-[#0C3B2E]/5 border border-[#0C3B2E]/25 shadow-xs',
+                  isActive && 'bg-[#0B1843]/5 border border-[#0B1843]/25 shadow-xs',
                   isCompleted && 'hover:bg-slate-50 cursor-pointer border border-transparent',
                   isUpcoming && 'opacity-50 cursor-not-allowed border border-transparent'
                 )}
@@ -141,8 +141,8 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
                 <div
                   className={cn(
                     'w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-xs font-bold transition-all',
-                    isCompleted && 'bg-[#0C3B2E] text-white shadow-xs',
-                    isActive && 'bg-[#D99B26] text-white ring-2 ring-[#0C3B2E]/30 shadow-xs',
+                    isCompleted && 'bg-[#0B1843] text-white shadow-xs',
+                    isActive && 'bg-[#540518] text-white ring-2 ring-[#0B1843]/30 shadow-xs',
                     isUpcoming && 'bg-slate-100 text-slate-400 border border-slate-200'
                   )}
                 >
@@ -161,7 +161,7 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
                   <div
                     className={cn(
                       'text-xs font-bold truncate leading-tight',
-                      isActive ? 'text-[#0C3B2E]' : isCompleted ? 'text-slate-800' : 'text-slate-500'
+                      isActive ? 'text-[#0B1843]' : isCompleted ? 'text-slate-800' : 'text-slate-500'
                     )}
                   >
                     {stepItem.shortTitle}
@@ -175,7 +175,7 @@ export const ApplicantWizard: React.FC<ApplicantWizardProps> = ({
         {/* Progress Bar Indicator */}
         <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-4">
           <div
-            className="bg-gradient-to-r from-[#0C3B2E] via-[#D99B26] to-[#0C3B2E] h-full transition-all duration-300 ease-out"
+            className="bg-gradient-to-r from-[#0B1843] via-[#B07D4F] to-[#0B1843] h-full transition-all duration-300 ease-out"
             style={{ width: `${((currentStep - 1) / (WIZARD_STEPS.length - 1)) * 100}%` }}
           />
         </div>

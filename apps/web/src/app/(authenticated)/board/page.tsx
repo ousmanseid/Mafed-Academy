@@ -147,7 +147,7 @@ export default function SchoolBoardConsolePage() {
             <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">Awaiting live enrollment data</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Bole Campus Infrastructure</span>
+            <span>Bole Bulbula Campus Infrastructure</span>
             <Link href="/board/strategic" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
               <span>Expansion</span>
               <ArrowRight className="w-3 h-3" />

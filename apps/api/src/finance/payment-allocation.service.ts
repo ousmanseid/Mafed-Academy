@@ -104,11 +104,27 @@ export class PaymentAllocationService {
 
       const results: AllocationDetail[] = [];
 
-      // 2. Process each obligation allocation with IC-09 check
+      // 2. Fetch all referenced monthly obligations in one query when supported, validate IC-09
+      const obligationIds = Array.from(new Set(items.map((i) => i.obligationId)));
+      const prefetchedObligations =
+        typeof tx.monthlyObligation.findMany === 'function'
+          ? await tx.monthlyObligation.findMany({ where: { id: { in: obligationIds } } })
+          : null;
+      const obligationById = Array.isArray(prefetchedObligations)
+        ? new Map(prefetchedObligations.map((ob) => [ob.id, ob]))
+        : null;
+
+      const finalUpdates = new Map<string, { obligation: any; newAllocated: number; status: string }>();
+      const allocationCreates: Array<{
+        obligation: any;
+        amount: number;
+        status: string;
+      }> = [];
+
       for (const item of items) {
-        const obligation = await tx.monthlyObligation.findUnique({
-          where: { id: item.obligationId },
-        });
+        const obligation = obligationById
+          ? obligationById.get(item.obligationId) ?? null
+          : await tx.monthlyObligation.findUnique({ where: { id: item.obligationId } });
 
         if (!obligation) {
           throw Errors.notFound(`Monthly obligation ${item.obligationId} not found.`);
@@ -126,36 +142,58 @@ export class PaymentAllocationService {
           );
         }
 
-        // Determine new obligation status
         const isFullyPaid = Math.abs(newObligationAllocated - dueAmount) < 0.01;
         const newObligationStatus = isFullyPaid ? 'Paid' : 'PartiallyPaid';
 
-        // Update obligation
-        await tx.monthlyObligation.update({
-          where: { id: obligation.id },
-          data: {
-            amountAllocated: new Prisma.Decimal(newObligationAllocated),
-            status: newObligationStatus,
-          },
+        obligation.amountAllocated = new Prisma.Decimal(newObligationAllocated);
+        finalUpdates.set(obligation.id, {
+          obligation,
+          newAllocated: newObligationAllocated,
+          status: newObligationStatus,
         });
-
-        // Create PaymentAllocation record
-        const allocationRecord = await tx.paymentAllocation.create({
-          data: {
-            paymentId: payment.id,
-            obligationId: obligation.id,
-            amount: new Prisma.Decimal(item.amountEtb),
-            allocatedByUserId: actorUserId || null,
-          },
+        allocationCreates.push({
+          obligation,
+          amount: item.amountEtb,
+          status: newObligationStatus,
         });
+      }
 
+      const [, allocationRecords] = await Promise.all([
+        Promise.all(
+          Array.from(finalUpdates.values()).map((u) =>
+            tx.monthlyObligation.update({
+              where: { id: u.obligation.id },
+              data: {
+                amountAllocated: new Prisma.Decimal(u.newAllocated),
+                status: u.status,
+              },
+            }),
+          ),
+        ),
+        Promise.all(
+          allocationCreates.map((ac) =>
+            tx.paymentAllocation.create({
+              data: {
+                paymentId: payment.id,
+                obligationId: ac.obligation.id,
+                amount: new Prisma.Decimal(ac.amount),
+                allocatedByUserId: actorUserId || null,
+              },
+            }),
+          ),
+        ),
+      ]);
+
+      for (let i = 0; i < allocationCreates.length; i++) {
+        const ac = allocationCreates[i]!;
+        const allocationRecord = allocationRecords[i]!;
         results.push({
           allocationId: allocationRecord.id,
-          obligationId: obligation.id,
-          periodNo: obligation.periodNo,
-          periodLabel: obligation.periodLabel,
-          amountAllocated: item.amountEtb,
-          obligationStatus: newObligationStatus,
+          obligationId: ac.obligation.id,
+          periodNo: ac.obligation.periodNo,
+          periodLabel: ac.obligation.periodLabel,
+          amountAllocated: ac.amount,
+          obligationStatus: ac.status,
         });
       }
 

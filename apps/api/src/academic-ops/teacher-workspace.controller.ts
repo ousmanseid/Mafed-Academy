@@ -7,15 +7,22 @@ import {
   Post,
   Put,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ActorCode } from '@mafed/shared';
 import { CurrentSession } from '../auth/decorators/auth.decorators.js';
 import { RequireActor } from '../auth/decorators/auth.decorators.js';
+import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import type { SmisSession } from '../auth/session.service.js';
 import type { MafedAttendanceStatus } from '../attendance/daily-attendance.service.js';
 import { TeacherMaterialsService } from './teacher-materials.service.js';
 
+/**
+ * Every handler here reads the authenticated session and declares @RequireActor, so the controller
+ * must run the SMIS authorization guard like every other non-public controller (there is no global guard).
+ */
 @Controller('teacher')
+@UseGuards(SmisAuthzGuard)
 export class TeacherWorkspaceController {
   constructor(private readonly materialsService: TeacherMaterialsService) {}
 

@@ -46,7 +46,7 @@ export class TeacherMaterialsService {
 
   private buildSignedDownloadUrl(documentFileId: string): string {
     const signed = this.fileDownload.generateSignedToken(documentFileId);
-    return `/api/v1/files/${documentFileId}/download?token=${signed.token}&expires=${signed.expiresAt}`;
+    return `/api/v1/files/${documentFileId}/download?token=${signed.token}&expiresAt=${signed.expiresAt}`;
   }
 
   private async getEmployeeOrThrow(personId: string) {
@@ -943,43 +943,38 @@ export class TeacherMaterialsService {
   // TIMETABLE WITH CONFLICT DETECTION (REQ C)
   // =========================================================================
 
-  async getTimetableWithConflicts(session: SmisSession) {
-    const employee = await this.getEmployeeOrThrow(session.personId);
-    const slots = await this.prisma.timetableSlot.findMany({
-      where: {
-        teacherEmployeeId: employee.id,
-        timetable: { status: { in: ['Published', 'Active'] } },
-      },
-      include: {
-        subject: true,
-        section: { include: { grade: true } },
-        classroom: true,
-        timetable: { include: { term: true, academicYear: true } },
-      },
-      orderBy: [{ dayOfWeek: 'asc' }, { periodNo: 'asc' }],
-    });
-
-    const formattedSlots = slots.map((s) => ({
-      id: s.id,
-      timetableId: s.timetableId,
-      dayOfWeek: s.dayOfWeek,
-      periodNo: s.periodNo,
-      startTime: formatTimeHm(s.startTime),
-      endTime: formatTimeHm(s.endTime),
-      subjectId: s.subjectId,
-      subjectCode: s.subject.code,
-      subjectName: s.subject.name,
-      sectionId: s.sectionId,
-      sectionName: `${s.section.grade.name}-${s.section.name}`,
-      gradeName: s.section.grade.name,
-      classroomId: s.classroomId,
-      roomCode: s.classroom.roomCode,
-      building: s.classroom.building,
-      termName: s.timetable.term.name,
-      academicYearName: s.timetable.academicYear.name,
-      readOnly: true,
-    }));
-
+  private computeTimetableConflicts(
+    formattedSlots: Array<{
+      id: string;
+      timetableId: string;
+      dayOfWeek: number;
+      periodNo: number;
+      startTime: string;
+      endTime: string;
+      subjectId: string;
+      subjectCode: string;
+      subjectName: string;
+      sectionId: string;
+      sectionName: string;
+      gradeName: string;
+      classroomId: string;
+      roomCode: string;
+      building: string;
+      termName: string;
+      academicYearName: string;
+      readOnly: boolean;
+    }>,
+    roomPeerSlots: Array<{
+      id: string;
+      dayOfWeek: number;
+      periodNo: number;
+      classroomId: string;
+      startTime: string;
+      endTime: string;
+      subjectName: string;
+      sectionName: string;
+    }>,
+  ) {
     const conflicts: {
       type: 'TeacherDoubleBooking' | 'TimeOverlap' | 'ClassroomDoubleBooking';
       dayOfWeek: number;
@@ -1006,6 +1001,154 @@ export class TeacherMaterialsService {
       }
     }
 
+    for (const mySlot of formattedSlots) {
+      for (const peer of roomPeerSlots) {
+        if (
+          peer.dayOfWeek === mySlot.dayOfWeek &&
+          peer.classroomId === mySlot.classroomId &&
+          (peer.periodNo === mySlot.periodNo ||
+            (peer.startTime < mySlot.endTime && mySlot.startTime < peer.endTime))
+        ) {
+          conflicts.push({
+            type: 'ClassroomDoubleBooking',
+            dayOfWeek: mySlot.dayOfWeek,
+            periodNo: mySlot.periodNo,
+            slotIds: [mySlot.id, peer.id],
+            description: `Classroom ${mySlot.roomCode} conflict with ${peer.subjectName} (${peer.sectionName})`,
+          });
+        }
+      }
+    }
+
+    return conflicts;
+  }
+
+  async getTimetableWithConflicts(session: SmisSession) {
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [row] = await this.prisma.$queryRaw<
+        Array<{ hasEmployee: boolean; slots: any; peers: any }>
+      >`
+        WITH emp AS (
+          SELECT id FROM employee WHERE person_id = ${session.personId}::uuid LIMIT 1
+        ),
+        my_slots AS (
+          SELECT
+            ts.id,
+            ts.timetable_id AS "timetableId",
+            ts.day_of_week AS "dayOfWeek",
+            ts.period_no AS "periodNo",
+            TO_CHAR(ts.start_time, 'HH24:MI') AS "startTime",
+            TO_CHAR(ts.end_time, 'HH24:MI') AS "endTime",
+            ts.subject_id AS "subjectId",
+            sub.code AS "subjectCode",
+            sub.name AS "subjectName",
+            ts.section_id AS "sectionId",
+            CONCAT(gr.name, '-', sec.name) AS "sectionName",
+            gr.name AS "gradeName",
+            ts.classroom_id AS "classroomId",
+            cls.room_code AS "roomCode",
+            cls.building AS "building",
+            t.name AS "termName",
+            ay.name AS "academicYearName",
+            true AS "readOnly"
+          FROM emp
+          JOIN timetable_slot ts ON ts.teacher_employee_id = emp.id
+          JOIN timetable tt ON tt.id = ts.timetable_id AND tt.status IN ('Published', 'Active')
+          JOIN subject sub ON sub.id = ts.subject_id
+          JOIN section sec ON sec.id = ts.section_id
+          JOIN grade gr ON gr.id = sec.grade_id
+          JOIN classroom cls ON cls.id = ts.classroom_id
+          JOIN term t ON t.id = tt.term_id
+          JOIN academic_year ay ON ay.id = tt.academic_year_id
+          ORDER BY ts.day_of_week ASC, ts.period_no ASC
+        ),
+        room_peers AS (
+          SELECT DISTINCT ON (ts.id)
+            ts.id,
+            ts.day_of_week AS "dayOfWeek",
+            ts.period_no AS "periodNo",
+            ts.classroom_id AS "classroomId",
+            TO_CHAR(ts.start_time, 'HH24:MI') AS "startTime",
+            TO_CHAR(ts.end_time, 'HH24:MI') AS "endTime",
+            sub.name AS "subjectName",
+            CONCAT(gr.name, '-', sec.name) AS "sectionName"
+          FROM my_slots ms
+          CROSS JOIN emp
+          JOIN timetable_slot ts ON ts.timetable_id = ms."timetableId"
+            AND ts.classroom_id = ms."classroomId"
+            AND ts.teacher_employee_id <> emp.id
+            AND ts.day_of_week = ms."dayOfWeek"
+          JOIN subject sub ON sub.id = ts.subject_id
+          JOIN section sec ON sec.id = ts.section_id
+          JOIN grade gr ON gr.id = sec.grade_id
+        )
+        SELECT
+          EXISTS(SELECT 1 FROM emp) AS "hasEmployee",
+          COALESCE((SELECT json_agg(row_to_json(my_slots)) FROM my_slots), '[]'::json) AS slots,
+          COALESCE((SELECT json_agg(row_to_json(room_peers)) FROM room_peers), '[]'::json) AS peers`;
+
+      if (!row?.hasEmployee) {
+        throw Errors.forbidden(
+          'No active employee profile found for authenticated user.',
+          'TEACHER_EMPLOYEE_NOT_FOUND',
+        );
+      }
+      const formattedSlots = Array.isArray(row.slots) ? row.slots : [];
+      const roomPeers = Array.isArray(row.peers) ? row.peers : [];
+      return {
+        slots: formattedSlots,
+        conflicts: this.computeTimetableConflicts(formattedSlots, roomPeers),
+      };
+    }
+
+    const employee = await this.getEmployeeOrThrow(session.personId);
+    const slots = await this.prisma.timetableSlot.findMany({
+      where: {
+        teacherEmployeeId: employee.id,
+        timetable: { status: { in: ['Published', 'Active'] } },
+      },
+      include: {
+        subject: true,
+        section: { include: { grade: true } },
+        classroom: true,
+        timetable: { include: { term: true, academicYear: true } },
+      },
+      orderBy: [{ dayOfWeek: 'asc' }, { periodNo: 'asc' }],
+      take: 250,
+    });
+
+    const formattedSlots = slots.map((s) => ({
+      id: s.id,
+      timetableId: s.timetableId,
+      dayOfWeek: s.dayOfWeek,
+      periodNo: s.periodNo,
+      startTime: formatTimeHm(s.startTime),
+      endTime: formatTimeHm(s.endTime),
+      subjectId: s.subjectId,
+      subjectCode: s.subject.code,
+      subjectName: s.subject.name,
+      sectionId: s.sectionId,
+      sectionName: `${s.section.grade.name}-${s.section.name}`,
+      gradeName: s.section.grade.name,
+      classroomId: s.classroomId,
+      roomCode: s.classroom.roomCode,
+      building: s.classroom.building,
+      termName: s.timetable.term.name,
+      academicYearName: s.timetable.academicYear.name,
+      readOnly: true,
+    }));
+
+    let roomPeersFormatted: Array<{
+      id: string;
+      dayOfWeek: number;
+      periodNo: number;
+      classroomId: string;
+      startTime: string;
+      endTime: string;
+      subjectName: string;
+      sectionName: string;
+    }> = [];
+
     if (formattedSlots.length > 0) {
       const timetableIds = [...new Set(formattedSlots.map((s) => s.timetableId))];
       const roomPeerSlots = await this.prisma.timetableSlot.findMany({
@@ -1015,32 +1158,23 @@ export class TeacherMaterialsService {
           teacherEmployeeId: { not: employee.id },
         },
         include: { subject: true, section: { include: { grade: true } }, classroom: true },
+        take: 250,
       });
-
-      for (const mySlot of formattedSlots) {
-        for (const peer of roomPeerSlots) {
-          if (
-            peer.dayOfWeek === mySlot.dayOfWeek &&
-            peer.classroomId === mySlot.classroomId &&
-            (peer.periodNo === mySlot.periodNo ||
-              (formatTimeHm(peer.startTime) < mySlot.endTime &&
-                mySlot.startTime < formatTimeHm(peer.endTime)))
-          ) {
-            conflicts.push({
-              type: 'ClassroomDoubleBooking',
-              dayOfWeek: mySlot.dayOfWeek,
-              periodNo: mySlot.periodNo,
-              slotIds: [mySlot.id, peer.id],
-              description: `Classroom ${mySlot.roomCode} conflict with ${peer.subject.name} (${peer.section.grade.name}-${peer.section.name})`,
-            });
-          }
-        }
-      }
+      roomPeersFormatted = roomPeerSlots.map((peer) => ({
+        id: peer.id,
+        dayOfWeek: peer.dayOfWeek,
+        periodNo: peer.periodNo,
+        classroomId: peer.classroomId,
+        startTime: formatTimeHm(peer.startTime),
+        endTime: formatTimeHm(peer.endTime),
+        subjectName: peer.subject.name,
+        sectionName: `${peer.section.grade.name}-${peer.section.name}`,
+      }));
     }
 
     return {
       slots: formattedSlots,
-      conflicts,
+      conflicts: this.computeTimetableConflicts(formattedSlots, roomPeersFormatted),
     };
   }
 
@@ -1339,14 +1473,6 @@ export class TeacherMaterialsService {
   }
 
   async getDashboardOverview(session: SmisSession) {
-    const [baseOverview, profileDetails, timetableData] = await Promise.all([
-      this.teacherOps.getOverview(session),
-      this.getProfileDetails(session),
-      this.getTimetableWithConflicts(session),
-    ]);
-
-    const employeeId = profileDetails.employeeId;
-    const assignments = profileDetails.assignments;
     const now = new Date();
     const todayEthIso = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Africa/Addis_Ababa',
@@ -1356,6 +1482,406 @@ export class TeacherMaterialsService {
     }).format(now);
     const todayDate = new Date(todayEthIso);
     const todayWeekday = getIsoWeekday(todayDate);
+
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const [bundle] = await this.prisma.$queryRaw<
+        Array<{
+          teacher: any;
+          assignments: any;
+          slots: any;
+          peers: any;
+          todaysRecorded: any;
+          activeExams: any;
+          latestSubmissions: any;
+          deptLeadership: any;
+          gradeLeadership: any;
+          teachingAssignmentCoverage: number | null;
+          totalStudentsCount: number;
+          pendingGradingCount: number;
+          lessonPlansCount: number;
+        }>
+      >`
+        WITH emp AS (
+          SELECT
+            e.id AS "employeeId",
+            e.employee_code AS "employeeCode",
+            TRIM(CONCAT_WS(' ', p.first_name, NULLIF(p.middle_name, ''), p.last_name)) AS "fullName",
+            COALESCE(NULLIF(p.primary_email, ''), '') AS email,
+            COALESCE(NULLIF(p.primary_phone, ''), '') AS phone
+          FROM employee e
+          JOIN person p ON p.id = e.person_id
+          WHERE e.person_id = ${session.personId}::uuid
+          LIMIT 1
+        ),
+        ta_raw AS (
+          SELECT
+            ta.id,
+            ta.employee_id AS "employeeId",
+            ta.academic_year_id AS "academicYearId",
+            COALESCE(NULLIF(ay.name, ''), ay.code, ta.academic_year_id::text) AS "academicYearName",
+            ta.section_id AS "sectionId",
+            CONCAT(gr.name, '-', sec.name) AS "sectionName",
+            sec.grade_id AS "gradeId",
+            gr.name AS "gradeName",
+            st.name AS "streamName",
+            ta.subject_id AS "subjectId",
+            COALESCE(sub.code, '') AS "subjectCode",
+            COALESCE(sub.name, ta.subject_id::text) AS "subjectName",
+            sub.department_id AS "departmentId",
+            sd.name AS "departmentName",
+            ta.assignment_role AS "assignmentRole",
+            sec.classroom_id AS "secClassroomId",
+            COALESCE(
+              (SELECT COUNT(*)::int FROM student_enrollment se WHERE se.section_id = ta.section_id AND se.academic_year_id = ta.academic_year_id AND se.status IN ('Active', 'Repeating')),
+              0
+            ) AS "enrolledStudentsCount"
+          FROM emp
+          JOIN teacher_assignment ta ON ta.employee_id = emp."employeeId" AND ta.is_active = true
+          LEFT JOIN academic_year ay ON ay.id = ta.academic_year_id
+          LEFT JOIN section sec ON sec.id = ta.section_id
+          LEFT JOIN grade gr ON gr.id = sec.grade_id
+          LEFT JOIN stream st ON st.id = sec.stream_id
+          LEFT JOIN subject sub ON sub.id = ta.subject_id
+          LEFT JOIN department sd ON sd.id = sub.department_id
+          ORDER BY ta.created_at ASC
+        ),
+        my_slots AS (
+          SELECT
+            ts.id,
+            ts.timetable_id AS "timetableId",
+            tt.status AS "timetableStatus",
+            ts.day_of_week AS "dayOfWeek",
+            ts.period_no AS "periodNo",
+            TO_CHAR(ts.start_time, 'HH24:MI') AS "startTime",
+            TO_CHAR(ts.end_time, 'HH24:MI') AS "endTime",
+            ts.subject_id AS "subjectId",
+            sub.code AS "subjectCode",
+            sub.name AS "subjectName",
+            ts.section_id AS "sectionId",
+            CONCAT(gr.name, '-', sec.name) AS "sectionName",
+            gr.name AS "gradeName",
+            ts.classroom_id AS "classroomId",
+            cls.room_code AS "roomCode",
+            cls.building AS "building",
+            t.name AS "termName",
+            ay.name AS "academicYearName",
+            true AS "readOnly"
+          FROM emp
+          JOIN timetable_slot ts ON ts.teacher_employee_id = emp."employeeId"
+          JOIN timetable tt ON tt.id = ts.timetable_id AND tt.status IN ('Published', 'Active')
+          JOIN subject sub ON sub.id = ts.subject_id
+          JOIN section sec ON sec.id = ts.section_id
+          JOIN grade gr ON gr.id = sec.grade_id
+          JOIN classroom cls ON cls.id = ts.classroom_id
+          JOIN term t ON t.id = tt.term_id
+          JOIN academic_year ay ON ay.id = tt.academic_year_id
+          ORDER BY ts.day_of_week ASC, ts.period_no ASC
+        ),
+        room_peers AS (
+          SELECT DISTINCT ON (ts.id)
+            ts.id,
+            ts.day_of_week AS "dayOfWeek",
+            ts.period_no AS "periodNo",
+            ts.classroom_id AS "classroomId",
+            TO_CHAR(ts.start_time, 'HH24:MI') AS "startTime",
+            TO_CHAR(ts.end_time, 'HH24:MI') AS "endTime",
+            sub.name AS "subjectName",
+            CONCAT(gr.name, '-', sec.name) AS "sectionName"
+          FROM my_slots ms
+          CROSS JOIN emp
+          JOIN timetable_slot ts ON ts.timetable_id = ms."timetableId"
+            AND ts.classroom_id = ms."classroomId"
+            AND ts.teacher_employee_id <> emp."employeeId"
+            AND ts.day_of_week = ms."dayOfWeek"
+          JOIN subject sub ON sub.id = ts.subject_id
+          JOIN section sec ON sec.id = ts.section_id
+          JOIN grade gr ON gr.id = sec.grade_id
+        ),
+        assignments_enriched AS (
+          SELECT
+            tr.id,
+            tr."employeeId",
+            tr."academicYearId",
+            tr."academicYearName",
+            tr."sectionId",
+            tr."sectionName",
+            tr."gradeId",
+            tr."gradeName",
+            tr."streamName",
+            tr."subjectId",
+            tr."subjectCode",
+            tr."subjectName",
+            tr."departmentId",
+            tr."departmentName",
+            tr."assignmentRole",
+            tr."enrolledStudentsCount",
+            COALESCE(
+              (SELECT CONCAT(scls.room_code, ' (', scls.building, ')') FROM my_slots ms JOIN classroom scls ON scls.id = ms."classroomId" WHERE ms."sectionId" = tr."sectionId" AND ms."subjectId" = tr."subjectId" LIMIT 1),
+              (SELECT CONCAT(scls.room_code, ' (', scls.building, ')') FROM classroom scls WHERE scls.id = tr."secClassroomId" LIMIT 1)
+            ) AS classroom,
+            (SELECT COUNT(*)::int FROM timetable_slot ts WHERE ts.teacher_employee_id = tr."employeeId" AND ts.section_id = tr."sectionId" AND ts.subject_id = tr."subjectId") AS "weeklyPeriodsCount"
+          FROM ta_raw tr
+        ),
+        dept_apt AS (
+          SELECT a.id, a.department_id AS "departmentId", d.name AS "departmentName"
+          FROM emp
+          JOIN appointment a ON a.employee_id = emp."employeeId"
+          LEFT JOIN department d ON d.id = a.department_id
+          WHERE a.appointment_type = 'DepartmentHead' AND a.status = 'Active' AND a.start_date <= ${now} AND a.end_date >= ${now}
+          ORDER BY a.start_date DESC LIMIT 1
+        ),
+        grade_apt AS (
+          SELECT a.id, a.grade_id AS "gradeId", g.name AS "gradeName"
+          FROM emp
+          JOIN appointment a ON a.employee_id = emp."employeeId"
+          LEFT JOIN grade g ON g.id = a.grade_id
+          WHERE a.appointment_type = 'HeadOfGrade' AND a.status = 'Active' AND a.start_date <= ${now} AND a.end_date >= ${now}
+          ORDER BY a.start_date DESC LIMIT 1
+        ),
+        todays_att AS (
+          SELECT DISTINCT ar.section_id AS "sectionId", ar.subject_id AS "subjectId", ar.period_no AS "periodNo"
+          FROM attendance_record ar
+          WHERE ar.attendance_date = ${todayDate}
+            AND ar.section_id IN (SELECT DISTINCT "sectionId" FROM ta_raw)
+        ),
+        exams_cte AS (
+          SELECT
+            ex.id,
+            ex.grade_id AS "gradeId",
+            COALESCE(
+              (SELECT json_agg(DISTINCT ac.subject_id) FROM assessment_component ac WHERE ac.examination_id = ex.id),
+              '[]'::json
+            ) AS "componentSubjectIds"
+          FROM examination ex
+          WHERE ex.status <> 'Closed'
+            AND ex.grade_id IN (SELECT DISTINCT "gradeId" FROM ta_raw WHERE "gradeId" IS NOT NULL)
+        ),
+        latest_subs AS (
+          SELECT DISTINCT ON (ms.examination_id, ms.section_id, ms.subject_id)
+            ms.examination_id AS "examinationId",
+            ms.section_id AS "sectionId",
+            ms.subject_id AS "subjectId",
+            ms.status
+          FROM mark_submission ms
+          JOIN ta_raw tr ON tr."sectionId" = ms.section_id AND tr."subjectId" = ms.subject_id
+          ORDER BY ms.examination_id, ms.section_id, ms.subject_id, ms.created_at DESC
+        )
+        SELECT
+          (SELECT row_to_json(emp) FROM emp) AS teacher,
+          COALESCE((SELECT json_agg(row_to_json(assignments_enriched)) FROM assignments_enriched), '[]'::json) AS assignments,
+          COALESCE((SELECT json_agg(row_to_json(my_slots)) FROM my_slots), '[]'::json) AS slots,
+          COALESCE((SELECT json_agg(row_to_json(room_peers)) FROM room_peers), '[]'::json) AS peers,
+          COALESCE((SELECT json_agg(row_to_json(todays_att)) FROM todays_att), '[]'::json) AS "todaysRecorded",
+          COALESCE((SELECT json_agg(row_to_json(exams_cte)) FROM exams_cte), '[]'::json) AS "activeExams",
+          COALESCE((SELECT json_agg(row_to_json(latest_subs)) FROM latest_subs), '[]'::json) AS "latestSubmissions",
+          COALESCE((
+            SELECT COUNT(*)::int FROM student_enrollment se
+            WHERE se.section_id IN (SELECT DISTINCT "sectionId" FROM ta_raw) AND se.status IN ('Active', 'Repeating')
+          ), 0) AS "totalStudentsCount",
+          COALESCE((
+            SELECT COUNT(*)::int FROM assignment_submission asub
+            JOIN assignment asn ON asn.id = asub.assignment_id
+            WHERE asn.teacher_assignment_id IN (SELECT id FROM ta_raw)
+              AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.assignment_submission_id = asub.id)
+          ), 0) AS "pendingGradingCount",
+          COALESCE((
+            SELECT COUNT(*)::int FROM lesson_plan lp WHERE lp.teacher_assignment_id IN (SELECT id FROM ta_raw)
+          ), 0) AS "lessonPlansCount",
+          (
+            SELECT json_build_object(
+              'appointmentId', da.id,
+              'departmentId', da."departmentId",
+              'departmentName', COALESCE(da."departmentName", 'Academic Department'),
+              'pendingMarkSubmissions', COALESCE((
+                SELECT COUNT(*)::int FROM mark_submission ms
+                JOIN subject s ON s.id = ms.subject_id
+                WHERE s.department_id = da."departmentId" AND ms.status = 'Submitted'
+              ), 0),
+              'pendingLessonReviews', COALESCE((
+                SELECT COUNT(*)::int FROM lesson_plan lp
+                JOIN teacher_assignment ta2 ON ta2.id = lp.teacher_assignment_id
+                JOIN subject s ON s.id = ta2.subject_id
+                WHERE s.department_id = da."departmentId" AND lp.status = 'Submitted'
+              ), 0)
+            )
+            FROM dept_apt da
+          ) AS "deptLeadership",
+          (
+            SELECT json_build_object(
+              'appointmentId', ga.id,
+              'gradeId', ga."gradeId",
+              'gradeName', COALESCE(ga."gradeName", 'Grade Cohort'),
+              'openDisciplinaryCases', COALESCE((
+                SELECT COUNT(*)::int FROM disciplinary_case dc
+                WHERE dc.status IN ('Open', 'Investigating', 'HearingScheduled')
+                  AND EXISTS (SELECT 1 FROM student_enrollment se WHERE se.student_id = dc.student_id AND se.grade_id = ga."gradeId")
+              ), 0),
+              'pendingGradeMarkReviews', COALESCE((
+                SELECT COUNT(*)::int FROM mark_submission ms
+                JOIN section s ON s.id = ms.section_id
+                WHERE s.grade_id = ga."gradeId" AND ms.status = 'SubjectApproved'
+              ), 0),
+              'activeProbationCases', COALESCE((
+                SELECT COUNT(*)::int FROM academic_probation_case apc
+                WHERE apc.grade_id = ga."gradeId" AND apc.status IN ('Active', 'Monitoring')
+              ), 0)
+            )
+            FROM grade_apt ga
+          ) AS "gradeLeadership",
+          (
+            SELECT
+              CASE
+                WHEN da."departmentId" IS NULL THEN NULL
+                ELSE (
+                  WITH ds AS (
+                    SELECT id FROM subject WHERE department_id = da."departmentId" AND is_active = true
+                  ),
+                  asec AS (
+                    SELECT s.id FROM section s JOIN academic_year ay ON ay.id = s.academic_year_id WHERE ay.is_current = true
+                  )
+                  SELECT CASE
+                    WHEN (SELECT COUNT(*) FROM ds) * (SELECT COUNT(*) FROM asec) = 0 THEN 100
+                    ELSE LEAST(
+                      100,
+                      ROUND(
+                        (
+                          SELECT COUNT(*)::numeric FROM (
+                            SELECT DISTINCT ta3.section_id, ta3.subject_id
+                            FROM teacher_assignment ta3
+                            WHERE ta3.is_active = true
+                              AND ta3.subject_id IN (SELECT id FROM ds)
+                              AND ta3.section_id IN (SELECT id FROM asec)
+                          ) cov
+                        ) * 100.0 / ((SELECT COUNT(*) FROM ds) * (SELECT COUNT(*) FROM asec))
+                      )::int
+                    )
+                  END
+                )
+              END
+            FROM dept_apt da
+          ) AS "teachingAssignmentCoverage"`;
+
+      if (!bundle?.teacher) {
+        throw Errors.forbidden(
+          'No active employee profile found for authenticated user.',
+          'TEACHER_EMPLOYEE_NOT_FOUND',
+        );
+      }
+
+      const assignments: any[] = Array.isArray(bundle.assignments) ? bundle.assignments : [];
+      const slots: any[] = Array.isArray(bundle.slots) ? bundle.slots : [];
+      const peers: any[] = Array.isArray(bundle.peers) ? bundle.peers : [];
+      const todaysRecorded: any[] = Array.isArray(bundle.todaysRecorded) ? bundle.todaysRecorded : [];
+      const activeExams: any[] = Array.isArray(bundle.activeExams) ? bundle.activeExams : [];
+      const latestSubmissions: any[] = Array.isArray(bundle.latestSubmissions) ? bundle.latestSubmissions : [];
+
+      const publishedSlots = slots.filter((s) => s.timetableStatus === 'Published');
+      const opsSlots = publishedSlots.length > 0 ? publishedSlots : slots;
+      const baseTodaysSchedule = opsSlots
+        .filter((s) => s.dayOfWeek === todayWeekday)
+        .map((s) => ({
+          id: s.id,
+          periodNo: s.periodNo,
+          subjectName: s.subjectName,
+          sectionName: s.sectionName,
+          roomCode: s.roomCode,
+          building: s.building,
+          startTime: s.startTime,
+          endTime: s.endTime,
+        }));
+
+      const todaysSlots = slots.filter((s) => s.dayOfWeek === todayWeekday);
+      const targetSessionsForToday =
+        todaysSlots.length > 0
+          ? todaysSlots.map((s) => ({
+              sectionId: s.sectionId,
+              subjectId: s.subjectId,
+              periodNo: s.periodNo,
+            }))
+          : assignments.map((a) => ({
+              sectionId: a.sectionId,
+              subjectId: a.subjectId,
+              periodNo: undefined,
+            }));
+
+      const attendanceNotRecorded = targetSessionsForToday.filter(
+        (target) =>
+          !todaysRecorded.some(
+            (r) =>
+              r.sectionId === target.sectionId &&
+              r.subjectId === target.subjectId &&
+              (target.periodNo === undefined || r.periodNo === target.periodNo),
+          ),
+      ).length;
+
+      const latestByCombo = new Map<string, string>();
+      for (const sub of latestSubmissions) {
+        latestByCombo.set(`${sub.examinationId}::${sub.sectionId}::${sub.subjectId}`, sub.status);
+      }
+
+      let marksOutstanding = 0;
+      let returnedMarkSubmissions = 0;
+      for (const asg of assignments) {
+        for (const exam of activeExams) {
+          if (exam.gradeId !== asg.gradeId) continue;
+          const compSubjects: string[] = Array.isArray(exam.componentSubjectIds)
+            ? exam.componentSubjectIds
+            : [];
+          if (!compSubjects.includes(asg.subjectId)) continue;
+          const latestStatus = latestByCombo.get(`${exam.id}::${asg.sectionId}::${asg.subjectId}`);
+          if (!latestStatus || latestStatus === 'Draft' || latestStatus === 'ReturnedToTeacher') {
+            marksOutstanding += 1;
+          }
+          if (latestStatus === 'ReturnedToTeacher') {
+            returnedMarkSubmissions += 1;
+          }
+        }
+      }
+
+      const uniqueSectionCount = new Set(assignments.map((a) => a.sectionId)).size;
+      const uniqueSubjectCount = new Set(assignments.map((a) => a.subjectId)).size;
+      const conflicts = this.computeTimetableConflicts(slots, peers);
+      const deptLeadership = bundle.deptLeadership || null;
+      const gradeLeadership = bundle.gradeLeadership || null;
+
+      return {
+        teacher: bundle.teacher,
+        assignments,
+        todaysSchedule: todaysSlots.length > 0 ? todaysSlots : baseTodaysSchedule,
+        timetableConflictsCount: conflicts.length,
+        departmentLeadership: deptLeadership,
+        gradeLeadership: gradeLeadership,
+        metrics: {
+          assignedSectionsCount: uniqueSectionCount,
+          assignedSubjectsCount: uniqueSubjectCount,
+          totalStudentsCount: Number(bundle.totalStudentsCount ?? 0),
+          pendingGradingCount: Number(bundle.pendingGradingCount ?? 0),
+          lessonPlansCount: Number(bundle.lessonPlansCount ?? 0),
+          weeklyPeriodsCount: opsSlots.length,
+          classesToday: todaysSlots.length,
+          attendanceNotRecorded,
+          assignmentsAwaitingGrading: Number(bundle.pendingGradingCount ?? 0),
+          marksOutstanding,
+          returnedMarkSubmissions,
+          pendingDepartmentalApprovals: deptLeadership?.pendingMarkSubmissions ?? null,
+          pendingGradeApprovals: gradeLeadership ? gradeLeadership.pendingGradeMarkReviews ?? 0 : null,
+          teachingAssignmentCoverage:
+            bundle.teachingAssignmentCoverage !== null &&
+            bundle.teachingAssignmentCoverage !== undefined
+              ? Number(bundle.teachingAssignmentCoverage)
+              : null,
+        },
+      };
+    }
+
+    const [baseOverview, profileDetails, timetableData] = await Promise.all([
+      this.teacherOps.getOverview(session),
+      this.getProfileDetails(session),
+      this.getTimetableWithConflicts(session),
+    ]);
+
+    const employeeId = profileDetails.employeeId;
+    const assignments = profileDetails.assignments;
 
     const todaysSlots = timetableData.slots.filter((s) => s.dayOfWeek === todayWeekday);
 

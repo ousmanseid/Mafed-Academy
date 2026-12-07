@@ -200,7 +200,7 @@ export default function HrVacanciesPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0C3B2E] bg-emerald-50 px-2.5 py-1 rounded-md border border-emerald-200">
+          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
             Recruitment Operations · MOD-07 / WF-05
           </span>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
@@ -221,9 +221,9 @@ export default function HrVacanciesPage() {
               setShowForm(true);
             }
           }}
-          className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
+          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer shadow-sm"
         >
-          <Plus className="w-4 h-4 text-[#D99B26]" />
+          <Plus className="w-4 h-4 text-[#B07D4F]" />
           <span>{showForm ? 'Cancel Requisition' : 'Create Job Vacancy'}</span>
         </Button>
       </div>
@@ -423,9 +423,9 @@ export default function HrVacanciesPage() {
                 type="button"
                 disabled={submitting}
                 onClick={() => void handleSave(true)}
-                className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl flex items-center gap-1.5"
+                className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl flex items-center gap-1.5"
               >
-                <Megaphone className="w-3.5 h-3.5 text-[#D99B26]" />
+                <Megaphone className="w-3.5 h-3.5 text-[#B07D4F]" />
                 <span>
                   {submitting
                     ? 'Saving...'
@@ -470,7 +470,7 @@ export default function HrVacanciesPage() {
               {applicantsModal.applicants.map((app) => (
                 <div key={app.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <span className="font-mono font-bold text-[#0C3B2E] mr-2">
+                    <span className="font-mono font-bold text-[#0B1843] mr-2">
                       {app.applicationCode}
                     </span>
                     <strong className="text-slate-900">{app.candidateName}</strong>
@@ -506,7 +506,7 @@ export default function HrVacanciesPage() {
               <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-mono text-xs font-bold text-[#0C3B2E] bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded">
+                    <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2.5 py-0.5 rounded">
                       {vac.vacancyCode}
                     </span>
                     <span
@@ -562,9 +562,9 @@ export default function HrVacanciesPage() {
                   {vac.status === 'Draft' && (
                     <Button
                       onClick={() => void handlePublishDraft(vac.id)}
-                      className="bg-[#0C3B2E] text-white hover:bg-[#0C3B2E]/90 text-xs font-bold rounded-xl flex items-center gap-1.5"
+                      className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl flex items-center gap-1.5"
                     >
-                      <Megaphone className="w-3.5 h-3.5 text-[#D99B26]" />
+                      <Megaphone className="w-3.5 h-3.5 text-[#B07D4F]" />
                       <span>Publish</span>
                     </Button>
                   )}

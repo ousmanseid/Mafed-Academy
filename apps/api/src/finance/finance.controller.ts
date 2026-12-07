@@ -9,6 +9,7 @@ import {
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
+import { assertCanInitiateFor, assertPaymentOwnership, isSelfServicePayer } from './payment-ownership.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
@@ -18,7 +19,7 @@ import {
   RequireActor,
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
 import { FeeVersionService, type ProposeFeeVersionDto } from './fee-version.service.js';
 import { FeeItemService, type CreateFeeItemDto } from './fee-item.service.js';
 import {
@@ -250,11 +251,76 @@ export class FinanceController {
   async listPayments(@Query('status') status?: string, @Query('limit') limit?: string) {
     if (!this.prisma) return [];
     const take = Math.min(Math.max(Number(limit || 100), 1), 250);
-    return await this.prisma.payment.findMany({
+    const payments = await this.prisma.payment.findMany({
       where: status ? { status } : undefined,
       include: { receipt: true, paymentEvents: { orderBy: { createdAt: 'desc' }, take: 5 } },
       orderBy: { createdAt: 'desc' },
       take,
+    });
+    if (payments.length === 0) return payments;
+
+    const applicationIds = [
+      ...new Set(payments.map((p) => p.applicationId).filter((x): x is string => Boolean(x))),
+    ];
+    const studentIds = [
+      ...new Set(payments.map((p) => p.studentId).filter((x): x is string => Boolean(x))),
+    ];
+
+    const [applications, students] = await Promise.all([
+      applicationIds.length > 0 && typeof (this.prisma as any).application?.findMany === 'function'
+        ? this.prisma.application.findMany({
+            where: { id: { in: applicationIds } },
+            select: {
+              id: true,
+              applicationNumber: true,
+              studentName: true,
+              applicantEmail: true,
+              gradeLevel: true,
+              paymentInfoJson: true,
+            },
+            take: applicationIds.length,
+          })
+        : Promise.resolve([]),
+      studentIds.length > 0 && typeof (this.prisma as any).student?.findMany === 'function'
+        ? this.prisma.student.findMany({
+            where: { id: { in: studentIds } },
+            select: {
+              id: true,
+              studentCode: true,
+              person: {
+                select: { firstName: true, middleName: true, lastName: true },
+              },
+            },
+            take: studentIds.length,
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const appMap = new Map<string, any>(applications.map((a: any) => [a.id, a]));
+    const studentMap = new Map<string, any>(students.map((s: any) => [s.id, s]));
+
+    return payments.map((p) => {
+      const app = p.applicationId ? appMap.get(p.applicationId) : undefined;
+      const stu = p.studentId ? studentMap.get(p.studentId) : undefined;
+      const appName = app?.studentName || null;
+      const stuName = stu?.person
+        ? [stu.person.firstName, stu.person.middleName, stu.person.lastName]
+            .filter(Boolean)
+            .join(' ')
+        : null;
+      const payInfo = (app?.paymentInfoJson || {}) as Record<string, any>;
+      const requiredRaw = payInfo.amountRequiredEtb ?? payInfo.paymentRequiredEtb ?? payInfo.amount;
+      return {
+        ...p,
+        applicationNumber: app?.applicationNumber ?? null,
+        paymentRequiredEtb:
+          requiredRaw !== undefined && requiredRaw !== null ? Number(requiredRaw) : Number(p.amount),
+        targetGrade: app?.gradeLevel ?? null,
+        applicantName: appName,
+        applicantEmail: app?.applicantEmail ?? null,
+        studentName: stuName ?? appName,
+        studentCode: stu?.studentCode ?? null,
+      };
     });
   }
 
@@ -271,6 +337,11 @@ export class FinanceController {
     @Body() dto: InitiatePaymentDto,
     @CurrentSession() session: SmisSession,
   ) {
+    if (isSelfServicePayer(session)) {
+      // Students, parents and applicants pay as themselves, only for what is theirs.
+      await assertCanInitiateFor(this.requirePrisma(), session, dto ?? {});
+      dto = { ...dto, payerUserId: session.userId };
+    }
     return await this.paymentInitiationService.initiatePayment(dto, session.userId);
   }
 
@@ -293,6 +364,25 @@ export class FinanceController {
     },
     @CurrentSession() session: SmisSession,
   ) {
+    if (isSelfServicePayer(session)) {
+      const prisma = this.requirePrisma();
+      const payment = body?.paymentId
+        ? await prisma.payment.findUnique({
+            where: { id: body.paymentId },
+            select: { payerUserId: true, studentId: true, applicationId: true },
+          })
+        : null;
+      await assertPaymentOwnership(prisma, session, payment);
+      if (body?.evidenceFileId) {
+        const file = await prisma.documentFile.findUnique({
+          where: { id: body.evidenceFileId },
+          select: { uploadedByUserId: true },
+        });
+        if (!file || file.uploadedByUserId !== session.userId) {
+          throw Errors.notFound('Evidence file not found.');
+        }
+      }
+    }
     const res = await this.bankTransferAdapter.submitBankSlip(body, session.userId);
     this.realtime?.publish({ domain: 'finance', action: 'BANK_SLIP_SUBMITTED', actorCode: session.actorCode });
     return res;
@@ -365,14 +455,31 @@ export class FinanceController {
     ActorCode.ACT_01,
     ActorCode.ACT_02,
   )
-  async getReceiptById(@Param('id', ParseUUIDPipe) id: string) {
-    return await this.receiptService.getReceiptById(id);
+  async getReceiptById(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session?: SmisSession) {
+    const receipt: any = await this.receiptService.getReceiptById(id);
+    if (isSelfServicePayer(session)) {
+      const payment =
+        receipt?.payment ??
+        (receipt?.paymentId
+          ? await this.requirePrisma().payment.findUnique({
+              where: { id: receipt.paymentId },
+              select: { payerUserId: true, studentId: true, applicationId: true },
+            })
+          : null);
+      await assertPaymentOwnership(this.requirePrisma(), session, payment, 'Receipt not found.');
+    }
+    return receipt;
+  }
+
+  private requirePrisma(): PrismaService {
+    if (!this.prisma) throw Errors.internal('Finance ownership checks are unavailable.');
+    return this.prisma;
   }
 
   @Get('receipts/verify/:receiptNumber')
   @PublicRoute()
-  async verifyReceipt(@Param('receiptNumber') receiptNumber: string) {
-    return await this.receiptService.verifyReceipt(receiptNumber);
+  async verifyReceipt(@Param('receiptNumber') receiptNumber: string, @Query('vfy') vfy?: string) {
+    return await this.receiptService.verifyReceipt(receiptNumber, vfy);
   }
 
   // ==========================================
