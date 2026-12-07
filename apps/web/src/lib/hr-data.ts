@@ -43,6 +43,20 @@ export interface EmployeeRecord {
   accountStatus?: string | null;
   username?: string | null;
   roles?: Array<{ code: string; name: string }>;
+  /** 'Account Active' | 'Account Pending' | 'No Account' (derived by the API). */
+  accountStatusLabel?: string | null;
+  /** Recruitment contract state: CONTRACT_ACCEPTED | CONTRACT_PENDING | CONTRACT_ACTIVE | NO_CONTRACT. */
+  hiringContractStatus?: string | null;
+  /** ASSIGNED | AWAITING_ASSIGNMENT | INACTIVE, read live from teacher_assignment. */
+  assignmentStatus?: 'ASSIGNED' | 'AWAITING_ASSIGNMENT' | 'INACTIVE' | string;
+  activeAssignments?: Array<{
+    id: string;
+    gradeName: string;
+    sectionName: string;
+    subjectName: string;
+    academicYearName: string;
+  }>;
+  recruitmentCode?: string | null;
 }
 
 export interface JobVacancyItem {

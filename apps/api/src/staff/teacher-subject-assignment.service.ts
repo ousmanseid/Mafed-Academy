@@ -1,16 +1,21 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import { parseStringList } from './recruitment-helpers.js';
+import { IamMailerService } from '../iam/iam-mailer.service.js';
 
 export interface AssignTeacherDto {
   academicYearId: string;
   sectionId: string;
   subjectId: string;
   employeeId: string;
+  /** Optional: when given, the section must belong to this grade. */
+  gradeId?: string;
   assignmentRole?: 'Primary' | 'CoTeacher';
 }
+
+const CLOSED_YEAR_STATUSES = new Set(['Closed', 'Archived', 'Completed']);
 
 const STOP_WORDS = new Set(['grade', 'general', 'level', 'course', 'studies', 'basic', 'advanced', 'and', 'for', 'the', 'in', 'of']);
 
@@ -45,7 +50,89 @@ export class TeacherSubjectAssignmentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly mailer?: IamMailerService,
   ) {}
+
+  /**
+   * Grade → Section → Academic Year integrity (teacher_assignment has no FKs to these tables,
+   * so the service is the only guard against phantom classes on teacher dashboards).
+   */
+  private async resolveClassContext(dto: { academicYearId: string; sectionId: string; gradeId?: string }) {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuid.test(dto.academicYearId || '') || !uuid.test(dto.sectionId || '')) {
+      throw Errors.validation('Valid academic year and section are required.');
+    }
+    if (dto.gradeId && !uuid.test(dto.gradeId)) {
+      throw Errors.validation('Valid grade is required.');
+    }
+    const [year, section] = await Promise.all([
+      this.prisma.academicYear.findUnique({ where: { id: dto.academicYearId } }),
+      this.prisma.section.findUnique({ where: { id: dto.sectionId }, include: { grade: true } }),
+    ]);
+    if (!year) throw Errors.notFound('The selected academic year does not exist.');
+    if (CLOSED_YEAR_STATUSES.has(year.status)) {
+      throw Errors.conflict(`Academic year ${year.name} is ${year.status}; teaching assignments cannot be added.`, 'ACADEMIC_YEAR_CLOSED');
+    }
+    if (!section || !section.isActive) throw Errors.notFound('The selected section does not exist or is inactive.');
+    if (!section.grade?.isActive) throw Errors.conflict('The selected grade is inactive.');
+    if (dto.gradeId && section.gradeId !== dto.gradeId) {
+      throw Errors.validation(`Section ${section.name} does not belong to the selected grade.`, undefined, 'SECTION_GRADE_MISMATCH');
+    }
+    if (section.academicYearId !== year.id) {
+      throw Errors.validation(`Section ${section.grade.name}-${section.name} does not belong to academic year ${year.name}.`, undefined, 'SECTION_YEAR_MISMATCH');
+    }
+    return { year, section };
+  }
+
+  private async notifyTeacher(
+    assignment: { id: string; employeeId: string; subjectId: string; sectionId: string; academicYearId: string },
+    change: 'Assigned' | 'Removed',
+  ) {
+    try {
+      const [employee, section, subject, year] = await Promise.all([
+        this.prisma.employee.findUnique({
+          where: { id: assignment.employeeId },
+          include: { person: { include: { userAccount: { select: { id: true, email: true } } } } },
+        }),
+        this.prisma.section.findUnique({ where: { id: assignment.sectionId }, include: { grade: true } }),
+        this.prisma.subject.findUnique({ where: { id: assignment.subjectId }, select: { name: true } }),
+        this.prisma.academicYear.findUnique({ where: { id: assignment.academicYearId }, select: { name: true } }),
+      ]);
+      if (!employee || !section) return;
+      const teacherName = `${employee.person.firstName} ${employee.person.lastName}`.trim();
+      const label = `${section.grade.name} Section ${section.name} · ${subject?.name || 'Subject'} (${year?.name || ''})`;
+      const account = employee.person.userAccount;
+      if (account) {
+        await this.prisma.notification.create({
+          data: {
+            recipientUserId: account.id,
+            category: 'Academic',
+            title: change === 'Assigned' ? 'New Teaching Assignment' : 'Teaching Assignment Removed',
+            body: change === 'Assigned' ? `You have been assigned to ${label}.` : `Your assignment to ${label} was removed.`,
+          },
+        });
+      }
+      const email = account?.email || employee.person.primaryEmail;
+      if (this.mailer && email) {
+        const result = await this.mailer.sendTeacherAssignmentNotification({
+          toEmail: email,
+          teacherName,
+          change,
+          gradeName: section.grade.name,
+          sectionName: section.name,
+          subjectName: subject?.name || 'Subject',
+          academicYearName: year?.name || '',
+          dedupeKey: `teacher_assignment_${change}_${assignment.id}`,
+        });
+        if (!result.sent) {
+          this.logger.warn(`Assignment notification for ${employee.employeeCode} not delivered: ${result.status}`);
+        }
+      }
+    } catch (err: any) {
+      // Notification failure must never undo a committed assignment.
+      this.logger.warn(`Assignment notification failed: ${err?.message || err}`);
+    }
+  }
 
   /**
    * Assign a teacher to a section and subject (BR-017) with qualification,
@@ -57,6 +144,13 @@ export class TeacherSubjectAssignmentService {
     options?: { departmentId?: string },
   ) {
     const role = dto.assignmentRole || 'Primary';
+    if (!['Primary', 'CoTeacher'].includes(role)) {
+      throw Errors.validation("Assignment role must be 'Primary' or 'CoTeacher'.");
+    }
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!uuid.test(dto?.employeeId || '') || !uuid.test(dto?.subjectId || '')) {
+      throw Errors.validation('A valid teacher and subject are required.');
+    }
 
     const employee = await this.prisma.employee.findUnique({
       where: { id: dto.employeeId },
@@ -69,6 +163,8 @@ export class TeacherSubjectAssignmentService {
         'INACTIVE_EMPLOYEE',
       );
     }
+
+    await this.resolveClassContext(dto);
 
     // Subject, department, and teacher qualification validation when subject lookup is available
     if (typeof (this.prisma as any).subject?.findUnique === 'function') {
@@ -211,7 +307,8 @@ export class TeacherSubjectAssignmentService {
       `Assigned ${employee.employeeCode} as ${role} teacher for section ${dto.sectionId}, subject ${dto.subjectId}`,
     );
 
-    return assignment;
+    await this.notifyTeacher(assignment, 'Assigned');
+    return { ...assignment, assignmentStatus: 'ASSIGNED' as const };
   }
 
   async deactivateAssignment(assignmentId: string, actorUserId: string) {
@@ -221,6 +318,10 @@ export class TeacherSubjectAssignmentService {
 
     if (!assignment) {
       throw Errors.notFound(`Assignment ${assignmentId} not found.`);
+    }
+
+    if (!assignment.isActive) {
+      return assignment;
     }
 
     const updated = await this.prisma.teacherAssignment.update({
@@ -237,6 +338,7 @@ export class TeacherSubjectAssignmentService {
       afterState: { isActive: false },
     });
 
+    await this.notifyTeacher(updated, 'Removed');
     return updated;
   }
 

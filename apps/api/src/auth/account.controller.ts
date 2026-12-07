@@ -138,8 +138,20 @@ export class AccountController {
     const passwordHash = await this.passwordService.hash(password);
     const now = new Date();
 
-    await this.prisma.$transaction([
-      this.prisma.userAccount.update({
+    await this.prisma.$transaction(async (tx) => {
+      // Consume the one-time token first and conditionally, so two concurrent submissions of
+      // the same link cannot both set a password.
+      const consumed = await tx.activationToken.updateMany({
+        where: { id: tokenRecord!.id, consumedAt: null },
+        data: { consumedAt: now },
+      });
+      if (consumed.count !== 1) {
+        throw Errors.illegalState(
+          'This token has already been consumed. Please request a new activation link.',
+          'TOKEN_ALREADY_USED',
+        );
+      }
+      await tx.userAccount.update({
         where: { id: user.id },
         data: {
           status: 'Active',
@@ -149,12 +161,8 @@ export class AccountController {
           failedLoginCount: 0,
           lockedUntil: null,
         },
-      }),
-      this.prisma.activationToken.update({
-        where: { id: tokenRecord!.id },
-        data: { consumedAt: now },
-      }),
-    ]);
+      });
+    });
 
     if (typeof (this.prisma as any).activationToken?.updateMany === 'function') {
       await this.prisma.activationToken.updateMany({
@@ -176,6 +184,19 @@ export class AccountController {
       actorUserId: user.id,
       afterState: { status: 'Active' },
     });
+
+    // Teacher onboarding: confirm activation to the registered address (never includes a password).
+    const activatedUser = tokenRecord?.user as any;
+    if (this.mailer && user.actorCode === ActorCode.ACT_08 && activatedUser?.email) {
+      void this.mailer
+        .sendAccountActivatedConfirmation({
+          toEmail: activatedUser.email,
+          fullName: activatedUser.username,
+          username: activatedUser.username,
+          roleTitle: 'Teacher',
+        })
+        .catch(() => undefined);
+    }
 
     return { success: true, message: 'Account successfully activated. You may now log in.' };
   }

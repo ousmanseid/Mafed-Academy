@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { MapPin, Mail, ArrowRight, CheckCircle2, AlertCircle } from 'lucide-react';
 
-const OFFICIAL_EMAIL = 'mafedacademysupport@gmail.com';
+const OFFICIAL_EMAIL = 'mafedacademyteam@gmail.com';
 const CAMPUS_ADDRESS = 'Bole Bulbula, Addis Ababa, Ethiopia';
 
 const FacebookIcon = () => (

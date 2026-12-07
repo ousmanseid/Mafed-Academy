@@ -198,6 +198,7 @@ export class StaffManagementController {
    * List teaching assignments for teacher
    */
   @Get('teachers/:id/assignments')
+  @RequireActor(ActorCode.ACT_06, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_09, ActorCode.ACT_10)
   async getTeacherAssignments(
     @Param('id') employeeId: string,
     @Query('academicYearId') academicYearId?: string,

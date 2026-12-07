@@ -32,7 +32,7 @@ export interface EmailDeliverySummary {
 }
 
 export function getHrRecruitmentEmail(): string {
-  return process.env.HR_RECRUITMENT_EMAIL?.trim() || 'mafedacademysupport@gmail.com';
+  return process.env.HR_RECRUITMENT_EMAIL?.trim() || 'mafedacademyteam@gmail.com';
 }
 
 export function getMissingSmtpConfigKeys(): string[] {
@@ -83,6 +83,82 @@ export function normalizeStage(status: string): RecruitmentStage | string {
     default:
       return status;
   }
+}
+
+/**
+ * Canonical post-interview hiring states. The Director approves ONCE, before the contract
+ * is sent; an accepted contract goes straight to HR onboarding (no second Director gate):
+ *   DIRECTOR_APPROVED → CONTRACT_SENT → CONTRACT_ACCEPTED (HR_ONBOARDING) → ACCOUNT_CREATED
+ */
+export type HiringWorkflowStage =
+  | 'PRE_APPROVAL'
+  | 'DIRECTOR_APPROVED'
+  | 'CONTRACT_SENT'
+  | 'HR_ONBOARDING'
+  | 'CONTRACT_REJECTED'
+  | 'ACCOUNT_CREATED'
+  | 'CLOSED';
+
+export type ContractStatus = 'NOT_SENT' | 'SENT' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED';
+
+/** Statuses reached only after the Director's single approval. */
+export const POST_APPROVAL_STAGES: ReadonlySet<string> = new Set([
+  'Approved',
+  'OfferIssued',
+  'OfferAccepted',
+  'OfferDeclined',
+  'Hired',
+]);
+
+export function describeHiringStage(
+  status: string,
+  offerExpiresAt?: Date | null,
+): { workflowStage: HiringWorkflowStage; contractStatus: ContractStatus } {
+  const stage = normalizeStage(status);
+  switch (stage) {
+    case 'Approved':
+      return { workflowStage: 'DIRECTOR_APPROVED', contractStatus: 'NOT_SENT' };
+    case 'OfferIssued':
+      return {
+        workflowStage: 'CONTRACT_SENT',
+        contractStatus: offerExpiresAt && offerExpiresAt.getTime() < Date.now() ? 'EXPIRED' : 'SENT',
+      };
+    case 'OfferAccepted':
+      return { workflowStage: 'HR_ONBOARDING', contractStatus: 'ACCEPTED' };
+    case 'OfferDeclined':
+      return { workflowStage: 'CONTRACT_REJECTED', contractStatus: 'REJECTED' };
+    case 'Hired':
+      return { workflowStage: 'ACCOUNT_CREATED', contractStatus: 'ACCEPTED' };
+    case 'Closed':
+    case 'Rejected':
+      return { workflowStage: 'CLOSED', contractStatus: 'NOT_SENT' };
+    default:
+      return { workflowStage: 'PRE_APPROVAL', contractStatus: 'NOT_SENT' };
+  }
+}
+
+/** Snapshot of the exact employment terms a candidate reviews and accepts. */
+export interface ContractTerms {
+  versionNo: number;
+  positionTitle: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  contractType: 'Permanent' | 'FixedTerm' | 'Probation';
+  salaryEtb: number;
+  benefits: string | null;
+  startDate: string;
+  endDate: string | null;
+  workingHours: string | null;
+  otherTerms: string | null;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+export function readContractTerms(raw: unknown): ContractTerms | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const t = raw as Record<string, unknown>;
+  if (typeof t.positionTitle !== 'string' || typeof t.startDate !== 'string') return null;
+  return t as unknown as ContractTerms;
 }
 
 export function renderVacancyAnnouncementBody(params: {

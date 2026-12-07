@@ -85,6 +85,22 @@ export interface RecruitmentEmailLogItem {
   createdAt: string;
 }
 
+export interface HrContractTerms {
+  versionNo: number;
+  positionTitle?: string | null;
+  departmentName?: string | null;
+  contractType?: string | null;
+  salaryEtb?: number | null;
+  benefits?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  workingHours?: string | null;
+  otherTerms?: string | null;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  acceptedVersion?: number | null;
+}
+
 export interface HrCandidateRecord extends Omit<CandidateApplication, 'status'> {
   status: CandidateApplication['status'] | 'Offered';
   rawStatus?: string;
@@ -126,6 +142,12 @@ export interface HrCandidateRecord extends Omit<CandidateApplication, 'status'> 
   } | null;
   hiredEmployeeId?: string | null;
   hiredEmployeeCode?: string | null;
+  /** Linked user account status of the hired teacher (PendingActivation / Active / ...). */
+  hiredAccountStatus?: string | null;
+  /** Canonical hiring stage derived by the API (DIRECTOR_APPROVED → CONTRACT_SENT → HR_ONBOARDING …). */
+  workflowStage?: string;
+  contractStatus?: 'NOT_SENT' | 'SENT' | 'EXPIRED' | 'ACCEPTED' | 'REJECTED' | string;
+  contract?: HrContractTerms | null;
   statusHistory?: RecruitmentHistoryItem[];
   decisionReason?: string | null;
   decidedAt?: string | null;
@@ -299,6 +321,11 @@ function useHrStoreState(enabled = true) {
                         accountStatus: e.accountStatus || null,
                         username: e.username || null,
                         roles: Array.isArray(e.roles) ? e.roles : [],
+                        accountStatusLabel: e.accountStatusLabel || null,
+                        hiringContractStatus: e.contractStatus || null,
+                        assignmentStatus: e.assignmentStatus,
+                        activeAssignments: Array.isArray(e.activeAssignments) ? e.activeAssignments : [],
+                        recruitmentCode: e.recruitment?.applicationCode || null,
                       })),
                     );
                   }
@@ -705,10 +732,21 @@ function useHrStoreState(enabled = true) {
         salaryEtb: number;
         contractType: 'Permanent' | 'FixedTerm' | 'Probation';
         startDate: string;
+        endDate?: string | null;
+        positionTitle?: string;
+        benefits?: string;
+        workingHours?: string;
+        otherTerms?: string;
         expiresInDays?: number;
         notes?: string;
       },
     ) => postJson(`/api/v1/hr/applications/${appId}/issue-offer`, payload),
+    [postJson],
+  );
+
+  /** Re-sends the contract email with a fresh single-use link (older links stop working). */
+  const resendContractOffer = useCallback(
+    async (appId: string) => postJson(`/api/v1/hr/applications/${appId}/resend-contract`, {}),
     [postJson],
   );
 
@@ -853,6 +891,7 @@ function useHrStoreState(enabled = true) {
     recommendForHiring,
     submitCandidateToDirector,
     issueEmploymentOffer,
+    resendContractOffer,
     onboardHiredCandidate,
     closeApplication,
     updateApplicationStatus,

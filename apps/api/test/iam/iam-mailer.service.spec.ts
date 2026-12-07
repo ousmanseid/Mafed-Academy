@@ -10,6 +10,11 @@ describe('IamMailerService Security & Configuration', () => {
     vi.stubEnv('SMTP_HOST', '');
     vi.stubEnv('SMTP_USER', '');
     vi.stubEnv('SMTP_PASS', '');
+    // Keep the suite hermetic: a developer's local .env must not leak into the defaults under test.
+    vi.stubEnv('SMTP_FROM_EMAIL', '');
+    vi.stubEnv('HR_RECRUITMENT_EMAIL', '');
+    vi.stubEnv('CONTACT_RECEIVER_EMAIL', '');
+    vi.stubEnv('SUPER_ADMIN_ALERT_EMAIL', '');
     const env: Record<string, string> = {
       SMTP_HOST: '',
       SMTP_PORT: '465',
@@ -36,12 +41,12 @@ describe('IamMailerService Security & Configuration', () => {
     return { service, audit, prisma };
   };
 
-  it('defaults official school identity to mafedacademysupport@gmail.com', () => {
+  it('defaults official school identity to mafedacademyteam@gmail.com', () => {
     const { service } = createHarness();
-    expect(service.getOfficialEmail()).toBe('mafedacademysupport@gmail.com');
-    expect(service.getContactReceiverEmail()).toBe('mafedacademysupport@gmail.com');
-    expect(service.getHrRecruitmentEmail()).toBe('mafedacademysupport@gmail.com');
-    expect(service.getSuperAdminAlertEmail()).toBe('mafedacademysupport@gmail.com');
+    expect(service.getOfficialEmail()).toBe('mafedacademyteam@gmail.com');
+    expect(service.getContactReceiverEmail()).toBe('mafedacademyteam@gmail.com');
+    expect(service.getHrRecruitmentEmail()).toBe('mafedacademyteam@gmail.com');
+    expect(service.getSuperAdminAlertEmail()).toBe('mafedacademyteam@gmail.com');
     expect(service.getFromName()).toBe('Mafed Academy');
   });
 

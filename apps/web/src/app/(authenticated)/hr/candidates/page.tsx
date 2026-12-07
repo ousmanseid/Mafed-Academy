@@ -89,6 +89,7 @@ function HrCandidatesContent() {
     recommendForHiring,
     submitCandidateToDirector,
     issueEmploymentOffer,
+    resendContractOffer,
     onboardHiredCandidate,
     closeApplication,
     updateApplicationStatus,
@@ -144,6 +145,8 @@ function HrCandidatesContent() {
   const [offerSalary, setOfferSalary] = useState(26000);
   const [offerContractType, setOfferContractType] = useState<'Permanent' | 'FixedTerm' | 'Probation'>('Permanent');
   const [offerStartDate, setOfferStartDate] = useState(new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]!);
+  const [offerEndDate, setOfferEndDate] = useState('');
+  const [offerBenefits, setOfferBenefits] = useState('');
 
   useEffect(() => {
     const openVac = vacancies.find((v) => v.status !== 'Closed');
@@ -370,7 +373,7 @@ function HrCandidatesContent() {
               <p className="text-[11px] text-slate-400 mt-0.5">
                 Submitted: {activeApp.submittedAtIso ? new Date(activeApp.submittedAtIso).toLocaleString() : activeApp.submittedAt}
                 {activeApp.lastUpdatedAt ? ` · Last Updated: ${new Date(activeApp.lastUpdatedAt).toLocaleString()}` : ''}
-                {` · HR Contact: ${activeApp.hrContactEmail || 'mafedacademysupport@gmail.com'}`}
+                {` · HR Contact: ${activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}`}
               </p>
             </div>
             <button type="button" onClick={() => setActiveAppId(null)} className="p-1 text-slate-400 hover:text-slate-700">
@@ -490,7 +493,7 @@ function HrCandidatesContent() {
                   </Button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || 'mafedacademysupport@gmail.com'}</strong>.
+                  Replies route directly to <strong className="text-slate-700">{activeApp.hrContactEmail || 'mafedacademyteam@gmail.com'}</strong>.
                 </p>
                 <Input
                   value={emailSubject}
@@ -529,7 +532,7 @@ function HrCandidatesContent() {
 
             {/* Stage Actions: Direct Status / Interview / Score / Director / Offer / Onboard / Reject */}
             <div className="space-y-4">
-              {!['Hired', 'Closed', 'Rejected', 'AwaitingDirectorApproval'].includes(activeApp.status) && (
+              {!['Hired', 'Closed', 'Rejected', 'AwaitingDirectorApproval', 'Approved', 'OfferIssued', 'OfferAccepted', 'OfferDeclined'].includes(activeApp.status) && (
                 <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50/40 space-y-2.5">
                   <h4 className="font-bold text-slate-900">Update Application Status &amp; Notify Applicant</h4>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -718,15 +721,22 @@ function HrCandidatesContent() {
 
               {activeApp.status === 'Approved' && (
                 <div className="p-4 rounded-2xl border border-emerald-200 bg-emerald-50 space-y-2">
-                  <h4 className="font-bold text-emerald-900">Director Approved — Issue Employment Offer</h4>
+                  <h4 className="font-bold text-emerald-900">Director Approved — Send Employment Contract</h4>
+                  <p className="text-[11px] text-emerald-800">
+                    No further Director approval is needed. The candidate receives a secure, single-use contract link.
+                  </p>
                   <div className="grid grid-cols-3 gap-2">
                     <Input type="number" min={1} value={offerSalary} onChange={(e) => setOfferSalary(Number(e.target.value))} placeholder="Salary ETB" className="text-xs bg-white rounded-xl" />
                     <select value={offerContractType} onChange={(e) => setOfferContractType(e.target.value as any)} className="px-2 py-2 rounded-xl border border-slate-200 bg-white text-xs">
                       <option value="Permanent">Permanent</option>
-                      <option value="FixedTerm">FixedTerm</option>
+                      <option value="FixedTerm">Fixed term</option>
                       <option value="Probation">Probation</option>
                     </select>
-                    <Input type="date" value={offerStartDate} onChange={(e) => setOfferStartDate(e.target.value)} className="text-xs bg-white rounded-xl" />
+                    <Input type="date" title="Start date" value={offerStartDate} onChange={(e) => setOfferStartDate(e.target.value)} className="text-xs bg-white rounded-xl" />
+                    {offerContractType !== 'Permanent' && (
+                      <Input type="date" title="End date (required)" value={offerEndDate} onChange={(e) => setOfferEndDate(e.target.value)} className="text-xs bg-white rounded-xl" />
+                    )}
+                    <Input value={offerBenefits} maxLength={1000} onChange={(e) => setOfferBenefits(e.target.value)} placeholder="Benefits (optional)" className="text-xs bg-white rounded-xl col-span-2" />
                   </div>
                   <Button
                     type="button"
@@ -738,13 +748,38 @@ function HrCandidatesContent() {
                             salaryEtb: Number(offerSalary),
                             contractType: offerContractType,
                             startDate: offerStartDate,
+                            endDate: offerContractType === 'Permanent' ? null : offerEndDate || null,
+                            benefits: offerBenefits.trim() || undefined,
                           }),
-                        'Employment offer issued to applicant.',
+                        'Employment contract sent to the candidate.',
                       )
                     }
                     className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                   >
-                    Issue Employment Offer
+                    Send Employment Contract
+                  </Button>
+                </div>
+              )}
+
+              {activeApp.status === 'OfferIssued' && (
+                <div className="p-4 rounded-2xl border border-sky-200 bg-sky-50 space-y-2">
+                  <h4 className="font-bold text-sky-900">Contract Sent — Awaiting Candidate Response</h4>
+                  <p className="text-[11px] text-sky-800">
+                    Resending issues a new secure link and invalidates the previous one.
+                  </p>
+                  <Button
+                    type="button"
+                    disabled={submitting}
+                    variant="outline"
+                    onClick={() =>
+                      void runAction(
+                        () => resendContractOffer(activeApp.id),
+                        'New contract link issued to the candidate.',
+                      )
+                    }
+                    className="text-xs font-bold rounded-xl"
+                  >
+                    Resend Contract Link
                   </Button>
                 </div>
               )}
@@ -753,10 +788,10 @@ function HrCandidatesContent() {
                 <div className="p-4 rounded-2xl border border-emerald-300 bg-emerald-50 space-y-2">
                   <h4 className="font-bold text-emerald-900 flex items-center gap-1.5">
                     <UserCheck className="w-4 h-4" />
-                    <span>Offer Accepted — Complete Employee Onboarding</span>
+                    <span>Contract Accepted — Create Teacher Account</span>
                   </h4>
                   <p className="text-[11px] text-emerald-800">
-                    Creates 1 unique Employee ID, active Employment Contract, 1 PendingActivation Teacher account, and dispatches account activation email (never plaintext password).
+                    Creates one Employee record from the accepted contract, a pending Teacher account and a one-time account setup link (no password is ever emailed). The teacher then waits for Department Head assignment.
                   </p>
                   <Button
                     type="button"
@@ -769,12 +804,12 @@ function HrCandidatesContent() {
                     }
                     className="bg-[#0B1843] text-white text-xs font-bold rounded-xl"
                   >
-                    Create Employee Record &amp; Provision Account
+                    Create Teacher Account
                   </Button>
                 </div>
               )}
 
-              {!['Hired', 'Closed', 'Rejected', 'AwaitingDirectorApproval'].includes(activeApp.status) && (
+              {!['Hired', 'Closed', 'Rejected', 'AwaitingDirectorApproval', 'OfferAccepted', 'OfferDeclined'].includes(activeApp.status) && (
                 <div className="p-3 rounded-2xl border border-red-200 bg-red-50/40 space-y-2">
                   <div className="flex gap-2">
                     <Input

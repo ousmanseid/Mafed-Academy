@@ -15,6 +15,16 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
+const DECIDED_LABEL: Record<string, string> = {
+  Approved: 'Approved — HR preparing contract',
+  OfferIssued: 'Approved — contract sent',
+  OfferAccepted: 'Approved — contract accepted, HR onboarding',
+  OfferDeclined: 'Approved — candidate rejected contract',
+  Hired: 'Approved — teacher account created',
+  Rejected: 'Rejected',
+  Closed: 'Closed',
+};
+
 export default function DirectorAppealsPage() {
   const {
     appeals,
@@ -109,7 +119,7 @@ export default function DirectorAppealsPage() {
         <div className="space-y-4">
           {appeals.hiringDocket.length === 0 ? (
             <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-              No recruitment applications submitted for Director decision yet.
+              No recruitment applications are awaiting your decision.
             </Card>
           ) : (
             appeals.hiringDocket.map((item) => (
@@ -146,7 +156,7 @@ export default function DirectorAppealsPage() {
                         onClick={() =>
                           void runAction(
                             () => decideHiring(item.id, 'Approved', reasonNote[item.id]),
-                            `Hiring recommendation approved for ${item.candidateName}. HR may now issue formal employment offer.`,
+                            `Hiring approved for ${item.candidateName}. HR has been notified to send the employment contract; no further Director approval is required.`,
                           )
                         }
                         className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
@@ -173,6 +183,30 @@ export default function DirectorAppealsPage() {
               </Card>
             ))
           )}
+        </div>
+      )}
+
+      {activeTab === 'hiring' && (appeals.hiringDecided?.length ?? 0) > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+            Recently decided · HR handles contract and onboarding (no further Director action)
+          </h3>
+          <Card className="bg-white border-slate-200 shadow-sm divide-y divide-slate-100">
+            {appeals.hiringDecided!.map((item) => (
+              <div key={item.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono font-bold text-[#0B1843]">{item.applicationCode}</span>
+                  <span className="font-bold text-slate-900">{item.candidateName}</span>
+                  <span className="text-slate-500">
+                    {item.vacancyTitle} · {item.department}
+                  </span>
+                </div>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                  {DECIDED_LABEL[item.status] || item.status}
+                </span>
+              </div>
+            ))}
+          </Card>
         </div>
       )}
 

@@ -246,7 +246,7 @@ class EmailService {
       smtpPort: port || 587,
       smtpUser: user || undefined,
       smtpPass: pass || undefined,
-      fromEmail: from || 'mafedacademysupport@gmail.com',
+      fromEmail: from || 'mafedacademyteam@gmail.com',
     };
   }
 
@@ -427,7 +427,7 @@ Administration Office`;
       <p style="font-weight: bold; color: #0B1843; margin-bottom: 0;">Administration Office</p>
 
       <p style="font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
-        Mafed Academy · Bole Bulbula, Addis Ababa, Ethiopia · mafedacademysupport@gmail.com
+        Mafed Academy · Bole Bulbula, Addis Ababa, Ethiopia · mafedacademyteam@gmail.com
       </p>
     </div>
   </div>
@@ -499,7 +499,7 @@ Administration Office`;
 
       <p style="font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
         MAFED Academy · Bole Bulbula, Addis Ababa, Ethiopia<br/>
-        Email: mafedacademysupport@gmail.com | Phone: +251 11 629 8899
+        Email: mafedacademyteam@gmail.com | Phone: +251 11 629 8899
       </p>
     </div>
   </div>
@@ -702,7 +702,7 @@ Administration Office`;
       </p>
 
       <p style="font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
-        Mafed Academy Registrar Office · Addis Ababa, Ethiopia · mafedacademysupport@gmail.com
+        Mafed Academy Registrar Office · Addis Ababa, Ethiopia · mafedacademyteam@gmail.com
       </p>
     </div>
   </div>

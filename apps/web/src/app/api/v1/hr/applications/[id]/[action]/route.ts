@@ -13,6 +13,7 @@ const ALLOWED_ACTIONS = new Set([
   'director-decision',
   'issue-offer',
   'onboard',
+  'resend-contract',
   'close',
   'status',
   'communicate',

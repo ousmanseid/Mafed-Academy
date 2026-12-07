@@ -111,9 +111,6 @@ function ApplicationTrackerContent() {
   const [reqFeedback, setReqFeedback] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
 
-  const [offerNote, setOfferNote] = useState('');
-  const [respondingOffer, setRespondingOffer] = useState(false);
-  const [offerFeedback, setOfferFeedback] = useState<string | null>(null);
 
   const loadTrackedByToken = useCallback(async (tok: string) => {
     if (!tok.trim()) return;
@@ -214,47 +211,8 @@ function ApplicationTrackerContent() {
     }
   };
 
-  const handleOfferDecision = async (decision: 'Accept' | 'Decline') => {
-    setRespondingOffer(true);
-    setTrackError(null);
-    setOfferFeedback(null);
-    try {
-      const res = await fetch('/api/v1/public/vacancies/track/offer-response', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(
-          authMethod === 'token' && token
-            ? { token, decision, note: offerNote }
-            : {
-                email: lookupEmail.trim().toLowerCase(),
-                applicationCode: tracked?.applicationCode || lookupCode.trim().toUpperCase(),
-                decision,
-                note: offerNote,
-              },
-        ),
-      });
-      if (!res.ok) {
-        throw new Error(await extractApiError(res, 'Unable to submit offer decision.'));
-      }
-      setOfferFeedback(
-        decision === 'Accept'
-          ? 'Employment offer accepted! HR has been notified to proceed with onboarding and account activation.'
-          : 'Employment offer declined. HR has been notified.',
-      );
-      if (authMethod === 'token' && token) {
-        await loadTrackedByToken(token);
-      } else if (lookupEmail && (tracked?.applicationCode || lookupCode)) {
-        await loadTrackedByCredentials(lookupEmail, tracked?.applicationCode || lookupCode);
-      }
-    } catch (err) {
-      setTrackError(err instanceof Error ? err.message : 'Offer decision failed.');
-    } finally {
-      setRespondingOffer(false);
-    }
-  };
-
   const progressIdx = tracked ? getProgressIndex(tracked.status) : -1;
-  const hrEmail = tracked?.hrContactEmail || 'mafedacademysupport@gmail.com';
+  const hrEmail = tracked?.hrContactEmail || 'mafedacademyteam@gmail.com';
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-8">
@@ -299,13 +257,6 @@ function ApplicationTrackerContent() {
         <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
           <span>{trackError}</span>
-        </div>
-      )}
-
-      {offerFeedback && (
-        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{offerFeedback}</span>
         </div>
       )}
 
@@ -437,36 +388,35 @@ function ApplicationTrackerContent() {
                 </div>
 
                 {tracked.status === 'OfferIssued' ? (
-                  <div className="space-y-3 pt-2 border-t border-emerald-200">
-                    <Input
-                      value={offerNote}
-                      onChange={(e) => setOfferNote(e.target.value)}
-                      placeholder="Optional note regarding acceptance or decline..."
-                      className="bg-white text-xs rounded-xl"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        disabled={respondingOffer}
-                        onClick={() => void handleOfferDecision('Accept')}
-                        className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold rounded-xl"
-                      >
-                        <CheckCircle2 className="w-4 h-4 mr-1.5" />
-                        Accept Employment Offer
-                      </Button>
-                      <Button
-                        disabled={respondingOffer}
-                        variant="outline"
-                        onClick={() => void handleOfferDecision('Decline')}
-                        className="text-red-700 border-red-200 hover:bg-red-50 text-xs font-bold rounded-xl"
-                      >
-                        <XCircle className="w-4 h-4 mr-1.5" />
-                        Decline Offer
-                      </Button>
-                    </div>
+                  <div className="pt-2 border-t border-emerald-200 space-y-1.5 text-[11px] text-slate-700">
+                    <p className="flex items-start gap-1.5">
+                      <Mail className="w-3.5 h-3.5 mt-0.5 text-emerald-700 shrink-0" />
+                      <span>
+                        Your full employment contract was emailed to you with a secure, personal link. Open that link to
+                        review every term and accept or reject the contract. For your security, contracts cannot be
+                        accepted from this tracking page.
+                      </span>
+                    </p>
+                    {tracked.offer.expiresAt && (
+                      <p>
+                        Link valid until: <strong>{new Date(tracked.offer.expiresAt).toLocaleString()}</strong>
+                      </p>
+                    )}
+                    <p>
+                      Cannot find the email or the link expired? Contact HR at{' '}
+                      <a className="font-bold underline" href={`mailto:${hrEmail}`}>{hrEmail}</a> to receive a new link.
+                    </p>
                   </div>
                 ) : (
                   <p className="text-[11px] text-slate-600">
-                    Offer response status: <strong>{tracked.status}</strong>
+                    Contract response status:{' '}
+                    <strong>
+                      {tracked.status === 'OfferAccepted' || tracked.status === 'Hired'
+                        ? 'Accepted'
+                        : tracked.status === 'OfferDeclined'
+                          ? 'Rejected'
+                          : tracked.status}
+                    </strong>
                     {tracked.offer.respondedAt
                       ? ` (${new Date(tracked.offer.respondedAt).toLocaleString()})`
                       : ''}
@@ -567,10 +517,10 @@ function ApplicationTrackerContent() {
           <span>
             Need HR assistance? Contact{' '}
             <a
-              href="mailto:mafedacademysupport@gmail.com"
+              href="mailto:mafedacademyteam@gmail.com"
               className="font-bold text-[#0B1843] hover:underline"
             >
-              mafedacademysupport@gmail.com
+              mafedacademyteam@gmail.com
             </a>
             .
           </span>

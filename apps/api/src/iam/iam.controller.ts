@@ -231,7 +231,7 @@ export class IamController {
       logs,
       total: logs.length,
       smtpConfigured: this.mailer?.isConfigured() ?? false,
-      officialEmail: this.mailer?.getOfficialEmail() || 'mafedacademysupport@gmail.com',
+      officialEmail: this.mailer?.getOfficialEmail() || 'mafedacademyteam@gmail.com',
     };
   }
 

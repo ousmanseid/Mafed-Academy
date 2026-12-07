@@ -988,7 +988,33 @@ export class StaffProfileService {
                WHERE a.employee_id = e.id
             ),
             '[]'::json
-          ) AS appointments
+          ) AS appointments,
+          COALESCE(
+            (
+              SELECT json_agg(json_build_object(
+                       'id', ta.id, 'gradeName', g.name, 'sectionName', s.name,
+                       'subjectName', sub.name, 'academicYearName', ay.name,
+                       'academicYearId', ta.academic_year_id
+                     ) ORDER BY g.grade_number, s.name)
+                FROM teacher_assignment ta
+                JOIN section s ON s.id = ta.section_id
+                JOIN grade g ON g.id = s.grade_id
+                JOIN subject sub ON sub.id = ta.subject_id
+                JOIN academic_year ay ON ay.id = ta.academic_year_id
+               WHERE ta.employee_id = e.id AND ta.is_active = true
+            ),
+            '[]'::json
+          ) AS "activeAssignments",
+          (
+            SELECT json_build_object(
+              'applicationCode', ra.application_code, 'status', ra.status,
+              'acceptedVersion', ra.offer_accepted_version, 'respondedAt', ra.offer_responded_at
+            )
+            FROM recruitment_application ra
+            WHERE ra.hired_employee_id = e.id
+            ORDER BY ra.updated_at DESC
+            LIMIT 1
+          ) AS "recruitment"
         FROM employee e
         JOIN person p ON p.id = e.person_id
         LEFT JOIN department d ON d.id = e.department_id
@@ -1011,6 +1037,22 @@ export class StaffProfileService {
           ? Math.max(0, Math.floor((Date.now() - new Date(emp.hireDate).getTime()) / (365.25 * 86400000)))
           : 0;
         const activeContract = emp.activeContract || null;
+        const activeAssignments = Array.isArray(emp.activeAssignments) ? emp.activeAssignments : [];
+        const recruitment = emp.recruitment || null;
+        const contractStatus = recruitment
+          ? recruitment.acceptedVersion != null
+            ? 'CONTRACT_ACCEPTED'
+            : 'CONTRACT_PENDING'
+          : activeContract
+            ? 'CONTRACT_ACTIVE'
+            : 'NO_CONTRACT';
+        const accountStatusLabel = !emp.accountId
+          ? 'No Account'
+          : emp.accountStatus === 'Active'
+            ? 'Account Active'
+            : emp.accountStatus === 'PendingActivation'
+              ? 'Account Pending'
+              : String(emp.accountStatus);
 
         return {
           id: emp.id,
@@ -1060,6 +1102,16 @@ export class StaffProfileService {
               ? address.campusAllocation
               : 'MAFED Academy Campus',
           accountStatus: emp.accountStatus || null,
+          accountStatusLabel,
+          contractStatus,
+          recruitment,
+          assignmentStatus:
+            emp.employmentStatus !== 'Active'
+              ? 'INACTIVE'
+              : activeAssignments.length > 0
+                ? 'ASSIGNED'
+                : 'AWAITING_ASSIGNMENT',
+          activeAssignments,
           username: emp.accountUsername || null,
           roles: Array.isArray(emp.roles) ? emp.roles : [],
           activeContract: activeContract

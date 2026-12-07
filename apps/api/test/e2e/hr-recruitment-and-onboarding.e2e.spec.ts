@@ -53,6 +53,8 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
   const createdAcademicYearIds: string[] = [];
 
   const capturedInvites: Array<{ toEmail: string; activationToken: string; username: string }> = [];
+
+  const capturedContracts: Array<{ toEmail: string; token: string; versionNo?: number }> = [];
   let spyMailer: IamMailerService;
   const originalSmtpPass = process.env.SMTP_PASS;
 
@@ -93,6 +95,13 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
         username: params.username,
       });
       return await origActivation(params);
+    });
+    // Capture the secure contract link the candidate receives (token travels only in this email).
+    const origOffer = spyMailer.sendEmploymentOfferEmail.bind(spyMailer);
+    vi.spyOn(spyMailer, 'sendEmploymentOfferEmail').mockImplementation(async (params: any) => {
+      const token = new URL(params.contractUrl).searchParams.get('token') || '';
+      capturedContracts.push({ toEmail: params.toEmail, token, versionNo: params.versionNo });
+      return await origOffer(params);
     });
 
     hrService = new HrWorkflowService(
@@ -387,7 +396,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     expect(trackedA.applicationCode).toBe(appAReceipt.applicationCode);
     expect(trackedA.applicantName).toContain('Dawit');
     expect(trackedA.lastUpdatedAt).toBeTruthy();
-    expect(trackedA.hrContactEmail).toBe('mafedacademysupport@gmail.com');
+    expect(trackedA.hrContactEmail).toBe('mafedacademyteam@gmail.com');
     expect((trackedA as any).internalNotes).toBeUndefined();
 
     const lookupA = await publicService.lookupPublicApplication({
@@ -484,7 +493,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     const appADetail = filteredApps.find((a) => a.id === appAReceipt.applicationId);
     expect(appADetail).toBeTruthy();
     expect(appADetail!.statusHistory.some((h: any) => h.changedByName === 'E2E HrActor')).toBe(true);
-    expect(appADetail!.emailLogs.some((l: any) => l.recipientEmail === 'mafedacademysupport@gmail.com')).toBe(true);
+    expect(appADetail!.emailLogs.some((l: any) => l.recipientEmail === 'mafedacademyteam@gmail.com')).toBe(true);
     expect(appADetail!.emailLogs.some((l: any) => l.templateType === 'HrDirectCommunication')).toBe(true);
 
     await hrService.recommendForHiring(
@@ -515,18 +524,52 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
 
     const offered = await hrService.issueEmploymentOffer(
       appAReceipt.applicationId,
-      { salaryEtb: 28500, contractType: 'Permanent', startDate: '2026-12-20' },
+      {
+        salaryEtb: 28500,
+        contractType: 'Permanent',
+        startDate: '2026-12-20',
+        benefits: 'Health cover',
+      },
       hrUserId,
       ActorCode.ACT_06,
     );
     expect(offered.application.status).toBe('OfferIssued');
+    expect(offered.contract.versionNo).toBe(1);
+    expect((offered.application as any).offerTokenHash).toBeUndefined();
 
-    const accepted = await publicService.respondToPublicOffer({
-      token: appAReceipt.trackingToken,
+    const contractMail = capturedContracts.find((c) => c.toEmail === `dawit.${tag}@example.com`);
+    expect(contractMail?.token).toMatch(/^[0-9a-f]{64}$/);
+
+    // The public tracking token is NOT a contract key: only the secret contract link can accept.
+    await expect(
+      publicService.respondToPublicOffer({
+        token: appAReceipt.trackingToken,
+        decision: 'Accept',
+      }),
+    ).rejects.toThrow(SmisDomainError);
+
+    const contractView = await publicService.getContractByToken(contractMail!.token);
+    expect(contractView.canRespond).toBe(true);
+    expect(contractView.contract.salaryEtb).toBe(28500);
+
+    const accepted = await publicService.respondToContract({
+      token: contractMail!.token,
       decision: 'Accept',
       note: 'Happy to join MAFED Academy.',
     });
     expect(accepted.status).toBe('OfferAccepted');
+    expect(accepted.acceptedVersion).toBe(1);
+
+    // Single-use: replaying the same link is refused and does not change state.
+    await expect(
+      publicService.respondToContract({ token: contractMail!.token, decision: 'Decline' }),
+    ).rejects.toThrow(SmisDomainError);
+
+    // No second Director approval: acceptance goes straight to HR onboarding.
+    const afterAccept = await prisma.recruitmentApplication.findUnique({
+      where: { id: appAReceipt.applicationId },
+    });
+    expect(afterAccept?.status).toBe('OfferAccepted');
 
     const onboarded = await hrService.onboardHiredCandidate(
       appAReceipt.applicationId,

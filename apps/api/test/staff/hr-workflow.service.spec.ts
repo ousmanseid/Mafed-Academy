@@ -270,6 +270,7 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
           },
         }),
         update: vi.fn().mockResolvedValue({ id: 'app-ok', status: 'Hired' }),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         count: vi.fn().mockResolvedValue(1),
       },
       role: { findUnique: vi.fn().mockResolvedValue({ id: 'role-t', code: ActorCode.ACT_08 }) },
@@ -331,13 +332,13 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
     const emailLogCreate = vi.fn().mockResolvedValue({ id: 'log-1' });
     const mockMailer = {
       isConfigured: vi.fn().mockReturnValue(true),
-      getHrRecruitmentEmail: vi.fn().mockReturnValue('mafedacademysupport@gmail.com'),
+      getHrRecruitmentEmail: vi.fn().mockReturnValue('mafedacademyteam@gmail.com'),
       sendRecruitmentStageUpdate: vi.fn().mockResolvedValue({
         sent: true,
         status: 'SENT',
         messageId: 'msg-stage-1',
-        senderEmail: 'mafedacademysupport@gmail.com',
-        replyToEmail: 'mafedacademysupport@gmail.com',
+        senderEmail: 'mafedacademyteam@gmail.com',
+        replyToEmail: 'mafedacademyteam@gmail.com',
         subject: 'Mafed Academy — Application REC-2026-0099 Update: OnHold',
         bodyPreview: 'Application placed on hold',
       }),
@@ -345,8 +346,8 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
         sent: true,
         status: 'SENT',
         messageId: 'msg-direct-1',
-        senderEmail: 'mafedacademysupport@gmail.com',
-        replyToEmail: 'mafedacademysupport@gmail.com',
+        senderEmail: 'mafedacademyteam@gmail.com',
+        replyToEmail: 'mafedacademyteam@gmail.com',
         subject: 'Mafed Academy HR (REC-2026-0099) — Document Clarification',
         bodyPreview: 'Please bring your original degree transcript.',
       }),
@@ -410,7 +411,7 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
       expect.objectContaining({
         data: expect.objectContaining({
           recipientEmail: 'hanna@example.com',
-          replyToEmail: 'mafedacademysupport@gmail.com',
+          replyToEmail: 'mafedacademyteam@gmail.com',
           stageAtDispatch: 'OnHold',
           deliveryStatus: 'SENT',
         }),

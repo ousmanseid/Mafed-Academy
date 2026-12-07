@@ -9,9 +9,11 @@ import { PrivateStorageAdapter } from '../storage/private-storage.adapter.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import {
   buildEmailDeliverySummary,
+  describeHiringStage,
   getHrRecruitmentEmail,
   normalizeStage,
   parseStringList,
+  readContractTerms,
 } from './recruitment-helpers.js';
 import type { EmailDispatchResult } from '../iam/iam-mailer.service.js';
 
@@ -695,6 +697,11 @@ export class PublicRecruitmentService {
     };
   }
 
+  /**
+   * Legacy tracker endpoint. Responding to an employment contract now requires the secret,
+   * single-use contract token from the candidate's email; email + reference code (both of
+   * which can be known to third parties) is no longer accepted.
+   */
   async respondToPublicOffer(dto: {
     token?: string;
     email?: string;
@@ -702,78 +709,114 @@ export class PublicRecruitmentService {
     decision: 'Accept' | 'Decline';
     note?: string;
   }) {
-    const rawToken = dto.token?.trim() || '';
-    const email = dto.email?.trim().toLowerCase() || '';
-    const applicationCode = dto.applicationCode?.trim().toUpperCase() || '';
+    return await this.respondToContract({ token: dto.token || '', decision: dto.decision, note: dto.note });
+  }
 
-    if (rawToken.length < 24 && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !applicationCode)) {
-      throw Errors.validation(
-        'Valid application tracking token or registered email with reference ID is required.',
-      );
+  private assertContractTokenShape(rawToken: string) {
+    if (!/^[a-f0-9]{64}$/i.test(rawToken)) {
+      throw Errors.validation('Use the secure contract link from your email to view or respond to your contract.');
     }
-    if (!['Accept', 'Decline'].includes(dto.decision)) {
-      throw Errors.validation("Offer response must be 'Accept' or 'Decline'.");
-    }
+  }
 
-    const app =
-      rawToken.length >= 24
-        ? await this.prisma.recruitmentApplication.findUnique({
-            where: { trackingTokenHash: this.hashToken(rawToken) },
-            include: {
-              vacancy: true,
-              candidate: { include: { person: true } },
-            },
-          })
-        : await this.prisma.recruitmentApplication.findFirst({
-            where: {
-              applicationCode,
-              candidate: {
-                person: { primaryEmail: email },
-              },
-            },
-            include: {
-              vacancy: true,
-              candidate: { include: { person: true } },
-            },
-          });
-
+  /** Candidate opens the secure link: returns only their own contract. */
+  async getContractByToken(rawTokenInput: string) {
+    const rawToken = (rawTokenInput || '').trim();
+    this.assertContractTokenShape(rawToken);
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { offerTokenHash: this.hashToken(rawToken) },
+      include: { vacancy: true, candidate: { include: { person: true } } },
+    });
     if (!app) {
-      throw Errors.notFound('Invalid application offer link.');
+      throw Errors.notFound('This contract link is invalid or has been replaced by a newer link.');
+    }
+    const terms = readContractTerms(app.offerTermsJson);
+    if (!terms) {
+      throw Errors.notFound('This contract link is invalid or has been replaced by a newer link.');
+    }
+    const stage = normalizeStage(app.status);
+    const expired = !!app.offerExpiresAt && app.offerExpiresAt.getTime() < Date.now();
+    const responded = !!app.offerTokenUsedAt || stage !== 'OfferIssued';
+    const { contractStatus } = describeHiringStage(app.status, app.offerExpiresAt);
+    const person = app.candidate.person;
+    const maskedEmail = (person.primaryEmail || '').replace(/^(.{2}).*(@.*)$/, '$1***$2');
+    return {
+      applicationCode: app.applicationCode || `APP-${app.id.slice(0, 8).toUpperCase()}`,
+      candidateName: `${person.firstName} ${person.lastName}`.trim(),
+      candidateEmail: maskedEmail,
+      contract: {
+        ...terms,
+        versionNo: app.offerVersion || terms.versionNo,
+      },
+      contractStatus,
+      canRespond: !responded && !expired,
+      expired,
+      respondedAt: app.offerRespondedAt ? app.offerRespondedAt.toISOString() : null,
+      acceptedVersion: app.offerAcceptedVersion ?? null,
+      hrContactEmail: this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail(),
+    };
+  }
+
+  /**
+   * Candidate accepts or rejects their own contract. The token is consumed atomically in
+   * the same UPDATE that changes the status, so it cannot be replayed or raced.
+   * Acceptance moves straight to HR onboarding: there is no second Director approval.
+   */
+  async respondToContract(dto: { token: string; decision: 'Accept' | 'Decline' | 'Reject'; note?: string }) {
+    const rawToken = (dto.token || '').trim();
+    this.assertContractTokenShape(rawToken);
+    const decision = dto.decision === 'Reject' ? 'Decline' : dto.decision;
+    if (decision !== 'Accept' && decision !== 'Decline') {
+      throw Errors.validation("Contract response must be 'Accept' or 'Reject'.");
+    }
+    const note = typeof dto.note === 'string' ? dto.note.trim().slice(0, 1000) || null : null;
+    const tokenHash = this.hashToken(rawToken);
+
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { offerTokenHash: tokenHash },
+      include: { vacancy: true, candidate: { include: { person: true } } },
+    });
+    if (!app) {
+      throw Errors.notFound('This contract link is invalid or has been replaced by a newer link.');
+    }
+    if (app.offerTokenUsedAt || normalizeStage(app.status) !== 'OfferIssued') {
+      throw Errors.conflict('You have already responded to this contract. This link cannot be used again.', 'CONTRACT_ALREADY_RESPONDED');
+    }
+    if (app.offerExpiresAt && app.offerExpiresAt.getTime() < Date.now()) {
+      throw Errors.conflict('This contract link has expired. Please contact HR for a new link.', 'CONTRACT_LINK_EXPIRED');
     }
 
-    const currentStage = normalizeStage(app.status);
-    if (currentStage !== 'OfferIssued') {
-      throw Errors.conflict(
-        `Employment offer cannot be responded to from stage '${currentStage}'.`,
-      );
-    }
-    if (app.offerExpiresAt && new Date() > app.offerExpiresAt) {
-      throw Errors.conflict('This employment offer has expired. Contact HR for renewal.');
-    }
-
-    const nextStatus = dto.decision === 'Accept' ? 'OfferAccepted' : 'OfferDeclined';
-    const note = dto.note?.trim() || null;
+    const nextStatus = decision === 'Accept' ? 'OfferAccepted' : 'OfferDeclined';
+    const versionNo = app.offerVersion || readContractTerms(app.offerTermsJson)?.versionNo || 1;
+    const respondedAt = new Date();
+    const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+    const code = app.applicationCode || app.id;
 
     const hrUsers = await this.prisma.userRole.findMany({
-      where: {
-        revokedAt: null,
-        role: { code: ActorCode.ACT_06 },
-        user: { status: 'Active' },
-      },
-      include: {
-        user: { select: { id: true, email: true } },
-      },
+      where: { revokedAt: null, role: { code: ActorCode.ACT_06 }, user: { status: 'Active' } },
+      select: { userId: true },
+      take: 50,
     });
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const nextApp = await tx.recruitmentApplication.update({
-        where: { id: app.id },
+      const consumed = await tx.recruitmentApplication.updateMany({
+        where: {
+          id: app.id,
+          offerTokenHash: tokenHash,
+          offerTokenUsedAt: null,
+          status: app.status,
+          offerExpiresAt: app.offerExpiresAt ? { gt: respondedAt } : undefined,
+        },
         data: {
           status: nextStatus,
-          offerRespondedAt: new Date(),
+          offerTokenUsedAt: respondedAt,
+          offerRespondedAt: respondedAt,
           offerResponseNote: note,
+          offerAcceptedVersion: decision === 'Accept' ? versionNo : null,
         },
       });
+      if (consumed.count !== 1) {
+        throw Errors.conflict('You have already responded to this contract. This link cannot be used again.', 'CONTRACT_ALREADY_RESPONDED');
+      }
 
       await tx.recruitmentStatusHistory.create({
         data: {
@@ -782,20 +825,22 @@ export class PublicRecruitmentService {
           toStatus: nextStatus,
           changedByActorCode: 'PUBLIC_APPLICANT',
           comment:
-            dto.decision === 'Accept'
-              ? `Candidate accepted employment offer${note ? `: ${note}` : '.'}`
-              : `Candidate declined employment offer${note ? `: ${note}` : '.'}`,
+            decision === 'Accept'
+              ? `Candidate accepted employment contract v${versionNo}; ready for HR onboarding (no further Director approval required)${note ? `: ${note}` : '.'}`
+              : `Candidate rejected employment contract v${versionNo}${note ? `: ${note}` : '.'}`,
         },
       });
 
-      const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
       for (const hr of hrUsers) {
         await tx.notification.create({
           data: {
             recipientUserId: hr.userId,
             category: 'Announcement',
-            title: `Candidate ${dto.decision === 'Accept' ? 'Accepted' : 'Declined'} Offer`,
-            body: `${candidateName} (${app.applicationCode || app.id}) ${dto.decision === 'Accept' ? 'accepted' : 'declined'} the employment offer for ${app.vacancy.title}.`,
+            title: decision === 'Accept' ? 'Contract Accepted — Create Teacher Account' : 'Contract Rejected',
+            body:
+              decision === 'Accept'
+                ? `${candidateName} (${code}) accepted contract v${versionNo} for ${app.vacancy.title}. Create the teacher account from HR Hiring.`
+                : `${candidateName} (${code}) rejected contract v${versionNo} for ${app.vacancy.title}.`,
           },
         });
       }
@@ -805,52 +850,73 @@ export class PublicRecruitmentService {
           entityType: 'RecruitmentApplication',
           entityId: app.id,
           eventCategory: 'HR',
-          action: dto.decision === 'Accept' ? 'OFFER_ACCEPTED' : 'OFFER_DECLINED',
+          action: decision === 'Accept' ? 'CONTRACT_ACCEPTED' : 'CONTRACT_REJECTED',
           actorCode: 'PUBLIC_APPLICANT',
           beforeState: { status: app.status },
-          afterState: { status: nextStatus, note },
+          afterState: { status: nextStatus, versionNo, respondedAt: respondedAt.toISOString(), note },
         },
         tx,
       );
 
-      return nextApp;
+      return tx.recruitmentApplication.findUniqueOrThrow({ where: { id: app.id } });
     });
 
-    const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
-    const hrEmails = hrUsers.map((h) => h.user?.email).filter((e): e is string => Boolean(e));
-    const configuredHrEmail = this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail();
-    const primaryHrEmail = configuredHrEmail || hrEmails[0];
-    let rawResult;
-    if (this.mailer && primaryHrEmail) {
-      rawResult = await this.mailer.sendOfferDecisionNotificationToHr({
-        toEmail: primaryHrEmail,
+    // Notifications happen after commit: a delivery failure never undoes the recorded response.
+    const hrEmail = this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail();
+    let hrRaw: EmailDispatchResult | undefined;
+    let candidateRaw: EmailDispatchResult | undefined;
+    if (this.mailer) {
+      hrRaw = await this.mailer.sendOfferDecisionNotificationToHr({
+        toEmail: hrEmail,
         applicantName: candidateName,
-        applicationCode: app.applicationCode || app.id,
+        applicationCode: code,
         vacancyTitle: app.vacancy.title,
-        decision: dto.decision === 'Accept' ? 'OfferAccepted' : 'OfferDeclined',
+        decision: nextStatus,
         note: note || undefined,
       });
       await this.recordRecruitmentEmailLog({
         recruitmentApplicationId: app.id,
-        recipientEmail: primaryHrEmail,
+        recipientEmail: hrEmail,
         recipientType: 'HR',
-        templateType: 'OfferDecisionHrAlert',
+        templateType: decision === 'Accept' ? 'ContractAcceptedHrAlert' : 'ContractRejectedHrAlert',
         stageAtDispatch: nextStatus,
-        fallbackSubject: `MAFED HR Alert — Candidate Offer ${dto.decision === 'Accept' ? 'Accepted' : 'Declined'} (${app.applicationCode || app.id})`,
-        result: rawResult,
+        fallbackSubject: `Mafed Academy HR Alert — Contract ${decision === 'Accept' ? 'Accepted' : 'Rejected'} (${code})`,
+        result: hrRaw,
       });
+      const candidateEmail = app.candidate.person.primaryEmail;
+      if (candidateEmail) {
+        candidateRaw = await this.mailer.sendContractResponseConfirmation({
+          toEmail: candidateEmail,
+          applicantName: candidateName,
+          applicationCode: code,
+          vacancyTitle: app.vacancy.title,
+          decision: decision === 'Accept' ? 'Accepted' : 'Rejected',
+          respondedAt,
+          versionNo,
+        });
+        await this.recordRecruitmentEmailLog({
+          recruitmentApplicationId: app.id,
+          recipientEmail: candidateEmail,
+          recipientType: 'Applicant',
+          templateType: decision === 'Accept' ? 'ContractAcceptedConfirmation' : 'ContractRejectedConfirmation',
+          stageAtDispatch: nextStatus,
+          fallbackSubject: `Mafed Academy — Employment Contract ${decision === 'Accept' ? 'Accepted' : 'Rejected'} (${code})`,
+          result: candidateRaw,
+        });
+      }
     }
 
+    const configured = this.mailer?.isConfigured() ?? false;
     return {
       applicationId: updated.id,
       applicationCode: updated.applicationCode,
       status: updated.status,
-      respondedAt: updated.offerRespondedAt?.toISOString(),
-      lastUpdatedAt: updated.updatedAt?.toISOString() || new Date().toISOString(),
-      emailDelivery: buildEmailDeliverySummary(
-        rawResult,
-        this.mailer?.isConfigured() ?? false,
-      ),
+      ...describeHiringStage(updated.status, updated.offerExpiresAt),
+      acceptedVersion: updated.offerAcceptedVersion,
+      respondedAt: respondedAt.toISOString(),
+      lastUpdatedAt: updated.updatedAt?.toISOString() || respondedAt.toISOString(),
+      emailDelivery: buildEmailDeliverySummary(candidateRaw, configured),
+      hrEmailDelivery: buildEmailDeliverySummary(hrRaw, configured),
     };
   }
 }

@@ -85,7 +85,24 @@ export interface TeacherOverviewData {
     fullName: string;
     email: string;
     phone: string;
+    username?: string | null;
+    jobTitle?: string | null;
+    departmentName?: string | null;
+    hireDate?: string | null;
+    employmentStatus?: string | null;
+    accountStatus?: string | null;
+    accountActivatedAt?: string | null;
+    contract?: {
+      contractType: string;
+      startDate: string;
+      endDate: string | null;
+      status: string;
+      versionNo: number;
+    } | null;
   };
+  /** Derived live from active teacher_assignment rows on every overview request. */
+  assignmentStatus?: 'ASSIGNED' | 'AWAITING_ASSIGNMENT';
+  checkedAt?: string;
   metrics: {
     assignedSectionsCount: number;
     assignedSubjectsCount: number;
@@ -277,11 +294,20 @@ function getTeacherSlices(pathname: string | null): string[] {
   return ['overview'];
 }
 
+function assignmentSignature(data: TeacherOverviewData): string {
+  const rows = Array.isArray(data.assignments) ? data.assignments : [];
+  return `${data.assignmentStatus || ''}|${rows
+    .map((a: any) => a.id || `${a.sectionId}:${a.subjectId}`)
+    .sort()
+    .join(',')}`;
+}
+
 function useTeacherStoreState(enabled = true) {
   const pathname = useOptionalPathname();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const loadedSlicesRef = useRef<Set<string>>(new Set());
+  const assignmentSignatureRef = useRef<string | null>(null);
   const [overview, setOverview] = useState<TeacherOverviewData | null>(null);
   const [timetable, setTimetable] = useState<TeacherScheduleSlot[]>([]);
   const [timetableConflicts, setTimetableConflicts] = useState<TeacherTimetableConflict[]>([]);
@@ -346,6 +372,7 @@ function useTeacherStoreState(enabled = true) {
                     setError(errMsg || 'Unable to load Teacher workspace data.');
                   } else {
                     setOverview(data);
+                    assignmentSignatureRef.current = assignmentSignature(data);
                     if (Array.isArray(data.assignments)) setTeacherAssignments(data.assignments);
                     loadedSlicesRef.current.add('overview');
                   }
@@ -453,6 +480,46 @@ function useTeacherStoreState(enabled = true) {
     void refresh(false);
     return onDataRetry('teacher', () => void refresh(true));
   }, [refresh, enabled]);
+
+  // Live assignment sync: when a Department Head assigns, changes or removes a class, the teacher
+  // sees it without signing out. Re-checks the overview every minute while the tab is visible and
+  // whenever the tab regains focus; any change in the assignment set reloads every teacher slice.
+  useEffect(() => {
+    if (!enabled || typeof window === 'undefined') return;
+    let cancelled = false;
+    let inFlight = false;
+    const check = async () => {
+      if (inFlight || document.visibilityState !== 'visible') return;
+      inFlight = true;
+      try {
+        const { ok, data } = await cachedSectionJson<TeacherOverviewData>('/api/v1/teacher/overview', {
+          force: true,
+        });
+        if (cancelled || !ok || !data) return;
+        const next = assignmentSignature(data);
+        if (assignmentSignatureRef.current !== null && next !== assignmentSignatureRef.current) {
+          await refresh(true);
+        } else {
+          assignmentSignatureRef.current = next;
+          setOverview(data);
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void check();
+    };
+    const timer = window.setInterval(() => void check(), 60_000);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [enabled, refresh]);
 
   const postJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PUT' = 'POST') => {

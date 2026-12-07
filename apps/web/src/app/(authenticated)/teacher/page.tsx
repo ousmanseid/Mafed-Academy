@@ -15,6 +15,8 @@ import {
   Clock,
   Loader2,
   AlertTriangle,
+  Hourglass,
+  UserCircle2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -27,6 +29,12 @@ export default function TeacherOverviewPage() {
   const assignments = overview?.assignments || [];
   const deptLeadership = overview?.departmentLeadership;
   const gradeLeadership = overview?.gradeLeadership;
+  // Case A: no active class assignment yet (status comes live from PostgreSQL on every overview load).
+  const awaitingAssignment =
+    !!overview &&
+    (overview.assignmentStatus
+      ? overview.assignmentStatus === 'AWAITING_ASSIGNMENT'
+      : assignments.length === 0);
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
@@ -49,6 +57,7 @@ export default function TeacherOverviewPage() {
           </p>
         </div>
 
+        {!awaitingAssignment && (
         <div className="flex flex-wrap gap-2">
           <Link href="/teacher/attendance">
             <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
@@ -63,6 +72,7 @@ export default function TeacherOverviewPage() {
             </Button>
           </Link>
         </div>
+        )}
       </div>
 
       {error && (
@@ -142,6 +152,10 @@ export default function TeacherOverviewPage() {
         </div>
       )}
 
+      {awaitingAssignment && overview && <AwaitingAssignmentPanel overview={overview} />}
+
+      {!awaitingAssignment && (
+      <>
       {/* KPI Metrics */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-5 bg-white border-slate-200 shadow-sm">
@@ -358,6 +372,79 @@ export default function TeacherOverviewPage() {
           </Card>
         </Link>
       </div>
+      </>
+      )}
+    </div>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3 py-2 text-xs">
+      <span className="text-slate-500 font-semibold">{label}</span>
+      <span className="text-slate-900 font-bold text-right">{value || '—'}</span>
+    </div>
+  );
+}
+
+const ACCOUNT_STATUS_LABEL: Record<string, string> = {
+  Active: 'Active',
+  PendingActivation: 'Pending activation',
+  Suspended: 'Suspended',
+  Locked: 'Locked',
+};
+
+/** Case A — account active, waiting for the Department Head to assign a grade and section. */
+function AwaitingAssignmentPanel({ overview }: { overview: NonNullable<ReturnType<typeof useTeacherStore>['overview']> }) {
+  const t = overview.teacher;
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <Card className="lg:col-span-2 p-6 bg-white border-[#D4DCF0] shadow-sm space-y-3">
+        <div className="flex items-start gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-[#F2F4FA] border border-[#D4DCF0] flex items-center justify-center shrink-0">
+            <Hourglass className="w-5 h-5 text-[#B07D4F]" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-lg font-serif font-black text-slate-900">Welcome to Mafed Academy</h2>
+            <p className="text-sm text-slate-700 leading-relaxed">
+              Your account is active. You are currently waiting for your Department Head to assign your grade and
+              section. Once your assignment is completed, your classes and student information will appear here.
+            </p>
+            <p className="text-[11px] text-slate-400">
+              This page checks for new assignments automatically
+              {overview.checkedAt ? ` · last checked ${new Date(overview.checkedAt).toLocaleTimeString()}` : ''}.
+            </p>
+          </div>
+        </div>
+      </Card>
+
+      <Card className="p-5 bg-white border-slate-200 shadow-sm">
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-1">
+          <UserCircle2 className="w-4 h-4 text-[#0B1843]" /> Your profile
+        </h3>
+        <div className="divide-y divide-slate-100">
+          <InfoRow label="Name" value={t.fullName} />
+          <InfoRow label="Employee ID" value={t.employeeCode} />
+          <InfoRow label="Username" value={t.username} />
+          <InfoRow label="Position" value={t.jobTitle} />
+          <InfoRow label="Department" value={t.departmentName} />
+          <InfoRow label="Employment" value={t.employmentStatus} />
+          <InfoRow
+            label="Contract"
+            value={
+              t.contract
+                ? `${t.contract.contractType}${t.contract.startDate ? ` from ${t.contract.startDate}` : ''}`
+                : null
+            }
+          />
+          <InfoRow label="Start date" value={t.hireDate} />
+          <InfoRow
+            label="Account"
+            value={t.accountStatus ? ACCOUNT_STATUS_LABEL[t.accountStatus] || t.accountStatus : null}
+          />
+          <InfoRow label="Assignment" value="Awaiting Department Head" />
+        </div>
+      </Card>
     </div>
   );
 }

@@ -43,6 +43,19 @@ export interface DirectorAppealsData {
     directorApprovalStatus: string;
     decisionReason?: string | null;
   }[];
+  /**
+   * Already-decided hiring files (read-only). After Director approval HR owns the contract and
+   * onboarding; there is no further Director action, so these never carry Approve buttons.
+   */
+  hiringDecided?: {
+    id: string;
+    applicationCode: string;
+    candidateName: string;
+    vacancyTitle: string;
+    department: string;
+    status: string;
+    decisionReason?: string | null;
+  }[];
   correctionRequests: {
     id: string;
     subjectName: string;

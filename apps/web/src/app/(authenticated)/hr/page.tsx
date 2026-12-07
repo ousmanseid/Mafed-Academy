@@ -169,7 +169,7 @@ export default function HrOfficerConsolePage() {
           <div className="flex flex-wrap items-center gap-2">
             {metrics.smtpConfigured === false && (
               <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-lg">
-                Email delivery pending: configure {(metrics.missingSmtpConfig || []).join(', ')} (HR Inbox: mafedacademysupport@gmail.com)
+                Email delivery pending: configure {(metrics.missingSmtpConfig || []).join(', ')} (HR Inbox: mafedacademyteam@gmail.com)
               </span>
             )}
             <Link
