@@ -2,6 +2,7 @@
 import { gunzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { proxyApiResponse } from '@/lib/server/api-proxy';
+import { POST as lookupPOST } from '@/app/api/v1/public/vacancies/track/lookup/route';
 
 /**
  * Route handlers are not compressed by Next.js, so the API proxy gzips large text payloads
@@ -72,5 +73,29 @@ describe('proxyApiResponse compression', () => {
     const forwardedInit = lastCall[1] as RequestInit;
     expect(forwardedInit.body).toBe('{"name":"Abebe","email":"abebe@example.com"}');
     expect((forwardedInit.headers as Headers).get('content-type')).toBe('application/json');
+  });
+
+  it('preserves content-type on POST when init.body is passed explicitly without init.headers', async () => {
+    const payload = JSON.stringify({
+      email: 'applicant@example.com',
+      applicationCode: 'REC-2026-0001',
+    });
+    const req = new Request('http://localhost/api/v1/public/vacancies/track/lookup', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: payload,
+    });
+    const res = await lookupPOST(req);
+    expect(res.status).toBe(200);
+    const fetchMock = globalThis.fetch as unknown as ReturnType<typeof vi.fn>;
+    const forwardedInit = fetchMock.mock.calls.at(-1)![1] as RequestInit;
+    expect(forwardedInit.body).toBe(payload);
+    expect((forwardedInit.headers as Headers).get('content-type')).toBe('application/json');
+
+    // Also test proxyApiResponse directly with init.body present and no headers on init or incoming req
+    const bareReq = new Request('http://localhost/api/v1/test', { method: 'POST' });
+    await proxyApiResponse('/public/vacancies/track/lookup', { method: 'POST', body: payload }, bareReq);
+    const bareInit = fetchMock.mock.calls.at(-1)![1] as RequestInit;
+    expect((bareInit.headers as Headers).get('content-type')).toBe('application/json');
   });
 });

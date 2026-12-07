@@ -161,16 +161,16 @@ export class PublicRecruitmentService {
       throw Errors.conflict('The application deadline for this vacancy has passed.');
     }
 
-    const email = dto.email?.trim().toLowerCase() || '';
+    const email = dto?.email?.trim().toLowerCase() || '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw Errors.validation('A valid applicant email address is required.');
     }
 
-    const firstName = dto.firstName?.trim() || '';
-    const lastName = dto.lastName?.trim() || '';
-    const phone = dto.phone?.trim() || '';
-    const qualificationSummary = dto.qualificationSummary?.trim() || '';
-    const teachingMajor = dto.teachingMajor?.trim() || '';
+    const firstName = dto?.firstName?.trim() || '';
+    const lastName = dto?.lastName?.trim() || '';
+    const phone = dto?.phone?.trim() || '';
+    const qualificationSummary = dto?.qualificationSummary?.trim() || '';
+    const teachingMajor = dto?.teachingMajor?.trim() || '';
     if (firstName.length < 2 || lastName.length < 2 || phone.length < 7) {
       throw Errors.validation('Full name and valid contact phone number are required.');
     }
@@ -178,12 +178,12 @@ export class PublicRecruitmentService {
       throw Errors.validation('Academic qualification and teaching major are required.');
     }
 
-    const docsInput = Array.isArray(dto.documents) ? dto.documents : [];
+    const docsInput = Array.isArray(dto?.documents) ? dto.documents : [];
     if (docsInput.length === 0) {
       throw Errors.validation('At least one supporting document (e.g., CV or degree certificate) must be uploaded.');
     }
 
-    const experienceYears = Math.max(0, Number(dto.experienceYears || 0));
+    const experienceYears = Math.max(0, Number(dto?.experienceYears || 0));
     if (Number.isNaN(experienceYears) || experienceYears > 60) {
       throw Errors.validation('Experience years must be a valid non-negative number.');
     }
@@ -559,9 +559,9 @@ export class PublicRecruitmentService {
     };
   }
 
-  async lookupPublicApplication(dto: { email: string; applicationCode: string }) {
-    const email = dto.email?.trim().toLowerCase() || '';
-    const applicationCode = dto.applicationCode?.trim().toUpperCase() || '';
+  async lookupPublicApplication(dto?: { email?: string; applicationCode?: string }) {
+    const email = dto?.email?.trim().toLowerCase() || '';
+    const applicationCode = dto?.applicationCode?.trim().toUpperCase() || '';
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw Errors.validation('A valid applicant email address is required.');
@@ -617,9 +617,9 @@ export class PublicRecruitmentService {
     return this.formatTrackedApplication(app);
   }
 
-  async requestPublicTrackingLink(dto: { email: string; applicationCode: string }) {
-    const email = dto.email?.trim().toLowerCase() || '';
-    const applicationCode = dto.applicationCode?.trim().toUpperCase() || '';
+  async requestPublicTrackingLink(dto?: { email?: string; applicationCode?: string }) {
+    const email = dto?.email?.trim().toLowerCase() || '';
+    const applicationCode = dto?.applicationCode?.trim().toUpperCase() || '';
     if (!email || !applicationCode) {
       throw Errors.validation('Both applicant email and application reference code are required.');
     }
@@ -702,14 +702,18 @@ export class PublicRecruitmentService {
    * single-use contract token from the candidate's email; email + reference code (both of
    * which can be known to third parties) is no longer accepted.
    */
-  async respondToPublicOffer(dto: {
+  async respondToPublicOffer(dto?: {
     token?: string;
     email?: string;
     applicationCode?: string;
-    decision: 'Accept' | 'Decline';
+    decision?: 'Accept' | 'Decline';
     note?: string;
   }) {
-    return await this.respondToContract({ token: dto.token || '', decision: dto.decision, note: dto.note });
+    return await this.respondToContract({
+      token: dto?.token || '',
+      decision: dto?.decision as 'Accept' | 'Decline',
+      note: dto?.note,
+    });
   }
 
   private assertContractTokenShape(rawToken: string) {
@@ -761,14 +765,14 @@ export class PublicRecruitmentService {
    * the same UPDATE that changes the status, so it cannot be replayed or raced.
    * Acceptance moves straight to HR onboarding: there is no second Director approval.
    */
-  async respondToContract(dto: { token: string; decision: 'Accept' | 'Decline' | 'Reject'; note?: string }) {
-    const rawToken = (dto.token || '').trim();
+  async respondToContract(dto?: { token?: string; decision?: 'Accept' | 'Decline' | 'Reject'; note?: string }) {
+    const rawToken = (dto?.token || '').trim();
     this.assertContractTokenShape(rawToken);
-    const decision = dto.decision === 'Reject' ? 'Decline' : dto.decision;
+    const decision = dto?.decision === 'Reject' ? 'Decline' : dto?.decision;
     if (decision !== 'Accept' && decision !== 'Decline') {
       throw Errors.validation("Contract response must be 'Accept' or 'Reject'.");
     }
-    const note = typeof dto.note === 'string' ? dto.note.trim().slice(0, 1000) || null : null;
+    const note = typeof dto?.note === 'string' ? dto.note.trim().slice(0, 1000) || null : null;
     const tokenHash = this.hashToken(rawToken);
 
     const app = await this.prisma.recruitmentApplication.findUnique({
