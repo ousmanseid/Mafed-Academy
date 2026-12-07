@@ -666,6 +666,7 @@ export class LeadershipOpsService {
         subjects: Set<string>;
         sections: Set<string>;
         assignments: FacultyAssignmentRow[];
+        accountStatus: string | null;
       }
     >();
 
@@ -682,6 +683,7 @@ export class LeadershipOpsService {
         subjects: new Set<string>(),
         sections: new Set<string>(),
         assignments: [] as FacultyAssignmentRow[],
+        accountStatus: (emp.person as any).userAccount?.status ?? null,
       });
     }
 
@@ -701,6 +703,7 @@ export class LeadershipOpsService {
           subjects: new Set<string>(),
           sections: new Set<string>(),
           assignments: [] as FacultyAssignmentRow[],
+          accountStatus: null,
         };
 
       const subjectName = subjectMap.get(a.subjectId) || a.subjectId;
@@ -731,6 +734,8 @@ export class LeadershipOpsService {
       sections: [...item.sections],
       assignments: item.assignments,
       activeAssignmentCount: item.assignments.length,
+      assignmentStatus: item.assignments.length > 0 ? 'ASSIGNED' : 'AWAITING_ASSIGNMENT',
+      accountStatus: item.accountStatus,
       maxWorkload,
     }));
   }
@@ -762,7 +767,7 @@ export class LeadershipOpsService {
         : Promise.resolve([]),
       this.prisma.employee.findMany({
         where: { departmentId: appointment.departmentId, employmentStatus: 'Active' },
-        include: { person: true },
+        include: { person: { include: { userAccount: { select: { status: true } } } } },
         orderBy: { employeeCode: 'asc' },
         take: 300,
       }),
@@ -817,7 +822,7 @@ export class LeadershipOpsService {
       }),
       this.prisma.employee.findMany({
         where: { departmentId: appointment.departmentId, employmentStatus: 'Active' },
-        include: { person: true },
+        include: { person: { include: { userAccount: { select: { status: true } } } } },
         orderBy: { employeeCode: 'asc' },
         take: 300,
       }),
@@ -919,12 +924,20 @@ export class LeadershipOpsService {
       departmentId: appointment.departmentId,
       departmentName: department?.name || 'Academic Department',
       subjects: subjects.map((s) => ({ id: s.id, code: s.code, name: s.name })),
-      sections: sections.map((s) => ({
-        id: s.id,
-        name: s.name,
-        gradeName: s.grade.name,
-        label: `${s.grade.name} - ${s.name}`,
-      })),
+      grades: [...new Map(sections.map((s) => [s.gradeId, s.grade])).values()]
+        .filter((g) => g.isActive)
+        .sort((a, b) => a.gradeNumber - b.gradeNumber)
+        .map((g) => ({ id: g.id, name: g.name, gradeNumber: g.gradeNumber })),
+      sections: sections
+        .filter((s) => s.isActive)
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          gradeId: s.gradeId,
+          gradeName: s.grade.name,
+          academicYearId: s.academicYearId,
+          label: `${s.grade.name} - ${s.name}`,
+        })),
       academicYears: academicYears.map((y) => ({
         id: y.id,
         name: y.name || y.code || String(y.id),
@@ -946,6 +959,7 @@ export class LeadershipOpsService {
   async assignDeptTeacher(
     dto: {
       academicYearId?: string;
+      gradeId?: string;
       sectionId: string;
       subjectId: string;
       employeeId: string;
@@ -979,6 +993,7 @@ export class LeadershipOpsService {
       return await this.teacherAssignment.assignTeacher(
         {
           academicYearId,
+          gradeId: dto.gradeId?.trim() || undefined,
           sectionId: dto.sectionId,
           subjectId: dto.subjectId,
           employeeId: dto.employeeId,

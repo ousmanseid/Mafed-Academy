@@ -145,7 +145,12 @@ describe('StaffProfileService (MOD-06, BR-016)', () => {
       userAccount: {
         findFirst: vi.fn().mockResolvedValue(null),
         findUnique: vi.fn().mockResolvedValue(null),
-        create: vi.fn().mockResolvedValue({ id: 'ua-1', username: 'hanna.tesfaye', status: 'PendingActivation' }),
+        create: vi.fn().mockResolvedValue({
+          id: 'ua-1',
+          username: 'hanna.tesfaye',
+          status: 'Active',
+          mustChangePassword: true,
+        }),
       },
       person: {
         findFirst: vi.fn().mockResolvedValue(null),
@@ -200,7 +205,8 @@ describe('StaffProfileService (MOD-06, BR-016)', () => {
       'ACT-06',
     );
 
-    expect(res.accountStatus).toBe('PendingActivation');
+    expect(res.accountStatus).toBe('Active');
+    expect(res.mustChangePassword).toBe(true);
     expect(res.policyConflictFlags).toHaveLength(1);
     expect(res.policyConflictFlags[0]?.roleCode).toBe('ACT-09');
     expect(res.draftAppointments[0]?.status).toBe('Draft');

@@ -222,8 +222,9 @@ export class OperationsPortalService {
             ? Math.round(evals.reduce((s: number, e: any) => s + Number(e.score), 0) / evals.length)
             : undefined;
         const latestDecision = app.hiringDecisions[0];
+        const { offerTokenHash: _offerTokenHash, trackingTokenHash: _trackingTokenHash, ...safeApp } = app as any;
         return {
-          ...app,
+          ...safeApp,
           applicationCode: `APP-${app.id.slice(0, 8).toUpperCase()}`,
           candidateName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
           vacancyCode:

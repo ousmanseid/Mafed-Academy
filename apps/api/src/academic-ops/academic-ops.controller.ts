@@ -220,6 +220,7 @@ export class AcademicOperationsController {
     @Body()
     body: {
       academicYearId?: string;
+      gradeId?: string;
       sectionId: string;
       subjectId: string;
       employeeId: string;

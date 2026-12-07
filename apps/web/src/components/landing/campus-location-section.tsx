@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 
 const CAMPUS_ADDRESS = 'Bole Bulbula, Addis Ababa, Ethiopia';
-const OFFICIAL_EMAIL = 'mafedacademysupport@gmail.com';
+const OFFICIAL_EMAIL = 'mafedacademyteam@gmail.com';
 const CAMPUS_COORDINATES = { lat: 8.950631, lng: 38.79088 };
 
 export const CampusLocationContent: React.FC = () => {

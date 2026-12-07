@@ -242,7 +242,7 @@ export class OutboxPollerWorker {
 
       case OutboxEventType.EV_11_ANNOUNCEMENT_OR_ALERT_PUBLISHED:
       case 'announcement.published': {
-        const alertEmail = recipientEmail || process.env.SUPER_ADMIN_ALERT_EMAIL || 'mafedacademysupport@gmail.com';
+        const alertEmail = recipientEmail || process.env.SUPER_ADMIN_ALERT_EMAIL || 'mafedacademyteam@gmail.com';
         if (payload.alertType === 'STUDENT_ABSENCE' || aggregateType === 'attendance_alert') {
           if (recipientPhone || recipientEmail || recipientUserId) {
             await this.queueService.add('notification-queue', 'send-email-sms', {
@@ -280,7 +280,7 @@ export class OutboxPollerWorker {
           recipientEmail ||
           process.env.SECURITY_ALERT_EMAIL ||
           process.env.SUPER_ADMIN_ALERT_EMAIL ||
-          'mafedacademysupport@gmail.com';
+          'mafedacademyteam@gmail.com';
         await this.queueService.add('notification-queue', 'send-security-alert', {
           type: 'SECURITY_ALERT',
           recipientEmail: secEmail,

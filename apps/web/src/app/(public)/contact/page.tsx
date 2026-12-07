@@ -20,10 +20,10 @@ export default function ContactPage() {
           <p className="text-sm text-slate-200 max-w-2xl">
             Reach our admissions and administration office directly at{' '}
             <a
-              href="mailto:mafedacademysupport@gmail.com"
+              href="mailto:mafedacademyteam@gmail.com"
               className="text-[#DFB478] font-semibold underline hover:text-white"
             >
-              mafedacademysupport@gmail.com
+              mafedacademyteam@gmail.com
             </a>
             .
           </p>

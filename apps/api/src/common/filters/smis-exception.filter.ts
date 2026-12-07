@@ -75,6 +75,19 @@ export class SmisExceptionFilter implements ExceptionFilter {
         code = ApiErrorCode.ERR_15;
         subCode = 'DATABASE_UNAVAILABLE';
         message = 'Database service is temporarily waking up or unreachable. Please retry in a moment.';
+      } else if (prismaErr.code === 'P2021' || prismaErr.code === 'P2022') {
+        // The database is missing a table/column the application code uses: a migration was not
+        // applied to this database. Say so plainly instead of a generic failure.
+        this.logger.error(
+          `Database schema is behind the application [${requestId}] (${prismaErr.code}): ${prismaErr.message}. ` +
+            'Apply pending migrations with `prisma migrate deploy` against this DATABASE_URL.',
+        );
+        status = HttpStatus.SERVICE_UNAVAILABLE;
+        code = ApiErrorCode.ERR_15;
+        subCode = 'DATABASE_SCHEMA_OUTDATED';
+        message =
+          'The database schema is out of date for this feature (a migration has not been applied). ' +
+          'Ask IT Support to run the pending database migrations, then retry.';
       } else if (typeof prismaErr.message === 'string' && prismaErr.message.includes('IC-')) {
         // Native trigger constraint violation (IC-01..IC-14)
         status = HttpStatus.UNPROCESSABLE_ENTITY;

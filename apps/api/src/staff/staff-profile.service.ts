@@ -6,8 +6,14 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { AccountService } from '../auth/account.service.js';
+import { PasswordService } from '../auth/password.service.js';
 import { SessionService } from '../auth/session.service.js';
-import { buildEmailDeliverySummary, parseStringList } from './recruitment-helpers.js';
+import {
+  buildEmailDeliverySummary,
+  generateTemporaryPassword,
+  getTemporaryPasswordTtlHours,
+  parseStringList,
+} from './recruitment-helpers.js';
 
 export interface CreateEmployeeDto {
   personId?: string;
@@ -80,7 +86,15 @@ export class StaffProfileService {
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly accountService?: AccountService,
     @Optional() private readonly sessionService?: SessionService,
+    @Optional() private readonly passwordService?: PasswordService,
   ) {}
+
+  private async hashTemporaryPassword(password: string): Promise<string> {
+    if (this.passwordService) {
+      return this.passwordService.hash(password);
+    }
+    return new PasswordService().hash(password);
+  }
 
   private generateActivationToken(validityHours = 72) {
     if (this.accountService) {
@@ -370,7 +384,10 @@ export class StaffProfileService {
       });
     }
 
-    const { rawToken, tokenHash, expiresAt } = this.generateActivationToken(72);
+    const ttlHours = getTemporaryPasswordTtlHours();
+    const { rawToken, tokenHash, expiresAt } = this.generateActivationToken(ttlHours);
+    const temporaryPassword = generateTemporaryPassword();
+    const temporaryPasswordHash = await this.hashTemporaryPassword(temporaryPassword);
     const directors =
       policyConflictFlags.length > 0
         ? await this.prisma.userRole.findMany({
@@ -467,19 +484,16 @@ export class StaffProfileService {
         },
       });
 
-      const placeholderHash = createHash('sha256')
-        .update(randomBytes(32).toString('hex'))
-        .digest('hex');
-
       const userAccount = await tx.userAccount.create({
         data: {
           personId: person.id,
           username,
           email,
           phone,
-          passwordHash: placeholderHash,
-          status: 'PendingActivation',
+          passwordHash: temporaryPasswordHash,
+          status: 'Active',
           mustChangePassword: true,
+          activatedAt: null,
           department: department.name,
           createdByUserId: actorUserId,
         },
@@ -580,6 +594,7 @@ export class StaffProfileService {
           username: created.userAccount.username,
           roleTitle: 'Teacher (ACT-08)',
           activationToken: rawToken,
+          temporaryPassword,
           expiresAt,
           purpose: 'Activation',
         })
@@ -615,6 +630,7 @@ export class StaffProfileService {
       username: created.userAccount.username,
       email,
       accountStatus: created.userAccount.status,
+      mustChangePassword: true,
       draftAppointments: created.draftAppointments,
       policyConflictFlags,
       emailDelivery,
@@ -645,9 +661,12 @@ export class StaffProfileService {
     if (!account) {
       throw Errors.conflict('This employee does not have a provisioned UserAccount.');
     }
-    if (!['PendingActivation', 'Invited'].includes(account.status)) {
+    const canResendCredentials =
+      ['PendingActivation', 'Invited'].includes(account.status) ||
+      (account.status === 'Active' && account.mustChangePassword && !account.activatedAt);
+    if (!canResendCredentials) {
       throw Errors.conflict(
-        `Account '${account.username}' is already ${account.status} and does not require initial activation.`,
+        `Account '${account.username}' is already ${account.status} and has completed initial activation.`,
       );
     }
     const email = account.email || employee.person.primaryEmail;
@@ -655,9 +674,23 @@ export class StaffProfileService {
       throw Errors.validation('No email address is registered for this employee.');
     }
 
-    const { rawToken, tokenHash, expiresAt } = this.generateActivationToken(72);
+    const ttlHours = getTemporaryPasswordTtlHours();
+    const { rawToken, tokenHash, expiresAt } = this.generateActivationToken(ttlHours);
+    const temporaryPassword = generateTemporaryPassword();
+    const temporaryPasswordHash = await this.hashTemporaryPassword(temporaryPassword);
 
     await this.prisma.$transaction(async (tx) => {
+      await tx.userAccount.update({
+        where: { id: account.id },
+        data: {
+          passwordHash: temporaryPasswordHash,
+          status: 'Active',
+          mustChangePassword: true,
+          activatedAt: null,
+          failedLoginCount: 0,
+          lockedUntil: null,
+        },
+      });
       await tx.activationToken.updateMany({
         where: { userId: account.id, consumedAt: null },
         data: { expiresAt: new Date() },
@@ -679,7 +712,7 @@ export class StaffProfileService {
           action: 'EMPLOYEE_ACTIVATION_RESENT',
           actorUserId,
           actorCode,
-          afterState: { employeeId, username: account.username },
+          afterState: { employeeId, username: account.username, mustChangePassword: true },
         },
         tx,
       );
@@ -694,6 +727,7 @@ export class StaffProfileService {
           username: account.username,
           roleTitle: roleLabel,
           activationToken: rawToken,
+          temporaryPassword,
           expiresAt,
           purpose: 'Activation',
         })
@@ -910,6 +944,7 @@ export class StaffProfileService {
             username: account.username,
             email: account.email,
             status: account.status,
+            mustChangePassword: Boolean(account.mustChangePassword),
             activatedAt: account.activatedAt,
             lastLoginAt: account.lastLoginAt,
             roles: (account.userRoles || []).map((ur: any) => ({
@@ -952,6 +987,7 @@ export class StaffProfileService {
           p.gender, p.address_json AS "addressJson",
           ua.id AS "accountId", ua.username AS "accountUsername",
           ua.status AS "accountStatus", ua.activated_at AS "accountActivatedAt",
+          COALESCE(ua.must_change_password, false) AS "accountMustChangePassword",
           ua.email AS "accountEmail",
           COALESCE(
             (
@@ -988,7 +1024,33 @@ export class StaffProfileService {
                WHERE a.employee_id = e.id
             ),
             '[]'::json
-          ) AS appointments
+          ) AS appointments,
+          COALESCE(
+            (
+              SELECT json_agg(json_build_object(
+                       'id', ta.id, 'gradeName', g.name, 'sectionName', s.name,
+                       'subjectName', sub.name, 'academicYearName', ay.name,
+                       'academicYearId', ta.academic_year_id
+                     ) ORDER BY g.grade_number, s.name)
+                FROM teacher_assignment ta
+                JOIN section s ON s.id = ta.section_id
+                JOIN grade g ON g.id = s.grade_id
+                JOIN subject sub ON sub.id = ta.subject_id
+                JOIN academic_year ay ON ay.id = ta.academic_year_id
+               WHERE ta.employee_id = e.id AND ta.is_active = true
+            ),
+            '[]'::json
+          ) AS "activeAssignments",
+          (
+            SELECT json_build_object(
+              'applicationCode', ra.application_code, 'status', ra.status,
+              'acceptedVersion', ra.offer_accepted_version, 'respondedAt', ra.offer_responded_at
+            )
+            FROM recruitment_application ra
+            WHERE ra.hired_employee_id = e.id
+            ORDER BY ra.updated_at DESC
+            LIMIT 1
+          ) AS "recruitment"
         FROM employee e
         JOIN person p ON p.id = e.person_id
         LEFT JOIN department d ON d.id = e.department_id
@@ -1011,6 +1073,24 @@ export class StaffProfileService {
           ? Math.max(0, Math.floor((Date.now() - new Date(emp.hireDate).getTime()) / (365.25 * 86400000)))
           : 0;
         const activeContract = emp.activeContract || null;
+        const activeAssignments = Array.isArray(emp.activeAssignments) ? emp.activeAssignments : [];
+        const recruitment = emp.recruitment || null;
+        const contractStatus = recruitment
+          ? recruitment.acceptedVersion != null
+            ? 'CONTRACT_ACCEPTED'
+            : 'CONTRACT_PENDING'
+          : activeContract
+            ? 'CONTRACT_ACTIVE'
+            : 'NO_CONTRACT';
+        const accountStatusLabel = !emp.accountId
+          ? 'No Account'
+          : emp.accountStatus === 'Active'
+            ? emp.accountMustChangePassword
+              ? 'Temporary Password Issued'
+              : 'Account Active'
+            : emp.accountStatus === 'PendingActivation'
+              ? 'Account Pending'
+              : String(emp.accountStatus);
 
         return {
           id: emp.id,
@@ -1041,6 +1121,7 @@ export class StaffProfileService {
                   username: emp.accountUsername,
                   email: emp.accountEmail,
                   status: emp.accountStatus,
+                  mustChangePassword: Boolean(emp.accountMustChangePassword),
                   activatedAt: emp.accountActivatedAt,
                 }
               : null,
@@ -1060,6 +1141,17 @@ export class StaffProfileService {
               ? address.campusAllocation
               : 'MAFED Academy Campus',
           accountStatus: emp.accountStatus || null,
+          accountMustChangePassword: Boolean(emp.accountMustChangePassword),
+          accountStatusLabel,
+          contractStatus,
+          recruitment,
+          assignmentStatus:
+            emp.employmentStatus !== 'Active'
+              ? 'INACTIVE'
+              : activeAssignments.length > 0
+                ? 'ASSIGNED'
+                : 'AWAITING_ASSIGNMENT',
+          activeAssignments,
           username: emp.accountUsername || null,
           roles: Array.isArray(emp.roles) ? emp.roles : [],
           activeContract: activeContract
@@ -1104,6 +1196,7 @@ export class StaffProfileService {
                 id: true,
                 username: true,
                 status: true,
+                mustChangePassword: true,
                 activatedAt: true,
                 userRoles: {
                   where: { revokedAt: null },
@@ -1166,6 +1259,7 @@ export class StaffProfileService {
         qualifiedSubjectIds: parseStringList(emp.qualifiedSubjectIdsJson),
         registrationSource: emp.registrationSource || 'DirectHR',
         accountStatus: account?.status || null,
+        accountMustChangePassword: Boolean(account?.mustChangePassword),
         username: account?.username || null,
         roles: (account?.userRoles || []).map((ur: any) => ({
           code: ur.role.code,

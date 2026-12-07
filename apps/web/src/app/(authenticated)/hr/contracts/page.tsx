@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useHrStore } from '@/lib/use-hr-store';
+import { useVisiblePoll } from '@/lib/use-visible-poll';
 import {
   FileText,
   DollarSign,
@@ -11,6 +13,7 @@ import {
   Plus,
   AlertTriangle,
   Loader2,
+  UserCheck,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -21,10 +24,17 @@ export default function HrContractsPage() {
     contracts,
     contractSummary,
     employees,
+    hiringDocket,
+    refreshHiringDocket,
     loading,
     error,
     issueContract,
+    onboardHiredCandidate,
   } = useHrStore();
+  useVisiblePoll(refreshHiringDocket, 15_000);
+
+  const [onboardingId, setOnboardingId] = useState<string | null>(null);
+  const acceptedAwaitingRegistration = hiringDocket.filter((c) => c.status === 'OfferAccepted');
 
   const [search, setSearch] = useState('');
   const [isIssuing, setIsIssuing] = useState(false);
@@ -212,6 +222,69 @@ export default function HrContractsPage() {
           </span>
         </Card>
       </div>
+
+      {/* Accepted Candidate Contracts Ready for Teacher Registration */}
+      {acceptedAwaitingRegistration.length > 0 && (
+        <Card className="p-5 bg-emerald-50/50 border border-emerald-200 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-serif font-black text-emerald-950 flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-emerald-700" />
+              Accepted Contracts — Awaiting Teacher Registration ({acceptedAwaitingRegistration.length})
+            </h2>
+            <Link href="/hr/hiring" className="text-xs font-bold text-[#0B1843] hover:underline">
+              Open full Hiring Docket →
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {acceptedAwaitingRegistration.map((item) => {
+              const acceptedAt = item.contract?.respondedAt || item.offer?.respondedAt;
+              return (
+                <div
+                  key={item.id}
+                  className="bg-white border border-emerald-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="text-xs space-y-0.5">
+                    <p className="font-bold text-slate-900">
+                      {item.candidateName} ({item.applicationCode})
+                    </p>
+                    <p className="text-slate-600">
+                      {item.contract?.positionTitle || item.vacancyTitle} ·{' '}
+                      {typeof item.contract?.salaryEtb === 'number'
+                        ? `${item.contract.salaryEtb.toLocaleString()} ETB`
+                        : 'Salary on file'}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {item.email || '—'} · Accepted{' '}
+                      {acceptedAt ? new Date(acceptedAt).toLocaleDateString() : 'recently'}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={onboardingId === item.id}
+                    onClick={async () => {
+                      setOnboardingId(item.id);
+                      setFormError(null);
+                      try {
+                        const res = await onboardHiredCandidate(item.id);
+                        setFeedback(
+                          `Registered ${item.candidateName} (${res?.employee?.employeeCode || ''}) with username "${res?.username}" and emailed one-time temporary password.`,
+                        );
+                      } catch (err) {
+                        setFormError(err instanceof Error ? err.message : 'Unable to register teacher.');
+                      } finally {
+                        setOnboardingId(null);
+                      }
+                    }}
+                    className="bg-emerald-700 hover:bg-[#0B1843] text-white text-xs font-bold rounded-xl shrink-0"
+                  >
+                    {onboardingId === item.id ? 'Registering...' : 'Register as Teacher'}
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {/* Filter */}
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">

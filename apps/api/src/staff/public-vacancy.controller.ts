@@ -41,6 +41,23 @@ export class PublicVacancyController {
     return await this.recruitment.respondToPublicOffer(body);
   }
 
+  /** Candidate's own employment contract, resolved only from the secret link token. */
+  @Get('contract')
+  async getContract(@Query('token') token?: string) {
+    return await this.recruitment.getContractByToken(token || '');
+  }
+
+  @Post('contract/respond')
+  async respondToContract(
+    @Body() body: { token?: string; decision: 'Accept' | 'Decline' | 'Reject'; note?: string },
+  ) {
+    return await this.recruitment.respondToContract({
+      token: body?.token || '',
+      decision: body?.decision,
+      note: body?.note,
+    });
+  }
+
   @Get(':id')
   async getPublicVacancy(@Param('id', ParseUUIDPipe) id: string) {
     return await this.recruitment.getPublicVacancy(id);

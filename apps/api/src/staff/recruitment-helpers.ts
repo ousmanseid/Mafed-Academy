@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { EmailDispatchResult } from '../iam/iam-mailer.service.js';
 
 export const RECRUITMENT_STAGES = [
@@ -32,7 +33,7 @@ export interface EmailDeliverySummary {
 }
 
 export function getHrRecruitmentEmail(): string {
-  return process.env.HR_RECRUITMENT_EMAIL?.trim() || 'mafedacademysupport@gmail.com';
+  return process.env.HR_RECRUITMENT_EMAIL?.trim() || 'mafedacademyteam@gmail.com';
 }
 
 export function getMissingSmtpConfigKeys(): string[] {
@@ -83,6 +84,82 @@ export function normalizeStage(status: string): RecruitmentStage | string {
     default:
       return status;
   }
+}
+
+/**
+ * Canonical post-interview hiring states. The Director approves ONCE, before the contract
+ * is sent; an accepted contract goes straight to HR onboarding (no second Director gate):
+ *   DIRECTOR_APPROVED → CONTRACT_SENT → CONTRACT_ACCEPTED (HR_ONBOARDING) → ACCOUNT_CREATED
+ */
+export type HiringWorkflowStage =
+  | 'PRE_APPROVAL'
+  | 'DIRECTOR_APPROVED'
+  | 'CONTRACT_SENT'
+  | 'HR_ONBOARDING'
+  | 'CONTRACT_REJECTED'
+  | 'ACCOUNT_CREATED'
+  | 'CLOSED';
+
+export type ContractStatus = 'NOT_SENT' | 'SENT' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED';
+
+/** Statuses reached only after the Director's single approval. */
+export const POST_APPROVAL_STAGES: ReadonlySet<string> = new Set([
+  'Approved',
+  'OfferIssued',
+  'OfferAccepted',
+  'OfferDeclined',
+  'Hired',
+]);
+
+export function describeHiringStage(
+  status: string,
+  offerExpiresAt?: Date | null,
+): { workflowStage: HiringWorkflowStage; contractStatus: ContractStatus } {
+  const stage = normalizeStage(status);
+  switch (stage) {
+    case 'Approved':
+      return { workflowStage: 'DIRECTOR_APPROVED', contractStatus: 'NOT_SENT' };
+    case 'OfferIssued':
+      return {
+        workflowStage: 'CONTRACT_SENT',
+        contractStatus: offerExpiresAt && offerExpiresAt.getTime() < Date.now() ? 'EXPIRED' : 'SENT',
+      };
+    case 'OfferAccepted':
+      return { workflowStage: 'HR_ONBOARDING', contractStatus: 'ACCEPTED' };
+    case 'OfferDeclined':
+      return { workflowStage: 'CONTRACT_REJECTED', contractStatus: 'DECLINED' };
+    case 'Hired':
+      return { workflowStage: 'ACCOUNT_CREATED', contractStatus: 'ACCEPTED' };
+    case 'Closed':
+    case 'Rejected':
+      return { workflowStage: 'CLOSED', contractStatus: 'NOT_SENT' };
+    default:
+      return { workflowStage: 'PRE_APPROVAL', contractStatus: 'NOT_SENT' };
+  }
+}
+
+/** Snapshot of the exact employment terms a candidate reviews and accepts. */
+export interface ContractTerms {
+  versionNo: number;
+  positionTitle: string;
+  departmentId: string | null;
+  departmentName: string | null;
+  contractType: 'Permanent' | 'FixedTerm' | 'Probation';
+  salaryEtb: number;
+  benefits: string | null;
+  startDate: string;
+  endDate: string | null;
+  workingHours: string | null;
+  otherTerms: string | null;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+export function readContractTerms(raw: unknown): ContractTerms | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const t = raw as Record<string, unknown>;
+  if (typeof t.positionTitle !== 'string' || typeof t.startDate !== 'string') return null;
+  return t as unknown as ContractTerms;
 }
 
 export function renderVacancyAnnouncementBody(params: {
@@ -140,4 +217,42 @@ export function parseStringList(input: unknown): string[] {
       .filter(Boolean);
   }
   return [];
+}
+
+/**
+ * Generates a policy-compliant 16-character cryptographic one-time temporary password
+ * (satisfies PasswordService.validatePasswordPolicy: >= 12 chars, upper, lower, digit, symbol).
+ */
+export function generateTemporaryPassword(): string {
+  const pick = (charset: string, count: number): string => {
+    const bytes = randomBytes(count);
+    let out = '';
+    for (let i = 0; i < count; i += 1) {
+      out += charset[(bytes[i] ?? 0) % charset.length] ?? '';
+    }
+    return out;
+  };
+  const chars = (
+    pick('ABCDEFGHJKLMNPQRSTUVWXYZ', 3) +
+    pick('abcdefghijkmnopqrstuvwxyz', 4) +
+    pick('23456789', 3) +
+    pick('@#$%!*', 2) +
+    pick('ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#$%!*', 4)
+  ).split('');
+  const shuffleBytes = randomBytes(chars.length);
+  for (let i = chars.length - 1; i > 0; i -= 1) {
+    const j = (shuffleBytes[i] ?? 0) % (i + 1);
+    const tmp = chars[i] ?? '';
+    chars[i] = chars[j] ?? '';
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
+
+export function getTemporaryPasswordTtlHours(): number {
+  const raw = Number(process.env.TEMPORARY_PASSWORD_TTL_HOURS ?? 72);
+  if (Number.isFinite(raw) && raw > 0) {
+    return Math.min(raw, 24 * 14);
+  }
+  return 72;
 }

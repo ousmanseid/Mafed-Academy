@@ -38,6 +38,18 @@ export const DIRECTOR_DASHBOARD_QUERY_CONCURRENCY = 9;
 
 const PENDING_HIRING_STATUSES = ['SelectedForDirector', 'AwaitingDirectorApproval', 'RecommendedForHiring'];
 
+/**
+ * The Director decides once, before HR sends the contract. Only undecided candidates belong in
+ * the Director's sign-off queue; decided ones (contract sent/accepted/rejected, hired) are shown
+ * read-only so an accepted contract never looks like it needs a second Director approval.
+ */
+function splitHiringDocket<T extends { status: string }>(docket: T[]) {
+  return {
+    hiringDocket: docket.filter((d) => PENDING_HIRING_STATUSES.includes(d.status)),
+    hiringDecided: docket.filter((d) => !PENDING_HIRING_STATUSES.includes(d.status)).slice(0, 25),
+  };
+}
+
 @Injectable()
 export class DirectorOpsService {
   constructor(
@@ -425,7 +437,7 @@ export class DirectorOpsService {
       ]);
 
       return {
-        hiringDocket,
+        ...splitHiringDocket(hiringDocket),
         correctionRequests: Array.isArray(payloadRow?.correctionRequests)
           ? payloadRow.correctionRequests
           : [],
@@ -481,7 +493,7 @@ export class DirectorOpsService {
     );
 
     return {
-      hiringDocket,
+      ...splitHiringDocket(hiringDocket),
       correctionRequests: corrections.map((c) => ({
         id: c.id,
         subjectName: subjectMap.get(c.subjectId) || c.subjectId,

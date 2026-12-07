@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useHrStore } from '@/lib/use-hr-store';
+import type { EmployeeRecord } from '@/lib/hr-data';
 import {
   Search,
   UserPlus,
@@ -22,6 +23,51 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
+const TEACHER_STATUS_FILTERS = [
+  { key: 'CONTRACT_ACCEPTED', label: 'Contract Accepted' },
+  { key: 'ACCOUNT_PENDING', label: 'Account Pending' },
+  { key: 'ACCOUNT_ACTIVE', label: 'Account Active' },
+  { key: 'AWAITING_ASSIGNMENT', label: 'Awaiting Assignment' },
+  { key: 'ASSIGNED', label: 'Assigned' },
+  { key: 'INACTIVE', label: 'Inactive' },
+] as const;
+
+function isTeacherRecord(emp: EmployeeRecord): boolean {
+  return (
+    (emp.roles || []).some((r) => r.code === 'ACT-08') ||
+    /teacher/i.test(emp.roleTitle || '') ||
+    !!emp.teachingMajor
+  );
+}
+
+/** Live status badges for the Teacher List, all derived from PostgreSQL by the API. */
+function teacherStatusLabels(emp: EmployeeRecord): Array<{ key: string; label: string; tone: string }> {
+  const out: Array<{ key: string; label: string; tone: string }> = [];
+  if (emp.hiringContractStatus === 'CONTRACT_ACCEPTED') {
+    out.push({ key: 'CONTRACT_ACCEPTED', label: 'Contract Accepted', tone: 'bg-indigo-50 text-indigo-800' });
+  }
+  if (emp.accountStatusLabel === 'Account Active') {
+    out.push({ key: 'ACCOUNT_ACTIVE', label: 'Account Active', tone: 'bg-emerald-50 text-emerald-800' });
+  } else if (
+    emp.accountStatusLabel === 'Account Pending' ||
+    emp.accountStatusLabel === 'Temporary Password Issued'
+  ) {
+    out.push({ key: 'ACCOUNT_PENDING', label: emp.accountStatusLabel, tone: 'bg-amber-50 text-amber-800' });
+  } else if (emp.accountStatusLabel) {
+    out.push({ key: 'ACCOUNT_OTHER', label: emp.accountStatusLabel, tone: 'bg-slate-100 text-slate-700' });
+  }
+  if (emp.assignmentStatus === 'INACTIVE') {
+    out.push({ key: 'INACTIVE', label: 'Inactive', tone: 'bg-red-50 text-red-800' });
+  } else if (isTeacherRecord(emp)) {
+    if (emp.assignmentStatus === 'ASSIGNED') {
+      out.push({ key: 'ASSIGNED', label: 'Assigned', tone: 'bg-sky-50 text-sky-800' });
+    } else if (emp.assignmentStatus === 'AWAITING_ASSIGNMENT') {
+      out.push({ key: 'AWAITING_ASSIGNMENT', label: 'Awaiting Assignment', tone: 'bg-orange-50 text-orange-800' });
+    }
+  }
+  return out;
+}
+
 export default function HrEmployeesPage() {
   const {
     employees,
@@ -38,6 +84,7 @@ export default function HrEmployeesPage() {
 
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
   const [drawerMode, setDrawerMode] = useState<'none' | 'employee' | 'existing-teacher'>('none');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -255,7 +302,9 @@ export default function HrEmployeesPage() {
       emp.roleTitle.toLowerCase().includes(search.toLowerCase()) ||
       (emp.teachingMajor || '').toLowerCase().includes(search.toLowerCase());
     const matchesDept = deptFilter === 'ALL' || emp.department === deptFilter;
-    return matchesSearch && matchesDept;
+    const labels = teacherStatusLabels(emp).map((l) => l.key);
+    const matchesStatus = statusFilter === 'ALL' || labels.includes(statusFilter);
+    return matchesSearch && matchesDept && matchesStatus;
   });
 
   return (
@@ -328,7 +377,7 @@ export default function HrEmployeesPage() {
               <span>Register Existing Working Teacher (Direct Onboarding Without Application)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Creates 1 Employee record, 1 Teacher (ACT-08) account in PendingActivation state, and sends a secure password-setup email link. Formal Department Head / Head of Grade roles create Draft appointments for Director confirmation (BR-021).
+              Creates 1 Employee record, 1 Teacher (ACT-08) account with a unique username and one-time temporary password sent by email (mandatory first-login password change). Formal Department Head / Head of Grade roles create Draft appointments for Director confirmation (BR-021).
             </p>
           </div>
 
@@ -637,18 +686,22 @@ export default function HrEmployeesPage() {
               <p className="text-[11px] text-slate-600">
                 Leave Requests: {dossier.leaveRequests?.length || 0}
               </p>
-              {dossier.userAccount && ['PendingActivation', 'Invited'].includes(dossier.userAccount.status) && (
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={submitting}
-                  onClick={() => void handleResendActivation(dossier.id)}
-                  className="bg-[#540518] text-white text-[11px] font-bold rounded-xl mt-1"
-                >
-                  <Send className="w-3 h-3 mr-1" />
-                  Resend Activation Email
-                </Button>
-              )}
+              {dossier.userAccount &&
+                (['PendingActivation', 'Invited'].includes(dossier.userAccount.status) ||
+                  (dossier.userAccount.status === 'Active' &&
+                    dossier.userAccount.mustChangePassword &&
+                    !dossier.userAccount.activatedAt)) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={submitting}
+                    onClick={() => void handleResendActivation(dossier.id)}
+                    className="bg-[#540518] text-white text-[11px] font-bold rounded-xl mt-1"
+                  >
+                    <Send className="w-3 h-3 mr-1" />
+                    Resend Credentials Email
+                  </Button>
+                )}
             </div>
           </div>
         </Card>
@@ -676,6 +729,17 @@ export default function HrEmployeesPage() {
             <option key={d.id} value={d.name}>{d.name}</option>
           ))}
         </select>
+
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 focus:outline-hidden"
+        >
+          <option value="ALL">All Statuses</option>
+          {TEACHER_STATUS_FILTERS.map((f) => (
+            <option key={f.key} value={f.key}>{f.label}</option>
+          ))}
+        </select>
       </div>
 
       {/* Employee Grid */}
@@ -701,11 +765,11 @@ export default function HrEmployeesPage() {
                       <span className="font-mono text-xs font-bold text-[#0B1843] bg-[#F2F4FA] border border-[#D4DCF0] px-2 py-0.5 rounded">
                         {emp.employeeCode}
                       </span>
-                      {emp.accountStatus && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-50 text-sky-800">
-                          {emp.accountStatus}
+                      {teacherStatusLabels(emp).map((l) => (
+                        <span key={l.key} className={`text-[10px] font-bold px-2 py-0.5 rounded ${l.tone}`}>
+                          {l.label}
                         </span>
-                      )}
+                      ))}
                     </div>
                     <h3 className="text-base font-serif font-bold text-slate-900 mt-2">
                       {emp.fullName}
@@ -744,6 +808,19 @@ export default function HrEmployeesPage() {
                       {emp.tenureYears} Years Tenure · {emp.campusAllocation}
                     </span>
                   </div>
+                  {(emp.activeAssignments?.length ?? 0) > 0 && (
+                    <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-100 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                      {emp.activeAssignments!.slice(0, 3).map((a) => (
+                        <div key={a.id}>
+                          {a.gradeName} · Section {a.sectionName} · {a.subjectName}{' '}
+                          <span className="text-slate-400">({a.academicYearName})</span>
+                        </div>
+                      ))}
+                      {emp.activeAssignments!.length > 3 && (
+                        <div className="text-slate-400">+{emp.activeAssignments!.length - 3} more</div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 

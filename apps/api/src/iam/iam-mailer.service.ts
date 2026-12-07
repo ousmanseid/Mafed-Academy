@@ -5,7 +5,7 @@ import nodemailer from 'nodemailer';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 
-export const OFFICIAL_SCHOOL_EMAIL = 'mafedacademysupport@gmail.com';
+export const OFFICIAL_SCHOOL_EMAIL = 'mafedacademyteam@gmail.com';
 export const OFFICIAL_SCHOOL_NAME = 'Mafed Academy';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
@@ -94,13 +94,45 @@ export class IamMailerService {
     const pass = host.toLowerCase().includes('gmail.com') ? rawPass.replace(/\s+/g, '') : rawPass;
     const from = this.readEnv('SMTP_FROM_EMAIL') || OFFICIAL_SCHOOL_EMAIL;
     const fromName = this.getFromName();
-    const webBaseUrl = this.readEnv('WEB_BASE_URL') || 'http://localhost:3000';
+    // Links in emails must open from the recipient's device: PUBLIC_WEB_BASE_URL wins over WEB_BASE_URL.
+    const webBaseUrl = (this.readEnv('PUBLIC_WEB_BASE_URL') || this.readEnv('WEB_BASE_URL') || 'http://localhost:3000').replace(/\/+$/, '');
     const configured = Boolean(host && user && pass);
     return { host, port, secure, user, pass, from, fromName, webBaseUrl, configured };
   }
 
   public isConfigured(): boolean {
     return this.getSmtpConfig().configured;
+  }
+
+  private smtpWarningsLogged = false;
+
+  /**
+   * Safe, secret-free configuration checks. Gmail rewrites the From header to the
+   * authenticated account, so SMTP_USER must be the official sender (or a verified alias).
+   */
+  public getSmtpConfigWarnings(): string[] {
+    const smtp = this.getSmtpConfig();
+    const warnings: string[] = [];
+    if (!smtp.configured) return warnings;
+    if (!Number.isInteger(smtp.port) || smtp.port <= 0) warnings.push('SMTP_PORT is not a valid port number.');
+    if (smtp.port === 465 && !smtp.secure) warnings.push('SMTP_PORT 465 requires SMTP_SECURE=true (implicit TLS).');
+    if (smtp.port === 587 && smtp.secure) warnings.push('SMTP_PORT 587 uses STARTTLS; set SMTP_SECURE=false.');
+    if (!EMAIL_REGEX.test(smtp.from)) warnings.push('SMTP_FROM_EMAIL is not a valid e-mail address.');
+    if (smtp.host.toLowerCase().includes('gmail.com') && smtp.user.toLowerCase() !== smtp.from.toLowerCase()) {
+      warnings.push(
+        `SMTP_USER differs from SMTP_FROM_EMAIL (${smtp.from}); Gmail sends as the authenticated account unless ${smtp.from} is a verified "Send mail as" alias.`,
+      );
+    }
+    if (smtp.from.toLowerCase() !== OFFICIAL_SCHOOL_EMAIL) {
+      warnings.push(`SMTP_FROM_EMAIL (${smtp.from}) is not the official school sender ${OFFICIAL_SCHOOL_EMAIL}.`);
+    }
+    return warnings;
+  }
+
+  private logSmtpWarningsOnce(): void {
+    if (this.smtpWarningsLogged) return;
+    this.smtpWarningsLogged = true;
+    for (const w of this.getSmtpConfigWarnings()) this.logger.warn(`SMTP configuration: ${w}`);
   }
 
   public isValidEmail(email?: string | null): boolean {
@@ -289,6 +321,7 @@ export class IamMailerService {
   }
 
   public async sendMail(params: SendMailOptions): Promise<EmailDispatchResult> {
+    this.logSmtpWarningsOnce();
     const smtp = this.getSmtpConfig();
     const senderEmail = smtp.from || OFFICIAL_SCHOOL_EMAIL;
     const replyToEmail = params.replyTo?.trim() || OFFICIAL_SCHOOL_EMAIL;
@@ -533,6 +566,17 @@ export class IamMailerService {
     });
   }
 
+  private buildActionUrl(baseUrl: string, action: 'accept' | 'decline'): string {
+    try {
+      const url = new URL(baseUrl);
+      url.searchParams.set('action', action);
+      return url.toString();
+    } catch {
+      const separator = baseUrl.includes('?') ? '&' : '?';
+      return `${baseUrl}${separator}action=${action}`;
+    }
+  }
+
   async sendActivationInvite(params: {
     toEmail: string;
     fullName: string;
@@ -541,46 +585,122 @@ export class IamMailerService {
     activationToken: string;
     expiresAt: Date;
     purpose: 'Activation' | 'Recovery';
+    temporaryPassword?: string;
   }): Promise<EmailDispatchResult> {
     const { webBaseUrl } = this.getSmtpConfig();
+    const normalizedBaseUrl = webBaseUrl.replace(/\/$/, '');
+    const loginUrl = `${normalizedBaseUrl}/login`;
     const modeQuery = params.purpose === 'Recovery' ? '&mode=reset' : '';
-    const link = `${webBaseUrl.replace(/\/$/, '')}/activate?token=${encodeURIComponent(
+    const link = `${normalizedBaseUrl}/activate?token=${encodeURIComponent(
       params.activationToken,
     )}${modeQuery}`;
+    const hasTempPassword =
+      params.purpose !== 'Recovery' &&
+      typeof params.temporaryPassword === 'string' &&
+      params.temporaryPassword.length > 0;
     const actionLabel =
-      params.purpose === 'Recovery' ? 'Reset Your Mafed Academy Password' : 'Activate Your Mafed Academy Account';
+      params.purpose === 'Recovery'
+        ? 'Reset Your Mafed Academy Password'
+        : hasTempPassword
+          ? 'Open Mafed Academy Login'
+          : 'Set Your Password & Activate Account';
 
     const subject =
       params.purpose === 'Recovery'
         ? `${OFFICIAL_SCHOOL_NAME} — Password Reset Instructions`
-        : `${OFFICIAL_SCHOOL_NAME} — Account Activation (${params.roleTitle})`;
+        : hasTempPassword
+          ? `${OFFICIAL_SCHOOL_NAME} — Your Teacher Account Credentials & Temporary Password`
+          : `${OFFICIAL_SCHOOL_NAME} — Your Account & Password Setup (${params.roleTitle})`;
 
-    const text = [
-      `Hello ${params.fullName},`,
-      '',
-      params.purpose === 'Recovery'
-        ? `A password reset was requested for your ${OFFICIAL_SCHOOL_NAME} account (${params.username}).`
-        : `An institutional account (${params.username}) has been provisioned for you as ${params.roleTitle}.`,
-      '',
-      `Use the secure one-time link below before ${params.expiresAt.toUTCString()} to set your password:`,
-      link,
-      '',
-      'For security, one-time activation links expire automatically and can only be used once.',
-    ].join('\n');
+    const text = hasTempPassword
+      ? [
+          `Hello ${params.fullName},`,
+          '',
+          `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account is ready.`,
+          `Official HR / Support Sender: ${OFFICIAL_SCHOOL_EMAIL}`,
+          '',
+          `Username: ${params.username}`,
+          `One-Time Temporary Password: ${params.temporaryPassword}`,
+          `Login Page: ${loginUrl}`,
+          `Temporary Credential Expires: ${params.expiresAt.toUTCString()}`,
+          '',
+          'First-login instructions (mandatory password change):',
+          `1. Open ${loginUrl} and sign in with your Username (${params.username}) and the One-Time Temporary Password above.`,
+          '2. Upon signing in, you will be redirected automatically to set your permanent personal password (minimum 12 characters with uppercase, lowercase, digit, and symbol).',
+          '3. Once your new password is saved, this temporary password is permanently invalidated and your Teacher Portal opens immediately.',
+          `4. Alternative one-time setup link (also expires ${params.expiresAt.toUTCString()}): ${link}`,
+        ].join('\n')
+      : [
+          `Hello ${params.fullName},`,
+          '',
+          params.purpose === 'Recovery'
+            ? `A password reset was requested for your ${OFFICIAL_SCHOOL_NAME} account (${params.username}).`
+            : `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account has been created.`,
+          `Username: ${params.username}`,
+          '',
+          'First-login instructions:',
+          `1. Open this secure one-time password setup link before ${params.expiresAt.toUTCString()}:`,
+          link,
+          '2. Choose a strong password (minimum 12 characters with upper/lowercase letters, digits, and symbol).',
+          `3. After activating your account, sign in at the ${OFFICIAL_SCHOOL_NAME} Portal Login page using your username (${params.username}) and new password:`,
+          loginUrl,
+          '',
+          'For security, one-time password setup links expire automatically and can only be used once.',
+        ].join('\n');
 
-    const bodyHtml = `
+    const bodyHtml = hasTempPassword
+      ? `
+      <p>Hello <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
+      <p>Welcome to <strong>${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}</strong>! Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong>.</p>
+      <div style="margin:14px 0;padding:14px 16px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;">
+        <p style="margin:0 0 8px;font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:0.06em;font-weight:700;">Account &amp; One-Time Temporary Credentials</p>
+        <p style="margin:0 0 6px;"><strong>Username:</strong> <code style="font-size:14px;background:#e2e8f0;padding:2px 6px;border-radius:4px;">${this.escapeHtml(params.username)}</code></p>
+        <p style="margin:0 0 6px;"><strong>One-Time Temporary Password:</strong> <code style="font-size:14px;background:#fef3c7;color:#92400e;padding:2px 8px;border-radius:4px;border:1px solid #f59e0b;">${this.escapeHtml(params.temporaryPassword!)}</code></p>
+        <p style="margin:0 0 6px;"><strong>Login Page:</strong> <a href="${this.escapeHtml(loginUrl)}" style="color:#0B1843;font-weight:600;">${this.escapeHtml(loginUrl)}</a></p>
+        <p style="margin:0;font-size:12px;color:#475569;"><strong>Valid Until:</strong> ${this.escapeHtml(params.expiresAt.toUTCString())}</p>
+      </div>
+      <p style="margin:16px 0 8px;font-weight:700;color:#0B1843;">First-login instructions (mandatory password change):</p>
+      <ol style="margin:0 0 16px;padding-left:20px;color:#1e293b;">
+        <li>Open the <a href="${this.escapeHtml(loginUrl)}" style="color:#0B1843;font-weight:600;">Mafed Academy Login Page</a> and sign in using username <code>${this.escapeHtml(params.username)}</code> and the one-time temporary password above.</li>
+        <li>You will be guided immediately to create your private permanent password (at least 12 characters containing uppercase, lowercase, digits, and a symbol).</li>
+        <li>After saving your new password, this temporary password is permanently invalidated.</li>
+      </ol>
+      <p style="margin:22px 0;">
+        <a href="${this.escapeHtml(loginUrl)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block;margin-right:10px;">
+          Sign In Now
+        </a>
+        <a href="${this.escapeHtml(link)}" style="background:#f8fafc;color:#0B1843;border:1px solid #0B1843;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:700;display:inline-block;">
+          Set Password Directly
+        </a>
+      </p>
+      <p style="font-size:12px;color:#475569;">Sent by ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} (${this.escapeHtml(OFFICIAL_SCHOOL_EMAIL)}). This one-time credential expires on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>.</p>
+    `
+      : `
       <p>Hello <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
       <p>${
         params.purpose === 'Recovery'
           ? `A password reset link has been generated for username <code>${this.escapeHtml(params.username)}</code>.`
-          : `Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong> with username <code>${this.escapeHtml(params.username)}</code>.`
+          : `Welcome to ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}! Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong>.`
       }</p>
+      <div style="margin:14px 0;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+        <p style="margin:0 0 6px;font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:0.06em;font-weight:700;">Account &amp; First-Login Details</p>
+        <p style="margin:0 0 6px;"><strong>Username:</strong> <code style="font-size:14px;background:#e2e8f0;padding:2px 6px;border-radius:4px;">${this.escapeHtml(params.username)}</code></p>
+        <p style="margin:0;"><strong>Login Page:</strong> <a href="${this.escapeHtml(loginUrl)}" style="color:#0B1843;font-weight:600;">${this.escapeHtml(loginUrl)}</a></p>
+      </div>
+      <p style="margin:16px 0 8px;font-weight:700;color:#0B1843;">First-login instructions:</p>
+      <ol style="margin:0 0 16px;padding-left:20px;color:#1e293b;">
+        <li>Click the button below to open your one-time password setup page and set your private password.</li>
+        <li>Open the <a href="${this.escapeHtml(loginUrl)}" style="color:#0B1843;font-weight:600;">Mafed Academy Login Page</a> and sign in with username <code>${this.escapeHtml(params.username)}</code> and your new password.</li>
+      </ol>
       <p style="margin:22px 0;">
-        <a href="${this.escapeHtml(link)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block;">
+        <a href="${this.escapeHtml(link)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block;margin-right:10px;">
           ${this.escapeHtml(actionLabel)}
         </a>
+        <a href="${this.escapeHtml(loginUrl)}" style="background:#f8fafc;color:#0B1843;border:1px solid #0B1843;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:700;display:inline-block;">
+          Open Login Page
+        </a>
       </p>
-      <p style="font-size:12px;color:#475569;">This one-time link expires on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>.</p>
+      <p style="font-size:12px;color:#475569;">This one-time setup link expires on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>.</p>
     `;
 
     return this.sendMail({
@@ -592,6 +712,7 @@ export class IamMailerService {
         title: actionLabel,
         bodyHtml,
       }),
+      replyTo: OFFICIAL_SCHOOL_EMAIL,
       templateType: params.purpose === 'Recovery' ? 'PASSWORD_RECOVERY' : 'ACCOUNT_ACTIVATION',
       sensitiveCredential: true,
       dedupeKey: `iam_${params.purpose.toLowerCase()}_${params.username}_${params.activationToken.slice(0, 12)}`,
@@ -1547,31 +1668,62 @@ export class IamMailerService {
     contractType: string;
     startDate: string;
     expiresAt: Date;
-    trackingUrl: string;
+    /** Secure one-time contract review link (contains the raw token; never logged). */
+    contractUrl: string;
+    acceptUrl?: string;
+    declineUrl?: string;
+    departmentName?: string;
+    endDate?: string | null;
+    benefits?: string | null;
+    versionNo?: number;
+    isReissue?: boolean;
   }): Promise<EmailDispatchResult> {
     const hrEmail = this.getHrRecruitmentEmail();
-    const subject = `${OFFICIAL_SCHOOL_NAME} — Formal Employment Offer (${params.applicationCode})`;
+    const acceptUrl = params.acceptUrl || this.buildActionUrl(params.contractUrl, 'accept');
+    const declineUrl = params.declineUrl || this.buildActionUrl(params.contractUrl, 'decline');
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Employment Contract Offer (${params.applicationCode})`;
+    const terms: Array<[string, string]> = [
+      ['Position', params.vacancyTitle],
+      ...(params.departmentName ? [['Department', params.departmentName] as [string, string]] : []),
+      ['Employment Type', params.contractType],
+      ['Monthly Salary', `${params.salaryEtb.toLocaleString()} ETB`],
+      ['Start Date', params.startDate],
+      ...(params.endDate ? [['End Date', params.endDate] as [string, string]] : []),
+      ...(params.benefits ? [['Benefits', params.benefits] as [string, string]] : []),
+      ...(params.versionNo ? [['Contract Version', String(params.versionNo)] as [string, string]] : []),
+    ];
+    const intro = params.isReissue
+      ? `A new secure link to your ${OFFICIAL_SCHOOL_NAME} employment contract (${params.applicationCode}) has been issued. Any earlier link no longer works.`
+      : `Congratulations! ${OFFICIAL_SCHOOL_NAME} is pleased to offer you employment (${params.applicationCode}).`;
     const text = [
-      `Congratulations ${params.applicantName}!`,
+      `Dear ${params.applicantName},`,
       '',
-      `Following Director approval, HR has issued a formal employment offer for "${params.vacancyTitle}" (${params.applicationCode}).`,
-      `Contract Type: ${params.contractType}`,
-      `Monthly Salary: ${params.salaryEtb} ETB`,
-      `Proposed Start Date: ${params.startDate}`,
-      `Respond (Accept or Decline) before ${params.expiresAt.toUTCString()}:`,
-      params.trackingUrl,
+      intro,
+      '',
+      ...terms.map(([k, v]) => `${k}: ${v}`),
+      '',
+      'Open your personal, secure contract link to review the complete terms, Accept Contract, or Decline Contract:',
+      `Review Employment Contract: ${params.contractUrl}`,
+      `Accept Contract: ${acceptUrl}`,
+      `Decline Contract: ${declineUrl}`,
+      '',
+      `These links share your personal single-use contract token, can be used to respond once, and expire on ${params.expiresAt.toUTCString()}.`,
+      `Questions? Reply to this email or contact HR at ${hrEmail}.`,
     ].join('\n');
 
     const bodyHtml = `
-      <p>Congratulations <strong>${this.escapeHtml(params.applicantName)}</strong>!</p>
-      <p>Following formal School Director approval, ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)} HR is pleased to extend an employment offer for <strong>${this.escapeHtml(params.vacancyTitle)}</strong> (${this.escapeHtml(params.applicationCode)}):</p>
+      <p>Dear <strong>${this.escapeHtml(params.applicantName)}</strong>,</p>
+      <p>${this.escapeHtml(intro)}</p>
       <ul>
-        <li><strong>Contract Type:</strong> ${this.escapeHtml(params.contractType)}</li>
-        <li><strong>Monthly Salary:</strong> ${this.escapeHtml(params.salaryEtb.toLocaleString())} ETB</li>
-        <li><strong>Proposed Start Date:</strong> ${this.escapeHtml(params.startDate)}</li>
-        <li><strong>Offer Valid Until:</strong> ${this.escapeHtml(params.expiresAt.toUTCString())}</li>
+        ${terms.map(([k, v]) => `<li><strong>${this.escapeHtml(k)}:</strong> ${this.escapeHtml(v)}</li>`).join('')}
       </ul>
-      <p style="margin:22px 0;"><a href="${this.escapeHtml(params.trackingUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">Review &amp; Respond to Offer</a></p>
+      <p>Review the complete contract terms and respond using one of the secure options below:</p>
+      <p style="margin:22px 0;">
+        <a href="${this.escapeHtml(params.contractUrl)}" style="background:#0B1843;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;margin:0 8px 8px 0;">Review Contract</a>
+        <a href="${this.escapeHtml(acceptUrl)}" style="background:#047857;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;margin:0 8px 8px 0;">Accept Contract</a>
+        <a href="${this.escapeHtml(declineUrl)}" style="background:#b91c1c;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;margin:0 0 8px 0;">Decline Contract</a>
+      </p>
+      <p style="font-size:12px;color:#475569;">These secure links are personal to you, can be used to respond only once, and expire on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>. Do not forward this email.</p>
     `;
 
     return this.sendMail({
@@ -1581,11 +1733,153 @@ export class IamMailerService {
       subject,
       text,
       html: this.wrapRecruitmentHtml({
-        title: 'Official Employment Offer',
+        title: 'Employment Contract Offer',
         bodyHtml,
         hrContactEmail: hrEmail,
       }),
       templateType: 'EMPLOYMENT_OFFER',
+      // The contract link carries a secret token: keep it out of delivery logs and log replays.
+      sensitiveCredential: true,
+    });
+  }
+
+  async sendContractResponseConfirmation(params: {
+    toEmail: string;
+    applicantName: string;
+    applicationCode: string;
+    vacancyTitle: string;
+    decision: 'Accepted' | 'Rejected';
+    respondedAt: Date;
+    versionNo: number;
+  }): Promise<EmailDispatchResult> {
+    const hrEmail = this.getHrRecruitmentEmail();
+    const accepted = params.decision === 'Accepted';
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Employment Contract ${params.decision} (${params.applicationCode})`;
+    const nextStep = accepted
+      ? 'HR will now complete your onboarding and create your teacher account. You will receive a separate email with a secure link to set your password.'
+      : 'Thank you for considering Mafed Academy. No further action is needed from you.';
+    const summary = `You ${accepted ? 'accepted' : 'rejected'} the employment contract for "${params.vacancyTitle}" (${params.applicationCode}, contract version ${params.versionNo}) on ${params.respondedAt.toUTCString()}.`;
+    const text = [`Dear ${params.applicantName},`, '', `We confirm: ${summary}`, '', nextStep, '', `Questions? Contact HR at ${hrEmail}.`].join('\n');
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.applicantName)}</strong>,</p>
+      <p>We confirm: ${this.escapeHtml(summary)}</p>
+      <p>${this.escapeHtml(nextStep)}</p>
+    `;
+    return this.sendMail({
+      to: params.toEmail,
+      replyTo: hrEmail,
+      fromName: `${OFFICIAL_SCHOOL_NAME} HR`,
+      subject,
+      text,
+      html: this.wrapRecruitmentHtml({ title: `Contract ${params.decision}`, bodyHtml, hrContactEmail: hrEmail }),
+      templateType: accepted ? 'CONTRACT_ACCEPTED_CONFIRMATION' : 'CONTRACT_REJECTED_CONFIRMATION',
+      dedupeKey: `contract_response_${params.applicationCode}_${params.versionNo}`,
+    });
+  }
+
+  /** Generic HR workflow alert (Director decision, contract responses, onboarding). */
+  async sendHrRecruitmentAlert(params: {
+    toEmail?: string;
+    title: string;
+    lines: string[];
+    actionUrl?: string;
+    actionLabel?: string;
+    templateType: string;
+    dedupeKey?: string;
+  }): Promise<EmailDispatchResult> {
+    const hrEmail = params.toEmail?.trim() || this.getHrRecruitmentEmail();
+    const subject = `${OFFICIAL_SCHOOL_NAME} HR Alert — ${params.title}`;
+    const lines = params.lines.filter(Boolean);
+    const text = [...lines, ...(params.actionUrl ? ['', `Open: ${params.actionUrl}`] : [])].join('\n');
+    const bodyHtml = `
+      ${lines.map((l) => `<p>${this.escapeHtml(l)}</p>`).join('')}
+      ${
+        params.actionUrl
+          ? `<p style="margin:22px 0;"><a href="${this.escapeHtml(params.actionUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">${this.escapeHtml(params.actionLabel || 'Open HR Dashboard')}</a></p>`
+          : ''
+      }
+    `;
+    return this.sendMail({
+      to: hrEmail,
+      fromName: `${OFFICIAL_SCHOOL_NAME} Recruitment`,
+      subject,
+      text,
+      html: this.wrapRecruitmentHtml({ title: params.title, bodyHtml, hrContactEmail: hrEmail }),
+      templateType: params.templateType,
+      dedupeKey: params.dedupeKey,
+    });
+  }
+
+  async sendTeacherAssignmentNotification(params: {
+    toEmail: string;
+    teacherName: string;
+    change: 'Assigned' | 'Removed';
+    gradeName: string;
+    sectionName: string;
+    subjectName: string;
+    academicYearName: string;
+    dedupeKey?: string;
+  }): Promise<EmailDispatchResult> {
+    const { webBaseUrl } = this.getSmtpConfig();
+    const dashboardUrl = `${webBaseUrl.replace(/\/$/, '')}/teacher`;
+    const assigned = params.change === 'Assigned';
+    const classLabel = `${params.gradeName} — Section ${params.sectionName} · ${params.subjectName} (${params.academicYearName})`;
+    const subject = assigned
+      ? `${OFFICIAL_SCHOOL_NAME} — New Teaching Assignment: ${params.gradeName} ${params.sectionName}`
+      : `${OFFICIAL_SCHOOL_NAME} — Teaching Assignment Removed: ${params.gradeName} ${params.sectionName}`;
+    const lead = assigned
+      ? 'Your Department Head has assigned you to'
+      : 'Your Department Head has removed this teaching assignment';
+    const text = [`Dear ${params.teacherName},`, '', `${lead}: ${classLabel}.`, '', `Your dashboard has been updated: ${dashboardUrl}`].join('\n');
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.teacherName)}</strong>,</p>
+      <p>${this.escapeHtml(lead)}:</p>
+      <p style="font-size:15px;"><strong>${this.escapeHtml(classLabel)}</strong></p>
+      <p style="margin:22px 0;"><a href="${this.escapeHtml(dashboardUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">Open Teacher Dashboard</a></p>
+    `;
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({
+        sectionLabel: 'Academic Department',
+        title: assigned ? 'New Teaching Assignment' : 'Teaching Assignment Removed',
+        bodyHtml,
+      }),
+      templateType: assigned ? 'TEACHER_ASSIGNMENT_CREATED' : 'TEACHER_ASSIGNMENT_REMOVED',
+      dedupeKey: params.dedupeKey,
+    });
+  }
+
+  async sendAccountActivatedConfirmation(params: {
+    toEmail: string;
+    fullName: string;
+    username: string;
+    roleTitle: string;
+  }): Promise<EmailDispatchResult> {
+    const { webBaseUrl } = this.getSmtpConfig();
+    const loginUrl = `${webBaseUrl.replace(/\/$/, '')}/login`;
+    const subject = `${OFFICIAL_SCHOOL_NAME} — Your Account Is Active`;
+    const text = [
+      `Dear ${params.fullName},`,
+      '',
+      `Your ${OFFICIAL_SCHOOL_NAME} ${params.roleTitle} account (${params.username}) is now active. Sign in at ${loginUrl}.`,
+      '',
+      'If you did not set this password yourself, contact the school immediately.',
+    ].join('\n');
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
+      <p>Your ${this.escapeHtml(params.roleTitle)} account <code>${this.escapeHtml(params.username)}</code> is now active.</p>
+      <p style="margin:22px 0;"><a href="${this.escapeHtml(loginUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">Sign In</a></p>
+      <p style="font-size:12px;color:#475569;">If you did not set this password yourself, contact the school immediately.</p>
+    `;
+    return this.sendMail({
+      to: params.toEmail,
+      subject,
+      text,
+      html: this.wrapSchoolHtml({ sectionLabel: 'Identity & Access Management', title: 'Account Activated', bodyHtml }),
+      templateType: 'ACCOUNT_ACTIVATED',
+      dedupeKey: `account_activated_${params.username}`,
     });
   }
 

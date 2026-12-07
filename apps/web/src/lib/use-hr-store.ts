@@ -85,6 +85,23 @@ export interface RecruitmentEmailLogItem {
   createdAt: string;
 }
 
+export interface HrContractTerms {
+  versionNo: number;
+  positionTitle?: string | null;
+  departmentName?: string | null;
+  contractType?: string | null;
+  salaryEtb?: number | null;
+  benefits?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  workingHours?: string | null;
+  otherTerms?: string | null;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  acceptedVersion?: number | null;
+  respondedAt?: string | null;
+}
+
 export interface HrCandidateRecord extends Omit<CandidateApplication, 'status'> {
   status: CandidateApplication['status'] | 'Offered';
   rawStatus?: string;
@@ -126,6 +143,13 @@ export interface HrCandidateRecord extends Omit<CandidateApplication, 'status'> 
   } | null;
   hiredEmployeeId?: string | null;
   hiredEmployeeCode?: string | null;
+  /** Linked user account status of the hired teacher (PendingActivation / Active / ...). */
+  hiredAccountStatus?: string | null;
+  hiredMustChangePassword?: boolean;
+  /** Canonical hiring stage derived by the API (DIRECTOR_APPROVED → CONTRACT_SENT → HR_ONBOARDING …). */
+  workflowStage?: string;
+  contractStatus?: 'NOT_SENT' | 'SENT' | 'EXPIRED' | 'ACCEPTED' | 'DECLINED' | 'REJECTED' | string;
+  contract?: HrContractTerms | null;
   statusHistory?: RecruitmentHistoryItem[];
   decisionReason?: string | null;
   decidedAt?: string | null;
@@ -166,9 +190,10 @@ function getHrSlices(pathname: string | null): string[] {
   if (pathname.startsWith('/hr/hiring')) return ['hiringDocket'];
   if (pathname.startsWith('/hr/leaves')) return ['leaves', 'employees'];
   if (pathname.startsWith('/hr/credentials')) return ['credentials', 'employees'];
-  if (pathname.startsWith('/hr/contracts')) return ['contracts', 'employees'];
+  // The Contracts page also lists accepted candidate contracts awaiting teacher registration.
+  if (pathname.startsWith('/hr/contracts')) return ['contracts', 'employees', 'hiringDocket'];
   if (pathname.startsWith('/hr/profile')) return ['profile'];
-  return ['overview', 'employees', 'leaves'];
+  return ['overview', 'employees', 'leaves', 'hiringDocket'];
 }
 
 function useHrStoreState(enabled = true) {
@@ -299,6 +324,11 @@ function useHrStoreState(enabled = true) {
                         accountStatus: e.accountStatus || null,
                         username: e.username || null,
                         roles: Array.isArray(e.roles) ? e.roles : [],
+                        accountStatusLabel: e.accountStatusLabel || null,
+                        hiringContractStatus: e.contractStatus || null,
+                        assignmentStatus: e.assignmentStatus,
+                        activeAssignments: Array.isArray(e.activeAssignments) ? e.activeAssignments : [],
+                        recruitmentCode: e.recruitment?.applicationCode || null,
                       })),
                     );
                   }
@@ -444,6 +474,20 @@ function useHrStoreState(enabled = true) {
     return onDataRetry('hr', () => void refresh(true));
   }, [refresh, enabled]);
 
+  /**
+   * Re-reads only the hiring docket, bypassing the client cache. Candidates accept or decline their
+   * contract outside HR's session, so pages that show contract status poll this while visible.
+   */
+  const refreshHiringDocket = useCallback(async () => {
+    if (!enabled) return;
+    invalidateClientCache('/api/v1/hr/hiring-docket');
+    const { ok, data } = await cachedSectionJson<any>('/api/v1/hr/hiring-docket', { force: true });
+    if (ok && Array.isArray(data)) {
+      setHiringDocket(data);
+      loadedSlicesRef.current.add('hiringDocket');
+    }
+  }, [enabled]);
+
   const postJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PUT' = 'POST') => {
       const res = await fetch(url, {
@@ -456,6 +500,9 @@ function useHrStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Operation failed.'));
       }
       const data = await res.json();
+      invalidateClientCache('/api/v1/hr/');
+      invalidateClientCache('/api/v1/staff/');
+      invalidateClientCache('/api/v1/depthead/');
       await refresh(true);
       return data;
     },
@@ -705,10 +752,21 @@ function useHrStoreState(enabled = true) {
         salaryEtb: number;
         contractType: 'Permanent' | 'FixedTerm' | 'Probation';
         startDate: string;
+        endDate?: string | null;
+        positionTitle?: string;
+        benefits?: string;
+        workingHours?: string;
+        otherTerms?: string;
         expiresInDays?: number;
         notes?: string;
       },
     ) => postJson(`/api/v1/hr/applications/${appId}/issue-offer`, payload),
+    [postJson],
+  );
+
+  /** Re-sends the contract email with a fresh single-use link (older links stop working). */
+  const resendContractOffer = useCallback(
+    async (appId: string) => postJson(`/api/v1/hr/applications/${appId}/resend-contract`, {}),
     [postJson],
   );
 
@@ -835,6 +893,7 @@ function useHrStoreState(enabled = true) {
     vacancies,
     candidates,
     hiringDocket,
+    refreshHiringDocket,
     leaves,
     credentials,
     contracts,
@@ -853,6 +912,7 @@ function useHrStoreState(enabled = true) {
     recommendForHiring,
     submitCandidateToDirector,
     issueEmploymentOffer,
+    resendContractOffer,
     onboardHiredCandidate,
     closeApplication,
     updateApplicationStatus,

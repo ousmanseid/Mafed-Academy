@@ -11,6 +11,8 @@ export const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   API_BASE_URL: z.string().url().default('http://localhost:4000/api/v1'),
   WEB_BASE_URL: z.string().url().default('http://localhost:3000'),
+  // Base for links in outgoing emails (contract, tracking, account setup); falls back to WEB_BASE_URL.
+  PUBLIC_WEB_BASE_URL: z.string().url().optional(),
 
   // PostgreSQL 16 Isolated Roles (Table 5.21, SC-29)
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required for smis_app connection'),
@@ -51,10 +53,10 @@ export const envSchema = z.object({
     .optional(),
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
-  SMTP_FROM_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
+  SMTP_FROM_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
   SMTP_FROM_NAME: z.string().default('Mafed Academy'),
-  HR_RECRUITMENT_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
-  CONTACT_RECEIVER_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
+  HR_RECRUITMENT_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
+  CONTACT_RECEIVER_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
   // ZERO-MOCK: simulated providers are not an accepted configuration value.
   SMS_PROVIDER: z.enum(['ethiotelecom', 'twilio']).default('ethiotelecom'),
   SMS_API_KEY: z.string().optional().default(''),
@@ -102,7 +104,7 @@ export const envSchema = z.object({
   ALERT_HEAP_USED_RATIO: z.coerce.number().positive().default(0.85),
   ALERT_LCP_P95_MS: z.coerce.number().positive().default(4000),
   ALERT_SUSTAIN_EVALUATIONS: z.coerce.number().int().positive().default(10),
-  SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('mafedacademysupport@gmail.com'),
+  SUPER_ADMIN_ALERT_EMAIL: z.string().email().default('mafedacademyteam@gmail.com'),
 
   // Backup (SC-32)
   BACKUP_ENCRYPTION_KEY: z.string().optional().default(''),

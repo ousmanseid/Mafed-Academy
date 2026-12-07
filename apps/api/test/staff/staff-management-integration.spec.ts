@@ -46,6 +46,20 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
         findFirst: vi.fn(),
         create: vi.fn(),
       },
+      academicYear: {
+        findUnique: vi.fn(async ({ where }: any) => ({ id: where.id, name: '2026/27', status: 'Active' })),
+      },
+      section: {
+        // Every section used in this suite belongs to the requested academic year and an active grade.
+        findUnique: vi.fn(async ({ where }: any) => ({
+          id: where.id,
+          name: 'A',
+          isActive: true,
+          gradeId: 'eb2bf670-ce63-573c-bb53-b5cc2ac6b207',
+          academicYearId: '743641e9-5f36-5b02-8662-6dd38d029a27',
+          grade: { id: 'eb2bf670-ce63-573c-bb53-b5cc2ac6b207', name: 'Grade 9', isActive: true },
+        })),
+      },
       $transaction: vi.fn(async (cb) => {
         const tx = {
           employmentContract: {
@@ -57,7 +71,7 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
             update: vi.fn().mockImplementation((args) => ({
               id: args.where.id,
               ...args.data,
-              employeeId: 'emp_1',
+              employeeId: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
               appointmentType: 'DepartmentHead',
               departmentId: 'dept_math',
             })),
@@ -90,7 +104,7 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
     } as never);
     vi.spyOn(prisma.employee, 'findUnique').mockResolvedValue(null);
     vi.spyOn(prisma.employee, 'create').mockResolvedValue({
-      id: 'emp_1',
+      id: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
       personId: 'p_staff_1',
       employeeCode: 'EMP-2026-0006',
       jobTitle: 'Mathematics Teacher',
@@ -110,13 +124,13 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
 
     // 2. Issue Contract (BR-016)
     vi.spyOn(prisma.employee, 'findUnique').mockResolvedValue({
-      id: 'emp_1',
+      id: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
       employeeCode: 'EMP-2026-0006',
     } as never);
 
     const contract = await contractService.issueContract(
       {
-        employeeId: 'emp_1',
+        employeeId: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
         contractType: 'Permanent',
         startDate: '2026-09-01',
         salaryEtb: 25000,
@@ -130,7 +144,7 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
     await expect(
       appointmentService.createAppointment(
         {
-          employeeId: 'emp_1',
+          employeeId: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
           appointmentType: 'DepartmentHead',
           departmentId: 'dept_math',
           startDate: '2027-06-30',
@@ -144,7 +158,7 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
     vi.spyOn(prisma.appointment, 'findFirst').mockResolvedValue(null); // No conflict
     vi.spyOn(prisma.appointment, 'create').mockResolvedValue({
       id: 'app_1',
-      employeeId: 'emp_1',
+      employeeId: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
       appointmentType: 'DepartmentHead',
       departmentId: 'dept_math',
       status: 'Draft',
@@ -152,7 +166,7 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
 
     const appointment = await appointmentService.createAppointment(
       {
-        employeeId: 'emp_1',
+        employeeId: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
         appointmentType: 'DepartmentHead',
         departmentId: 'dept_math',
         startDate: '2026-09-01',
@@ -165,7 +179,7 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
     // 4. Activate Appointment and Emit EV-10 (WF-13, TC-069)
     vi.spyOn(prisma.appointment, 'findUnique').mockResolvedValue({
       id: 'app_1',
-      employeeId: 'emp_1',
+      employeeId: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
       appointmentType: 'DepartmentHead',
       departmentId: 'dept_math',
       status: 'Draft',
@@ -185,17 +199,17 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
     // 5. Evaluate Temporal Validity (Layer 4 AuthZ, BR-030, TC-070)
     vi.spyOn(prisma.appointment, 'findFirst').mockResolvedValue({
       id: 'app_1',
-      employeeId: 'emp_1',
+      employeeId: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
       appointmentType: 'DepartmentHead',
       status: 'Active',
     } as never);
 
-    const validCheck = await appointmentService.hasActiveAppointment('emp_1', 'DepartmentHead', 'dept_math');
+    const validCheck = await appointmentService.hasActiveAppointment('405ec3f8-de45-5b62-ba5f-62cefaa49601', 'DepartmentHead', 'dept_math');
     expect(validCheck.active).toBe(true);
 
     // 6. Assign Teacher to Section & Subject (BR-017)
     vi.spyOn(prisma.employee, 'findUnique').mockResolvedValue({
-      id: 'emp_1',
+      id: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
       employmentStatus: 'Active',
       person: { firstName: 'Tewodros', lastName: 'Kassahun' },
     } as never);
@@ -208,10 +222,10 @@ describe('Staff Management & Temporal Appointment Integration Suite (MOD-06, IC-
 
     const teachingAsgn = await assignmentService.assignTeacher(
       {
-        academicYearId: 'ay_1',
-        sectionId: 'sec_9a',
-        subjectId: 'sub_math',
-        employeeId: 'emp_1',
+        academicYearId: '743641e9-5f36-5b02-8662-6dd38d029a27',
+        sectionId: '85eedcf4-5aad-5fdf-a1da-6738a8894f5e',
+        subjectId: 'b6da5e49-60ba-5c07-b712-1192de2b39c5',
+        employeeId: '405ec3f8-de45-5b62-ba5f-62cefaa49601',
       },
       'admin_1',
     );

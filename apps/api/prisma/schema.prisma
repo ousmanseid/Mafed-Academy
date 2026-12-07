@@ -1932,6 +1932,12 @@ model RecruitmentApplication {
   offerExpiresAt         DateTime? @map("offer_expires_at") @db.Timestamptz
   offerRespondedAt       DateTime? @map("offer_responded_at") @db.Timestamptz
   offerResponseNote      String?   @map("offer_response_note") @db.Text
+  // Secure contract-review link: only the SHA-256 hash of the one-time token is stored.
+  offerTokenHash         String?   @unique @map("offer_token_hash") @db.Char(64)
+  offerTokenUsedAt       DateTime? @map("offer_token_used_at") @db.Timestamptz
+  offerVersion           Int       @default(0) @map("offer_version")
+  offerTermsJson         Json?     @map("offer_terms_json")
+  offerAcceptedVersion   Int?      @map("offer_accepted_version")
   hiredEmployeeId        String?   @map("hired_employee_id") @db.Uuid
   submittedAt            DateTime  @default(now()) @map("submitted_at") @db.Timestamptz
   updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz

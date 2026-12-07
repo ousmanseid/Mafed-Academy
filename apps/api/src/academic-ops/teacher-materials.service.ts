@@ -1507,9 +1507,31 @@ export class TeacherMaterialsService {
             e.employee_code AS "employeeCode",
             TRIM(CONCAT_WS(' ', p.first_name, NULLIF(p.middle_name, ''), p.last_name)) AS "fullName",
             COALESCE(NULLIF(p.primary_email, ''), '') AS email,
-            COALESCE(NULLIF(p.primary_phone, ''), '') AS phone
+            COALESCE(NULLIF(p.primary_phone, ''), '') AS phone,
+            ua.username AS username,
+            e.job_title AS "jobTitle",
+            dpt.name AS "departmentName",
+            TO_CHAR(e.hire_date, 'YYYY-MM-DD') AS "hireDate",
+            e.employment_status AS "employmentStatus",
+            ua.status AS "accountStatus",
+            ua.activated_at AS "accountActivatedAt",
+            (
+              SELECT json_build_object(
+                'contractType', ec.contract_type,
+                'startDate', TO_CHAR(ec.start_date, 'YYYY-MM-DD'),
+                'endDate', TO_CHAR(ec.end_date, 'YYYY-MM-DD'),
+                'status', ec.status,
+                'versionNo', ec.version_no
+              )
+              FROM employment_contract ec
+              WHERE ec.employee_id = e.id AND ec.status = 'Active'
+              ORDER BY ec.version_no DESC
+              LIMIT 1
+            ) AS contract
           FROM employee e
           JOIN person p ON p.id = e.person_id
+          LEFT JOIN user_account ua ON ua.person_id = p.id
+          LEFT JOIN department dpt ON dpt.id = e.department_id
           WHERE e.person_id = ${session.personId}::uuid
           LIMIT 1
         ),
@@ -1846,6 +1868,9 @@ export class TeacherMaterialsService {
 
       return {
         teacher: bundle.teacher,
+        // Live from active teacher_assignment rows on every request (no cached assignment state).
+        assignmentStatus: assignments.length > 0 ? 'ASSIGNED' : 'AWAITING_ASSIGNMENT',
+        checkedAt: new Date().toISOString(),
         assignments,
         todaysSchedule: todaysSlots.length > 0 ? todaysSlots : baseTodaysSchedule,
         timetableConflictsCount: conflicts.length,

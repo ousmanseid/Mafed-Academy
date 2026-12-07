@@ -120,4 +120,20 @@ describe('CsrfMiddleware Double-Submit Cookie (SC-10, TC-084)', () => {
     middleware.use(req, res, next);
     expect(next).toHaveBeenCalledTimes(1);
   });
+
+  it('exempts token-authenticated public employment contract respond routes from cookie CSRF', () => {
+    for (const url of [
+      '/api/v1/public/vacancies/contract/respond',
+      '/api/v1/public/vacancies/track/offer-response?source=email',
+    ]) {
+      const { req, res, next } = createReqRes({
+        method: 'POST',
+        url,
+        // no cookie or CSRF header when candidate submits from an email link
+      });
+
+      middleware.use(req, res, next);
+      expect(next).toHaveBeenCalledTimes(1);
+    }
+  });
 });

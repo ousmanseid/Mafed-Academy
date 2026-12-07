@@ -13,12 +13,12 @@ import ContactPage from '../src/app/(public)/contact/page';
 describe('MAFED Academy Redesign & Brand Identity Verification', () => {
   it('renders top contact bar with official email and single campus without office hours', () => {
     const html = renderToStaticMarkup(React.createElement(PublicHeader, { currentLang: 'en' }));
-    expect(html).toContain('mafedacademysupport@gmail.com');
+    expect(html).toContain('mafedacademyteam@gmail.com');
     expect(html).toContain('Bole Bulbula, Addis Ababa, Ethiopia');
     expect(html).toContain('href="/contact"');
     expect(html).not.toContain('Mon–Fri');
     expect(html).not.toContain('Saris');
-    expect(html).not.toContain('mafedacademyteam@gmail.com');
+    expect(html).not.toContain('mafedacademysupport@gmail.com');
   });
 
   it('renders HeroSection without MoE Accredited badge and without legacy green hexes', () => {
@@ -51,7 +51,7 @@ describe('MAFED Academy Redesign & Brand Identity Verification', () => {
     const html = renderToStaticMarkup(React.createElement(AdmissionsBanner));
     expect(html).not.toContain('Academic Year 2025');
     expect(html).not.toContain('Saris');
-    expect(html).toContain('mafedacademysupport@gmail.com');
+    expect(html).toContain('mafedacademyteam@gmail.com');
   });
 
   it('renders CampusLocationSection and ContactPage with single campus and without removed blocks', () => {
@@ -61,7 +61,7 @@ describe('MAFED Academy Redesign & Brand Identity Verification', () => {
     for (const html of [sectionHtml, pageHtml]) {
       expect(html).toContain('Find Our Campus');
       expect(html).toContain('Bole Bulbula');
-      expect(html).toContain('mafedacademysupport@gmail.com');
+      expect(html).toContain('mafedacademyteam@gmail.com');
       expect(html).not.toContain('Find Our Campuses');
       expect(html).not.toContain('Saris');
       expect(html).not.toContain('XQ2R+79X');
@@ -75,11 +75,11 @@ describe('MAFED Academy Redesign & Brand Identity Verification', () => {
 
   it('renders PublicFooter with crest colors, official email, single campus, and no Plus Code', () => {
     const html = renderToStaticMarkup(React.createElement(PublicFooter));
-    expect(html).toContain('mafedacademysupport@gmail.com');
+    expect(html).toContain('mafedacademyteam@gmail.com');
     expect(html).toContain('Bole Bulbula');
     expect(html).toContain('#540518');
     expect(html).not.toContain('XQ2R+79X');
     expect(html).not.toContain('Saris');
-    expect(html).not.toContain('mafedacademyteam@gmail.com');
+    expect(html).not.toContain('mafedacademysupport@gmail.com');
   });
 });

@@ -31,11 +31,15 @@ describe('AccountController User Activation & Reset (UC-01, UC-02, SR-09, WF-10)
       activationToken: {
         findUnique: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
       userAccount: {
         update: vi.fn(),
       },
-      $transaction: vi.fn(async (ops) => Promise.all(ops)),
+      // Supports both the batch form and the interactive (callback) form.
+      $transaction: vi.fn(async (ops: any) =>
+        typeof ops === 'function' ? ops(mockPrisma) : Promise.all(ops),
+      ),
     } as unknown as PrismaService;
 
     mockAudit = {
@@ -78,6 +82,27 @@ describe('AccountController User Activation & Reset (UC-01, UC-02, SR-09, WF-10)
     expect(mockAudit.log).toHaveBeenCalledWith(
       expect.objectContaining({ entityType: 'UserAccount', action: 'ACCOUNT_ACTIVATED' }),
     );
+  });
+
+  it('refuses to activate twice with the same token (single-use, race-safe)', async () => {
+    vi.spyOn(mockPrisma.activationToken, 'findUnique').mockResolvedValue({
+      id: 'token_rec_used',
+      tokenHash: mockAccountService.hashToken('valid_activation_token_12345'),
+      expiresAt: new Date(Date.now() + 100000),
+      consumedAt: null,
+      userAccount: { id: 'user_invited_2', status: 'Invited', personId: 'p_103', actorCode: ActorCode.ACT_08 },
+    } as never);
+    // Another request consumed the token between the read and the conditional update.
+    vi.spyOn(mockPrisma.activationToken, 'updateMany').mockResolvedValue({ count: 0 } as never);
+
+    await expect(
+      controller.activate({
+        token: 'valid_activation_token_12345',
+        password: validSecret,
+        confirmPassword: validSecret,
+      }),
+    ).rejects.toThrow();
+    expect(mockPrisma.userAccount.update).not.toHaveBeenCalled();
   });
 
   it('resets password and revokes all active sessions for the user (SR-01)', async () => {

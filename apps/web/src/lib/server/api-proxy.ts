@@ -57,6 +57,8 @@ export async function proxyApiResponse(
     incomingRequest?.headers.get('x-forwarded-for') ?? null;
   let incomingAcceptEncoding: string | null =
     incomingRequest?.headers.get('accept-encoding') ?? null;
+  let incomingContentType: string | null =
+    incomingRequest?.headers.get('content-type') ?? null;
 
   try {
     const reqHeaders = headers();
@@ -68,6 +70,7 @@ export async function proxyApiResponse(
     if (!incomingUa) incomingUa = reqHeaders.get('user-agent');
     if (!incomingForwardedFor) incomingForwardedFor = reqHeaders.get('x-forwarded-for');
     if (!incomingAcceptEncoding) incomingAcceptEncoding = reqHeaders.get('accept-encoding');
+    if (!incomingContentType) incomingContentType = reqHeaders.get('content-type');
   } catch {
     // Invoked outside Next request context (e.g. unit test)
   }
@@ -124,6 +127,14 @@ export async function proxyApiResponse(
       }
     } catch {
       // Ignore if incoming request body stream was already consumed or unreadable.
+    }
+  }
+
+  if (outboundBody !== undefined && !outboundHeaders.has('content-type')) {
+    if (incomingContentType) {
+      outboundHeaders.set('content-type', incomingContentType);
+    } else if (typeof outboundBody === 'string') {
+      outboundHeaders.set('content-type', 'application/json');
     }
   }
 

@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { LOOPBACK_LINK_WARNING, resolvePublicWebBaseUrl } from '../common/public-web-url.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
@@ -11,13 +12,20 @@ import { PrivateStorageAdapter } from '../storage/private-storage.adapter.js';
 import { FileDownloadService } from '../storage/file-download.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { AccountService } from '../auth/account.service.js';
+import { PasswordService } from '../auth/password.service.js';
 import {
   buildEmailDeliverySummary,
+  describeHiringStage,
+  generateTemporaryPassword,
   getHrRecruitmentEmail,
   getMissingSmtpConfigKeys,
+  getTemporaryPasswordTtlHours,
   normalizeStage,
   parseStringList,
+  POST_APPROVAL_STAGES,
+  readContractTerms,
   renderVacancyAnnouncementBody,
+  type ContractTerms,
 } from './recruitment-helpers.js';
 import type { EmailDispatchResult } from '../iam/iam-mailer.service.js';
 
@@ -35,6 +43,7 @@ export class HrWorkflowService {
     private readonly fileDownload: FileDownloadService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly accountService?: AccountService,
+    @Optional() private readonly passwordService?: PasswordService,
   ) {}
 
   private catalogCache: {
@@ -66,7 +75,15 @@ export class HrWorkflowService {
   }
 
   private getWebBaseUrl(): string {
-    return process.env.WEB_BASE_URL?.trim() || 'http://localhost:3000';
+    return resolvePublicWebBaseUrl().url;
+  }
+
+  /** Non-null when emailed links would only open on the server machine (localhost base URL). */
+  private getEmailLinkWarning(): string | null {
+    const base = resolvePublicWebBaseUrl();
+    if (!base.isLoopback) return null;
+    this.logger.warn(`Emailed links use ${base.url} (${base.source}); recipients on other devices cannot open them.`);
+    return LOOPBACK_LINK_WARNING;
   }
 
   private generateToken(validityHours = 72): { rawToken: string; tokenHash: string; expiresAt: Date } {
@@ -143,6 +160,14 @@ export class HrWorkflowService {
     } catch (err: any) {
       this.logger.warn(`Failed to write recruitment_email_log row: ${err?.message || err}`);
     }
+  }
+
+  private buildContractUrl(rawToken: string): string {
+    return `${this.getWebBaseUrl()}/vacancies/contract?token=${encodeURIComponent(rawToken)}`;
+  }
+
+  private buildHrHiringUrl(): string {
+    return `${this.getWebBaseUrl()}/hr/hiring`;
   }
 
   private buildTrackerRefUrl(applicationCodeOrId: string): string {
@@ -932,8 +957,13 @@ export class HrWorkflowService {
           ra.offer_expires_at AS "offerExpiresAt",
           ra.offer_responded_at AS "offerRespondedAt",
           ra.offer_response_note AS "offerResponseNote",
+          ra.offer_version AS "offerVersion",
+          ra.offer_terms_json AS "offerTermsJson",
+          ra.offer_accepted_version AS "offerAcceptedVersion",
           ra.hired_employee_id AS "hiredEmployeeId",
           he.employee_code AS "hiredEmployeeCode",
+          (SELECT ua.status FROM user_account ua WHERE ua.person_id = he.person_id LIMIT 1) AS "hiredAccountStatus",
+          (SELECT COALESCE(ua.must_change_password, false) FROM user_account ua WHERE ua.person_id = he.person_id LIMIT 1) AS "hiredMustChangePassword",
           ra.submitted_at AS "submittedAt",
           ra.updated_at AS "updatedAt",
           p.first_name AS "firstName",
@@ -1156,8 +1186,19 @@ export class HrWorkflowService {
                     responseNote: app.offerResponseNote,
                   }
                 : null,
+            ...describeHiringStage(app.status, app.offerExpiresAt ? new Date(app.offerExpiresAt) : null),
+            contract: readContractTerms(app.offerTermsJson)
+              ? {
+                  ...readContractTerms(app.offerTermsJson)!,
+                  versionNo: app.offerVersion ?? readContractTerms(app.offerTermsJson)!.versionNo,
+                  acceptedVersion: app.offerAcceptedVersion ?? null,
+                  respondedAt: app.offerRespondedAt ? new Date(app.offerRespondedAt).toISOString() : null,
+                }
+              : null,
             hiredEmployeeId: app.hiredEmployeeId,
             hiredEmployeeCode: app.hiredEmployeeCode || null,
+            hiredAccountStatus: app.hiredAccountStatus || null,
+            hiredMustChangePassword: Boolean(app.hiredMustChangePassword),
             statusHistory: historyList.map((h: any) => {
               const actorFullName =
                 h.actorFirstName || h.actorLastName
@@ -1256,7 +1297,13 @@ export class HrWorkflowService {
         } as any,
       }),
       this.prisma.department.findMany({ select: { id: true, name: true } }),
-      this.prisma.employee.findMany({ select: { id: true, employeeCode: true } }),
+      this.prisma.employee.findMany({
+        select: {
+          id: true,
+          employeeCode: true,
+          person: { select: { userAccount: { select: { status: true, mustChangePassword: true } } } },
+        },
+      }),
     ]);
 
     const userIds = new Set<string>();
@@ -1291,6 +1338,12 @@ export class HrWorkflowService {
 
     const deptMap = new Map(departments.map((d) => [d.id, d.name]));
     const empCodeMap = new Map(employees.map((e) => [e.id, e.employeeCode]));
+    const empAccountStatusMap = new Map(
+      employees.map((e: any) => [e.id, (e.person?.userAccount?.status as string | undefined) || null]),
+    );
+    const empMustChangePasswordMap = new Map(
+      employees.map((e: any) => [e.id, Boolean(e.person?.userAccount?.mustChangePassword)]),
+    );
     const hrContactEmail = this.mailer?.getHrRecruitmentEmail?.() || getHrRecruitmentEmail();
 
     return (applications as any[])
@@ -1377,8 +1430,21 @@ export class HrWorkflowService {
                   responseNote: app.offerResponseNote,
                 }
               : null,
+          ...describeHiringStage(app.status, app.offerExpiresAt),
+          contract: readContractTerms(app.offerTermsJson)
+            ? {
+                ...readContractTerms(app.offerTermsJson)!,
+                versionNo: app.offerVersion ?? readContractTerms(app.offerTermsJson)!.versionNo,
+                acceptedVersion: app.offerAcceptedVersion ?? null,
+                respondedAt: app.offerRespondedAt ? app.offerRespondedAt.toISOString() : null,
+              }
+            : null,
           hiredEmployeeId: app.hiredEmployeeId,
           hiredEmployeeCode: app.hiredEmployeeId ? empCodeMap.get(app.hiredEmployeeId) || null : null,
+          hiredAccountStatus: app.hiredEmployeeId ? empAccountStatusMap.get(app.hiredEmployeeId) || null : null,
+          hiredMustChangePassword: app.hiredEmployeeId
+            ? Boolean(empMustChangePasswordMap.get(app.hiredEmployeeId))
+            : false,
           statusHistory: historyList.map((h: any) => {
             const actorUser = h.changedByUserId ? userMap.get(h.changedByUserId) : undefined;
             return {
@@ -2558,15 +2624,57 @@ export class HrWorkflowService {
       });
     }
 
-    return { ...result, emailDelivery };
+    let hrEmailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
+    if (this.mailer) {
+      const code = app.applicationCode || applicationId;
+      const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+      const hrEmail = this.mailer.getHrRecruitmentEmail();
+      const rawHr = await this.mailer.sendHrRecruitmentAlert({
+        toEmail: hrEmail,
+        title: `Director ${dto.decision === 'Approved' ? 'Approved' : 'Rejected'} ${candidateName} (${code})`,
+        lines: [
+          `The School Director ${dto.decision === 'Approved' ? 'approved' : 'rejected'} ${candidateName} for "${app.vacancy.title}" (${code}).`,
+          dto.decision === 'Approved'
+            ? 'Next step: prepare the employment contract and send it to the candidate from the HR Hiring page. No further Director approval is required.'
+            : `Reason: ${dto.reason?.trim() || 'Not provided.'}`,
+        ],
+        actionUrl: this.buildHrHiringUrl(),
+        actionLabel: 'Open HR Hiring',
+        templateType: `DIRECTOR_DECISION_HR_ALERT`,
+        dedupeKey: `director_decision_${applicationId}_${result.decision.id}`,
+      });
+      hrEmailDelivery = buildEmailDeliverySummary(rawHr, this.mailer.isConfigured());
+      await this.recordEmailLog({
+        recruitmentApplicationId: applicationId,
+        recipientEmail: hrEmail,
+        recipientType: 'HR',
+        templateType: 'DirectorDecisionHrAlert',
+        stageAtDispatch: nextStatus,
+        fallbackSubject: `MAFED Academy HR Alert — Director decision (${code})`,
+        result: rawHr,
+        triggeredByUserId: directorUserId,
+      });
+    }
+
+    return { ...result, emailDelivery, hrEmailDelivery };
   }
 
+  /**
+   * HR prepares the employment contract for a Director-approved candidate and sends it to the
+   * candidate's registered email with a secure, single-use, time-limited review link.
+   * Only the SHA-256 hash of the link token is stored.
+   */
   async issueEmploymentOffer(
     applicationId: string,
     dto: {
       salaryEtb: number;
       contractType?: 'Permanent' | 'FixedTerm' | 'Probation';
       startDate: string;
+      endDate?: string | null;
+      positionTitle?: string;
+      benefits?: string;
+      workingHours?: string;
+      otherTerms?: string;
       expiresInDays?: number;
       notes?: string;
     },
@@ -2574,18 +2682,37 @@ export class HrWorkflowService {
     actorCode: string,
   ) {
     const salaryEtb = Number(dto.salaryEtb);
-    if (isNaN(salaryEtb) || salaryEtb <= 0) {
-      throw Errors.validation('A valid positive monthly salary (ETB) is required for an employment offer.');
+    if (!Number.isFinite(salaryEtb) || salaryEtb <= 0) {
+      throw Errors.validation('A valid positive monthly salary (ETB) is required for an employment contract.');
     }
     const startDate = new Date(dto.startDate);
-    if (isNaN(startDate.getTime())) {
-      throw Errors.validation('Valid proposed start date is required.');
+    if (!dto.startDate || isNaN(startDate.getTime())) {
+      throw Errors.validation('A valid contract start date is required.');
     }
 
     const contractType = dto.contractType || 'Permanent';
     if (!['Permanent', 'FixedTerm', 'Probation'].includes(contractType)) {
-      throw Errors.validation("Contract type must be 'Permanent', 'FixedTerm', or 'Probation'.");
+      throw Errors.validation("Employment type must be 'Permanent', 'FixedTerm', or 'Probation'.");
     }
+    let endDate: Date | null = null;
+    if (contractType !== 'Permanent') {
+      endDate = dto.endDate ? new Date(dto.endDate) : null;
+      if (!endDate || isNaN(endDate.getTime())) {
+        throw Errors.validation(`A contract end date is required for ${contractType} employment.`);
+      }
+      if (endDate.getTime() <= startDate.getTime()) {
+        throw Errors.validation('Contract end date must be after the start date.');
+      }
+    }
+    const clean = (v: unknown, max: number) => {
+      const t = typeof v === 'string' ? v.trim() : '';
+      if (t.length > max) throw Errors.validation(`Contract text fields are limited to ${max} characters.`);
+      return t || null;
+    };
+    const benefits = clean(dto.benefits, 1000);
+    const workingHours = clean(dto.workingHours, 200);
+    const otherTerms = clean(dto.otherTerms, 4000);
+    const notes = clean(dto.notes, 1000);
 
     const app = await this.prisma.recruitmentApplication.findUnique({
       where: { id: applicationId },
@@ -2595,17 +2722,46 @@ export class HrWorkflowService {
     const current = normalizeStage(app.status);
     if (current !== 'Approved') {
       throw Errors.conflict(
-        `Formal offers can only be issued after School Director approval ('Approved'; current: ${current}).`,
+        `An employment contract can only be sent after School Director approval ('Approved'; current: ${current}).`,
+        'DIRECTOR_APPROVAL_REQUIRED',
       );
     }
+    const email = app.candidate?.person?.primaryEmail?.trim().toLowerCase() || '';
+    if (!email) {
+      throw Errors.conflict('The candidate has no registered email address for the contract.');
+    }
+
+    const department = await this.prisma.department.findUnique({
+      where: { id: app.vacancy.departmentId },
+      select: { id: true, name: true },
+    });
+    const positionTitle = clean(dto.positionTitle, 160) || app.vacancy.title;
 
     const expiresInDays = Math.max(1, Math.min(60, Number(dto.expiresInDays || 14)));
     const offerIssuedAt = new Date();
     const offerExpiresAt = new Date(offerIssuedAt.getTime() + expiresInDays * 86400000);
+    const versionNo = (app.offerVersion || 0) + 1;
+    const { rawToken, tokenHash } = this.generateToken(expiresInDays * 24);
+    const terms: ContractTerms = {
+      versionNo,
+      positionTitle,
+      departmentId: department?.id || null,
+      departmentName: department?.name || null,
+      contractType: contractType as ContractTerms['contractType'],
+      salaryEtb,
+      benefits,
+      startDate: startDate.toISOString().split('T')[0]!,
+      endDate: endDate ? endDate.toISOString().split('T')[0]! : null,
+      workingHours,
+      otherTerms,
+      issuedAt: offerIssuedAt.toISOString(),
+      expiresAt: offerExpiresAt.toISOString(),
+    };
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const next = await tx.recruitmentApplication.update({
-        where: { id: applicationId },
+      // Conditional update: two HR sessions cannot both issue a contract for one approval.
+      const claimed = await tx.recruitmentApplication.updateMany({
+        where: { id: applicationId, status: app.status },
         data: {
           status: 'OfferIssued',
           offerSalaryEtb: salaryEtb,
@@ -2613,8 +2769,18 @@ export class HrWorkflowService {
           offerStartDate: startDate,
           offerIssuedAt,
           offerExpiresAt,
+          offerRespondedAt: null,
+          offerResponseNote: null,
+          offerTokenHash: tokenHash,
+          offerTokenUsedAt: null,
+          offerVersion: versionNo,
+          offerTermsJson: terms as unknown as Prisma.InputJsonValue,
+          offerAcceptedVersion: null,
         },
       });
+      if (claimed.count !== 1) {
+        throw Errors.conflict('The contract for this candidate was already sent by another HR session.');
+      }
 
       await this.recordStatusTransition(
         tx,
@@ -2623,7 +2789,7 @@ export class HrWorkflowService {
         'OfferIssued',
         hrUserId,
         actorCode,
-        `Employment offer issued (${contractType}, ${salaryEtb.toLocaleString()} ETB, start ${startDate.toISOString().split('T')[0]}).${dto.notes ? ` ${dto.notes.trim()}` : ''}`,
+        `Employment contract v${versionNo} sent to ${email} (${contractType}, ${salaryEtb.toLocaleString()} ETB, start ${terms.startDate}${terms.endDate ? `, end ${terms.endDate}` : ''}).${notes ? ` ${notes}` : ''}`,
       );
 
       await this.audit.log(
@@ -2631,50 +2797,133 @@ export class HrWorkflowService {
           entityType: 'RecruitmentApplication',
           entityId: applicationId,
           eventCategory: 'HR',
-          action: 'EMPLOYMENT_OFFER_ISSUED',
+          action: 'EMPLOYMENT_CONTRACT_SENT',
           actorUserId: hrUserId,
           actorCode,
-          afterState: {
-            status: 'OfferIssued',
-            salaryEtb,
-            contractType,
-            startDate: startDate.toISOString().split('T')[0],
-          },
+          afterState: { status: 'OfferIssued', contract: terms },
         },
         tx,
       );
 
-      return next;
+      return tx.recruitmentApplication.findUniqueOrThrow({ where: { id: applicationId } });
     });
 
-    let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
-    const email = app.candidate?.person?.primaryEmail;
-    if (this.mailer && email) {
-      const code = app.applicationCode || applicationId;
-      const raw = await this.mailer.sendEmploymentOfferEmail({
-        toEmail: email,
-        applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
-        applicationCode: code,
-        vacancyTitle: app.vacancy.title,
-        contractType,
-        salaryEtb,
-        startDate: startDate.toISOString().split('T')[0] || '',
-        expiresAt: offerExpiresAt,
-        trackingUrl: this.buildTrackerRefUrl(code),
-      });
-      emailDelivery = buildEmailDeliverySummary(raw, this.mailer.isConfigured());
-      await this.recordEmailLog({
-        recruitmentApplicationId: applicationId,
-        recipientEmail: email,
-        templateType: 'EmploymentOffer',
-        stageAtDispatch: 'OfferIssued',
-        fallbackSubject: `MAFED Academy — Formal Employment Offer (${code})`,
-        result: raw,
-        triggeredByUserId: hrUserId,
-      });
-    }
+    const emailDelivery = await this.dispatchContractEmail(app, terms, rawToken, offerExpiresAt, hrUserId, false);
+    const { offerTokenHash: _hidden, ...application } = updated;
+    return { application, contract: terms, ...describeHiringStage(updated.status, offerExpiresAt), emailDelivery };
+  }
 
-    return { application: updated, emailDelivery };
+  /** HR re-sends a contract that is awaiting the candidate: rotates the one-time link. */
+  async resendContractOffer(applicationId: string, hrUserId: string, actorCode: string) {
+    const app = await this.prisma.recruitmentApplication.findUnique({
+      where: { id: applicationId },
+      include: { vacancy: true, candidate: { include: { person: true } } },
+    });
+    if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
+    if (normalizeStage(app.status) !== 'OfferIssued') {
+      throw Errors.conflict('Only a contract awaiting the candidate response can be re-sent.');
+    }
+    let terms = readContractTerms(app.offerTermsJson);
+    if (!terms) {
+      // Offer sent before secure contract links existed: snapshot its recorded terms as v1.
+      if (!app.offerSalaryEtb || !app.offerStartDate) {
+        throw Errors.conflict('This offer has no recorded terms; HR must prepare a new contract.', 'CONTRACT_TERMS_MISSING');
+      }
+      const department = await this.prisma.department.findUnique({
+        where: { id: app.vacancy.departmentId },
+        select: { id: true, name: true },
+      });
+      terms = {
+        versionNo: Math.max(1, app.offerVersion || 0),
+        positionTitle: app.vacancy.title,
+        departmentId: department?.id || null,
+        departmentName: department?.name || null,
+        contractType: (app.offerContractType || 'Permanent') as ContractTerms['contractType'],
+        salaryEtb: Number(app.offerSalaryEtb),
+        benefits: null,
+        startDate: app.offerStartDate.toISOString().split('T')[0]!,
+        endDate: null,
+        workingHours: null,
+        otherTerms: null,
+        issuedAt: (app.offerIssuedAt || new Date()).toISOString(),
+        expiresAt: (app.offerExpiresAt || new Date()).toISOString(),
+      };
+    }
+    const now = Date.now();
+    const offerExpiresAt =
+      app.offerExpiresAt && app.offerExpiresAt.getTime() > now
+        ? app.offerExpiresAt
+        : new Date(now + 7 * 86400000);
+    const hours = Math.max(1, Math.ceil((offerExpiresAt.getTime() - now) / 3600000));
+    const { rawToken, tokenHash } = this.generateToken(hours);
+    const rotated = await this.prisma.recruitmentApplication.updateMany({
+      where: { id: applicationId, status: app.status, offerTokenUsedAt: null },
+      data: { offerTokenHash: tokenHash, offerExpiresAt },
+    });
+    if (rotated.count !== 1) {
+      throw Errors.conflict('The candidate has already responded to this contract.');
+    }
+    const nextTerms = { ...terms, expiresAt: offerExpiresAt.toISOString() };
+    await this.prisma.recruitmentApplication.update({
+      where: { id: applicationId },
+      data: {
+        offerTermsJson: nextTerms as unknown as Prisma.InputJsonValue,
+        offerVersion: nextTerms.versionNo,
+      },
+    });
+    await this.audit.log({
+      entityType: 'RecruitmentApplication',
+      entityId: applicationId,
+      eventCategory: 'HR',
+      action: 'EMPLOYMENT_CONTRACT_LINK_REISSUED',
+      actorUserId: hrUserId,
+      actorCode,
+      afterState: { versionNo: terms.versionNo, expiresAt: offerExpiresAt.toISOString() },
+    });
+    const emailDelivery = await this.dispatchContractEmail(app, nextTerms, rawToken, offerExpiresAt, hrUserId, true);
+    return { applicationId, status: 'OfferIssued', ...describeHiringStage('OfferIssued', offerExpiresAt), emailDelivery };
+  }
+
+  private async dispatchContractEmail(
+    app: { id: string; applicationCode: string | null; candidate: { person: { firstName: string; lastName: string; primaryEmail: string | null } } },
+    terms: ContractTerms,
+    rawToken: string,
+    expiresAt: Date,
+    hrUserId: string,
+    isReissue: boolean,
+  ) {
+    const email = app.candidate.person.primaryEmail?.trim().toLowerCase() || '';
+    const linkWarning = this.getEmailLinkWarning();
+    if (!this.mailer || !email) {
+      return { ...buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false), linkWarning };
+    }
+    const code = app.applicationCode || app.id;
+    const raw = await this.mailer.sendEmploymentOfferEmail({
+      toEmail: email,
+      applicantName: `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim(),
+      applicationCode: code,
+      vacancyTitle: terms.positionTitle,
+      departmentName: terms.departmentName || undefined,
+      contractType: terms.contractType,
+      salaryEtb: terms.salaryEtb,
+      startDate: terms.startDate,
+      endDate: terms.endDate,
+      benefits: terms.benefits,
+      versionNo: terms.versionNo,
+      expiresAt,
+      contractUrl: this.buildContractUrl(rawToken),
+      isReissue,
+    });
+    await this.recordEmailLog({
+      recruitmentApplicationId: app.id,
+      recipientEmail: email,
+      templateType: isReissue ? 'EmploymentContractReissue' : 'EmploymentContract',
+      stageAtDispatch: 'OfferIssued',
+      fallbackSubject: `Mafed Academy — Employment Contract Offer (${code})`,
+      result: raw,
+      triggeredByUserId: hrUserId,
+    });
+    return { ...buildEmailDeliverySummary(raw, this.mailer.isConfigured()), linkWarning };
   }
 
   async onboardHiredCandidate(
@@ -2706,11 +2955,21 @@ export class HrWorkflowService {
     if (!app) throw Errors.notFound(`Recruitment application ${applicationId} not found.`);
 
     const current = normalizeStage(app.status);
-    if (current !== 'OfferAccepted') {
+    if (current === 'Hired') {
       throw Errors.conflict(
-        `Candidate onboarding requires 'OfferAccepted' status (current: ${current}).`,
+        'A teacher account has already been created for this candidate.',
+        'TEACHER_ALREADY_ONBOARDED',
       );
     }
+    if (current !== 'OfferAccepted') {
+      throw Errors.conflict(
+        `Teacher account creation requires an accepted employment contract (current: ${current}).`,
+        'CONTRACT_NOT_ACCEPTED',
+      );
+    }
+    // No second Director approval: the Director approved before the contract was sent, and the
+    // candidate's acceptance of that contract is the only remaining gate (BR-021 satisfied once).
+    const acceptedTerms = readContractTerms(app.offerTermsJson);
 
     const person = app.candidate.person;
     if (person.employee) {
@@ -2754,14 +3013,40 @@ export class HrWorkflowService {
           ? [app.vacancy.subjectId]
           : [];
 
-    const hireDate = dto.hireDate
-      ? new Date(dto.hireDate)
-      : app.offerStartDate || new Date();
-    const contractType = dto.employmentType || app.offerContractType || 'Permanent';
-    const salaryEtb = Number(dto.salaryEtb || app.offerSalaryEtb || 15000);
-    const { rawToken, tokenHash, expiresAt } = this.generateToken(72);
+    // The employment contract is created from the exact terms the candidate accepted.
+    const acceptedStart = acceptedTerms?.startDate
+      ? new Date(acceptedTerms.startDate)
+      : app.offerStartDate || null;
+    const hireDate = dto.hireDate ? new Date(dto.hireDate) : acceptedStart || new Date();
+    if (isNaN(hireDate.getTime())) {
+      throw Errors.validation('A valid hire date is required.');
+    }
+    const contractType = (acceptedTerms?.contractType || app.offerContractType || 'Permanent') as string;
+    const salaryEtb = Number(acceptedTerms?.salaryEtb ?? app.offerSalaryEtb);
+    if (!Number.isFinite(salaryEtb) || salaryEtb <= 0) {
+      throw Errors.conflict('The accepted contract has no valid salary on record.', 'CONTRACT_TERMS_MISSING');
+    }
+    const contractEndDate = acceptedTerms?.endDate ? new Date(acceptedTerms.endDate) : null;
+    const ttlHours = getTemporaryPasswordTtlHours();
+    const { rawToken, tokenHash, expiresAt } = this.generateToken(ttlHours);
+    const temporaryPassword = generateTemporaryPassword();
+    const temporaryPasswordHash = this.passwordService
+      ? await this.passwordService.hash(temporaryPassword)
+      : await new PasswordService().hash(temporaryPassword);
 
     const onboarded = await this.prisma.$transaction(async (tx) => {
+      // Atomically claim the accepted application so double-clicks / concurrent HR sessions
+      // cannot create a second Employee, Teacher account or contract.
+      const claim = await tx.recruitmentApplication.updateMany({
+        where: { id: applicationId, status: 'OfferAccepted', hiredEmployeeId: null },
+        data: { status: 'Hired' },
+      });
+      if (claim.count !== 1) {
+        throw Errors.conflict(
+          'This candidate is already being onboarded or has already been onboarded.',
+          'TEACHER_ALREADY_ONBOARDED',
+        );
+      }
       const year = new Date().getFullYear();
       let seq = (await tx.employee.count()) + 1;
       let employeeCode = '';
@@ -2806,8 +3091,7 @@ export class HrWorkflowService {
           versionNo: 1,
           contractType,
           startDate: hireDate,
-          endDate:
-            contractType === 'Permanent' ? null : new Date(hireDate.getTime() + 365 * 86400000),
+          endDate: contractType === 'Permanent' ? null : contractEndDate,
           salaryEtb,
           status: 'Active',
         },
@@ -2830,20 +3114,18 @@ export class HrWorkflowService {
         });
       }
 
-      // Create UserAccount in PendingActivation with unguessable placeholder hash (never plaintext password)
-      const placeholderHash = createHash('sha256')
-        .update(randomBytes(32).toString('hex'))
-        .digest('hex');
-
+      // Provision UserAccount in Active state requiring first-login password change via the
+      // one-time Argon2id-hashed temporary password (and optional /activate token fallback).
       const userAccount = await tx.userAccount.create({
         data: {
           personId: person.id,
           username,
           email,
           phone: person.primaryPhone || null,
-          passwordHash: placeholderHash,
-          status: 'PendingActivation',
+          passwordHash: temporaryPasswordHash,
+          status: 'Active',
           mustChangePassword: true,
+          activatedAt: null,
           department: dept?.name || null,
           createdByUserId: hrUserId,
         },
@@ -2882,7 +3164,7 @@ export class HrWorkflowService {
         'Hired',
         hrUserId,
         actorCode,
-        `Onboarded as ${employeeCode} with PendingActivation Teacher account (${username}).`,
+        `HR created teacher account after contract acceptance (v${app.offerAcceptedVersion ?? app.offerVersion ?? 1}): ${employeeCode}, username ${username} (Active, temporary password issued with mandatory first-login password change). No second Director approval required.`,
       );
 
       // Auto-close vacancy if all openings are now filled
@@ -2916,14 +3198,23 @@ export class HrWorkflowService {
             username,
             applicationId,
             roleCode: ActorCode.ACT_08,
-            accountStatus: 'PendingActivation',
+            accountStatus: 'Active',
+            mustChangePassword: true,
           },
         },
         tx,
       );
 
       return { employee, userAccount, updatedApp };
-    }, { maxWait: 10000, timeout: 30000 });
+    }, { maxWait: 10000, timeout: 30000 }).catch((err: unknown) => {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        throw Errors.conflict(
+          'A teacher record or account already exists for this candidate (duplicate prevented).',
+          'TEACHER_ALREADY_ONBOARDED',
+        );
+      }
+      throw err;
+    });
 
     const recipientName = `${person.firstName} ${person.lastName}`.trim();
     const rawEmail = this.mailer
@@ -2933,22 +3224,32 @@ export class HrWorkflowService {
           username: onboarded.userAccount.username,
           roleTitle: 'Teacher (ACT-08)',
           activationToken: rawToken,
+          temporaryPassword,
           expiresAt,
           purpose: 'Activation',
         })
       : undefined;
 
-    const emailDelivery = buildEmailDeliverySummary(
-      rawEmail,
-      this.mailer?.isConfigured() ?? false,
-    );
+    const emailDelivery = {
+      ...buildEmailDeliverySummary(rawEmail, this.mailer?.isConfigured() ?? false),
+      linkWarning: this.getEmailLinkWarning(),
+    };
+    await this.recordEmailLog({
+      recruitmentApplicationId: applicationId,
+      recipientEmail: email,
+      templateType: 'TeacherAccountSetup',
+      stageAtDispatch: 'Hired',
+      fallbackSubject: 'Mafed Academy — Your Teacher Account & One-Time Temporary Password',
+      result: rawEmail,
+      triggeredByUserId: hrUserId,
+    });
 
     const notif = await this.prisma.notification.create({
       data: {
         recipientUserId: onboarded.userAccount.id,
         category: 'Security',
-        title: 'Teacher Account Activation Invitation',
-        body: `Your MAFED Academy employee profile (${onboarded.employee.employeeCode}) and teacher account (${onboarded.userAccount.username}) have been provisioned.`,
+        title: 'Teacher Account & Temporary Password Issued',
+        body: `Your MAFED Academy employee profile (${onboarded.employee.employeeCode}) and teacher account (${onboarded.userAccount.username}) are ready. Sign in using your one-time temporary password and set your permanent password.`,
       },
     });
     if (typeof (this.prisma as any).notificationDelivery?.create === 'function') {
@@ -2968,8 +3269,12 @@ export class HrWorkflowService {
       username: onboarded.userAccount.username,
       email,
       accountStatus: onboarded.userAccount.status,
+      mustChangePassword: true,
+      assignmentStatus: 'AWAITING_ASSIGNMENT',
       application: onboarded.updatedApp,
       emailDelivery,
+      // Email failure never rolls back a valid registration; HR can resend from the Teacher List.
+      resendActivationPath: `/hr/employees/${onboarded.employee.id}/resend-activation`,
     };
   }
 
@@ -3102,6 +3407,12 @@ export class HrWorkflowService {
     const current = normalizeStage(app.status);
     if (['Hired', 'Closed', 'Rejected'].includes(current)) {
       throw Errors.conflict(`Cannot update status from terminal state '${current}'.`);
+    }
+    if (POST_APPROVAL_STAGES.has(current)) {
+      throw Errors.conflict(
+        `A Director-approved candidate (current: ${current}) cannot be moved back to an earlier recruitment stage. Continue with the contract or onboarding actions.`,
+        'POST_APPROVAL_STAGE_LOCKED',
+      );
     }
     if (current === 'AwaitingDirectorApproval' && actorCode !== ActorCode.ACT_03) {
       throw Errors.forbidden(
@@ -3330,18 +3641,8 @@ export class HrWorkflowService {
           reason: app.rejectionReason || undefined,
           trackingUrl,
         });
-      } else if (canonicalStatus === 'OfferIssued' && app.offerSalaryEtb && app.offerStartDate) {
-        raw = await this.mailer.sendEmploymentOfferEmail({
-          toEmail: email,
-          applicantName,
-          applicationCode: code,
-          vacancyTitle: app.vacancy.title,
-          salaryEtb: Number(app.offerSalaryEtb),
-          contractType: app.offerContractType || 'Permanent',
-          startDate: app.offerStartDate.toISOString().split('T')[0] || '',
-          expiresAt: app.offerExpiresAt || new Date(Date.now() + 7 * 86400000),
-          trackingUrl,
-        });
+      } else if (canonicalStatus === 'OfferIssued') {
+        return await this.resendContractOffer(applicationId, hrUserId, actorCode);
       } else {
         raw = await this.mailer.sendRecruitmentStageUpdate({
           toEmail: email,

@@ -289,6 +289,15 @@ export class HrController {
     return await this.hr.onboardHiredCandidate(id, body ?? {}, session.userId, session.actorCode);
   }
 
+  @Post('applications/:id/resend-contract')
+  @RequireActor(ActorCode.ACT_06)
+  async resendContract(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.hr.resendContractOffer(id, session.userId, session.actorCode);
+  }
+
   @Post('applications/:id/close')
   @RequireActor(ActorCode.ACT_06)
   async closeApplication(

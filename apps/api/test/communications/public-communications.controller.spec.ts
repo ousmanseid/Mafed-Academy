@@ -29,8 +29,8 @@ describe('PublicCommunicationsController (Contact & Newsletter)', () => {
     mockAudit = { log: vi.fn().mockResolvedValue(undefined) };
     mockMailer = {
       isValidEmail: vi.fn((e: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)),
-      getOfficialEmail: vi.fn().mockReturnValue('mafedacademysupport@gmail.com'),
-      getContactReceiverEmail: vi.fn().mockReturnValue('mafedacademysupport@gmail.com'),
+      getOfficialEmail: vi.fn().mockReturnValue('mafedacademyteam@gmail.com'),
+      getContactReceiverEmail: vi.fn().mockReturnValue('mafedacademyteam@gmail.com'),
       sendContactInquiryEmails: vi.fn().mockResolvedValue({
         inboxResult: { sent: true, status: 'SENT', messageId: 'smtp-msg-1' },
         confirmationResult: { sent: true, status: 'SENT', messageId: 'smtp-msg-2' },
@@ -52,7 +52,7 @@ describe('PublicCommunicationsController (Contact & Newsletter)', () => {
     controller = new PublicCommunicationsController(mockPrisma, mockAudit, mockMailer, mockRateLimiter);
   });
 
-  it('stores contact inquiry in database, delivers to mafedacademysupport@gmail.com, and prevents duplicates', async () => {
+  it('stores contact inquiry in database, delivers to mafedacademyteam@gmail.com, and prevents duplicates', async () => {
     const payload = {
       name: 'Selamawit Bekele',
       email: 'selam@example.com',
@@ -63,7 +63,7 @@ describe('PublicCommunicationsController (Contact & Newsletter)', () => {
     const res = await controller.submitContactForm(payload, { ip: '127.0.0.1', headers: {} } as any);
 
     expect(res.success).toBe(true);
-    expect(res.destinationEmail).toBe('mafedacademysupport@gmail.com');
+    expect(res.destinationEmail).toBe('mafedacademyteam@gmail.com');
     expect(res.inboxEmailSent).toBe(true);
     expect(mockPrisma.systemConfig.upsert).toHaveBeenCalled();
 

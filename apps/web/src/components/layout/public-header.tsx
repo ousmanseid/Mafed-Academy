@@ -371,12 +371,12 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
           {/* Contact Details Left: Official Email & Single Campus Location */}
           <div className="flex items-center space-x-7 text-slate-200 text-[12px] font-medium tracking-wide">
             <a
-              href="mailto:mafedacademysupport@gmail.com"
+              href="mailto:mafedacademyteam@gmail.com"
               className="flex items-center gap-2 hover:text-[#DFB478] transition-colors"
             >
               <Mail className="w-3.5 h-3.5 text-[#DFB478] stroke-[2]" />
               <span className="text-white/95 font-sans font-medium">
-                mafedacademysupport@gmail.com
+                mafedacademyteam@gmail.com
               </span>
             </a>
 

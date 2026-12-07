@@ -289,7 +289,7 @@ export default function PortalLoginPage() {
               <p className="font-bold text-slate-900">Self-Service Password Recovery</p>
               <p className="leading-relaxed text-slate-600">
                 Enter your MAFED Academy username or registered email address to receive a one-time recovery link from{' '}
-                <span className="font-semibold text-[#0B1843]">mafedacademysupport@gmail.com</span>.
+                <span className="font-semibold text-[#0B1843]">mafedacademyteam@gmail.com</span>.
               </p>
               {recoveryMessage && (
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">

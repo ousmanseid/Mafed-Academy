@@ -103,13 +103,25 @@ export interface DeptFacultyItem {
   }>;
   activeAssignmentCount?: number;
   maxWorkload?: number;
+  /** ASSIGNED | AWAITING_ASSIGNMENT, from live teacher_assignment rows. */
+  assignmentStatus?: 'ASSIGNED' | 'AWAITING_ASSIGNMENT' | string;
+  /** Linked user account status (Active / PendingActivation / ...). */
+  accountStatus?: string | null;
 }
 
 export interface DeptAssignmentOptionsData {
   departmentId: string;
   departmentName: string;
   subjects: Array<{ id: string; code: string; name: string }>;
-  sections: Array<{ id: string; name: string; gradeName: string; label: string }>;
+  sections: Array<{
+    id: string;
+    name: string;
+    gradeName: string;
+    label: string;
+    gradeId?: string;
+    academicYearId?: string | null;
+  }>;
+  grades?: Array<{ id: string; name: string; gradeNumber?: number }>;
   academicYears: Array<{ id: string; name: string; isActive: boolean }>;
   faculty: DeptFacultyItem[];
   coverage?: {
@@ -397,6 +409,9 @@ function useDeptHeadStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Request failed.'));
       }
       const data = await res.json();
+      invalidateClientCache('/api/v1/depthead/');
+      invalidateClientCache('/api/v1/teacher/');
+      invalidateClientCache('/api/v1/hr/');
       await refresh(true);
       return data;
     },
@@ -431,6 +446,7 @@ function useDeptHeadStoreState(enabled = true) {
   const assignTeacher = useCallback(
     (payload: {
       academicYearId?: string;
+      gradeId?: string;
       sectionId: string;
       subjectId: string;
       employeeId: string;

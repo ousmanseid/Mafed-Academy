@@ -264,6 +264,22 @@ export class TeacherOpsService {
       };
     }
 
+    // Own profile, employment and account state (always shown, including while awaiting assignment).
+    const [account, employeeDept, activeContract] = await Promise.all([
+      this.prisma.userAccount.findUnique({
+        where: { id: session.userId },
+        select: { status: true, activatedAt: true, username: true },
+      }),
+      employee.departmentId
+        ? this.prisma.department.findUnique({ where: { id: employee.departmentId }, select: { name: true } })
+        : Promise.resolve(null),
+      this.prisma.employmentContract.findFirst({
+        where: { employeeId: employee.id, status: 'Active' },
+        orderBy: { versionNo: 'desc' },
+        select: { contractType: true, startDate: true, endDate: true, status: true, versionNo: true },
+      }),
+    ]);
+
     return {
       teacher: {
         employeeId: employee.id,
@@ -273,7 +289,25 @@ export class TeacherOpsService {
           .join(' '),
         email: employee.person.primaryEmail || '',
         phone: employee.person.primaryPhone || '',
+        username: account?.username || null,
+        jobTitle: employee.jobTitle,
+        departmentName: employeeDept?.name || null,
+        hireDate: employee.hireDate.toISOString().split('T')[0],
+        employmentStatus: employee.employmentStatus,
+        accountStatus: account?.status || null,
+        accountActivatedAt: account?.activatedAt ? account.activatedAt.toISOString() : null,
+        contract: activeContract
+          ? {
+              contractType: activeContract.contractType,
+              startDate: activeContract.startDate.toISOString().split('T')[0],
+              endDate: activeContract.endDate ? activeContract.endDate.toISOString().split('T')[0] : null,
+              status: activeContract.status,
+              versionNo: activeContract.versionNo,
+            }
+          : null,
       },
+      assignmentStatus: assignments.length > 0 ? 'ASSIGNED' : 'AWAITING_ASSIGNMENT',
+      checkedAt: new Date().toISOString(),
       metrics: {
         assignedSectionsCount: uniqueSectionIds.length,
         assignedSubjectsCount: new Set(assignments.map((a) => a.subjectId)).size,
