@@ -288,6 +288,14 @@ export default function HrHiringDocketPage() {
               const stage = stageLabel(item);
               const busy = busyId === item.id;
               const c = item.contract;
+              const respondedAt = c?.respondedAt || item.offer?.respondedAt || null;
+              const accountStatusLabel = !item.hiredEmployeeId
+                ? 'Not Created'
+                : item.hiredAccountStatus === 'Active'
+                  ? 'Active'
+                  : item.hiredAccountStatus === 'PendingActivation'
+                    ? 'Pending Password Setup'
+                    : item.hiredAccountStatus || 'Created';
               return (
                 <Card key={item.id} className="p-5 bg-white border-slate-200 shadow-sm space-y-4">
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -309,10 +317,22 @@ export default function HrHiringDocketPage() {
                           Role: <strong className="text-slate-900">{item.vacancyTitle}</strong> · Evaluation Score:{' '}
                           {item.interviewScore !== undefined ? `${item.interviewScore}/100` : 'Evaluated'}
                         </p>
-                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 mt-1">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 mt-1">
                           <span className="flex items-center gap-1">
                             <Building className="w-3.5 h-3.5 text-slate-400" /> {item.department || 'Academic Department'}
                           </span>
+                          <span className="flex items-center gap-1">
+                            <Mail className="w-3.5 h-3.5 text-slate-400" /> {item.email || '—'}
+                          </span>
+                          <span>
+                            Teacher Account: <strong className={item.hiredAccountStatus === 'Active' ? 'text-emerald-700' : 'text-slate-700'}>{accountStatusLabel}</strong>
+                          </span>
+                          {respondedAt && (
+                            <span>
+                              {item.status === 'OfferDeclined' ? 'Declined' : 'Accepted'}:{' '}
+                              <strong className="text-slate-700">{new Date(respondedAt).toLocaleString()}</strong>
+                            </span>
+                          )}
                           {item.hiredEmployeeCode && (
                             <span className="font-mono font-bold text-emerald-700">Employee: {item.hiredEmployeeCode}</span>
                           )}

@@ -70,6 +70,13 @@ function TermRow({ label, value }: { label: string; value: React.ReactNode }) {
 function ContractPageInner() {
   const searchParams = useSearchParams();
   const token = searchParams.get('token') || '';
+  const requestedAction = (searchParams.get('action') || '').trim().toLowerCase();
+  const initialDecision: 'Accept' | 'Reject' | null =
+    requestedAction === 'accept'
+      ? 'Accept'
+      : requestedAction === 'decline' || requestedAction === 'reject'
+        ? 'Reject'
+        : null;
 
   const [view, setView] = useState<ContractView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -99,13 +106,19 @@ function ContractPageInner() {
           await extractApiError(res, 'This contract link is invalid or has been replaced by a newer link.'),
         );
       }
-      setView(await res.json());
+      const data: ContractView = await res.json();
+      setView(data);
+      if (data.canRespond && initialDecision) {
+        setConfirming((prev) => prev ?? initialDecision);
+      } else if (!data.canRespond) {
+        setConfirming(null);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load the contract.');
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, initialDecision]);
 
   useEffect(() => {
     void load();
@@ -278,7 +291,7 @@ function ContractPageInner() {
                   <p className="font-bold">
                     {confirming === 'Accept'
                       ? 'Confirm that you accept this contract (version ' + terms.versionNo + ').'
-                      : 'Confirm that you reject this contract. This cannot be undone.'}
+                      : 'Confirm that you decline this contract. This cannot be undone.'}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Button
@@ -291,7 +304,7 @@ function ContractPageInner() {
                       }`}
                     >
                       {submitting ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : null}
-                      {confirming === 'Accept' ? 'Yes, accept contract' : 'Yes, reject contract'}
+                      {confirming === 'Accept' ? 'Yes, Accept Contract' : 'Yes, Decline Contract'}
                     </Button>
                     <Button
                       variant="outline"
@@ -318,7 +331,7 @@ function ContractPageInner() {
                     className="text-red-700 border-red-200 hover:bg-red-50 text-xs font-bold rounded-xl"
                   >
                     <XCircle className="w-4 h-4 mr-1.5" />
-                    Reject Contract
+                    Decline Contract
                   </Button>
                 </div>
               )}

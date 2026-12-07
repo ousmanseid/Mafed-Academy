@@ -82,4 +82,76 @@ describe('IamMailerService Security & Configuration', () => {
     expect(logged.afterState.retryable).toBe(false);
     expect(logged.afterState.retryPayload).toBeNull();
   });
+
+  it('includes Review, Accept Contract, and Decline Contract action links in employment offer email', async () => {
+    const sendMailSpy = vi
+      .spyOn((createHarness().service as any), 'sendMail')
+      .mockResolvedValue({ sent: true, status: 'SENT', messageId: 'msg-offer-1' });
+    const { service } = createHarness();
+    const spy = vi.spyOn(service as any, 'sendMail').mockResolvedValue({
+      sent: true,
+      status: 'SENT',
+      messageId: 'msg-offer-1',
+    });
+    sendMailSpy.mockRestore();
+
+    const contractUrl = 'https://portal.mafed.test/vacancies/contract?token=abc123token';
+    await service.sendEmploymentOfferEmail({
+      toEmail: 'candidate@example.org',
+      applicantName: 'Hanna Bekele',
+      applicationCode: 'REC-2026-0101',
+      vacancyTitle: 'Mathematics Teacher',
+      departmentName: 'Mathematics',
+      salaryEtb: 28000,
+      contractType: 'Permanent',
+      startDate: '2026-12-15',
+      expiresAt: new Date('2026-12-22T12:00:00Z'),
+      contractUrl,
+      versionNo: 1,
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const payload = spy.mock.calls[0][0] as any;
+    expect(payload.sensitiveCredential).toBe(true);
+    expect(payload.html).toContain('Mafed Academy');
+    expect(payload.html).toContain('Hanna Bekele');
+    expect(payload.html).toContain('Mathematics Teacher');
+    expect(payload.html).toContain(contractUrl);
+    expect(payload.html).toContain('action=accept');
+    expect(payload.html).toContain('action=decline');
+    expect(payload.html).toContain('Accept Contract');
+    expect(payload.html).toContain('Decline Contract');
+    expect(payload.text).toContain('Accept Contract:');
+    expect(payload.text).toContain('Decline Contract:');
+  });
+
+  it('includes username, password setup link, login page link, and first-login instructions in activation invite', async () => {
+    const { service } = createHarness({ WEB_BASE_URL: 'https://portal.mafed.test' });
+    const spy = vi.spyOn(service as any, 'sendMail').mockResolvedValue({
+      sent: true,
+      status: 'SENT',
+      messageId: 'msg-act-1',
+    });
+
+    await service.sendActivationInvite({
+      toEmail: 'teacher@example.org',
+      fullName: 'Dawit Mekonnen',
+      username: 'dawit.mekonnen',
+      roleTitle: 'Teacher',
+      activationToken: 'raw_setup_token_xyz',
+      expiresAt: new Date('2026-12-20T12:00:00Z'),
+      purpose: 'Activation',
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    const payload = spy.mock.calls[0][0] as any;
+    expect(payload.sensitiveCredential).toBe(true);
+    expect(payload.html).toContain('Dawit Mekonnen');
+    expect(payload.html).toContain('dawit.mekonnen');
+    expect(payload.html).toContain('https://portal.mafed.test/activate?token=raw_setup_token_xyz');
+    expect(payload.html).toContain('https://portal.mafed.test/login');
+    expect(payload.html).toContain('First-login instructions');
+    expect(payload.text).toContain('First-login instructions:');
+    expect(payload.text).toContain('https://portal.mafed.test/login');
+  });
 });

@@ -99,6 +99,7 @@ export interface HrContractTerms {
   issuedAt?: string | null;
   expiresAt?: string | null;
   acceptedVersion?: number | null;
+  respondedAt?: string | null;
 }
 
 export interface HrCandidateRecord extends Omit<CandidateApplication, 'status'> {
@@ -483,6 +484,9 @@ function useHrStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Operation failed.'));
       }
       const data = await res.json();
+      invalidateClientCache('/api/v1/hr/');
+      invalidateClientCache('/api/v1/staff/');
+      invalidateClientCache('/api/v1/depthead/');
       await refresh(true);
       return data;
     },

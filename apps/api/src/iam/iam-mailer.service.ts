@@ -565,6 +565,17 @@ export class IamMailerService {
     });
   }
 
+  private buildActionUrl(baseUrl: string, action: 'accept' | 'decline'): string {
+    try {
+      const url = new URL(baseUrl);
+      url.searchParams.set('action', action);
+      return url.toString();
+    } catch {
+      const separator = baseUrl.includes('?') ? '&' : '?';
+      return `${baseUrl}${separator}action=${action}`;
+    }
+  }
+
   async sendActivationInvite(params: {
     toEmail: string;
     fullName: string;
@@ -575,29 +586,36 @@ export class IamMailerService {
     purpose: 'Activation' | 'Recovery';
   }): Promise<EmailDispatchResult> {
     const { webBaseUrl } = this.getSmtpConfig();
+    const normalizedBaseUrl = webBaseUrl.replace(/\/$/, '');
+    const loginUrl = `${normalizedBaseUrl}/login`;
     const modeQuery = params.purpose === 'Recovery' ? '&mode=reset' : '';
-    const link = `${webBaseUrl.replace(/\/$/, '')}/activate?token=${encodeURIComponent(
+    const link = `${normalizedBaseUrl}/activate?token=${encodeURIComponent(
       params.activationToken,
     )}${modeQuery}`;
     const actionLabel =
-      params.purpose === 'Recovery' ? 'Reset Your Mafed Academy Password' : 'Activate Your Mafed Academy Account';
+      params.purpose === 'Recovery' ? 'Reset Your Mafed Academy Password' : 'Set Your Password & Activate Account';
 
     const subject =
       params.purpose === 'Recovery'
         ? `${OFFICIAL_SCHOOL_NAME} — Password Reset Instructions`
-        : `${OFFICIAL_SCHOOL_NAME} — Account Activation (${params.roleTitle})`;
+        : `${OFFICIAL_SCHOOL_NAME} — Your Account & Password Setup (${params.roleTitle})`;
 
     const text = [
       `Hello ${params.fullName},`,
       '',
       params.purpose === 'Recovery'
         ? `A password reset was requested for your ${OFFICIAL_SCHOOL_NAME} account (${params.username}).`
-        : `An institutional account (${params.username}) has been provisioned for you as ${params.roleTitle}.`,
+        : `Welcome to ${OFFICIAL_SCHOOL_NAME}! Your ${params.roleTitle} institutional account has been created.`,
+      `Username: ${params.username}`,
       '',
-      `Use the secure one-time link below before ${params.expiresAt.toUTCString()} to set your password:`,
+      'First-login instructions:',
+      `1. Open this secure one-time password setup link before ${params.expiresAt.toUTCString()}:`,
       link,
+      '2. Choose a strong password (minimum 12 characters with upper/lowercase letters, digits, and symbol).',
+      `3. After activating your account, sign in at the ${OFFICIAL_SCHOOL_NAME} Portal Login page using your username (${params.username}) and new password:`,
+      loginUrl,
       '',
-      'For security, one-time activation links expire automatically and can only be used once.',
+      'For security, one-time password setup links expire automatically and can only be used once.',
     ].join('\n');
 
     const bodyHtml = `
@@ -605,14 +623,27 @@ export class IamMailerService {
       <p>${
         params.purpose === 'Recovery'
           ? `A password reset link has been generated for username <code>${this.escapeHtml(params.username)}</code>.`
-          : `Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong> with username <code>${this.escapeHtml(params.username)}</code>.`
+          : `Welcome to ${this.escapeHtml(OFFICIAL_SCHOOL_NAME)}! Your institutional account has been provisioned for role <strong>${this.escapeHtml(params.roleTitle)}</strong>.`
       }</p>
+      <div style="margin:14px 0;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;">
+        <p style="margin:0 0 6px;font-size:12px;color:#475569;text-transform:uppercase;letter-spacing:0.06em;font-weight:700;">Account &amp; First-Login Details</p>
+        <p style="margin:0 0 6px;"><strong>Username:</strong> <code style="font-size:14px;background:#e2e8f0;padding:2px 6px;border-radius:4px;">${this.escapeHtml(params.username)}</code></p>
+        <p style="margin:0;"><strong>Login Page:</strong> <a href="${this.escapeHtml(loginUrl)}" style="color:#0B1843;font-weight:600;">${this.escapeHtml(loginUrl)}</a></p>
+      </div>
+      <p style="margin:16px 0 8px;font-weight:700;color:#0B1843;">First-login instructions:</p>
+      <ol style="margin:0 0 16px;padding-left:20px;color:#1e293b;">
+        <li>Click the button below to open your one-time password setup page and set your private password.</li>
+        <li>Open the <a href="${this.escapeHtml(loginUrl)}" style="color:#0B1843;font-weight:600;">Mafed Academy Login Page</a> and sign in with username <code>${this.escapeHtml(params.username)}</code> and your new password.</li>
+      </ol>
       <p style="margin:22px 0;">
-        <a href="${this.escapeHtml(link)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block;">
+        <a href="${this.escapeHtml(link)}" style="background:#0B1843;color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:8px;font-weight:700;display:inline-block;margin-right:10px;">
           ${this.escapeHtml(actionLabel)}
         </a>
+        <a href="${this.escapeHtml(loginUrl)}" style="background:#f8fafc;color:#0B1843;border:1px solid #0B1843;text-decoration:none;padding:11px 18px;border-radius:8px;font-weight:700;display:inline-block;">
+          Open Login Page
+        </a>
       </p>
-      <p style="font-size:12px;color:#475569;">This one-time link expires on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>.</p>
+      <p style="font-size:12px;color:#475569;">This one-time setup link expires on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>.</p>
     `;
 
     return this.sendMail({
@@ -1581,6 +1612,8 @@ export class IamMailerService {
     expiresAt: Date;
     /** Secure one-time contract review link (contains the raw token; never logged). */
     contractUrl: string;
+    acceptUrl?: string;
+    declineUrl?: string;
     departmentName?: string;
     endDate?: string | null;
     benefits?: string | null;
@@ -1588,6 +1621,8 @@ export class IamMailerService {
     isReissue?: boolean;
   }): Promise<EmailDispatchResult> {
     const hrEmail = this.getHrRecruitmentEmail();
+    const acceptUrl = params.acceptUrl || this.buildActionUrl(params.contractUrl, 'accept');
+    const declineUrl = params.declineUrl || this.buildActionUrl(params.contractUrl, 'decline');
     const subject = `${OFFICIAL_SCHOOL_NAME} — Employment Contract Offer (${params.applicationCode})`;
     const terms: Array<[string, string]> = [
       ['Position', params.vacancyTitle],
@@ -1609,10 +1644,12 @@ export class IamMailerService {
       '',
       ...terms.map(([k, v]) => `${k}: ${v}`),
       '',
-      'Open your personal, secure contract link to review the full terms and then Accept or Reject the offer:',
-      params.contractUrl,
+      'Open your personal, secure contract link to review the complete terms, Accept Contract, or Decline Contract:',
+      `Review Employment Contract: ${params.contractUrl}`,
+      `Accept Contract: ${acceptUrl}`,
+      `Decline Contract: ${declineUrl}`,
       '',
-      `The link is personal to you, can be used to respond once, and expires on ${params.expiresAt.toUTCString()}.`,
+      `These links share your personal single-use contract token, can be used to respond once, and expire on ${params.expiresAt.toUTCString()}.`,
       `Questions? Reply to this email or contact HR at ${hrEmail}.`,
     ].join('\n');
 
@@ -1622,9 +1659,13 @@ export class IamMailerService {
       <ul>
         ${terms.map(([k, v]) => `<li><strong>${this.escapeHtml(k)}:</strong> ${this.escapeHtml(v)}</li>`).join('')}
       </ul>
-      <p>Review the complete contract and choose <strong>Accept</strong> or <strong>Reject</strong> using your personal secure link:</p>
-      <p style="margin:22px 0;"><a href="${this.escapeHtml(params.contractUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">Review Employment Contract</a></p>
-      <p style="font-size:12px;color:#475569;">This link is personal to you, can be used to respond only once, and expires on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>. Do not forward this email.</p>
+      <p>Review the complete contract terms and respond using one of the secure options below:</p>
+      <p style="margin:22px 0;">
+        <a href="${this.escapeHtml(params.contractUrl)}" style="background:#0B1843;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;margin:0 8px 8px 0;">Review Contract</a>
+        <a href="${this.escapeHtml(acceptUrl)}" style="background:#047857;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;margin:0 8px 8px 0;">Accept Contract</a>
+        <a href="${this.escapeHtml(declineUrl)}" style="background:#b91c1c;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;margin:0 0 8px 0;">Decline Contract</a>
+      </p>
+      <p style="font-size:12px;color:#475569;">These secure links are personal to you, can be used to respond only once, and expire on <strong>${this.escapeHtml(params.expiresAt.toUTCString())}</strong>. Do not forward this email.</p>
     `;
 
     return this.sendMail({

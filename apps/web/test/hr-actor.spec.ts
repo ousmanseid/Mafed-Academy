@@ -15,6 +15,9 @@ import { HR_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
 import { GET as getEmployeesRoute, POST as postEmployeeRoute } from '../src/app/api/v1/hr/employees/route';
 import { GET as getLeavesRoute, POST as postLeaveRoute } from '../src/app/api/v1/hr/leaves/route';
 import { GET as getCandidatesRoute, POST as postCandidateRoute } from '../src/app/api/v1/hr/candidates/route';
+import { GET as getContractRoute } from '../src/app/api/v1/public/vacancies/contract/route';
+import { POST as respondContractRoute } from '../src/app/api/v1/public/vacancies/contract/respond/route';
+import { POST as resendActivationRoute } from '../src/app/api/v1/hr/employees/[id]/resend-activation/route';
 
 describe('ACT-06: Human Resources Officer Specification & Faculty Governance', () => {
   afterEach(() => {
@@ -133,5 +136,35 @@ describe('ACT-06: Human Resources Officer Specification & Faculty Governance', (
     const res1 = await postCandidateRoute(req);
     expect(res1.status).toBe(200);
     expect((await res1.json()).success).toBe(true);
+  });
+
+  it('forwards public contract lookup, accept/decline response, and HR resend-activation BFF routes with JSON content-type', async () => {
+    const fetchMock = vi.fn(async () => new Response(
+      JSON.stringify({ ok: true }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    ));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const getReq = new Request('http://localhost:3000/api/v1/public/vacancies/contract?token=tok123');
+    const getRes = await getContractRoute(getReq);
+    expect(getRes.status).toBe(200);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain('/public/vacancies/contract?token=tok123');
+
+    const postReq = new Request('http://localhost:3000/api/v1/public/vacancies/contract/respond', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: 'tok123', decision: 'Accept' }),
+    });
+    const postRes = await respondContractRoute(postReq);
+    expect(postRes.status).toBe(200);
+    expect(String(fetchMock.mock.calls[1]?.[0])).toContain('/public/vacancies/contract/respond');
+
+    const resendReq = new Request('http://localhost:3000/api/v1/hr/employees/emp-1/resend-activation', {
+      method: 'POST',
+      body: '{}',
+    });
+    const resendRes = await resendActivationRoute(resendReq, { params: { id: 'emp-1' } });
+    expect(resendRes.status).toBe(200);
+    expect(String(fetchMock.mock.calls[2]?.[0])).toContain('/hr/employees/emp-1/resend-activation');
   });
 });

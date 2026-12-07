@@ -409,6 +409,9 @@ function useDeptHeadStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Request failed.'));
       }
       const data = await res.json();
+      invalidateClientCache('/api/v1/depthead/');
+      invalidateClientCache('/api/v1/teacher/');
+      invalidateClientCache('/api/v1/hr/');
       await refresh(true);
       return data;
     },

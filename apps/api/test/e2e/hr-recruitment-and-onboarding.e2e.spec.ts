@@ -11,6 +11,9 @@ import { FileDownloadService } from '../../src/storage/file-download.service.js'
 import { AccountService } from '../../src/auth/account.service.js';
 import { PasswordService } from '../../src/auth/password.service.js';
 import { SessionService } from '../../src/auth/session.service.js';
+import { AuthController } from '../../src/auth/auth.controller.js';
+import { MfaService } from '../../src/auth/mfa.service.js';
+import { RateLimiterService } from '../../src/common/guards/rate-limiter.service.js';
 import { AccountController } from '../../src/auth/account.controller.js';
 import { IamMailerService } from '../../src/iam/iam-mailer.service.js';
 import { AnnouncementService } from '../../src/communications/announcement.service.js';
@@ -18,6 +21,8 @@ import { HrWorkflowService } from '../../src/staff/hr-workflow.service.js';
 import { PublicRecruitmentService } from '../../src/staff/public-recruitment.service.js';
 import { StaffProfileService } from '../../src/staff/staff-profile.service.js';
 import { TeacherSubjectAssignmentService } from '../../src/staff/teacher-subject-assignment.service.js';
+import { TeacherOpsService } from '../../src/academic-ops/teacher-ops.service.js';
+import { LeadershipOpsService } from '../../src/academic-ops/leadership-ops.service.js';
 import { requireLocalTestDatabase } from '../support/local-test-database.js';
 
 // Writes to a real database: refuse anything but an explicitly configured local test database,
@@ -30,8 +35,11 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
   let publicService: PublicRecruitmentService;
   let staffProfileService: StaffProfileService;
   let assignmentService: TeacherSubjectAssignmentService;
+  let teacherOps: TeacherOpsService;
+  let leadershipOps: LeadershipOpsService;
   let announcementService: AnnouncementService;
   let accountController: AccountController;
+  let authController: AuthController;
 
   let testDepartmentId: string;
   let mathSubjectId: string;
@@ -40,6 +48,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
   let academicYearId: string;
   let hrUserId: string;
   let directorUserId: string;
+  let directorPersonId: string;
 
   const createdVacancyIds: string[] = [];
   const createdAnnouncementIds: string[] = [];
@@ -47,6 +56,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
   const createdPersonIds: string[] = [];
   const createdUserIds: string[] = [];
   const createdEmployeeIds: string[] = [];
+  const createdStudentIds: string[] = [];
   const createdDocFileIds: string[] = [];
   const createdSectionIds: string[] = [];
   const createdGradeIds: string[] = [];
@@ -55,8 +65,11 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
   const capturedInvites: Array<{ toEmail: string; activationToken: string; username: string }> = [];
 
   const capturedContracts: Array<{ toEmail: string; token: string; versionNo?: number }> = [];
+  const capturedEmails: Array<{ to: string; subject: string; html: string; text: string; templateType?: string }> = [];
   let spyMailer: IamMailerService;
   const originalSmtpPass = process.env.SMTP_PASS;
+  const originalHrEmail = process.env.HR_RECRUITMENT_EMAIL;
+  const originalSmtpFrom = process.env.SMTP_FROM_EMAIL;
 
   beforeAll(async () => {
     const mockConfig = {
@@ -72,8 +85,10 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
 
     prisma = new PrismaService(mockConfig);
     await prisma.withRetry(() => prisma.$connect(), 3);
-    // Clear SMTP_PASS after Prisma loads .env so E2E never dispatches real Gmail traffic to @example.com
+    // Clear SMTP_PASS and env email overrides after Prisma loads .env so E2E is hermetic and never dispatches real Gmail traffic
     delete process.env.SMTP_PASS;
+    delete process.env.HR_RECRUITMENT_EMAIL;
+    delete process.env.SMTP_FROM_EMAIL;
 
     const audit = new AuditLogService(prisma);
     const outbox = new OutboxService(prisma);
@@ -87,6 +102,17 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
 
     // Real IamMailerService wrapped only to capture issued activation tokens & exercise honest unconfigured SMTP behavior
     spyMailer = new IamMailerService(mockConfig);
+    const origSendMail = (spyMailer as any).sendMail.bind(spyMailer);
+    vi.spyOn(spyMailer as any, 'sendMail').mockImplementation(async (opts: any) => {
+      capturedEmails.push({
+        to: opts.to,
+        subject: opts.subject,
+        html: opts.html,
+        text: opts.text,
+        templateType: opts.templateType,
+      });
+      return await origSendMail(opts);
+    });
     const origActivation = spyMailer.sendActivationInvite.bind(spyMailer);
     vi.spyOn(spyMailer, 'sendActivationInvite').mockImplementation(async (params) => {
       capturedInvites.push({
@@ -125,11 +151,21 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     );
     staffProfileService = new StaffProfileService(prisma, audit, spyMailer, accountService);
     assignmentService = new TeacherSubjectAssignmentService(prisma, audit);
+    teacherOps = new TeacherOpsService(prisma, audit, {} as any);
+    leadershipOps = new LeadershipOpsService(prisma, audit, {} as any, {} as any, {} as any, assignmentService);
     announcementService = new AnnouncementService(prisma, audit, outbox);
     accountController = new AccountController(
       accountService,
       passwordService,
       sessionService,
+      prisma,
+      audit,
+    );
+    authController = new AuthController(
+      passwordService,
+      sessionService,
+      new MfaService(),
+      new RateLimiterService(mockConfig),
       prisma,
       audit,
     );
@@ -227,6 +263,7 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
       },
     });
     createdPersonIds.push(hrPerson.id, dirPerson.id);
+    directorPersonId = dirPerson.id;
 
     const hrAcct = await prisma.userAccount.create({
       data: {
@@ -259,6 +296,10 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
   }, 60000);
 
   afterAll(async () => {
+    for (const sid of createdStudentIds) {
+      await prisma.studentEnrollment.deleteMany({ where: { studentId: sid } }).catch(() => {});
+      await prisma.student.delete({ where: { id: sid } }).catch(() => {});
+    }
     for (const empId of createdEmployeeIds) {
       await prisma.teacherAssignment.deleteMany({ where: { employeeId: empId } }).catch(() => {});
       await prisma.appointment.deleteMany({ where: { employeeId: empId } }).catch(() => {});
@@ -273,6 +314,9 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
       await prisma.announcement.delete({ where: { id: annId } }).catch(() => {});
     }
     for (const uid of createdUserIds) {
+      await prisma.loginHistory.deleteMany({ where: { userId: uid } }).catch(() => {});
+      await prisma.session.deleteMany({ where: { userId: uid } }).catch(() => {});
+      await prisma.auditLog.deleteMany({ where: { targetId: uid } }).catch(() => {});
       await prisma.hiringDecision.deleteMany({ where: { directorUserId: uid } }).catch(() => {});
       await prisma.activationToken.deleteMany({ where: { userId: uid } }).catch(() => {});
       await prisma.notification.deleteMany({ where: { recipientUserId: uid } }).catch(() => {});
@@ -301,6 +345,12 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     await fs.rm('./storage/private_uploads_test', { recursive: true, force: true }).catch(() => {});
     if (originalSmtpPass !== undefined) {
       process.env.SMTP_PASS = originalSmtpPass;
+    }
+    if (originalHrEmail !== undefined) {
+      process.env.HR_RECRUITMENT_EMAIL = originalHrEmail;
+    }
+    if (originalSmtpFrom !== undefined) {
+      process.env.SMTP_FROM_EMAIL = originalSmtpFrom;
     }
     await prisma.$disconnect();
   });
@@ -674,5 +724,353 @@ describe('Real PostgreSQL HR Recruitment, Existing Teacher & Assignment E2E Suit
     expect(overview.totalStaffCount).toBeGreaterThanOrEqual(2);
     expect(overview.existingTeachersRegisteredCount).toBeGreaterThanOrEqual(1);
     expect(overview.hiredTeachersCount).toBeGreaterThanOrEqual(1);
+  }, 240000);
+
+  it('enforces contract decline, token/duplicate security, SMTP failure recovery, Teacher Login, waiting dashboard, and scoped DeptHead assignment', async () => {
+    const tag = `e2e2_${Date.now().toString(36)}`;
+    const pdfBase64 = Buffer.from('%PDF-1.4\n%MAFED E2E Contract Suite\n%%EOF').toString('base64');
+
+    // Create two distinct grades & sections for cascading grade/section validation and student scope tests
+    const gradeA = await prisma.grade.create({
+      data: { gradeNumber: 901 + (Date.now() % 90), name: `Grade E2E-A ${tag}`, requiresStream: false },
+    });
+    const gradeB = await prisma.grade.create({
+      data: { gradeNumber: 991 + (Date.now() % 8), name: `Grade E2E-B ${tag}`, requiresStream: false },
+    });
+    createdGradeIds.push(gradeA.id, gradeB.id);
+
+    const sectionA = await prisma.section.create({
+      data: { academicYearId, gradeId: gradeA.id, name: `A-${tag.slice(-4)}`, capacity: 40 },
+    });
+    const sectionB = await prisma.section.create({
+      data: { academicYearId, gradeId: gradeB.id, name: `B-${tag.slice(-4)}`, capacity: 40 },
+    });
+    createdSectionIds.push(sectionA.id, sectionB.id);
+
+    // Provision two enrolled students in different sections
+    const stuPersonA = await prisma.person.create({
+      data: { firstName: 'Hana', middleName: '', lastName: `InSec_${tag}`, gender: 'FEMALE', primaryPhone: '+251911009901' },
+    });
+    const stuPersonB = await prisma.person.create({
+      data: { firstName: 'Yonas', middleName: '', lastName: `OutSec_${tag}`, gender: 'MALE', primaryPhone: '+251911009902' },
+    });
+    createdPersonIds.push(stuPersonA.id, stuPersonB.id);
+
+    const stuA = await prisma.student.create({
+      data: { personId: stuPersonA.id, studentCode: `STU-A-${tag.slice(-6)}`, enrolledByUserId: hrUserId },
+    });
+    const stuB = await prisma.student.create({
+      data: { personId: stuPersonB.id, studentCode: `STU-B-${tag.slice(-6)}`, enrolledByUserId: hrUserId },
+    });
+    createdStudentIds.push(stuA.id, stuB.id);
+
+    await prisma.studentEnrollment.createMany({
+      data: [
+        { studentId: stuA.id, academicYearId, gradeId: gradeA.id, sectionId: sectionA.id, status: 'Active' },
+        { studentId: stuB.id, academicYearId, gradeId: gradeB.id, sectionId: sectionB.id, status: 'Active' },
+      ],
+    });
+
+    // Give Director Person an Employee + active DepartmentHead appointment for DeptHead operations
+    const deptHeadEmp = await prisma.employee.create({
+      data: {
+        personId: directorPersonId,
+        employeeCode: `EMP-DH-${tag.slice(-6)}`,
+        departmentId: testDepartmentId,
+        jobTitle: 'Department Head',
+        employmentStatus: 'Active',
+        hireDate: new Date('2024-01-01'),
+      },
+    });
+    createdEmployeeIds.push(deptHeadEmp.id);
+    const deptHeadAppointment = await prisma.appointment.create({
+      data: {
+        employeeId: deptHeadEmp.id,
+        appointmentType: 'DepartmentHead',
+        departmentId: testDepartmentId,
+        startDate: new Date(Date.now() - 86400000),
+        endDate: new Date(Date.now() + 90 * 86400000),
+        status: 'Active',
+      },
+    });
+
+    // Publish vacancy with 2 openings for Decline + Accept scenarios
+    const vac = await hrService.createVacancy(
+      {
+        title: `Senior Math Educator ${tag}`,
+        departmentId: testDepartmentId,
+        subjectId: mathSubjectId,
+        requiredMajor: 'Mathematics',
+        openPositions: 2,
+        qualificationRequired: 'B.Sc./M.Sc. Mathematics',
+        experienceRequired: '3 years',
+        requiredDocuments: ['CV'],
+        deadlineDate: '2026-12-31',
+        status: 'Draft',
+      },
+      hrUserId,
+      ActorCode.ACT_06,
+    );
+    createdVacancyIds.push(vac.id);
+    const pub = await hrService.publishVacancy(vac.id, hrUserId, ActorCode.ACT_06);
+    if (pub.announcementId) createdAnnouncementIds.push(pub.announcementId);
+
+    // Helper to progress candidate to Director Approved
+    const advanceToApproved = async (email: string, first: string, last: string) => {
+      const receipt = await publicService.submitPublicApplication(vac.id, {
+        firstName: first,
+        lastName: last,
+        email,
+        phone: '+251911889900',
+        qualificationSummary: 'M.Sc. Mathematics',
+        teachingMajor: 'Mathematics',
+        experienceYears: 4,
+        documents: [{ documentLabel: 'CV', originalFilename: `${first}.pdf`, mimeType: 'application/pdf', contentBase64: pdfBase64 }],
+      });
+      const row = await prisma.recruitmentApplication.findUnique({ where: { id: receipt.applicationId }, include: { candidate: true } });
+      if (row) {
+        createdPersonIds.push(row.candidate.personId);
+        if (row.candidate.cvFileId) createdDocFileIds.push(row.candidate.cvFileId);
+      }
+      await hrService.reviewApplication(receipt.applicationId, { qualificationsVerified: true }, hrUserId, ActorCode.ACT_06);
+      await hrService.shortlistApplication(receipt.applicationId, hrUserId, ActorCode.ACT_06);
+      const iv = await hrService.scheduleInterview(
+        receipt.applicationId,
+        { scheduledAt: new Date(Date.now() + 86400000).toISOString(), locationOrLink: 'Room 101' },
+        hrUserId,
+        ActorCode.ACT_06,
+      );
+      await hrService.recordEvaluation(iv.interview.id, { score: 90, recommendation: 'Hire' }, hrUserId, ActorCode.ACT_06);
+      await hrService.recommendForHiring(receipt.applicationId, {}, hrUserId, ActorCode.ACT_06);
+      await hrService.submitToDirector(receipt.applicationId, hrUserId, ActorCode.ACT_06);
+      await hrService.recordDirectorHiringDecision(
+        receipt.applicationId,
+        { decision: 'Approved', reason: 'Strong subject fit.' },
+        directorUserId,
+        ActorCode.ACT_03,
+      );
+      return receipt;
+    };
+
+    const declineEmail = `decline.${tag}@example.com`;
+    const acceptEmail = `accept.${tag}@example.com`;
+    const declineApp = await advanceToApproved(declineEmail, 'Kebede', `Decliner_${tag}`);
+    const acceptApp = await advanceToApproved(acceptEmail, 'Tigist', `Accepter_${tag}`);
+
+    // Invalid contract token & premature onboarding blocked
+    await expect(publicService.getContractByToken('f'.repeat(64))).rejects.toThrow(SmisDomainError);
+    await expect(
+      hrService.onboardHiredCandidate(declineApp.applicationId, {}, hrUserId, ActorCode.ACT_06),
+    ).rejects.toThrow(SmisDomainError);
+
+    // Issue contract v1 -> inspect contract email links -> force expiry -> resend v2 -> decline
+    await hrService.issueEmploymentOffer(
+      declineApp.applicationId,
+      { salaryEtb: 27000, contractType: 'Permanent', startDate: '2026-12-25' },
+      hrUserId,
+      ActorCode.ACT_06,
+    );
+    const sentOfferEmail = [...capturedEmails].reverse().find((e) => e.to === declineEmail && e.templateType === 'EMPLOYMENT_OFFER');
+    expect(sentOfferEmail).toBeTruthy();
+    expect(sentOfferEmail!.html).toContain('Mafed Academy');
+    expect(sentOfferEmail!.html).toContain('Kebede');
+    expect(sentOfferEmail!.html).toContain('action=accept');
+    expect(sentOfferEmail!.html).toContain('action=decline');
+
+    const v1Token = capturedContracts.find((c) => c.toEmail === declineEmail)!.token;
+    await prisma.recruitmentApplication.update({
+      where: { id: declineApp.applicationId },
+      data: { offerExpiresAt: new Date(Date.now() - 60_000) },
+    });
+    const expiredView = await publicService.getContractByToken(v1Token);
+    expect(expiredView.expired).toBe(true);
+    expect(expiredView.canRespond).toBe(false);
+    await expect(publicService.respondToContract({ token: v1Token, decision: 'Accept' })).rejects.toThrow(SmisDomainError);
+
+    // Resend contract invalidates v1 and issues v2
+    await hrService.resendContractOffer(declineApp.applicationId, hrUserId, ActorCode.ACT_06);
+    const v2Token = [...capturedContracts].reverse().find((c) => c.toEmail === declineEmail)!.token;
+    expect(v2Token).not.toBe(v1Token);
+    await expect(publicService.respondToContract({ token: v1Token, decision: 'Decline' })).rejects.toThrow(SmisDomainError);
+
+    const declined = await publicService.respondToContract({
+      token: v2Token,
+      decision: 'Decline',
+      note: 'Accepted another post.',
+    });
+    expect(declined.status).toBe('OfferDeclined');
+    await expect(publicService.respondToContract({ token: v2Token, decision: 'Accept' })).rejects.toThrow(SmisDomainError);
+    await expect(hrService.onboardHiredCandidate(declineApp.applicationId, {}, hrUserId, ActorCode.ACT_06)).rejects.toThrow(SmisDomainError);
+
+    const docketAfterDecline = await hrService.listHiringDocket();
+    const declinedDocketRow = docketAfterDecline.find((d) => d.id === declineApp.applicationId);
+    expect(declinedDocketRow?.email).toBe(declineEmail);
+    expect(declinedDocketRow?.contractStatus).toBe('REJECTED');
+    expect(declinedDocketRow?.offer?.respondedAt).toBeTruthy();
+
+    // Candidate Accept path: Issue offer -> block premature onboarding -> accept -> inspect docket -> simulate SMTP fail on onboard -> retry cleanly
+    await hrService.issueEmploymentOffer(
+      acceptApp.applicationId,
+      { salaryEtb: 29500, contractType: 'FixedTerm', startDate: '2027-01-05', endDate: '2027-12-31' },
+      hrUserId,
+      ActorCode.ACT_06,
+    );
+    await expect(hrService.onboardHiredCandidate(acceptApp.applicationId, {}, hrUserId, ActorCode.ACT_06)).rejects.toThrow(SmisDomainError);
+
+    const acceptToken = [...capturedContracts].reverse().find((c) => c.toEmail === acceptEmail)!.token;
+    const acceptedResp = await publicService.respondToContract({ token: acceptToken, decision: 'Accept' });
+    expect(acceptedResp.status).toBe('OfferAccepted');
+
+    const docketAccepted = (await hrService.listHiringDocket()).find((d) => d.id === acceptApp.applicationId);
+    expect(docketAccepted?.email).toBe(acceptEmail);
+    expect(docketAccepted?.contractStatus).toBe('ACCEPTED');
+    expect(docketAccepted?.workflowStage).toBe('HR_ONBOARDING');
+    expect(docketAccepted?.offer?.respondedAt).toBeTruthy();
+    expect(docketAccepted?.hiredEmployeeId).toBeNull();
+    expect(docketAccepted?.hiredAccountStatus).toBeNull();
+
+    // Simulate transient SMTP failure during account creation: DB commit must succeed and return non-sent delivery!
+    vi.spyOn(spyMailer, 'sendActivationInvite').mockResolvedValueOnce({
+      sent: false,
+      status: 'SEND_FAILED',
+      error: 'Simulated SMTP failure',
+    });
+    const onboarded = await hrService.onboardHiredCandidate(
+      acceptApp.applicationId,
+      { qualifiedSubjectIds: [mathSubjectId] },
+      hrUserId,
+      ActorCode.ACT_06,
+    );
+    createdEmployeeIds.push(onboarded.employee.id);
+    createdUserIds.push(onboarded.userAccountId);
+
+    expect(onboarded.accountStatus).toBe('PendingActivation');
+    expect(onboarded.emailDelivery.sent).toBe(false);
+    expect(onboarded.emailDelivery.status).toBe('SEND_FAILED');
+
+    // Duplicate click / double onboarding is blocked with zero duplicate employees or user accounts
+    await expect(
+      hrService.onboardHiredCandidate(acceptApp.applicationId, { qualifiedSubjectIds: [mathSubjectId] }, hrUserId, ActorCode.ACT_06),
+    ).rejects.toThrow(SmisDomainError);
+
+    // Retry email safely through StaffProfileService without duplicating Employee or UserAccount
+    const retried = await staffProfileService.resendActivationInvite(onboarded.employee.id, hrUserId, ActorCode.ACT_06);
+    expect(retried.employeeId).toBe(onboarded.employee.id);
+    expect(retried.userAccountId).toBe(onboarded.userAccountId);
+
+    const latestInvite = [...capturedInvites].reverse().find((i) => i.toEmail === acceptEmail)!;
+    const latestActivationMail = [...capturedEmails].reverse().find((e) => e.to === acceptEmail && e.templateType === 'ACCOUNT_ACTIVATION');
+    expect(latestActivationMail?.html).toContain(latestInvite.username);
+    expect(latestActivationMail?.html).toContain('First-login instructions');
+    expect(latestActivationMail?.html).toContain('/login');
+
+    // Invalid activation token rejected -> valid token activates -> reuse rejected
+    await expect(accountController.inspectToken('bad-token-123')).resolves.toMatchObject({ valid: false });
+    const teacherPassword = 'StrongTeacher#2026!';
+    const actResult = await accountController.activate({
+      token: latestInvite.activationToken,
+      password: teacherPassword,
+      confirmPassword: teacherPassword,
+    });
+    expect(actResult.success).toBe(true);
+    await expect(
+      accountController.activate({ token: latestInvite.activationToken, password: teacherPassword, confirmPassword: teacherPassword }),
+    ).rejects.toThrow(SmisDomainError);
+
+    // Teacher appears in HR Employee/Teacher List AND DeptHead Faculty list with AWAITING_ASSIGNMENT
+    const hrEmployees = await staffProfileService.listEmployees({});
+    expect(hrEmployees.some((e: any) => e.id === onboarded.employee.id)).toBe(true);
+
+    const deptSession = {
+      userId: directorUserId,
+      personId: directorPersonId,
+      actorCode: ActorCode.ACT_09,
+      roles: [ActorCode.ACT_03, ActorCode.ACT_09],
+      permissions: [],
+      mfaVerified: true,
+      mustChangePassword: false,
+      username: 'e2e_dir',
+      name: 'E2E DeptHead',
+      email: 'dir@mafed.test',
+    } as any;
+    const facultyBefore = await leadershipOps.listDeptFaculty(deptSession, deptHeadAppointment as any);
+    const facultyRowBefore = facultyBefore.find((f) => f.employeeId === onboarded.employee.id);
+    expect(facultyRowBefore?.assignmentStatus).toBe('AWAITING_ASSIGNMENT');
+    expect(facultyRowBefore?.accountStatus).toBe('Active');
+
+    // Wrong password rejected; real Teacher Login works cleanly
+    const mockRes: any = { cookie: vi.fn(), clearCookie: vi.fn() };
+    const mockReq: any = { ip: '127.0.0.1', headers: { 'user-agent': 'vitest-e2e' } };
+    await expect(
+      authController.login({ identifier: onboarded.username, password: 'WrongPassword!123' }, mockReq, mockRes),
+    ).rejects.toThrow(SmisDomainError);
+
+    const loginResp = await authController.login({ identifier: onboarded.username, password: teacherPassword }, mockReq, mockRes);
+    expect(loginResp.user?.actorCode).toBe(ActorCode.ACT_08);
+    expect(loginResp.user?.dashboardUrl).toBe('/teacher');
+    expect(loginResp.user?.mustChangePassword).toBe(false);
+    expect(mockRes.cookie).toHaveBeenCalled();
+
+    const teacherSession = {
+      userId: loginResp.user!.id,
+      personId: loginResp.user!.personId!,
+      actorCode: ActorCode.ACT_08,
+      roles: loginResp.user!.roles,
+      permissions: loginResp.user!.permissions,
+      mfaVerified: true,
+      mustChangePassword: false,
+      username: loginResp.user!.username,
+      name: loginResp.user!.name,
+      email: loginResp.user!.email,
+    } as any;
+
+    // Waiting dashboard before assignment: zero assignments, zero exposed students
+    const overviewBefore = await teacherOps.getOverview(teacherSession);
+    expect(overviewBefore.assignmentStatus).toBe('AWAITING_ASSIGNMENT');
+    expect(overviewBefore.assignments).toHaveLength(0);
+    const studentsBefore = await teacherOps.listStudentsWithPastoral(teacherSession);
+    expect(studentsBefore.students).toHaveLength(0);
+    expect(studentsBefore.assignments).toHaveLength(0);
+
+    // Dept Head mismatched Grade vs Section rejected cleanly
+    await expect(
+      leadershipOps.assignDeptTeacher(
+        {
+          academicYearId,
+          gradeId: gradeB.id,
+          sectionId: sectionA.id,
+          subjectId: mathSubjectId,
+          employeeId: onboarded.employee.id,
+        },
+        deptSession,
+        deptHeadAppointment as any,
+      ),
+    ).rejects.toThrow(SmisDomainError);
+
+    // Valid Grade + Section + Academic Year assignment unlocks dashboard & scoped students immediately without re-login
+    await leadershipOps.assignDeptTeacher(
+      {
+        academicYearId,
+        gradeId: gradeA.id,
+        sectionId: sectionA.id,
+        subjectId: mathSubjectId,
+        employeeId: onboarded.employee.id,
+        assignmentRole: 'Primary',
+      },
+      deptSession,
+      deptHeadAppointment as any,
+    );
+
+    const facultyAfter = await leadershipOps.listDeptFaculty(deptSession, deptHeadAppointment as any);
+    const facultyRowAfter = facultyAfter.find((f) => f.employeeId === onboarded.employee.id);
+    expect(facultyRowAfter?.assignmentStatus).toBe('ASSIGNED');
+
+    const overviewAfter = await teacherOps.getOverview(teacherSession);
+    expect(overviewAfter.assignmentStatus).toBe('ASSIGNED');
+    expect(overviewAfter.assignments.some((a) => a.sectionId === sectionA.id && a.subjectId === mathSubjectId)).toBe(true);
+
+    const studentsAfter = await teacherOps.listStudentsWithPastoral(teacherSession);
+    expect(studentsAfter.students.some((s) => s.studentId === stuA.id)).toBe(true);
+    expect(studentsAfter.students.some((s) => s.studentId === stuB.id)).toBe(false);
   }, 240000);
 });
