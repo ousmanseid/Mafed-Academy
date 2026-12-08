@@ -98,7 +98,7 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
         versionNo: 1,
         status: 'Proposed',
         proposedByUserId: accountantUserId,
-        feeItems: [],
+        feeItems: [{ id: 'fi-1', category: 'Tuition' }],
         effectiveFrom: new Date('2026-09-01'),
       });
 

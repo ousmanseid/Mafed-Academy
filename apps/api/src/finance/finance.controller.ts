@@ -73,11 +73,21 @@ export class FinanceController {
     let feeItemId: string | null = null;
 
     if (this.prisma) {
-      const activeVersion = await this.prisma.feeVersion.findFirst({
-        where: { status: { in: ['Approved', 'Active'] } },
-        orderBy: { versionNo: 'desc' },
-        include: { feeItems: true },
-      });
+      // The approved tariff of the current academic year; the latest approved tariff of any year otherwise.
+      const currentYear = await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
+      const activeVersion =
+        (currentYear
+          ? await this.prisma.feeVersion.findFirst({
+              where: { academicYearId: currentYear.id, status: { in: ['Active', 'Approved'] } },
+              orderBy: { versionNo: 'desc' },
+              include: { feeItems: true },
+            })
+          : null) ??
+        (await this.prisma.feeVersion.findFirst({
+          where: { status: { in: ['Active', 'Approved'] } },
+          orderBy: [{ effectiveFrom: 'desc' }, { versionNo: 'desc' }],
+          include: { feeItems: true },
+        }));
 
       const matchedItem = activeVersion?.feeItems.find(
         (fi) =>
@@ -231,7 +241,14 @@ export class FinanceController {
     ActorCode.ACT_01,
     ActorCode.ACT_02,
   )
-  async getStudentObligations(@Param('studentId', ParseUUIDPipe) studentId: string) {
+  async getStudentObligations(
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    // Students and guardians see only their own record / a verified, financially linked child.
+    if (isSelfServicePayer(session) && this.prisma) {
+      await assertPaymentOwnership(this.prisma, session, { studentId }, 'Student not found.');
+    }
     return await this.monthlyObligationService.getStudentObligations(studentId);
   }
 

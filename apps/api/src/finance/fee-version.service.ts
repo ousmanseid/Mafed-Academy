@@ -10,6 +10,8 @@ export interface ProposeFeeVersionDto {
   effectiveFrom: string | Date;
   effectiveTo?: string | Date;
   periodCount?: number;
+  /** Copy the fee items of an earlier version of the same academic year into the new proposal. */
+  copyFromFeeVersionId?: string;
 }
 
 export interface ApproveFeeVersionDto {
@@ -43,8 +45,11 @@ export class FeeVersionService {
    * Propose a new fee version for an academic year (WF-14, PR-04)
    */
   async proposeFeeVersion(dto: ProposeFeeVersionDto, proposedByUserId: string) {
-    if (!dto.name || dto.name.trim().length === 0) {
+    if (!dto.name || typeof dto.name !== 'string' || dto.name.trim().length === 0) {
       throw Errors.validation('Fee version name is required.');
+    }
+    if (!dto.academicYearId || typeof dto.academicYearId !== 'string') {
+      throw Errors.validation('academicYearId is required.');
     }
 
     const academicYear = await this.prisma.academicYear.findUnique({
@@ -55,7 +60,11 @@ export class FeeVersionService {
       throw Errors.notFound(`Academic year ${dto.academicYearId} not found.`);
     }
 
-    const effectiveFrom = new Date(dto.effectiveFrom);
+    // Defaults to the start of the academic year.
+    const effectiveFrom = new Date(dto.effectiveFrom ?? academicYear.startDate ?? Date.now());
+    if (Number.isNaN(effectiveFrom.getTime())) {
+      throw Errors.validation('effectiveFrom must be a valid date.');
+    }
     let effectiveTo: Date | null = null;
 
     if (dto.effectiveTo) {
@@ -65,8 +74,8 @@ export class FeeVersionService {
       }
     }
 
-    const periodCount = dto.periodCount ?? 10;
-    if (periodCount < 1 || periodCount > 12) {
+    const periodCount = dto.periodCount === undefined || dto.periodCount === null ? 10 : Number(dto.periodCount);
+    if (!Number.isInteger(periodCount) || periodCount < 1 || periodCount > 12) {
       throw Errors.validation('periodCount must be between 1 and 12 periods per year.');
     }
 
@@ -93,6 +102,28 @@ export class FeeVersionService {
         },
       });
 
+      let copiedItems = 0;
+      if (dto.copyFromFeeVersionId) {
+        const source = await tx.feeVersion.findUnique({
+          where: { id: dto.copyFromFeeVersionId },
+          select: { academicYearId: true, feeItems: true },
+        });
+        if (!source || source.academicYearId !== dto.academicYearId) {
+          throw Errors.validation('The version to copy from must belong to the same academic year.');
+        }
+        await tx.feeItem.createMany({
+          data: source.feeItems.map((item) => ({
+            feeVersionId: feeVersion.id,
+            gradeId: item.gradeId,
+            category: item.category,
+            description: item.description,
+            amountEtb: item.amountEtb,
+            isRecurringPeriodized: item.isRecurringPeriodized,
+          })),
+        });
+        copiedItems = source.feeItems.length;
+      }
+
       await this.audit.log(
         {
           actorUserId: proposedByUserId,
@@ -104,6 +135,8 @@ export class FeeVersionService {
             versionNo: nextVersionNo,
             name: dto.name,
             periodCount,
+            copiedFromFeeVersionId: dto.copyFromFeeVersionId ?? null,
+            copiedItems,
           },
         },
         tx,
@@ -133,6 +166,10 @@ export class FeeVersionService {
       throw Errors.conflict(
         `Cannot approve fee version with status '${feeVersion.status}'. Expected 'Proposed'.`,
       );
+    }
+
+    if (feeVersion.feeItems.length === 0) {
+      throw Errors.validation('Add at least one fee item before approving this fee version.', undefined, 'FEE_VERSION_EMPTY');
     }
 
     // Separation of Duties: Submitter cannot approve own fee proposal (SC-06)
@@ -207,13 +244,15 @@ export class FeeVersionService {
    */
   async getActiveFeeVersion(academicYearId: string) {
     const active = await this.prisma.feeVersion.findFirst({
+      // Approval sets Active; Approved is accepted for versions approved before that rule.
       where: {
         academicYearId,
-        status: 'Active',
+        status: { in: ['Active', 'Approved'] },
       },
       include: {
         feeItems: true,
       },
+      orderBy: { versionNo: 'desc' },
     });
 
     if (!active) {

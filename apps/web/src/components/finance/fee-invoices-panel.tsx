@@ -15,11 +15,24 @@ export interface PayableInvoice {
   academicYear: string | null;
   description: string;
   originalAmountEtb: number;
+  /** Authorized discounts / exemptions. */
+  discountEtb?: number;
+  chargesEtb?: number;
   amountPaidEtb: number;
   remainingEtb: number;
   status: string;
   issuedAt: string;
-  openAttempt: { txRef: string; status: string; createdAt: string } | null;
+  lines?: Array<{ description: string; amountEtb: number }>;
+  /** Unpaid periods in settlement order; the payer may pay the first N of them. */
+  openPeriods?: Array<{ periodNo: number; label: string; dueDate: string; remainingEtb: number }>;
+  openAttempt: { txRef: string; status: string; createdAt: string; amountEtb?: number } | null;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/** Amount for the first `n` open periods (display only; the server computes the charge itself). */
+function periodsAmount(inv: PayableInvoice, n: number): number {
+  return round2((inv.openPeriods ?? []).slice(0, n).reduce((s, p) => s + p.remainingEtb, 0));
 }
 
 interface PaymentHistoryRow {
@@ -61,8 +74,19 @@ function statusBadge(status: string, verified?: boolean) {
         ? 'bg-rose-50 text-rose-700 border-rose-200'
         : s === 'partiallypaid'
           ? 'bg-amber-50 text-amber-700 border-amber-200'
-          : 'bg-slate-50 text-slate-700 border-slate-200';
-  const label = s === 'partiallypaid' ? 'Partially paid' : s === 'receipted' || (verified && s !== 'paid') ? 'Verified' : status;
+          : s === 'waived'
+            ? 'bg-violet-50 text-violet-700 border-violet-200'
+            : 'bg-slate-50 text-slate-700 border-slate-200';
+  const label =
+    s === 'partiallypaid'
+      ? 'Partially paid'
+      : s === 'waived'
+        ? 'Exempted'
+        : s === 'issued'
+          ? 'Unpaid'
+          : s === 'receipted' || (verified && s !== 'paid')
+            ? 'Verified'
+            : status;
   return <span className={`inline-flex px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wide ${tone}`}>{label}</span>;
 }
 
@@ -79,6 +103,8 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
   const [method, setMethod] = useState<string>('');
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
+  /** 0 = whole balance; N = the first N unpaid periods. */
+  const [periods, setPeriods] = useState(0);
   const requestId = useRef(0);
 
   const load = useCallback(async () => {
@@ -112,6 +138,13 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
     setSelected(inv);
     setPayError(null);
     setMethod(data?.onlinePayment.methods[0]?.slug ?? '');
+    // Continuing an open checkout: keep its amount, so the same TEST transaction is reused.
+    const open = inv.openPeriods ?? [];
+    let n = 0;
+    if (inv.openAttempt?.amountEtb !== undefined && inv.openAttempt.amountEtb < inv.remainingEtb) {
+      for (let i = 1; i < open.length; i++) if (periodsAmount(inv, i) === round2(inv.openAttempt.amountEtb)) n = i;
+    }
+    setPeriods(n);
   };
 
   const startCheckout = async () => {
@@ -126,7 +159,8 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ invoiceId: selected.invoiceId, method: method || undefined }),
+        // No amount is sent: the server charges the balance, or the first N unpaid periods.
+        body: JSON.stringify({ invoiceId: selected.invoiceId, method: method || undefined, periods: periods > 0 ? periods : undefined }),
       });
       const body = await res.json().catch(() => null);
       const out = unwrap(body);
@@ -227,7 +261,12 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   <td className="py-2.5 pr-3 font-mono text-[11px]">{inv.invoiceNumber}</td>
                   <td className="py-2.5 pr-3">{inv.academicYear ?? '—'}</td>
                   <td className="py-2.5 pr-3 max-w-[220px]">{inv.description}</td>
-                  <td className="py-2.5 pr-3 text-right tabular-nums">{etb(inv.originalAmountEtb)}</td>
+                  <td className="py-2.5 pr-3 text-right tabular-nums">
+                    {etb(inv.originalAmountEtb)}
+                    {(inv.discountEtb ?? 0) > 0 && (
+                      <div className="text-[10px] text-violet-700">discount −{etb(inv.discountEtb ?? 0)}</div>
+                    )}
+                  </td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{etb(inv.amountPaidEtb)}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums font-bold">{etb(inv.remainingEtb)}</td>
                   <td className="py-2.5 pr-3">
@@ -305,9 +344,45 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
               <h3 className="text-base font-bold text-slate-900">Pay invoice {selected.invoiceNumber}</h3>
               <p className="text-xs text-slate-500 mt-1">{selected.studentName} · {selected.description}</p>
             </div>
+            {(selected.lines ?? []).length > 0 && (
+              <ul className="text-[11px] text-slate-600 border border-slate-100 rounded-lg divide-y divide-slate-100">
+                {(selected.lines ?? []).map((l, i) => (
+                  <li key={i} className="px-2.5 py-1 flex justify-between">
+                    <span>{l.description}</span>
+                    <span className="tabular-nums">{etb(l.amountEtb)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {(selected.openPeriods ?? []).length > 1 && (
+              <fieldset className="space-y-1.5 text-xs">
+                <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">How much to pay</legend>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="pay-scope" checked={periods === 0} onChange={() => setPeriods(0)} />
+                  Whole balance · <strong className="tabular-nums">{etb(selected.remainingEtb)}</strong>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="radio" name="pay-scope" checked={periods > 0} onChange={() => setPeriods(1)} />
+                  Next
+                  <select
+                    aria-label="Number of periods to pay"
+                    className="border border-slate-200 rounded px-1 py-0.5"
+                    value={periods || 1}
+                    onChange={(e) => setPeriods(Number(e.target.value))}
+                  >
+                    {(selected.openPeriods ?? []).slice(0, -1).map((p, i) => (
+                      <option key={p.periodNo} value={i + 1}>
+                        {i + 1} period{i ? 's' : ''} (to {p.label})
+                      </option>
+                    ))}
+                  </select>
+                  · <strong className="tabular-nums">{etb(periodsAmount(selected, periods || 1))}</strong>
+                </label>
+              </fieldset>
+            )}
             <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 text-xs flex justify-between">
-              <span>Amount due now</span>
-              <strong className="tabular-nums">{etb(selected.remainingEtb)}</strong>
+              <span>Amount to pay now</span>
+              <strong className="tabular-nums">{etb(periods > 0 ? periodsAmount(selected, periods) : selected.remainingEtb)}</strong>
             </div>
             <fieldset className="space-y-2">
               <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Payment method</legend>

@@ -188,7 +188,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
 
     feeVersionService = new FeeVersionService(mockPrisma, mockAudit, mockOutbox);
     feeItemService = new FeeItemService(mockPrisma, mockAudit);
-    monthlyObligationService = new MonthlyObligationService(mockPrisma, mockAudit);
+    monthlyObligationService = new MonthlyObligationService(mockPrisma, mockAudit, feeVersionService, feeItemService);
     paymentInitiationService = new PaymentInitiationService(mockPrisma, mockAudit);
     telebirrAdapter = new TelebirrAdapter(mockPrisma, mockAudit);
     paymentAllocationService = new PaymentAllocationService(mockPrisma, mockAudit);
@@ -253,17 +253,32 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       expect.anything(),
     );
 
-    // Prospective Obligations
-    mockPrisma.invoice.create.mockResolvedValue({ id: 'inv-e2e', totalAmountEtb: new Prisma.Decimal(20000) });
-    mockPrisma.monthlyObligation.create.mockImplementation(async ({ data }: any) => ({
-      id: `ob-${data.periodNo}`,
-      ...data,
-    }));
+    // Prospective Obligations: billed from the approved tariff (2,000 ETB x 10 periods)
+    const created: any[] = [];
+    mockPrisma.$executeRaw = vi.fn().mockResolvedValue(1);
+    mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ n: 0 }]);
+    mockPrisma.studentEnrollment.findFirst = vi.fn().mockResolvedValue({ id: 'enr-e2e' });
+    mockPrisma.studentEnrollment.findUnique = vi.fn().mockResolvedValueOnce({
+      id: 'enr-e2e', studentId: 'student-e2e', academicYearId: 'ay-2026', gradeId: 'grade-10', status: 'Active',
+      student: { studentCode: 'MAFED/2026/0100' },
+    });
+    mockPrisma.feeVersion.findFirst.mockResolvedValue({ id: 'fv-e2e', name: 'Standard 2026/27 Tuition', status: 'Active', periodCount: 10, effectiveFrom: new Date('2026-09-01'), feeItems: [item] });
+    mockPrisma.feeItem.findMany = vi.fn().mockResolvedValue([{ ...item, description: null, gradeId: null, isRecurringPeriodized: true }]);
+    mockPrisma.invoiceItem.findMany = vi.fn().mockResolvedValue([]);
+    mockPrisma.invoiceItem.createMany = vi.fn().mockResolvedValue({ count: 1 });
+    mockPrisma.monthlyObligation.createMany = vi.fn(async ({ data }: any) => {
+      data.forEach((d: any) => created.push({ id: `ob-${d.periodNo}`, ...d }));
+      return { count: data.length };
+    });
+    mockPrisma.monthlyObligation.findMany = vi.fn().mockImplementationOnce(async () => created);
+    mockPrisma.invoice.create.mockImplementation(async ({ data }: any) => ({ id: 'inv-e2e', ...data }));
+    mockPrisma.invoice.findUnique = vi.fn().mockImplementationOnce(async () => ({ id: 'inv-e2e', monthlyObligations: created }));
     const obligations = await monthlyObligationService.generateProspectiveObligations(
-      { studentId: 'student-e2e', academicYearId: 'ay-2026', annualTuitionEtb: 20000 },
+      { studentId: 'student-e2e', academicYearId: 'ay-2026', annualTuitionEtb: 1 },
       'accountant-1',
     );
-    expect(obligations.obligationsCount).toBe(10);
+    expect(obligations.monthlyObligations).toHaveLength(10);
+    expect(Number(mockPrisma.invoice.create.mock.calls.at(-1)[0].data.totalAmountEtb)).toBe(20000);
 
     // Payment Initiation (P-6: zero balance impact)
     mockPrisma.payment.create.mockResolvedValue({
@@ -343,7 +358,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       id: 'student-e2e',
       person: { firstName: 'Hana', fatherName: 'Girma' },
     });
-    mockPrisma.receipt.count.mockResolvedValue(100);
+    mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ n: 100 }]); // highest receipt number issued this year
     mockPrisma.receipt.create.mockImplementation(async ({ data }: any) => ({
       id: 'rct-e2e',
       ...data,

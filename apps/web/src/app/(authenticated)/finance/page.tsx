@@ -29,6 +29,8 @@ import { useFinanceStore } from '@/lib/use-finance-store';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { BillingSummaryStrip } from '@/components/finance/billing-summary-strip';
+import type { BillingSummary } from '@/components/finance/billing-client';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
@@ -52,6 +54,8 @@ interface LivePaymentRow {
   studentId?: string | null;
   provider: string;
   providerReference: string;
+  /** Wallet reported by the gateway for Chapa payments (telebirr, cbebirr, ...). */
+  paymentMethod?: string | null;
   amount: number;
   status: string;
   evidenceFileId?: string | null;
@@ -93,14 +97,12 @@ export default function FinanceOfficerConsolePage() {
   const fetchWorkflowQueues = useCallback(async (silent = false, force = false) => {
     if (!silent && !getCachedSnapshot('/api/v1/finance/applications')) setIsLoadingWorkflow(true);
     try {
-      const [appFetch, retFetch, obFetch] = await Promise.all([
+      const [appFetch, retFetch] = await Promise.all([
         cachedJsonFetch<any>('/api/v1/finance/applications', { ttlMs: 15_000, force }),
         cachedJsonFetch<any>('/api/v1/students/returning?status=Awaiting%20Payment', { ttlMs: 15_000, force }),
-        cachedJsonFetch<any>('/api/v1/finance/invoices', { ttlMs: 15_000, force }),
       ]);
       const appRes = appFetch.ok ? appFetch.data : null;
       const retRes = retFetch.ok ? retFetch.data : null;
-      const obRes = obFetch.ok ? obFetch.data : null;
 
       if (appRes?.success && Array.isArray(appRes.data)) {
         setPendingApplications(appRes.data.map(normalizeApplicationRecord));
@@ -110,13 +112,6 @@ export default function FinanceOfficerConsolePage() {
       }
       if (retRes?.success && Array.isArray(retRes.data)) {
         setReturningCases(retRes.data);
-      }
-      if (Array.isArray(obRes)) {
-        const unpaidSum = obRes.reduce(
-          (sum: number, item: any) => sum + Number(item.remainingAmount ?? item.amountEtb ?? 0),
-          0,
-        );
-        setUnpaidObligationsTotal(unpaidSum);
       }
     } catch (err) {
       console.error('Error fetching finance workflow queues:', err);
@@ -128,6 +123,10 @@ export default function FinanceOfficerConsolePage() {
   useEffect(() => {
     void fetchWorkflowQueues();
   }, [fetchWorkflowQueues]);
+
+  const handleBillingSummary = useCallback((s: BillingSummary) => {
+    setUnpaidObligationsTotal(s.amounts.outstandingEtb);
+  }, []);
 
   useRealtimeSync(['finance', 'admissions', 'registrar'], () => {
     invalidateClientCache('/api/v1/finance/');
@@ -278,7 +277,7 @@ export default function FinanceOfficerConsolePage() {
   const receiptedPayments = livePayments.filter((p) => p.status === 'Receipted');
   const totalCollectedEtb = receiptedPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
   const digitalGatewayTotalEtb = receiptedPayments
-    .filter((p) => /telebirr|cbe/i.test(p.provider || ''))
+    .filter((p) => /telebirr|cbe/i.test(`${p.provider || ''} ${p.paymentMethod || ''}`))
     .reduce((s, p) => s + Number(p.amount || 0), 0);
 
   const filteredPayments = livePayments.filter((p) => {
@@ -351,6 +350,8 @@ export default function FinanceOfficerConsolePage() {
           </button>
         </div>
       )}
+
+      <BillingSummaryStrip onSummary={handleBillingSummary} />
 
       {/* WORKFLOW QUEUE 1: ADMISSIONS FEE TRIAGE */}
       <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#0C1840]">

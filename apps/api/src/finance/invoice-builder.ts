@@ -1,0 +1,343 @@
+import { Prisma } from '@prisma/client';
+import { Errors } from '@mafed/shared';
+
+/**
+ * Invoice construction shared by every path that bills a student (MOD-10, IC-12).
+ *
+ * - All invoice creation runs inside one transaction that first takes a transaction-scoped advisory lock,
+ *   so invoice numbers are sequential and two concurrent requests cannot bill the same fee item twice.
+ * - Amounts always come from the fee items of an approved tariff, never from the caller.
+ */
+
+/** Advisory-lock key reserved for invoice creation ("INV" in ASCII + 1). */
+const INVOICE_LOCK_KEY = 4_804_169_001;
+
+/** Fee categories that are billed to applicants at admission, never on an enrolled student's invoice. */
+export const ADMISSION_ONLY_CATEGORIES: ReadonlySet<string> = new Set(['application']);
+
+/** Tariff statuses whose fee items may be billed. Approval sets Active; Approved is accepted from older data. */
+export const BILLABLE_FEE_VERSION_STATUSES = ['Active', 'Approved'];
+
+export const PERIOD_LABELS: string[] = [
+  'Period 1 (Meskerem)',
+  'Period 2 (Tikimt)',
+  'Period 3 (Hidar)',
+  'Period 4 (Tahsas)',
+  'Period 5 (Tir)',
+  'Period 6 (Yakatit)',
+  'Period 7 (Megabit)',
+  'Period 8 (Miyazya)',
+  'Period 9 (Ginbot)',
+  'Period 10 (Sene)',
+  'Period 11 (Hamle)',
+  'Period 12 (Nehase)',
+];
+
+export const round2 = (n: number) => Math.round(n * 100) / 100;
+
+type Tx = Prisma.TransactionClient;
+
+export interface BillableFeeItem {
+  id: string;
+  category: string;
+  description?: string | null;
+  amountEtb: Prisma.Decimal | number;
+  isRecurringPeriodized: boolean;
+}
+
+export function feeItemLabel(item: { category: string; description?: string | null; isRecurringPeriodized: boolean }): string {
+  const name = item.description?.trim() ? `${item.category}: ${item.description.trim()}` : item.category;
+  return `${name} (${item.isRecurringPeriodized ? 'Monthly' : 'One-time'})`;
+}
+
+/** Serialises invoice creation for the rest of the transaction. */
+export async function lockInvoicing(tx: Tx): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${INVOICE_LOCK_KEY}::bigint)`;
+}
+
+/** Next INV-YYYY-NNNNNN number. Must be called after lockInvoicing in the same transaction. */
+export async function nextInvoiceNumber(tx: Tx, now = new Date()): Promise<string> {
+  const year = now.getFullYear().toString();
+  const pattern = `^INV-${year}-([0-9]{6})$`;
+  const rows = await tx.$queryRaw<Array<{ n: number | null }>>`
+    SELECT MAX(CAST(substring(invoice_number from ${pattern}) AS integer)) AS n
+    FROM invoice WHERE invoice_number LIKE ${`INV-${year}-%`}`;
+  const next = Number(rows[0]?.n ?? 0) + 1;
+  return `INV-${year}-${next.toString().padStart(6, '0')}`;
+}
+
+const RECEIPT_LOCK_KEY = 4804169002;
+
+/**
+ * Next RCT-YYYY-NNNNNN number: one past the highest number issued this year, under a transaction-scoped
+ * advisory lock so two payments verified at the same moment never draw the same number.
+ */
+export async function nextReceiptNumber(tx: Tx, now = new Date()): Promise<string> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${RECEIPT_LOCK_KEY}::bigint)`;
+  const year = now.getFullYear().toString();
+  const pattern = `^RCT-${year}-([0-9]{6})$`;
+  const rows = await tx.$queryRaw<Array<{ n: number | null }>>`
+    SELECT MAX(CAST(substring(receipt_number from ${pattern}) AS integer)) AS n
+    FROM receipt WHERE receipt_number LIKE ${`RCT-${year}-%`}`;
+  const next = Number(rows[0]?.n ?? 0) + 1;
+  return `RCT-${year}-${next.toString().padStart(6, '0')}`;
+}
+
+/** Fee item ids already billed to this enrollment on an invoice that is not cancelled. */
+export async function invoicedFeeItemIds(tx: Tx, studentEnrollmentId: string): Promise<Set<string>> {
+  const rows = await tx.invoiceItem.findMany({
+    where: { invoice: { studentEnrollmentId, status: { not: 'Cancelled' } } },
+    select: { feeItemId: true },
+    take: 500,
+  });
+  return new Set(rows.map((r) => r.feeItemId));
+}
+
+export interface CreateInvoiceInput {
+  feeVersion: { id: string; periodCount: number | null; effectiveFrom: Date };
+  studentEnrollmentId: string;
+  items: BillableFeeItem[];
+  issuedAt?: Date;
+}
+
+/**
+ * Creates the invoice, its lines and its obligations. Recurring items are billed once per period;
+ * one-time items fall due in the first period. An invoice with only one-time items has one obligation.
+ * The caller must hold the invoicing lock and must have checked for duplicates.
+ */
+export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceInput) {
+  if (input.items.length === 0) throw Errors.validation('Select at least one fee to invoice.', undefined, 'NO_FEE_ITEMS');
+  const periodCount = Math.min(Math.max(input.feeVersion.periodCount ?? 10, 1), 12);
+  let oneTime = 0;
+  let monthly = 0;
+  for (const item of input.items) {
+    const amt = Number(item.amountEtb);
+    if (!(amt > 0)) throw Errors.validation(`Fee item ${item.category} has no positive amount.`, undefined, 'INVALID_FEE_AMOUNT');
+    if (item.isRecurringPeriodized) monthly += amt;
+    else oneTime += amt;
+  }
+  oneTime = round2(oneTime);
+  monthly = round2(monthly);
+  const periods = monthly > 0 ? periodCount : 1;
+  const total = round2(oneTime + monthly * (monthly > 0 ? periodCount : 0));
+
+  const invoiceNumber = await nextInvoiceNumber(tx, input.issuedAt);
+  const invoice = await tx.invoice.create({
+    data: {
+      invoiceNumber,
+      feeVersionId: input.feeVersion.id,
+      studentEnrollmentId: input.studentEnrollmentId,
+      totalAmountEtb: new Prisma.Decimal(total.toFixed(2)),
+      currency: 'ETB',
+      status: 'Issued',
+    },
+  });
+
+  await tx.invoiceItem.createMany({
+    data: input.items.map((item) => ({
+      invoiceId: invoice.id,
+      feeItemId: item.id,
+      description: feeItemLabel(item),
+      amountEtb: new Prisma.Decimal(Number(item.amountEtb).toFixed(2)),
+    })),
+  });
+
+  // Monthly fees fall due on the 5th of each month from the tariff start; a one-time-only invoice is due
+  // on the 5th of the first month that is not already past.
+  const start = new Date(input.feeVersion.effectiveFrom);
+  const today = input.issuedAt ?? new Date();
+  const base = monthly > 0 || start > today ? start : today;
+  await tx.monthlyObligation.createMany({
+    data: Array.from({ length: periods }, (_, idx) => {
+      const period = idx + 1;
+      const dueDate = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + (period - 1), 5));
+      if (monthly === 0 && dueDate < today) dueDate.setUTCMonth(dueDate.getUTCMonth() + 1);
+      const amount = period === 1 ? round2(monthly + oneTime) : monthly;
+      return {
+        invoiceId: invoice.id,
+        periodNo: period,
+        periodLabel: monthly > 0 ? (PERIOD_LABELS[period - 1] ?? `Period ${period}`) : 'One-time fees',
+        dueDate,
+        amountDue: new Prisma.Decimal(amount.toFixed(2)),
+        amountAllocated: new Prisma.Decimal(0),
+        status: 'Unpaid',
+      };
+    }),
+  });
+  const obligations = await tx.monthlyObligation.findMany({
+    where: { invoiceId: invoice.id },
+    orderBy: { periodNo: 'asc' },
+    take: 12,
+  });
+  return { ...invoice, monthlyObligations: obligations, totalAmountEtbNumber: total };
+}
+
+export type ReductionKind = 'Credit' | 'Waiver';
+
+/**
+ * Lowers what is still owed on an invoice (discount = Credit, exemption = Waiver) by reducing the unpaid
+ * part of its obligations, latest period first. Money already allocated is never touched. Records an
+ * append-only Adjustment row. Returns the amount actually applied.
+ */
+export async function applyReduction(
+  tx: Tx,
+  input: { invoiceId: string; obligationId?: string | null; kind: ReductionKind; amountEtb: number; reason: string; approvedByUserId: string },
+) {
+  await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${input.invoiceId}::uuid FOR UPDATE`;
+  const invoice = await tx.invoice.findUnique({
+    where: { id: input.invoiceId },
+    select: {
+      id: true,
+      status: true,
+      monthlyObligations: {
+        select: { id: true, periodNo: true, amountDue: true, amountAllocated: true, status: true },
+        orderBy: { periodNo: 'desc' },
+        take: 24,
+      },
+    },
+  });
+  if (!invoice) throw Errors.notFound(`Invoice ${input.invoiceId} not found.`);
+  if (invoice.status === 'Cancelled') throw Errors.conflict('A cancelled invoice cannot be adjusted.', 'INVOICE_CANCELLED');
+
+  let targets = invoice.monthlyObligations.filter((o) => o.status !== 'Adjusted');
+  if (input.obligationId) {
+    targets = targets.filter((o) => o.id === input.obligationId);
+    if (targets.length === 0) throw Errors.validation('Monthly obligation does not belong to specified invoice.', undefined, 'OBLIGATION_MISMATCH');
+  }
+  const outstanding = round2(targets.reduce((s, o) => s + Math.max(0, Number(o.amountDue) - Number(o.amountAllocated)), 0));
+  if (outstanding <= 0) throw Errors.conflict('Nothing is outstanding on this invoice.', 'NOTHING_OUTSTANDING');
+  const amount = round2(input.amountEtb);
+  if (amount > outstanding) {
+    throw Errors.validation(
+      `The ${input.kind === 'Waiver' ? 'exemption' : 'discount'} (${amount.toFixed(2)} ETB) exceeds the outstanding balance (${outstanding.toFixed(2)} ETB).`,
+      undefined,
+      'REDUCTION_EXCEEDS_BALANCE',
+    );
+  }
+
+  // Plan the cuts first (at most 12 periods), then write them together.
+  let left = amount;
+  const cuts: Array<{ id: string; amountDue: number; status: string }> = [];
+  for (const o of targets) {
+    if (left <= 0) break;
+    const due = Number(o.amountDue);
+    const allocated = Number(o.amountAllocated);
+    const open = round2(due - allocated);
+    if (open <= 0) continue;
+    const cut = round2(Math.min(open, left));
+    const newDue = round2(due - cut);
+    cuts.push({ id: o.id, amountDue: newDue, status: newDue <= 0 ? 'Adjusted' : allocated >= newDue ? 'Paid' : allocated > 0 ? 'PartiallyPaid' : 'Unpaid' });
+    left = round2(left - cut);
+  }
+  await Promise.all(
+    cuts.map((c) =>
+      tx.monthlyObligation.update({ where: { id: c.id }, data: { amountDue: new Prisma.Decimal(c.amountDue.toFixed(2)), status: c.status } }),
+    ),
+  );
+
+  const adjustment = await tx.adjustment.create({
+    data: {
+      invoiceId: invoice.id,
+      obligationId: input.obligationId ?? null,
+      adjustmentType: input.kind,
+      amountEtb: new Prisma.Decimal(amount.toFixed(2)),
+      reason: input.reason,
+      approvedByUserId: input.approvedByUserId,
+    },
+  });
+  await refreshInvoiceStatusTx(tx, invoice.id);
+  return adjustment;
+}
+
+/** Adds a charge (Debit) to the last open period of an invoice and records it. */
+export async function applyDebit(
+  tx: Tx,
+  input: { invoiceId: string; obligationId?: string | null; amountEtb: number; reason: string; approvedByUserId: string },
+) {
+  await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${input.invoiceId}::uuid FOR UPDATE`;
+  const invoice = await tx.invoice.findUnique({
+    where: { id: input.invoiceId },
+    select: { id: true, status: true, monthlyObligations: { select: { id: true, amountDue: true, amountAllocated: true }, orderBy: { periodNo: 'desc' }, take: 24 } },
+  });
+  if (!invoice) throw Errors.notFound(`Invoice ${input.invoiceId} not found.`);
+  if (invoice.status === 'Cancelled') throw Errors.conflict('A cancelled invoice cannot be adjusted.', 'INVOICE_CANCELLED');
+  const target = input.obligationId
+    ? invoice.monthlyObligations.find((o) => o.id === input.obligationId)
+    : invoice.monthlyObligations[0];
+  if (!target) throw Errors.validation('Monthly obligation does not belong to specified invoice.', undefined, 'OBLIGATION_MISMATCH');
+  const newDue = round2(Number(target.amountDue) + input.amountEtb);
+  await tx.monthlyObligation.update({
+    where: { id: target.id },
+    data: {
+      amountDue: new Prisma.Decimal(newDue.toFixed(2)),
+      status: Number(target.amountAllocated) >= newDue ? 'Paid' : Number(target.amountAllocated) > 0 ? 'PartiallyPaid' : 'Unpaid',
+    },
+  });
+  const adjustment = await tx.adjustment.create({
+    data: {
+      invoiceId: invoice.id,
+      obligationId: target.id,
+      adjustmentType: 'Debit',
+      amountEtb: new Prisma.Decimal(round2(input.amountEtb).toFixed(2)),
+      reason: input.reason,
+      approvedByUserId: input.approvedByUserId,
+    },
+  });
+  await refreshInvoiceStatusTx(tx, invoice.id);
+  return adjustment;
+}
+
+/** Invoice-level figures from its obligations and adjustments. */
+/** Payment states that mean the school has verified the money. Pending, failed or quarantined money never counts. */
+export const SETTLED_PAYMENT_STATUSES = ['Verified', 'Allocated', 'Receipted'];
+
+export function invoiceFigures(inv: {
+  status?: string;
+  totalAmountEtb: Prisma.Decimal | number;
+  monthlyObligations: Array<{ amountDue: Prisma.Decimal | number; amountAllocated: Prisma.Decimal | number; status: string }>;
+  adjustments?: Array<{ adjustmentType: string; amountEtb: Prisma.Decimal | number }>;
+  payments?: Array<{ amount: Prisma.Decimal | number; status: string }>;
+}) {
+  const original = round2(Number(inv.totalAmountEtb));
+  const reductions = round2(
+    (inv.adjustments ?? []).filter((a) => a.adjustmentType !== 'Debit').reduce((s, a) => s + Number(a.amountEtb), 0),
+  );
+  const charges = round2(
+    (inv.adjustments ?? []).filter((a) => a.adjustmentType === 'Debit').reduce((s, a) => s + Number(a.amountEtb), 0),
+  );
+  if (inv.monthlyObligations.length === 0) {
+    // Older invoices without period obligations: verified payments linked to the invoice are what was paid.
+    const paid = round2(
+      (inv.payments ?? []).filter((p) => SETTLED_PAYMENT_STATUSES.includes(p.status)).reduce((s, p) => s + Number(p.amount), 0),
+    );
+    const net = round2(original - reductions + charges);
+    const outstanding = inv.status === 'Paid' || inv.status === 'Cancelled' ? 0 : round2(Math.max(0, net - paid));
+    return { original, reductions, charges, paid, outstanding };
+  }
+  const paid = round2(inv.monthlyObligations.reduce((s, o) => s + Number(o.amountAllocated), 0));
+  const outstanding = round2(
+    inv.monthlyObligations.filter((o) => o.status !== 'Adjusted').reduce((s, o) => s + Math.max(0, Number(o.amountDue) - Number(o.amountAllocated)), 0),
+  );
+  return { original, reductions, charges, paid, outstanding };
+}
+
+export function derivedInvoiceStatus(current: string, f: { paid: number; outstanding: number; reductions: number }): string {
+  if (current === 'Cancelled') return 'Cancelled';
+  if (f.outstanding <= 0) return f.paid > 0 ? 'Paid' : f.reductions > 0 ? 'Waived' : 'Paid';
+  return f.paid > 0 ? 'PartiallyPaid' : 'Issued';
+}
+
+export async function refreshInvoiceStatusTx(tx: Tx, invoiceId: string) {
+  const inv = await tx.invoice.findUnique({
+    where: { id: invoiceId },
+    select: {
+      status: true,
+      totalAmountEtb: true,
+      monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
+      adjustments: { select: { adjustmentType: true, amountEtb: true } },
+    },
+  });
+  if (!inv || inv.status === 'Cancelled' || inv.monthlyObligations.length === 0) return;
+  const next = derivedInvoiceStatus(inv.status, invoiceFigures(inv));
+  if (next !== inv.status) await tx.invoice.update({ where: { id: invoiceId }, data: { status: next } });
+}

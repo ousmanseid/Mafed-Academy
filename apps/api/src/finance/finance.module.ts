@@ -20,6 +20,8 @@ import { ChapaController, ChapaWebhookController } from './chapa/chapa.controlle
 
 // Controllers
 import { FinanceController } from './finance.controller.js';
+import { FeeBillingController } from './fee-billing.controller.js';
+import { FeeBillingService } from './fee-billing.service.js';
 import { PaymentWebhookController } from './payment-webhook.controller.js';
 
 /**
@@ -29,7 +31,7 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
  */
 @Module({
   imports: [DatabaseModule, AuditModule, EventsModule],
-  controllers: [FinanceController, PaymentWebhookController, ChapaController, ChapaWebhookController],
+  controllers: [FinanceController, FeeBillingController, PaymentWebhookController, ChapaController, ChapaWebhookController],
   providers: [
     FeeVersionService,
     FeeItemService,
@@ -43,6 +45,7 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
     RefundAdjustmentService,
     ChapaClient,
     ChapaPaymentService,
+    FeeBillingService,
   ],
   exports: [
     FeeVersionService,

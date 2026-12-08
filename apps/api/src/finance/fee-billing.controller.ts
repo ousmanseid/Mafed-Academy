@@ -1,0 +1,129 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { ActorCode } from '@mafed/shared';
+import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
+import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
+import type { SmisSession } from '../auth/session.service.js';
+import { FeeBillingService } from './fee-billing.service.js';
+import type { AssignFeesDto } from './monthly-obligation.service.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const optUuid = (v?: string) => (v && UUID_RE.test(v) ? v : undefined);
+
+/**
+ * Finance billing desk: approved tariffs -> fee assignment -> invoices (MOD-10).
+ * Staff only. Students and guardians read their own invoices through finance/chapa/invoices.
+ */
+@Controller('finance/billing')
+@UseGuards(SmisAuthzGuard)
+export class FeeBillingController {
+  constructor(private readonly billing: FeeBillingService) {}
+
+  @Get('reference')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  reference() {
+    return this.billing.reference();
+  }
+
+  @Get('tariffs')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  tariffs(@Query('academicYearId') academicYearId?: string) {
+    return this.billing.listTariffs(optUuid(academicYearId));
+  }
+
+  @Post('fee-items/:id/delete')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  @HttpCode(HttpStatus.OK)
+  deleteFeeItem(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession) {
+    return this.billing.deleteFeeItem(id, session.userId);
+  }
+
+  @Get('enrollments')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
+  enrollments(
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeId') gradeId?: string,
+    @Query('q') q?: string,
+    @Query('take') take?: string,
+  ) {
+    return this.billing.listEnrollments({
+      academicYearId: optUuid(academicYearId),
+      gradeId: optUuid(gradeId),
+      q: typeof q === 'string' ? q.slice(0, 80) : undefined,
+      take: Number(take) || undefined,
+    });
+  }
+
+  @Get('enrollments/:id/fees')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
+  assignable(@Param('id', ParseUUIDPipe) id: string) {
+    return this.billing.assignableFees(id);
+  }
+
+  /** Assign fees of the approved tariff to one enrollment; creates the invoice. Amounts come from the tariff. */
+  @Post('assign')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  async assign(@Body() body: AssignFeesDto, @CurrentSession() session: SmisSession) {
+    const dto: AssignFeesDto = {
+      studentEnrollmentId: String(body?.studentEnrollmentId ?? ''),
+      feeItemIds: Array.isArray(body?.feeItemIds) ? body.feeItemIds.filter((x) => typeof x === 'string' && UUID_RE.test(x)) : undefined,
+      discount:
+        body?.discount && Number(body.discount.amountEtb) > 0
+          ? {
+              kind: body.discount.kind === 'Exemption' ? 'Exemption' : 'Discount',
+              amountEtb: Number(body.discount.amountEtb),
+              reason: String(body.discount.reason ?? ''),
+            }
+          : undefined,
+    };
+    const out = await this.billing.assign(dto, session.userId);
+    return { created: out.created, invoiceId: out.invoice?.id, invoiceNumber: out.invoice?.invoiceNumber, billedFeeItemIds: out.billedFeeItemIds };
+  }
+
+  /** Bill every pending/active enrollment of a year (optionally one grade) for fees not yet invoiced. */
+  @Post('generate')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  @HttpCode(HttpStatus.OK)
+  generate(@Body() body: { academicYearId?: string; gradeId?: string }, @CurrentSession() session: SmisSession) {
+    return this.billing.bulk({ academicYearId: optUuid(body?.academicYearId) ?? '', gradeId: optUuid(body?.gradeId) }, session.userId);
+  }
+
+  @Get('invoices')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  invoices(
+    @Query('status') status?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeId') gradeId?: string,
+    @Query('q') q?: string,
+    @Query('take') take?: string,
+    @Query('skip') skip?: string,
+  ) {
+    const allowed = ['Issued', 'Unpaid', 'PartiallyPaid', 'Paid', 'Waived', 'Cancelled', 'Outstanding'];
+    return this.billing.listInvoices({
+      status: status && allowed.includes(status) ? status : undefined,
+      academicYearId: optUuid(academicYearId),
+      gradeId: optUuid(gradeId),
+      q: typeof q === 'string' ? q.slice(0, 80) : undefined,
+      take: Number(take) || undefined,
+      skip: Number(skip) || undefined,
+    });
+  }
+
+  @Get('invoices/:id')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  invoice(@Param('id', ParseUUIDPipe) id: string) {
+    return this.billing.invoiceDetail(id);
+  }
+
+  @Post('invoices/:id/cancel')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  @HttpCode(HttpStatus.OK)
+  cancel(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: string }, @CurrentSession() session: SmisSession) {
+    return this.billing.cancelInvoice(id, String(body?.reason ?? ''), session.userId);
+  }
+
+  @Get('summary')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_15, ActorCode.ACT_16)
+  summary(@Query('academicYearId') academicYearId?: string) {
+    return this.billing.summary(optUuid(academicYearId));
+  }
+}

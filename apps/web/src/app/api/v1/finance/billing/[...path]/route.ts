@@ -1,0 +1,63 @@
+/**
+ * Finance billing desk BFF: tariffs -> fee assignment -> invoices. Only the listed API paths are
+ * proxied; the API enforces roles (Finance / Director / Admin) and computes every amount.
+ */
+import { NextResponse } from 'next/server';
+import { proxyApiResponse } from '@/lib/server/api-proxy';
+
+export const dynamic = 'force-dynamic';
+
+const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
+/** [path pattern, API path builder] */
+const GET_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
+  [/^reference$/, () => '/finance/billing/reference'],
+  [/^tariffs$/, () => '/finance/billing/tariffs'],
+  [/^enrollments$/, () => '/finance/billing/enrollments'],
+  [new RegExp(`^enrollments/(${UUID})/fees$`), (m) => `/finance/billing/enrollments/${m[1]}/fees`],
+  [/^invoices$/, () => '/finance/billing/invoices'],
+  [new RegExp(`^invoices/(${UUID})$`), (m) => `/finance/billing/invoices/${m[1]}`],
+  [/^summary$/, () => '/finance/billing/summary'],
+];
+
+const POST_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
+  [/^fee-versions\/propose$/, () => '/finance/fee-versions/propose'],
+  [new RegExp(`^fee-versions/(${UUID})/approve$`), (m) => `/finance/fee-versions/${m[1]}/approve`],
+  [/^fee-items$/, () => '/finance/fee-items'],
+  [new RegExp(`^fee-items/(${UUID})/delete$`), (m) => `/finance/billing/fee-items/${m[1]}/delete`],
+  [/^assign$/, () => '/finance/billing/assign'],
+  [/^generate$/, () => '/finance/billing/generate'],
+  [new RegExp(`^invoices/(${UUID})/cancel$`), (m) => `/finance/billing/invoices/${m[1]}/cancel`],
+  [/^adjustments$/, () => '/finance/adjustments'],
+];
+
+function resolve(params: { path: string[] }, routes: typeof GET_ROUTES): string | null {
+  const p = (params.path || []).join('/');
+  if (!/^[A-Za-z0-9/-]{1,200}$/.test(p)) return null;
+  for (const [re, build] of routes) {
+    const m = p.match(re);
+    if (m) return build(m);
+  }
+  return null;
+}
+
+export async function GET(request: Request, { params }: { params: { path: string[] } }) {
+  const target = resolve(params, GET_ROUTES);
+  if (!target) return NextResponse.json({ message: 'Not found' }, { status: 404 });
+  const q = new URL(request.url).searchParams.toString();
+  return proxyApiResponse(`${target}${q ? `?${q}` : ''}`, { cache: 'no-store' }, request);
+}
+
+export async function POST(request: Request, { params }: { params: { path: string[] } }) {
+  const target = resolve(params, POST_ROUTES);
+  if (!target) return NextResponse.json({ message: 'Not found' }, { status: 404 });
+  return proxyApiResponse(
+    target,
+    {
+      method: 'POST',
+      headers: { 'content-type': request.headers.get('content-type') || 'application/json' },
+      body: await request.text(),
+    },
+    request,
+  );
+}

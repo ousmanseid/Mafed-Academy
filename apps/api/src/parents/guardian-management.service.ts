@@ -1757,7 +1757,12 @@ export class GuardianManagementService {
             ? Promise.all([
                 enrIds.length
                   ? this.prisma.invoice.findMany({
-                      where: { studentEnrollmentId: { in: enrIds } },
+                      where: { studentEnrollmentId: { in: enrIds }, status: { not: 'Cancelled' } },
+                      include: {
+                        monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
+                        // Older invoices have no period obligations: their verified payments are what was paid.
+                        payments: { where: { status: { in: ['Verified', 'Allocated', 'Receipted'] } }, select: { amount: true }, take: 50 },
+                      },
                       take: 100,
                       orderBy: { issuedAt: 'desc' },
                     })
@@ -1805,13 +1810,25 @@ export class GuardianManagementService {
 
         if (financeResult) {
           const [invRows, payRows] = financeResult;
-          invoices = invRows.map((inv: any) => ({
-            id: inv.id,
-            invoiceNumber: inv.invoiceNumber,
-            totalAmountEtb: Number(inv.totalAmountEtb),
-            status: inv.status,
-            issuedAt: inv.issuedAt,
-          }));
+          invoices = invRows.map((inv: any) => {
+            const obs: Array<{ amountDue: unknown; amountAllocated: unknown; status: string }> = inv.monthlyObligations ?? [];
+            const total = Number(inv.totalAmountEtb);
+            const legacyPaid = (inv.payments ?? []).reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
+            const paidEtb = obs.length ? obs.reduce((sum, o) => sum + Number(o.amountAllocated), 0) : legacyPaid;
+            return {
+              id: inv.id,
+              invoiceNumber: inv.invoiceNumber,
+              totalAmountEtb: total,
+              status: inv.status,
+              issuedAt: inv.issuedAt,
+              paidEtb,
+              outstandingEtb: obs.length
+                ? obs.reduce((sum, o) => sum + (o.status === 'Adjusted' ? 0 : Math.max(0, Number(o.amountDue) - Number(o.amountAllocated))), 0)
+                : inv.status === 'Paid'
+                  ? 0
+                  : Math.max(0, total - legacyPaid),
+            };
+          });
           payments = payRows.map((p: any) => ({
             id: p.id,
             amount: Number(p.amount),
@@ -1824,9 +1841,18 @@ export class GuardianManagementService {
         }
 
         const totalInvoicedEtb = invoices.reduce((sum, i) => sum + Number(i.totalAmountEtb || 0), 0);
-        const totalPaidEtb = payments
-          .filter((p) => ['Verified', 'Completed', 'Settled', 'Paid'].includes(p.status))
+        const settledPaymentsEtb = payments
+          .filter((p) => ['Verified', 'Allocated', 'Receipted', 'Completed', 'Settled', 'Paid'].includes(p.status))
           .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        const allocatedEtb = invoices.reduce((sum, i) => sum + Number(i.paidEtb || 0), 0);
+        const totalPaidEtb = Math.round((invoices.length ? allocatedEtb : settledPaymentsEtb) * 100) / 100;
+        const outstandingFromLedgerEtb =
+          Math.round(
+            invoices.reduce(
+              (sum, i) => sum + (i.outstandingEtb === null || i.outstandingEtb === undefined ? Math.max(0, Number(i.totalAmountEtb || 0) - Number(i.paidEtb || 0)) : Number(i.outstandingEtb)),
+              0,
+            ) * 100,
+          ) / 100;
 
         const latestYear = academicHistory[0] || null;
         const cumulativeAverage =
@@ -1889,7 +1915,7 @@ export class GuardianManagementService {
             payments,
             totalInvoicedEtb,
             totalPaidEtb,
-            outstandingBalanceEtb: Math.max(0, totalInvoicedEtb - totalPaidEtb),
+            outstandingBalanceEtb: outstandingFromLedgerEtb,
           },
         };
       }),
@@ -2095,10 +2121,22 @@ export class GuardianManagementService {
                   FROM (
                     SELECT inv.id, inv.invoice_number AS "invoiceNumber",
                            inv.total_amount_etb::double precision AS "totalAmountEtb",
-                           inv.status, inv.issued_at AS "issuedAt"
+                           inv.status, inv.issued_at AS "issuedAt",
+                           (CASE WHEN EXISTS (SELECT 1 FROM monthly_obligation mo WHERE mo.invoice_id = inv.id)
+                                 THEN COALESCE((SELECT SUM(mo.amount_allocated) FROM monthly_obligation mo WHERE mo.invoice_id = inv.id), 0)
+                                 ELSE COALESCE((SELECT SUM(pay.amount) FROM payment pay
+                                                 WHERE pay.invoice_id = inv.id AND pay.status IN ('Verified', 'Allocated', 'Receipted')), 0)
+                            END)::double precision AS "paidEtb",
+                           (CASE WHEN EXISTS (SELECT 1 FROM monthly_obligation mo WHERE mo.invoice_id = inv.id)
+                                 THEN (SELECT SUM(CASE WHEN mo.status = 'Adjusted' THEN 0 ELSE GREATEST(mo.amount_due - mo.amount_allocated, 0) END)
+                                         FROM monthly_obligation mo WHERE mo.invoice_id = inv.id)
+                                 WHEN inv.status = 'Paid' THEN 0
+                                 ELSE GREATEST(inv.total_amount_etb - COALESCE((SELECT SUM(pay.amount) FROM payment pay
+                                                 WHERE pay.invoice_id = inv.id AND pay.status IN ('Verified', 'Allocated', 'Receipted')), 0), 0)
+                            END)::double precision AS "outstandingEtb"
                       FROM invoice inv
                       JOIN student_enrollment se ON se.id = inv.student_enrollment_id
-                     WHERE se.student_id = s.id
+                     WHERE se.student_id = s.id AND inv.status <> 'Cancelled'
                      ORDER BY inv.issued_at DESC
                      LIMIT 100
                   ) inv_row
@@ -2298,9 +2336,18 @@ export class GuardianManagementService {
         const invoices: any[] = canViewFinance && Array.isArray(link.invoices) ? link.invoices : [];
         const payments: any[] = canViewFinance && Array.isArray(link.payments) ? link.payments : [];
         const totalInvoicedEtb = invoices.reduce((sum, i) => sum + Number(i.totalAmountEtb || 0), 0);
-        const totalPaidEtb = payments
-          .filter((p) => ['Verified', 'Completed', 'Settled', 'Paid'].includes(p.status))
+        const settledPaymentsEtb = payments
+          .filter((p) => ['Verified', 'Allocated', 'Receipted', 'Completed', 'Settled', 'Paid'].includes(p.status))
           .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        const allocatedEtb = invoices.reduce((sum, i) => sum + Number(i.paidEtb || 0), 0);
+        const totalPaidEtb = Math.round((invoices.length ? allocatedEtb : settledPaymentsEtb) * 100) / 100;
+        const outstandingFromLedgerEtb =
+          Math.round(
+            invoices.reduce(
+              (sum, i) => sum + (i.outstandingEtb === null || i.outstandingEtb === undefined ? Math.max(0, Number(i.totalAmountEtb || 0) - Number(i.paidEtb || 0)) : Number(i.outstandingEtb)),
+              0,
+            ) * 100,
+          ) / 100;
 
         const latestYear = academicHistory[0] || null;
         const cumulativeAverage =
@@ -2367,7 +2414,7 @@ export class GuardianManagementService {
             payments,
             totalInvoicedEtb,
             totalPaidEtb,
-            outstandingBalanceEtb: Math.max(0, totalInvoicedEtb - totalPaidEtb),
+            outstandingBalanceEtb: outstandingFromLedgerEtb,
           },
         };
       }),
@@ -2483,6 +2530,9 @@ export class GuardianManagementService {
 
     if (!link || !link.isActive || link.verificationStatus !== 'Verified') {
       throw Errors.notFound('Verified guardian link for this student was not found.');
+    }
+    if (body.actionType === 'PAYMENT_SLIP' && !link.financialAccess) {
+      throw Errors.forbidden('Financial access for this student has not been granted.', 'FINANCIAL_ACCESS_REQUIRED');
     }
 
     const actionMap = {

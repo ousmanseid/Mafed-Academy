@@ -6,18 +6,23 @@ import { Prisma } from '@prisma/client';
 
 export type FeeCategory =
   | 'Application'
+  | 'Registration'
   | 'Enrollment'
   | 'Educational'
   | 'Reinforcement'
   | 'Tuition'
   | 'Transport'
   | 'Meal'
+  | 'Lab'
+  | 'Exam'
   | 'Other';
 
 export interface CreateFeeItemDto {
   feeVersionId: string;
   gradeId?: string; // Optional: null = school-wide
   category: FeeCategory;
+  /** Optional label, e.g. "Science lab". Required for category Other. */
+  description?: string;
   amountEtb: number;
   isRecurringPeriodized?: boolean;
 }
@@ -38,12 +43,15 @@ export class FeeItemService {
 
   public static readonly ALLOWED_CATEGORIES: FeeCategory[] = [
     'Application',
+    'Registration',
     'Enrollment',
     'Educational',
     'Reinforcement',
     'Tuition',
     'Transport',
     'Meal',
+    'Lab',
+    'Exam',
     'Other',
   ];
 
@@ -56,8 +64,16 @@ export class FeeItemService {
    * Create a fee item for a proposed fee version (BR-006, TC-041)
    */
   async createFeeItem(dto: CreateFeeItemDto, userId: string) {
-    if (dto.amountEtb <= 0) {
+    const amount = Number(dto.amountEtb);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
       throw Errors.validation('Fee amount must be greater than zero ETB.');
+    }
+    if (Math.round(amount * 100) !== amount * 100) {
+      throw Errors.validation('Fee amount can have at most two decimal places.');
+    }
+    const description = typeof dto.description === 'string' ? dto.description.trim().slice(0, 120) : '';
+    if (dto.category === 'Other' && !description) {
+      throw Errors.validation('Describe the fee (for example "Uniform") when the category is Other.');
     }
 
     if (!FeeItemService.ALLOWED_CATEGORIES.includes(dto.category)) {
@@ -95,8 +111,13 @@ export class FeeItemService {
           feeVersionId: dto.feeVersionId,
           gradeId: dto.gradeId || null,
           category: dto.category,
-          amountEtb: new Prisma.Decimal(dto.amountEtb),
-          isRecurringPeriodized: dto.isRecurringPeriodized ?? true,
+          description: description || null,
+          amountEtb: new Prisma.Decimal(amount.toFixed(2)),
+          // Application and registration fees are paid once; recurring is only a default for the rest.
+          isRecurringPeriodized:
+            dto.category === 'Application' || dto.category === 'Registration' || dto.category === 'Enrollment'
+              ? false
+              : dto.isRecurringPeriodized ?? true,
         },
       });
 
@@ -110,7 +131,8 @@ export class FeeItemService {
             feeVersionId: dto.feeVersionId,
             gradeId: dto.gradeId,
             category: dto.category,
-            amountEtb: dto.amountEtb,
+            description: description || null,
+            amountEtb: amount,
             isRecurringPeriodized: feeItem.isRecurringPeriodized,
           },
         },
@@ -132,35 +154,20 @@ export class FeeItemService {
   /**
    * Freeze fee schedule to prevent further alterations (BR-006, TC-041)
    */
-  async freezeFeeSchedule(feeVersionId: string, userId: string) {
+  async freezeFeeSchedule(feeVersionId: string, _userId: string) {
     const feeVersion = await this.prisma.feeVersion.findUnique({
       where: { id: feeVersionId },
+      select: { id: true, status: true },
     });
 
     if (!feeVersion) {
       throw Errors.notFound(`Fee version ${feeVersionId} not found.`);
     }
 
-    return await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.feeVersion.update({
-        where: { id: feeVersionId },
-        data: { isScheduleFrozen: true },
-      });
-
-      await this.audit.log(
-        {
-          actorUserId: userId,
-          action: 'FEE_SCHEDULE_FROZEN',
-          entityType: 'FeeVersion',
-          entityId: feeVersionId,
-          details: { feeVersionId },
-        },
-        tx,
-      );
-
-      this.logger.log(`Fee schedule frozen for fee version ${feeVersionId}`);
-      return updated;
-    });
+    // A schedule is locked by Director approval: Approved/Active/Superseded versions reject every change
+    // (createFeeItem / deleteFeeItem). There is no separate frozen flag to set.
+    const frozen = !['Draft', 'Proposed'].includes(feeVersion.status);
+    return { feeVersionId, status: feeVersion.status, frozen, message: frozen ? 'Schedule is locked.' : 'The schedule is locked when the School Director approves this version.' };
   }
 
   /**

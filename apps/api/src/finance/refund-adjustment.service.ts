@@ -4,6 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import { applyDebit, applyReduction } from './invoice-builder.js';
 
 export interface RequestRefundDto {
   paymentId: string;
@@ -323,48 +324,26 @@ export class RefundAdjustmentService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
-      const invoice = await tx.invoice.findUnique({
-        where: { id: dto.invoiceId },
-      });
-
-      if (!invoice) {
-        throw Errors.notFound(`Invoice ${dto.invoiceId} not found.`);
-      }
-
-      if (dto.obligationId) {
-        const obligation = await tx.monthlyObligation.findUnique({
-          where: { id: dto.obligationId },
-        });
-
-        if (!obligation) {
-          throw Errors.notFound(`Monthly obligation ${dto.obligationId} not found.`);
-        }
-
-        if (obligation.invoiceId !== invoice.id) {
-          throw Errors.validation('Monthly obligation does not belong to specified invoice.');
-        }
-
-        // If Waiver or Credit, update obligation status to Adjusted
-        if (dto.adjustmentType === 'Waiver') {
-          await tx.monthlyObligation.update({
-            where: { id: obligation.id },
-            data: {
-              status: 'Adjusted',
-            },
-          });
-        }
-      }
-
-      const adjustment = await tx.adjustment.create({
-        data: {
-          invoiceId: invoice.id,
-          obligationId: dto.obligationId || null,
-          adjustmentType: dto.adjustmentType,
-          amountEtb: new Prisma.Decimal(dto.amountEtb),
-          reason: dto.reason.trim(),
-          approvedByUserId: approverUserId,
-        },
-      });
+      // Credit (discount) and Waiver (exemption) lower the unpaid part of the invoice's obligations;
+      // Debit adds a charge. Both record an append-only Adjustment row and refresh the invoice status.
+      const adjustment =
+        dto.adjustmentType === 'Debit'
+          ? await applyDebit(tx, {
+              invoiceId: dto.invoiceId,
+              obligationId: dto.obligationId ?? null,
+              amountEtb: Number(dto.amountEtb),
+              reason: dto.reason.trim(),
+              approvedByUserId: approverUserId,
+            })
+          : await applyReduction(tx, {
+              invoiceId: dto.invoiceId,
+              obligationId: dto.obligationId ?? null,
+              kind: dto.adjustmentType as 'Credit' | 'Waiver',
+              amountEtb: Number(dto.amountEtb),
+              reason: dto.reason.trim(),
+              approvedByUserId: approverUserId,
+            });
+      const invoice = { id: adjustment.invoiceId };
 
       await this.audit.log(
         {

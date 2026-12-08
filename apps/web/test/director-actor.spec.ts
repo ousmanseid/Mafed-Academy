@@ -19,8 +19,8 @@ describe('ACT-03: School Director Actor Specification & Governance Integrity', (
     vi.unstubAllGlobals();
   });
 
-  it('defines the official 10 dedicated director navigation items', () => {
-    expect(DIRECTOR_NAV_ITEMS).toHaveLength(10);
+  it('defines the official 11 dedicated director navigation items', () => {
+    expect(DIRECTOR_NAV_ITEMS).toHaveLength(11);
 
     const labels = DIRECTOR_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Executive Overview');
@@ -33,6 +33,8 @@ describe('ACT-03: School Director Actor Specification & Governance Integrity', (
     expect(labels).toContain('Strategic Inquiries');
     expect(labels).toContain('Keleme Strategy');
     expect(labels).toContain('Executive Profile');
+    // Separation of duties: Finance proposes fee tariffs, the Director approves them.
+    expect(labels).toContain('Fee Tariff Approvals');
 
     // All routes must point under /director
     DIRECTOR_NAV_ITEMS.forEach((item) => {

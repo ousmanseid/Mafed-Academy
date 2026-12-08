@@ -1435,6 +1435,7 @@ model FeeItem {
   feeVersionId          String   @map("fee_version_id") @db.Uuid
   gradeId               String?  @map("grade_id") @db.Uuid
   category              String   @db.VarChar(40) // Application, Enrollment, Educational, Reinforcement, Other (BR-006)
+  description           String?  @db.VarChar(120) // optional label shown on invoices, e.g. "Science lab"
   amountEtb             Decimal  @map("amount_etb") @db.Decimal(12, 2)
   isRecurringPeriodized Boolean  @default(true) @map("is_recurring_periodized")
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz

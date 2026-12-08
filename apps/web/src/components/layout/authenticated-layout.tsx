@@ -175,6 +175,7 @@ export const DIRECTOR_NAV_ITEMS: NavItem[] = [
   { label: 'Academic & Curriculum', href: '/director/curriculum', icon: BookOpen, allowedActors: [ActorCode.ACT_03] },
   { label: 'Faculty Governance', href: '/director/faculty', icon: Users, allowedActors: [ActorCode.ACT_03] },
   { label: 'Official Circulars', href: '/director/circulars', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_03] },
+  { label: 'Fee Tariff Approvals', href: '/director/fees', icon: Wallet, allowedActors: [ActorCode.ACT_03] },
   { label: 'Strategic Inquiries', href: '/director/requests', icon: FileSearch, allowedActors: [ActorCode.ACT_03] },
   { label: 'Keleme Strategy', href: '/director/keleme', icon: Command, allowedActors: [ActorCode.ACT_03] },
   { label: 'Executive Profile', href: '/director/profile', icon: Settings, allowedActors: [ActorCode.ACT_03] },

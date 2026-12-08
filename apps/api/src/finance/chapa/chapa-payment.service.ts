@@ -9,6 +9,7 @@ import { PaymentAllocationService } from '../payment-allocation.service.js';
 import { ReceiptService } from '../receipt.service.js';
 import * as crypto from 'crypto';
 import { ChapaClient, generateMerchantReference, type ChapaVerification } from './chapa.client.js';
+import { derivedInvoiceStatus, invoiceFigures } from '../invoice-builder.js';
 
 export const CHAPA_PROVIDER = 'chapa';
 /** A checkout link is reused (instead of opening a second, double-chargeable transaction) for this long. */
@@ -31,11 +32,18 @@ export interface PayableInvoice {
   academicYear: string | null;
   description: string;
   originalAmountEtb: number;
+  /** Authorized discounts and exemptions (Credit/Waiver adjustments). */
+  discountEtb: number;
+  /** Extra charges (Debit adjustments). */
+  chargesEtb: number;
   amountPaidEtb: number;
   remainingEtb: number;
   status: string;
   issuedAt: string;
-  openAttempt: { txRef: string; status: string; createdAt: string } | null;
+  lines: Array<{ description: string; amountEtb: number }>;
+  /** Unpaid periods in the order they are settled; a payer may pay the first N of them. */
+  openPeriods: Array<{ periodNo: number; label: string; dueDate: string; remainingEtb: number }>;
+  openAttempt: { txRef: string; status: string; createdAt: string; amountEtb: number } | null;
 }
 
 export interface ChapaAttemptView {
@@ -128,21 +136,31 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   // ------------------------------------------------------------------
 
   private computeBalance(invoice: {
+    status?: string;
     totalAmountEtb: Prisma.Decimal | number;
     monthlyObligations: Array<{ amountDue: Prisma.Decimal | number; amountAllocated: Prisma.Decimal | number; status: string }>;
+    adjustments?: Array<{ adjustmentType: string; amountEtb: Prisma.Decimal | number }>;
     payments: Array<{ amount: Prisma.Decimal | number; status: string }>;
   }) {
-    const total = round2(Number(invoice.totalAmountEtb));
-    if (invoice.monthlyObligations.length > 0) {
-      const live = invoice.monthlyObligations.filter((o) => o.status !== 'Adjusted');
-      const paid = round2(live.reduce((s, o) => s + Number(o.amountAllocated), 0));
-      const remaining = round2(live.reduce((s, o) => s + Math.max(0, Number(o.amountDue) - Number(o.amountAllocated)), 0));
-      return { total, paid, remaining };
-    }
-    const paid = round2(
-      invoice.payments.filter((p) => SETTLED_STATUSES.includes(p.status)).reduce((s, p) => s + Number(p.amount), 0),
-    );
-    return { total, paid, remaining: round2(Math.max(0, total - paid)) };
+    // Invoices without obligations fall back to verified payments linked to the invoice (see invoiceFigures).
+    const f = invoiceFigures(invoice);
+    return { total: f.original, paid: f.paid, remaining: f.outstanding, discount: f.reductions, charges: f.charges };
+  }
+
+  /** Unpaid obligations in settlement order (due date, then period). */
+  private openPeriods(invoice: {
+    monthlyObligations: Array<{ id: string; periodNo: number; periodLabel?: string | null; dueDate: Date; amountDue: Prisma.Decimal | number; amountAllocated: Prisma.Decimal | number; status: string }>;
+  }) {
+    return invoice.monthlyObligations
+      .filter((o) => o.status !== 'Adjusted')
+      .map((o) => ({
+        periodNo: o.periodNo,
+        label: o.periodLabel ?? `Period ${o.periodNo}`,
+        dueDate: o.dueDate,
+        remainingEtb: round2(Math.max(0, Number(o.amountDue) - Number(o.amountAllocated))),
+      }))
+      .filter((o) => o.remainingEtb > 0)
+      .sort((x, y) => x.dueDate.getTime() - y.dueDate.getTime() || x.periodNo - y.periodNo);
   }
 
   private invoiceSelect() {
@@ -154,8 +172,11 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       issuedAt: true,
       studentEnrollmentId: true,
       feeVersion: { select: { academicYearId: true, name: true } },
-      invoiceItems: { select: { description: true }, take: 20 },
-      monthlyObligations: { select: { id: true, amountDue: true, amountAllocated: true, status: true, dueDate: true, periodNo: true } },
+      invoiceItems: { select: { description: true, amountEtb: true }, take: 20 },
+      monthlyObligations: {
+        select: { id: true, amountDue: true, amountAllocated: true, status: true, dueDate: true, periodNo: true, periodLabel: true },
+      },
+      adjustments: { select: { adjustmentType: true, amountEtb: true }, take: 50 },
       payments: {
         where: { provider: CHAPA_PROVIDER },
         select: { amount: true, status: true, providerReference: true, createdAt: true, checkoutUrl: true },
@@ -197,9 +218,13 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     return invoices.map((inv) => {
       const enrollment = enrollmentById.get(inv.studentEnrollmentId!)!;
       const student = studentById.get(enrollment.studentId);
-      const { total, paid, remaining } = this.computeBalance(inv);
+      const { total, paid, remaining, discount, charges } = this.computeBalance(inv);
       const open = inv.payments.find((p) => OPEN_STATUSES.includes(p.status) && p.status !== 'Timeout');
       const items = [...new Set(inv.invoiceItems.map((i) => i.description))];
+      const status =
+        inv.monthlyObligations.length > 0
+          ? derivedInvoiceStatus(inv.status, { paid, outstanding: remaining, reductions: discount })
+          : remaining <= 0 ? 'Paid' : paid > 0 ? 'PartiallyPaid' : inv.status;
       return {
         invoiceId: inv.id,
         invoiceNumber: inv.invoiceNumber,
@@ -211,11 +236,17 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         academicYear: yearById.get(inv.feeVersion.academicYearId) ?? null,
         description: items.length > 0 ? items.join(', ') : inv.feeVersion.name,
         originalAmountEtb: total,
+        discountEtb: discount,
+        chargesEtb: charges,
         amountPaidEtb: paid,
         remainingEtb: remaining,
-        status: remaining <= 0 ? 'Paid' : paid > 0 ? 'PartiallyPaid' : inv.status,
+        status,
         issuedAt: inv.issuedAt.toISOString(),
-        openAttempt: open ? { txRef: open.providerReference ?? '', status: open.status, createdAt: open.createdAt.toISOString() } : null,
+        lines: inv.invoiceItems.map((i) => ({ description: i.description, amountEtb: round2(Number(i.amountEtb)) })),
+        openPeriods: this.openPeriods(inv).map((o) => ({ ...o, dueDate: o.dueDate.toISOString().slice(0, 10) })),
+        openAttempt: open
+          ? { txRef: open.providerReference ?? '', status: open.status, createdAt: open.createdAt.toISOString(), amountEtb: round2(Number(open.amount)) }
+          : null,
       };
     });
   }
@@ -267,11 +298,15 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     session: SmisSession,
     invoiceId: string,
     preferredMethod?: string,
+    periods?: number,
   ): Promise<{ txRef: string; checkoutUrl: string; amountEtb: number; reused: boolean }> {
     if (session.actorCode !== ActorCode.ACT_11 && session.actorCode !== ActorCode.ACT_12) {
       throw Errors.forbidden('Online fee payment is available to students and verified guardians.');
     }
     if (!invoiceId || typeof invoiceId !== 'string') throw Errors.validation('invoiceId is required.');
+    if (periods !== undefined && (!Number.isInteger(periods) || periods < 1 || periods > 12)) {
+      throw Errors.validation('periods must be a whole number between 1 and 12.', undefined, 'INVALID_PERIODS');
+    }
     const allowed = await this.resolvePayableStudentIds(session);
     const invoice = await this.prisma.invoice.findUnique({ where: { id: invoiceId }, select: { id: true, studentEnrollmentId: true } });
     const enrollment = invoice?.studentEnrollmentId
@@ -308,14 +343,30 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${invoiceId}::uuid FOR UPDATE`;
       const fresh = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { ...this.invoiceSelect(), status: true } });
       if (!fresh || fresh.status === 'Cancelled') throw Errors.notFound('Invoice not found.');
+      const { remaining: outstanding } = this.computeBalance(fresh);
+      if (outstanding <= 0) throw Errors.conflict('This invoice has no outstanding balance.', 'INVOICE_ALREADY_PAID');
+      // The amount is computed here from the invoice: the whole outstanding balance, or the first N unpaid
+      // periods when the payer pays part of a monthly invoice.
+      let remaining = outstanding;
+      if (periods !== undefined) {
+        const open = this.openPeriods(fresh);
+        if (open.length > 0 && periods < open.length) {
+          remaining = round2(open.slice(0, periods).reduce((sum, o) => sum + o.remainingEtb, 0));
+        }
+      }
       const reusable = fresh.payments.find(
         (p) => (p.status === 'Pending' || p.status === 'Initiated') && p.checkoutUrl && Date.now() - p.createdAt.getTime() < CHECKOUT_REUSE_MS,
       );
       if (reusable) {
+        if (round2(Number(reusable.amount)) !== remaining) {
+          // Opening a second checkout while one is still payable could charge the payer twice.
+          throw Errors.conflict(
+            `A TEST checkout for ${round2(Number(reusable.amount)).toFixed(2)} ETB is already open for this invoice. Finish or check it before starting another.`,
+            'CHECKOUT_IN_PROGRESS',
+          );
+        }
         return { reused: true as const, txRef: reusable.providerReference!, checkoutUrl: reusable.checkoutUrl!, amountEtb: Number(reusable.amount) };
       }
-      const { remaining } = this.computeBalance(fresh);
-      if (remaining <= 0) throw Errors.conflict('This invoice has no outstanding balance.', 'INVOICE_ALREADY_PAID');
 
       const txRef = generateMerchantReference();
       const payment = await tx.payment.create({
@@ -336,7 +387,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
           fromStatus: null,
           toStatus: 'Initiated',
           actorUserId: session.userId,
-          metadataJson: { provider: CHAPA_PROVIDER, txRef, amount: remaining, currency: 'ETB', invoiceNumber: fresh.invoiceNumber },
+          metadataJson: { provider: CHAPA_PROVIDER, txRef, amount: remaining, outstanding, periods: periods ?? null, currency: 'ETB', invoiceNumber: fresh.invoiceNumber },
         },
       });
       await this.audit.log(
@@ -345,7 +396,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
           action: 'CHAPA_CHECKOUT_INITIATED',
           entityType: 'Payment',
           entityId: payment.id,
-          details: { txRef, invoiceId, invoiceNumber: fresh.invoiceNumber, amountEtb: remaining },
+          details: { txRef, invoiceId, invoiceNumber: fresh.invoiceNumber, amountEtb: remaining, outstandingEtb: outstanding, periods: periods ?? null },
         },
         tx,
       );
@@ -638,12 +689,13 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         status: true,
         totalAmountEtb: true,
         monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
+        adjustments: { select: { adjustmentType: true, amountEtb: true }, take: 50 },
         payments: { select: { amount: true, status: true }, take: 50 },
       },
     });
     if (!inv || inv.status === 'Cancelled') return;
-    const { paid, remaining } = this.computeBalance(inv);
-    const next = remaining <= 0 ? 'Paid' : paid > 0 ? 'PartiallyPaid' : 'Issued';
+    const { paid, remaining, discount } = this.computeBalance(inv);
+    const next = derivedInvoiceStatus(inv.status, { paid, outstanding: remaining, reductions: discount });
     if (next !== inv.status) await this.prisma.invoice.update({ where: { id: invoiceId }, data: { status: next } });
   }
 

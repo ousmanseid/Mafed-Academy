@@ -102,10 +102,12 @@ export class ChapaController {
   @Post('checkout')
   @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12)
   @HttpCode(HttpStatus.OK)
-  async checkout(@CurrentSession() session: SmisSession, @Body() body: { invoiceId?: string; method?: string }) {
-    // The amount is never taken from the client; the server charges the invoice's remaining balance.
+  async checkout(@CurrentSession() session: SmisSession, @Body() body: { invoiceId?: string; method?: string; periods?: number }) {
+    // The amount is never taken from the client; the server charges the invoice's remaining balance, or the
+    // sum of its first N unpaid periods when `periods` is given.
     const method = typeof body?.method === 'string' && /^[a-z0-9_-]{2,40}$/i.test(body.method) ? body.method : undefined;
-    const out = await this.chapa.startCheckout(session, String(body?.invoiceId ?? ''), method);
+    const periods = body?.periods === undefined || body?.periods === null ? undefined : Number(body.periods);
+    const out = await this.chapa.startCheckout(session, String(body?.invoiceId ?? ''), method, periods);
     // Chapa only redirects payers back to an HTTPS return URL. Without one (local development) the
     // web app opens the TEST checkout in a new tab and keeps the status page open here.
     return { ...out, mode: 'test' as const, returnsToSite: this.client.returnUrl(out.txRef) !== null };
