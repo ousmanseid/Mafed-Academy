@@ -63,7 +63,74 @@ export class TeacherMaterialsService {
     return employee;
   }
 
+  /**
+   * Single round trip for the teacher's assignment scope (was 7–8 queries in 3 round trips, one of
+   * which pulled every enrollment row of the teacher's sections only to count them).
+   */
+  private async getActiveAssignmentsEnrichedSql(employeeId: string) {
+    const rows = await this.prisma.$queryRaw<Array<{
+      id: string; employee_id: string; academic_year_id: string; section_id: string; subject_id: string;
+      assignment_role: string; year_name: string | null; year_code: string | null; section_name: string | null;
+      grade_id: string | null; grade_name: string | null; stream_name: string | null; subject_code: string | null;
+      subject_name: string | null; department_id: string | null; department_name: string | null;
+      slot_room: string | null; section_room: string | null; slot_count: number; enrolled: number;
+    }>>`
+      SELECT ta.id, ta.employee_id, ta.academic_year_id, ta.section_id, ta.subject_id, ta.assignment_role,
+             ay.name AS year_name, ay.code AS year_code, s.name AS section_name,
+             s.grade_id, g.name AS grade_name, st.name AS stream_name,
+             sub.code AS subject_code, sub.name AS subject_name, sub.department_id, d.name AS department_name,
+             slots.first_room AS slot_room,
+             CASE WHEN sc.id IS NULL THEN NULL ELSE sc.room_code || ' (' || sc.building || ')' END AS section_room,
+             COALESCE(slots.n, 0)::int AS slot_count,
+             COALESCE(ec.enrolled, 0)::int AS enrolled
+        FROM teacher_assignment ta
+        LEFT JOIN academic_year ay ON ay.id = ta.academic_year_id
+        LEFT JOIN section s ON s.id = ta.section_id
+        LEFT JOIN grade g ON g.id = s.grade_id
+        LEFT JOIN stream st ON st.id = s.stream_id
+        LEFT JOIN classroom sc ON sc.id = s.classroom_id
+        LEFT JOIN subject sub ON sub.id = ta.subject_id
+        LEFT JOIN department d ON d.id = sub.department_id
+        LEFT JOIN LATERAL (
+          SELECT COUNT(*) AS n,
+                 (ARRAY_AGG(c.room_code || ' (' || c.building || ')' ORDER BY ts.id))[1] AS first_room
+            FROM timetable_slot ts JOIN classroom c ON c.id = ts.classroom_id
+           WHERE ts.teacher_employee_id = ta.employee_id AND ts.section_id = ta.section_id AND ts.subject_id = ta.subject_id
+        ) slots ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT COUNT(*) AS enrolled FROM student_enrollment se
+           WHERE se.section_id = ta.section_id AND se.academic_year_id = ta.academic_year_id
+             AND se.status IN ('Active', 'Repeating')
+        ) ec ON TRUE
+       WHERE ta.employee_id = ${employeeId}::uuid AND ta.is_active = TRUE
+       ORDER BY ta.created_at ASC`;
+    return rows.map((r) => {
+      const room = r.slot_room || r.section_room || null;
+      return {
+        id: r.id,
+        employeeId: r.employee_id,
+        academicYearId: r.academic_year_id,
+        academicYearName: r.year_name || r.year_code || r.academic_year_id,
+        sectionId: r.section_id,
+        sectionName: r.grade_name && r.section_name ? `${r.grade_name}-${r.section_name}` : r.section_id,
+        gradeId: r.grade_id || null,
+        gradeName: r.grade_name || null,
+        streamName: r.stream_name || null,
+        subjectId: r.subject_id,
+        subjectCode: r.subject_code || '',
+        subjectName: r.subject_name || r.subject_id,
+        departmentId: r.department_id || null,
+        departmentName: r.department_name || null,
+        assignmentRole: r.assignment_role,
+        enrolledStudentsCount: Number(r.enrolled) || 0,
+        classroom: room,
+        weeklyPeriodsCount: Number(r.slot_count) || 0,
+      };
+    });
+  }
+
   private async getActiveAssignmentsEnriched(employeeId: string) {
+    if (typeof (this.prisma as any).$queryRaw === 'function') return this.getActiveAssignmentsEnrichedSql(employeeId);
     const assignments = await this.prisma.teacherAssignment.findMany({
       where: { employeeId, isActive: true },
       orderBy: { createdAt: 'asc' },
