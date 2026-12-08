@@ -566,6 +566,7 @@ export default function RegistrarConsolePage() {
                     <th className="py-2.5 px-3">Candidate Name</th>
                     <th className="py-2.5 px-3">Pathway &amp; Grade</th>
                     <th className="py-2.5 px-3">Finance Receipt</th>
+                    <th className="py-2.5 px-3">Registration Fees</th>
                     <th className="py-2.5 px-3 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -588,6 +589,24 @@ export default function RegistrarConsolePage() {
                           {app.payments?.[0]?.receiptNumber || 'VERIFIED'}
                         </span>
                       </td>
+                      <td className="py-3 px-3">
+                        {app.registrationFees ? (
+                          <span
+                            className={`font-semibold px-2 py-0.5 rounded border ${
+                              app.registrationFees.outstandingEtb > 0
+                                ? 'text-amber-800 bg-amber-50 border-amber-200'
+                                : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                            }`}
+                            title={`${app.registrationFees.invoiceNumber} · total ${app.registrationFees.totalEtb.toLocaleString()} ETB`}
+                          >
+                            {app.registrationFees.outstandingEtb > 0
+                              ? `${app.registrationFees.outstandingEtb.toLocaleString()} ETB due`
+                              : 'Paid'}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-500">None invoiced</span>
+                        )}
+                      </td>
                       <td className="py-3 px-3 text-right">
                         <div className="flex items-center justify-end gap-2">
                           <Link
@@ -599,6 +618,12 @@ export default function RegistrarConsolePage() {
                           <Button
                             size="sm"
                             onClick={() => setEnrollModalState({ mode: 'APPLICANT', applicant: app })}
+                            disabled={(app.registrationFees?.outstandingEtb ?? 0) > 0}
+                            title={
+                              (app.registrationFees?.outstandingEtb ?? 0) > 0
+                                ? 'Registration fees must be paid (or exempted by Finance) before registration.'
+                                : undefined
+                            }
                             className="bg-[#0B1843] hover:bg-[#07102E] text-white text-xs font-semibold px-3 py-1"
                           >
                             <Key className="w-3.5 h-3.5 mr-1" /> Register &amp; Mint ID

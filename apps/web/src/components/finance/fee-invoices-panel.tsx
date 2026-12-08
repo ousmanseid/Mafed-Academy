@@ -14,6 +14,8 @@ export interface PayableInvoice {
   studentCode: string;
   academicYear: string | null;
   description: string;
+  /** 'Re-enrollment' for a returning student's invoice (paid before the Registrar confirms). */
+  purpose?: string | null;
   originalAmountEtb: number;
   /** Authorized discounts / exemptions. */
   discountEtb?: number;
@@ -260,7 +262,14 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-[11px]">{inv.invoiceNumber}</td>
                   <td className="py-2.5 pr-3">{inv.academicYear ?? '—'}</td>
-                  <td className="py-2.5 pr-3 max-w-[220px]">{inv.description}</td>
+                  <td className="py-2.5 pr-3 max-w-[220px]">
+                    {inv.description}
+                    {inv.purpose && (
+                      <span className="ml-1 inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 text-[10px] font-semibold text-indigo-800">
+                        {inv.purpose}
+                      </span>
+                    )}
+                  </td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">
                     {etb(inv.originalAmountEtb)}
                     {(inv.discountEtb ?? 0) > 0 && (

@@ -16,8 +16,12 @@ import {
   ensureApplicationInvoiceTx,
   findApplicationInvoice,
   invoiceOutstandingTx,
-  markApplicationPaymentVerifiedTx,
+  REGISTRATION_FEE_PAYABLE_STATUSES,
+  ensureRegistrationInvoiceTx,
+  findRegistrationInvoice,
+  registrationFeeItemsFor,
 } from '../admission-fee.js';
+import { applyPaymentOutcomesTx, type PaymentOutcome } from '../payment-outcomes.js';
 
 export const CHAPA_PROVIDER = 'chapa';
 /** A checkout link is reused (instead of opening a second, double-chargeable transaction) for this long. */
@@ -54,7 +58,12 @@ const APPLICANT_APP_SELECT = {
   submittedAt: true,
   createdAt: true,
   paymentInfoJson: true,
+  registrarStatus: true,
+  enrolledStudentId: true,
 } satisfies Prisma.ApplicationSelect;
+
+/** Admission payment stages an applicant can pay online. */
+export type ApplicantStage = 'application' | 'registration';
 
 export type ApplicantApplication = Prisma.ApplicationGetPayload<{ select: typeof APPLICANT_APP_SELECT }>;
 
@@ -222,6 +231,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       status: true,
       issuedAt: true,
       studentEnrollmentId: true,
+      returningCaseId: true,
+      returningCase: { select: { studentId: true, caseCode: true } },
       feeVersion: { select: { academicYearId: true, name: true } },
       invoiceItems: { select: { description: true, amountEtb: true }, take: 20 },
       monthlyObligations: {
@@ -244,11 +255,18 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       select: { id: true, studentId: true, academicYearId: true },
       take: 200,
     });
-    if (enrollments.length === 0) return [];
     const enrollmentById = new Map(enrollments.map((e) => [e.id, e]));
     const [invoices, students, years] = await Promise.all([
       this.prisma.invoice.findMany({
-        where: { studentEnrollmentId: { in: enrollments.map((e) => e.id) }, status: { not: 'Cancelled' } },
+        // Enrollment invoices, plus re-enrollment invoices of returning students issued before the new
+        // enrollment exists (linked to it once the Registrar confirms).
+        where: {
+          status: { not: 'Cancelled' },
+          OR: [
+            { studentEnrollmentId: { in: enrollments.map((e) => e.id) } },
+            { studentEnrollmentId: null, returningCase: { studentId: { in: studentIds } } },
+          ],
+        },
         select: this.invoiceSelect(),
         orderBy: { issuedAt: 'desc' },
         take: 200,
@@ -266,9 +284,16 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     ]);
     const studentById = new Map(students.map((s) => [s.id, s]));
     const yearById = new Map(years.map((y) => [y.id, y.name]));
+    const yearIds = new Set(years.map((y) => y.id));
+    const missingYears = [...new Set(invoices.map((i) => i.feeVersion.academicYearId))].filter((id) => !yearIds.has(id));
+    if (missingYears.length) {
+      const more = await this.prisma.academicYear.findMany({ where: { id: { in: missingYears } }, select: { id: true, name: true }, take: 50 });
+      for (const y of more) yearById.set(y.id, y.name);
+    }
     return invoices.map((inv) => {
-      const enrollment = enrollmentById.get(inv.studentEnrollmentId!)!;
-      const student = studentById.get(enrollment.studentId);
+      const enrollment = inv.studentEnrollmentId ? enrollmentById.get(inv.studentEnrollmentId) : undefined;
+      const ownerId = enrollment?.studentId ?? inv.returningCase?.studentId ?? '';
+      const student = studentById.get(ownerId);
       const { total, paid, remaining, discount, charges } = this.computeBalance(inv);
       const open = inv.payments.find((p) => OPEN_STATUSES.includes(p.status) && p.status !== 'Timeout');
       const items = [...new Set(inv.invoiceItems.map((i) => i.description))];
@@ -279,7 +304,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       return {
         invoiceId: inv.id,
         invoiceNumber: inv.invoiceNumber,
-        studentId: enrollment.studentId,
+        studentId: ownerId,
+        purpose: inv.returningCaseId ? 'Re-enrollment' : null,
         studentName: student?.person
           ? [student.person.firstName, student.person.middleName, student.person.lastName].filter(Boolean).join(' ')
           : '',
@@ -359,10 +385,16 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       throw Errors.validation('periods must be a whole number between 1 and 12.', undefined, 'INVALID_PERIODS');
     }
     const allowed = await this.resolvePayableStudentIds(session);
-    const invoice = await this.prisma.invoice.findUnique({ where: { id: invoiceId }, select: { id: true, studentEnrollmentId: true } });
+    const invoice = await this.prisma.invoice.findUnique({
+      where: { id: invoiceId },
+      select: { id: true, studentEnrollmentId: true, returningCase: { select: { studentId: true } } },
+    });
+    // The invoice's student: its enrollment's, or the returning case's before the new enrollment exists.
     const enrollment = invoice?.studentEnrollmentId
       ? await this.prisma.studentEnrollment.findUnique({ where: { id: invoice.studentEnrollmentId }, select: { studentId: true } })
-      : null;
+      : invoice?.returningCase
+        ? { studentId: invoice.returningCase.studentId }
+        : null;
     if (!invoice || !enrollment || !allowed.includes(enrollment.studentId)) throw Errors.notFound('Invoice not found.');
     if (!this.client.status().configured) throw Errors.featureDisabled('chapa_payments');
     const method = await this.resolveMethod(preferredMethod);
@@ -599,13 +631,22 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     return app;
   }
 
-  /** Why an application cannot be paid online now, or null when it can. */
-  private async applicantBlocker(app: ApplicantApplication): Promise<string | null> {
-    if (app.financeStatus === 'Verified' || ['PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(app.status)) {
-      return 'The application fee is already paid.';
-    }
-    if (!APPLICATION_PAYABLE_STATUSES.includes(app.status)) {
-      return 'The application fee is payable once the Admissions Office has approved the application.';
+  /** Why a stage cannot be paid online now, or null when it can. */
+  private async applicantBlocker(app: ApplicantApplication, stage: ApplicantStage): Promise<string | null> {
+    if (stage === 'application') {
+      if (app.financeStatus === 'Verified' || ['PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(app.status)) {
+        return 'The application fee is already paid.';
+      }
+      if (!APPLICATION_PAYABLE_STATUSES.includes(app.status)) {
+        return 'The application fee is payable once the Admissions Office has approved the application.';
+      }
+    } else {
+      if (app.enrolledStudentId || ['RegistrationProcessing', 'Enrolled'].includes(app.status)) {
+        return 'The student is registered; remaining fees are paid from the student portal.';
+      }
+      if (!REGISTRATION_FEE_PAYABLE_STATUSES.includes(app.status)) {
+        return 'The registration fees are payable once the application fee is verified.';
+      }
     }
     // A bank or mobile-money reference the applicant submitted is waiting for Finance: paying again online
     // could charge twice. Finance verifies or rejects it first.
@@ -617,27 +658,101 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     return null;
   }
 
-  /** What the applicant owes and the state of their payments. Amounts come from the approved tariff. */
-  async applicantSummary(app: ApplicantApplication) {
-    const invoice = await findApplicationInvoice(this.prisma, app.id);
+  /** One admission stage: what is owed, paid and payable. Amounts come from the approved tariff. */
+  private async applicantStage(
+    app: ApplicantApplication,
+    stage: ApplicantStage,
+    payments: Array<{ status: string; amount: Prisma.Decimal; createdAt: Date; checkoutUrl: string | null; providerReference: string | null; invoiceId: string | null }>,
+  ) {
+    const invoice = stage === 'application' ? await findApplicationInvoice(this.prisma, app.id) : await findRegistrationInvoice(this.prisma, app.id);
     const figures = invoice ? await invoiceOutstandingTx(this.prisma, invoice.id) : null;
-    const fee = invoice ? null : await applicationFeeFor(this.prisma, app);
+    let expected: number | null = null;
+    let lines: Array<{ description: string; amountEtb: number }> = [];
+    if (!invoice) {
+      if (stage === 'application') {
+        const fee = await applicationFeeFor(this.prisma, app);
+        expected = fee?.amountEtb ?? null;
+        if (fee) lines = [{ description: 'Application fee', amountEtb: fee.amountEtb }];
+      } else {
+        const fees = await registrationFeeItemsFor(this.prisma, app);
+        const items = fees?.items ?? [];
+        expected = round2(items.reduce((sum, i) => sum + Number(i.amountEtb), 0));
+        lines = items.map((i) => ({ description: i.description ? `${i.category} — ${i.description}` : `${i.category} fee`, amountEtb: round2(Number(i.amountEtb)) }));
+      }
+    } else {
+      const items = await this.prisma.invoiceItem.findMany({ where: { invoiceId: invoice.id }, select: { description: true, amountEtb: true }, take: 20 });
+      lines = items.map((i) => ({ description: i.description, amountEtb: round2(Number(i.amountEtb)) }));
+    }
+    const blocker = await this.applicantBlocker(app, stage);
+    const amountDueEtb = figures ? figures.outstanding : expected;
+    const open = payments.find(
+      (p) =>
+        (p.status === 'Pending' || p.status === 'Initiated') &&
+        !!p.checkoutUrl &&
+        !!invoice &&
+        p.invoiceId === invoice.id &&
+        Date.now() - p.createdAt.getTime() < CHECKOUT_REUSE_MS,
+    );
+    const configured = !!invoice || expected !== null;
+    const notCharged = stage === 'application' && app.financeStatus === 'NotRequired' && !invoice;
+    const required = stage === 'application' ? configured && !notCharged : !!invoice || (expected ?? 0) > 0;
+    const paid = !!figures && figures.outstanding <= 0.009;
+    const reason = paid
+      ? 'Paid.'
+      : !required
+        ? stage === 'application'
+          ? notCharged
+            ? 'This admission charges no application fee.'
+            : 'The Finance Office has not set the application fee yet.'
+          : 'No registration fees apply.'
+        : (blocker ?? (amountDueEtb !== null && amountDueEtb <= 0 ? 'Nothing is outstanding.' : null));
+    return {
+      stage,
+      label: stage === 'application' ? 'Application fee' : 'Registration fees',
+      required,
+      configured,
+      paid,
+      amountDueEtb,
+      lines,
+      invoice: invoice
+        ? {
+            invoiceNumber: invoice.invoiceNumber,
+            totalEtb: round2(Number(invoice.totalAmountEtb)),
+            paidEtb: figures?.paid ?? 0,
+            outstandingEtb: figures?.outstanding ?? 0,
+            status: invoice.status,
+          }
+        : null,
+      canPayOnline: reason === null && this.client.status().configured,
+      reason,
+      openAttempt: open ? { txRef: open.providerReference, amountEtb: round2(Number(open.amount)), checkoutUrl: open.checkoutUrl } : null,
+    };
+  }
+
+  /** What the applicant owes at each admission stage and the state of their payments. */
+  async applicantSummary(app: ApplicantApplication) {
     const payments = await this.prisma.payment.findMany({
-      where: { applicationId: app.id, provider: CHAPA_PROVIDER },
+      where: { applicationId: app.id },
       select: {
-        providerReference: true, status: true, amount: true, createdAt: true, checkoutUrl: true, paymentMethod: true,
-        receipt: { select: { receiptNumber: true, issuedAt: true, issuedToName: true, amountEtb: true } },
+        providerReference: true,
+        status: true,
+        amount: true,
+        createdAt: true,
+        checkoutUrl: true,
+        paymentMethod: true,
+        provider: true,
+        invoiceId: true,
+        invoice: { select: { invoiceNumber: true } },
+        receipt: { select: { id: true, receiptNumber: true, issuedAt: true, issuedToName: true, amountEtb: true } },
       },
       orderBy: { createdAt: 'desc' },
-      take: 20,
+      take: 30,
     });
-    const blocker = await this.applicantBlocker(app);
-    const amountDueEtb = figures ? figures.outstanding : fee?.amountEtb ?? null;
-    const open = payments.find(
-      (p) => (p.status === 'Pending' || p.status === 'Initiated') && p.checkoutUrl && Date.now() - p.createdAt.getTime() < CHECKOUT_REUSE_MS,
-    );
-    const feeConfigured = !!invoice || !!fee;
-    const reason = blocker ?? (!feeConfigured ? 'The Finance Office has not set the application fee yet.' : amountDueEtb !== null && amountDueEtb <= 0 ? 'Nothing is outstanding.' : null);
+    const chapa = payments.filter((p) => p.provider === CHAPA_PROVIDER);
+    const application = await this.applicantStage(app, 'application', chapa);
+    const registration = await this.applicantStage(app, 'registration', chapa);
+    // The stage to pay next: the application fee first, then the registration fees.
+    const current = application.required && !application.paid ? application : registration;
     return {
       applicationNumber: app.applicationNumber,
       studentName: app.studentName,
@@ -645,29 +760,28 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       financeStatus: app.financeStatus,
       mode: 'test' as const,
       gatewayConfigured: this.client.status().configured,
-      feeConfigured,
-      amountDueEtb,
+      // Top-level fields describe the stage payable now (kept for existing screens).
+      stage: current.stage,
+      feeConfigured: current.configured,
+      amountDueEtb: current.amountDueEtb,
       currency: 'ETB',
-      invoice: invoice
-        ? {
-            invoiceNumber: invoice.invoiceNumber,
-            totalEtb: round2(Number(invoice.totalAmountEtb)),
-            paidEtb: figures?.paid ?? 0,
-            outstandingEtb: figures?.outstanding ?? 0,
-          }
-        : null,
-      canPayOnline: reason === null && this.client.status().configured,
-      reason,
-      openAttempt: open ? { txRef: open.providerReference, amountEtb: round2(Number(open.amount)), checkoutUrl: open.checkoutUrl } : null,
+      invoice: current.invoice,
+      canPayOnline: current.canPayOnline,
+      reason: current.reason,
+      openAttempt: current.openAttempt,
+      stages: [application, registration],
       payments: payments.map((p) => ({
         txRef: p.providerReference,
+        provider: p.provider,
         status: p.status,
         verified: SETTLED_STATUSES.includes(p.status),
         amountEtb: round2(Number(p.amount)),
         paymentMethod: p.paymentMethod,
+        invoiceNumber: p.invoice?.invoiceNumber ?? null,
         createdAt: p.createdAt.toISOString(),
         receipt: p.receipt
           ? {
+              receiptId: p.receipt.id,
               receiptNumber: p.receipt.receiptNumber,
               issuedAt: p.receipt.issuedAt.toISOString(),
               issuedToName: p.receipt.issuedToName,
@@ -678,13 +792,25 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** Opens (or reuses) a Chapa TEST checkout for the application fee. The amount is the invoice balance. */
-  async startApplicationCheckout(app: ApplicantApplication, session: SmisSession | undefined, preferredMethod?: string) {
-    const blocker = await this.applicantBlocker(app);
+  /**
+   * Opens (or reuses) a Chapa TEST checkout for an admission stage: the application fee once Admissions has
+   * approved, then the registration fees once the application fee is verified. The amount is the invoice balance.
+   */
+  async startApplicationCheckout(app: ApplicantApplication, session: SmisSession | undefined, preferredMethod?: string, requested?: string) {
+    const stage: ApplicantStage =
+      requested === 'registration' || requested === 'application'
+        ? requested
+        : APPLICATION_PAYABLE_STATUSES.includes(app.status)
+          ? 'application'
+          : 'registration';
+    const blocker = await this.applicantBlocker(app, stage);
     if (blocker) throw Errors.conflict(blocker, 'APPLICATION_NOT_PAYABLE');
     if (!this.client.status().configured) throw Errors.featureDisabled('chapa_payments');
     const method = await this.resolveMethod(preferredMethod);
-    const invoice = await this.prisma.$transaction((tx) => ensureApplicationInvoiceTx(tx, app));
+    const invoice = await this.prisma.$transaction((tx) =>
+      stage === 'application' ? ensureApplicationInvoiceTx(tx, app) : ensureRegistrationInvoiceTx(tx, app),
+    );
+    if (!invoice) throw Errors.conflict('No registration fees apply to this application.', 'NOTHING_TO_PAY');
     const [firstName, ...rest] = String(app.studentName ?? '').trim().split(/\s+/);
     const out = await this.openCheckout({
       invoiceId: invoice.id,
@@ -698,11 +824,11 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         lastName: rest.join(' ') || null,
         phone: app.applicantPhone ?? null,
       },
-      title: 'MAFED Admission Fee',
+      title: stage === 'application' ? 'MAFED Admission Fee' : 'MAFED Registration Fees',
       returnParams: { application: app.applicationNumber },
       actorCode: session?.actorCode ?? ActorCode.ACT_13,
     });
-    return { ...out, invoiceNumber: invoice.invoiceNumber };
+    return { ...out, invoiceNumber: invoice.invoiceNumber, stage };
   }
 
   /** Status of one of the application's attempts; re-verifies with Chapa while it is still open. */
@@ -952,43 +1078,38 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    if (p.applicationId) await this.completeApplicationPayment(p.id).catch((err) => this.logger.warn(`Admission update for Chapa payment ${p.id} deferred: ${err?.message ?? err}`));
+    await this.completeOutcomes(p.id).catch((err) => this.logger.warn(`Workflow update for Chapa payment ${p.id} deferred: ${err?.message ?? err}`));
 
     this.realtime?.publish({ domain: 'finance', action: 'PAYMENT_VERIFIED', targetStudentId: p.studentId ?? undefined } as any);
   }
 
   /**
-   * A verified, receipted Chapa payment that clears the application invoice moves the application to
-   * PaymentVerified and on to the Registrar, exactly as a Finance verification does. Idempotent.
+   * The workflow effects of a verified, receipted Chapa payment (application fee → PaymentVerified, registration
+   * fees → registration may proceed, returning first period → finance clearance). Shared with Finance's manual
+   * verification through applyPaymentOutcomesTx. Idempotent.
    */
-  private async completeApplicationPayment(paymentId: string) {
-    const done = await this.prisma.$transaction(async (tx) => {
-      const pay = await tx.payment.findUnique({
-        where: { id: paymentId },
-        select: { id: true, status: true, amount: true, invoiceId: true, applicationId: true, providerReference: true, receipt: { select: { receiptNumber: true } } },
-      });
-      if (!pay?.applicationId || !pay.invoiceId || !pay.receipt || !SETTLED_STATUSES.includes(pay.status)) return null;
-      const figures = await invoiceOutstandingTx(tx, pay.invoiceId);
-      if (!figures || figures.outstanding > 0.009) return null;
-      return markApplicationPaymentVerifiedTx(tx, this.audit, {
-        applicationId: pay.applicationId,
-        paymentId: pay.id,
-        receiptNumber: pay.receipt.receiptNumber,
-        amountEtb: round2(Number(pay.amount)),
-        provider: CHAPA_PROVIDER,
-        providerReference: pay.providerReference ?? '',
+  private async completeOutcomes(paymentId: string): Promise<PaymentOutcome[]> {
+    const outcomes = await this.prisma.$transaction((tx) =>
+      applyPaymentOutcomesTx(tx, this.audit, paymentId, {
         actorUserId: null,
         actorCode: 'CHAPA_GATEWAY',
-        notes: 'Paid online with Chapa (TEST mode); verified with Chapa by the server.',
         verifiedBy: 'Chapa',
-      });
-    });
-    if (!done) return;
-    const appId = (await this.prisma.payment.findUnique({ where: { id: paymentId }, select: { applicationId: true } }))?.applicationId ?? undefined;
-    this.logger.log(`Application ${done.applicationNumber} fee paid with Chapa; forwarded to Registrar`);
-    this.realtime?.publish({ domain: 'finance', action: 'PAYMENT_VERIFIED', targetApplicationId: appId } as any);
-    this.realtime?.publish({ domain: 'registrar', action: 'READY_FOR_ENROLLMENT', targetApplicationId: appId } as any);
-    this.realtime?.publish({ domain: 'admissions', action: 'PAYMENT_VERIFIED', targetApplicationId: appId } as any);
+        notes: 'Paid online with Chapa (TEST mode); verified with Chapa by the server.',
+      }),
+    );
+    for (const o of outcomes) {
+      if (o.kind === 'APPLICATION_FEE_VERIFIED') {
+        this.logger.log(`Application ${o.applicationNumber} fee paid with Chapa; forwarded to Registrar`);
+        this.realtime?.publish({ domain: 'finance', action: 'PAYMENT_VERIFIED', targetApplicationId: o.applicationId } as any);
+        this.realtime?.publish({ domain: 'registrar', action: 'READY_FOR_ENROLLMENT', targetApplicationId: o.applicationId } as any);
+        this.realtime?.publish({ domain: 'admissions', action: 'PAYMENT_VERIFIED', targetApplicationId: o.applicationId } as any);
+      } else if (o.kind === 'REGISTRATION_FEES_PAID') {
+        this.realtime?.publish({ domain: 'registrar', action: 'REGISTRATION_FEES_PAID', targetApplicationId: o.applicationId } as any);
+      } else if (o.kind === 'RETURNING_CASE_CLEARED') {
+        this.realtime?.publish({ domain: 'registrar', action: 'RETURNING_CASE_READY', targetStudentId: o.studentId } as any);
+      }
+    }
+    return outcomes;
   }
 
   private async refreshInvoiceStatus(invoiceId: string) {
@@ -1034,32 +1155,20 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         take: limit,
       });
       for (const u of unfinished) await this.settle(u.id).catch(() => undefined);
-      // Application fees paid online whose application was not yet moved on (interrupted after the receipt).
-      const appPaid = await this.prisma.payment.findMany({
+      // Workflow effects interrupted after the receipt (admission stages, returning clearance). Idempotent.
+      const toFinish = await this.prisma.payment.findMany({
         where: {
           provider: CHAPA_PROVIDER,
           status: { in: SETTLED_STATUSES },
-          applicationId: { not: null },
           receipt: { isNot: null },
-          createdAt: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) },
+          createdAt: { gte: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000) },
+          invoice: { OR: [{ applicationId: { not: null } }, { returningCaseId: { not: null } }] },
         },
-        select: { id: true, applicationId: true },
+        select: { id: true },
         orderBy: { createdAt: 'desc' },
         take: limit,
       });
-      const stuck = appPaid.length
-        ? new Set(
-            (
-              await this.prisma.application.findMany({
-                where: { id: { in: appPaid.map((a) => a.applicationId!) }, status: { in: APPLICATION_PAYABLE_STATUSES } },
-                select: { id: true },
-                take: appPaid.length,
-              })
-            ).map((a) => a.id),
-          )
-        : new Set<string>();
-      const toFinish = appPaid.filter((a) => stuck.has(a.applicationId!));
-      for (const a of toFinish) await this.completeApplicationPayment(a.id).catch(() => undefined);
+      for (const a of toFinish) await this.completeOutcomes(a.id).catch(() => undefined);
       return { checked: open.length, verified, failed, settled: unfinished.length + toFinish.length };
     } finally {
       this.sweeping = false;

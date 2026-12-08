@@ -1,171 +1,292 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import {
-  BarChart3,
-  Download,
-  Calendar,
-  DollarSign,
-  TrendingUp,
-  Smartphone,
-  Building2,
-  PieChart,
-  ArrowLeft,
-  FileText,
-  Shield,
-} from 'lucide-react';
+import { ArrowLeft, Download, Printer, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { useFinanceStore } from '@/lib/use-finance-store';
+import {
+  billingGet,
+  ETB,
+  INVOICE_KIND_LABEL,
+  type BillingReference,
+  type FinanceReport,
+} from '@/components/finance/billing-client';
 
+const PROVIDER_LABEL: Record<string, string> = {
+  chapa: 'Chapa (TEST)',
+  bank: 'Bank transfer / deposit',
+  telebirr: 'telebirr',
+  cbebirr: 'CBE Birr',
+  mpesa: 'M-Pesa',
+  cash: 'Cash',
+};
+
+/** CSV cell: quoted, inner quotes doubled; formula-leading characters neutralised for spreadsheet safety. */
+const cell = (v: unknown) => {
+  let t = String(v ?? '');
+  if (/^[=+\-@]/.test(t)) t = `'${t}`;
+  return `"${t.replace(/"/g, '""')}"`;
+};
+
+function toCsv(r: FinanceReport, yearName: string) {
+  const rows: unknown[][] = [];
+  rows.push(['MAFED Academy financial report', yearName, `Generated ${r.generatedAt}`]);
+  rows.push([]);
+  rows.push(['Totals']);
+  rows.push(['Billed', 'Discounts/exemptions', 'Collected', 'Outstanding', 'Verified revenue', 'Refunded', 'Net revenue', 'Invoices', 'Cancelled invoices']);
+  rows.push([r.totals.billedEtb, r.totals.discountsEtb, r.totals.collectedEtb, r.totals.outstandingEtb, r.totals.verifiedRevenueEtb, r.totals.refundedEtb, r.totals.netRevenueEtb, r.totals.invoices, r.totals.cancelledInvoices]);
+  const section = (title: string, list: FinanceReport['byKind']) => {
+    rows.push([]);
+    rows.push([title]);
+    rows.push(['', 'Invoices', 'Billed', 'Discounts', 'Collected', 'Outstanding']);
+    for (const b of list) rows.push([b.key, b.invoices, b.billedEtb, b.discountsEtb, b.collectedEtb, b.outstandingEtb]);
+  };
+  section('By invoice kind', r.byKind);
+  section('By grade', r.byGrade);
+  rows.push([]);
+  rows.push(['Billed by fee category']);
+  for (const c of r.billedByCategory) rows.push([c.category, c.billedEtb]);
+  rows.push([]);
+  rows.push(['Verified collections by channel', 'Payments', 'Amount']);
+  for (const c of r.collectionsByChannel) rows.push([PROVIDER_LABEL[c.provider] ?? c.provider, c.count, c.amountEtb]);
+  rows.push([]);
+  rows.push(['Verified collections by month', 'Amount']);
+  for (const m of r.collectionsByMonth) rows.push([m.month, m.amountEtb]);
+  rows.push([]);
+  rows.push(['Payment attempts by channel and status', 'Status', 'Count', 'Amount']);
+  for (const p of r.paymentStates) rows.push([PROVIDER_LABEL[p.provider] ?? p.provider, p.status, p.count, p.amountEtb]);
+  rows.push([]);
+  rows.push(['Refunds', 'Count', 'Amount']);
+  for (const f of r.refunds) rows.push([f.status, f.count, f.amountEtb]);
+  return rows.map((r2) => r2.map(cell).join(',')).join('\r\n');
+}
+
+function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left text-xs">
+        <thead>
+          <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
+            {head.map((h, i) => (
+              <th key={h} className={`py-2 px-3 ${i > 0 ? 'text-right' : ''}`}>
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={head.length} className="py-6 text-center text-slate-400">
+                Nothing recorded.
+              </td>
+            </tr>
+          ) : (
+            rows.map((r, i) => (
+              <tr key={i}>
+                {r.map((c, j) => (
+                  <td key={j} className={`py-2 px-3 ${j > 0 ? 'text-right font-mono' : 'font-semibold text-slate-800'}`}>
+                    {c}
+                  </td>
+                ))}
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * Financial report for an academic year (REP-FIN-01), read from the ledger: billed, discounts, collected,
+ * outstanding, verified revenue by channel and month, online payment states and refunds. Revenue is verified
+ * money only; pending online payments never count. Export as CSV or print to PDF.
+ */
 export default function FinancialReportsPage() {
-  const { metrics, profile } = useFinanceStore();
-  const [downloading, setDownloading] = useState(false);
+  const [ref, setRef] = useState<BillingReference | null>(null);
+  const [yearId, setYearId] = useState('');
+  const [report, setReport] = useState<FinanceReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const handleDownload = () => {
-    setDownloading(true);
-    setTimeout(() => {
-      setDownloading(false);
-      alert('Official Financial Report (REP-FIN-01) generated as PDF for Fiscal Year 2026.');
-    }, 1000);
+  useEffect(() => {
+    billingGet<BillingReference>('reference')
+      .then((r) => {
+        setRef(r);
+        setYearId(r.academicYears.find((y) => y.isCurrent)?.id ?? r.academicYears[0]?.id ?? '');
+      })
+      .catch((e) => setError(e.message));
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!yearId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setReport(await billingGet<FinanceReport>('report', { academicYearId: yearId }));
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [yearId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const yearName = ref?.academicYears.find((y) => y.id === yearId)?.name ?? '';
+
+  const download = () => {
+    if (!report) return;
+    const blob = new Blob([`﻿${toCsv(report, yearName)}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mafed-financial-report-${(yearName || 'year').replace(/[^A-Za-z0-9-]+/g, '-')}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
-      {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
         <div>
           <div className="flex items-center gap-2">
-            <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500">
+            <Link href="/finance" className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 print:hidden" aria-label="Back to Finance">
               <ArrowLeft className="w-5 h-5" />
             </Link>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Financial Reports & Realization Telemetry
-            </h1>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Financial report</h1>
             <Badge variant="neutral" className="bg-emerald-50 text-emerald-900 border-emerald-200 text-xs">
-              MOD-10 / REP-FIN-01
+              REP-FIN-01
             </Badge>
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Institutional revenue realization, payment channel liquidity, and statutory tax reporting (ERCA)
+            From the ledger. Revenue counts verified payments only; pending online payments are listed apart.
           </p>
         </div>
-
-        <button
-          onClick={handleDownload}
-          disabled={downloading}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-stitch-primary text-white hover:bg-stitch-primary-700 shadow-sm transition-colors"
-        >
-          <Download className="w-4 h-4" />
-          {downloading ? 'Compiling Report...' : 'Export Fiscal Audit PDF'}
-        </button>
-      </div>
-
-      {/* Telemetry Overview */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-4 border-slate-200 bg-white">
-          <div className="text-slate-500 text-xs font-semibold mb-1">Fiscal Year Budget Target</div>
-          <div className="text-xl font-bold font-mono text-slate-900">
-            ETB {metrics.totalFiscalTargetEtb.toLocaleString()}
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">Target for 2026 / 2018–2019 E.C.</p>
-        </Card>
-
-        <Card className="p-4 border-slate-200 bg-white">
-          <div className="text-slate-500 text-xs font-semibold mb-1">Realized Tuition Revenue</div>
-          <div className="text-xl font-bold font-mono text-emerald-700">
-            ETB {metrics.totalCollectedEtb.toLocaleString()}
-          </div>
-          <div className="flex items-center gap-1 text-[11px] text-emerald-600 mt-1 font-semibold">
-            <TrendingUp className="w-3.5 h-3.5" />
-            <span>{metrics.collectionRatePct}% Collection Rate</span>
-          </div>
-        </Card>
-
-        <Card className="p-4 border-slate-200 bg-white">
-          <div className="text-slate-500 text-xs font-semibold mb-1">Outstanding Receivables</div>
-          <div className="text-xl font-bold font-mono text-amber-700">
-            ETB {metrics.outstandingReceivablesEtb.toLocaleString()}
-          </div>
-          <p className="text-[11px] text-amber-600 mt-1">Pending student obligation ledger</p>
-        </Card>
-
-        <Card className="p-4 border-slate-200 bg-white">
-          <div className="text-slate-500 text-xs font-semibold mb-1">Total Certified Vouchers</div>
-          <div className="text-xl font-bold font-mono text-purple-900">
-            {metrics.reconciledReceiptsCount}
-          </div>
-          <p className="text-[11px] text-slate-400 mt-1">Dual-signed receipt transactions</p>
-        </Card>
-      </div>
-
-      {/* Channel Liquidity Breakdown */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-5 border-slate-200 bg-white space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-blue-600" />
-              <h3 className="font-bold text-slate-900 text-sm">Telebirr SuperApp</h3>
-            </div>
-            <Badge className="bg-blue-50 text-blue-800 text-[10px]">60.0% Share</Badge>
-          </div>
-          <div className="text-2xl font-bold font-mono text-slate-900">
-            ETB {metrics.telebirrTotalEtb.toLocaleString()}
-          </div>
-          <p className="text-xs text-slate-500">
-            Real-time API automated instant settlement and callback validation.
-          </p>
-        </Card>
-
-        <Card className="p-5 border-slate-200 bg-white space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-purple-600" />
-              <h3 className="font-bold text-slate-900 text-sm">CBE-Birr Mobile</h3>
-            </div>
-            <Badge className="bg-purple-50 text-purple-800 text-[10px]">29.6% Share</Badge>
-          </div>
-          <div className="text-2xl font-bold font-mono text-slate-900">
-            ETB {metrics.cbeTotalEtb.toLocaleString()}
-          </div>
-          <p className="text-xs text-slate-500">
-            Commercial Bank of Ethiopia gateway direct payment reconciliation.
-          </p>
-        </Card>
-
-        <Card className="p-5 border-slate-200 bg-white space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Building2 className="w-4 h-4 text-emerald-600" />
-              <h3 className="font-bold text-slate-900 text-sm">Branch Bank Deposit</h3>
-            </div>
-            <Badge className="bg-emerald-50 text-emerald-800 text-[10px]">10.4% Share</Badge>
-          </div>
-          <div className="text-2xl font-bold font-mono text-slate-900">
-            ETB {metrics.bankDepositTotalEtb.toLocaleString()}
-          </div>
-          <p className="text-xs text-slate-500">
-            Physical bank slip uploads requiring manual officer reconciliation (BR-007).
-          </p>
-        </Card>
-      </div>
-
-      {/* ERCA & Statutory Tax Compliance Notice */}
-      <Card className="p-5 border-slate-200 bg-white">
-        <div className="flex items-start gap-3">
-          <Shield className="w-5 h-5 text-stitch-gold shrink-0 mt-0.5" />
-          <div className="space-y-1">
-            <h3 className="font-bold text-sm text-slate-900">
-              Ethiopian Revenues and Customs Authority (ERCA) Compliance Notice
-            </h3>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              MAFED Academy educational tuition services are classified under statutory VAT exemption (Ethiopian Value Added Tax Proclamation No. 285/2002).
-              However, 2% withholding tax on institutional procurements and employee PAYE withholding are strictly balanced and reported monthly by the Bursar.
-            </p>
-          </div>
+        <div className="flex items-center gap-2 print:hidden">
+          <select
+            value={yearId}
+            onChange={(e) => setYearId(e.target.value)}
+            aria-label="Academic year"
+            className="text-xs px-2 py-2 rounded-lg border border-slate-300 bg-white"
+          >
+            {(ref?.academicYears ?? []).map((y) => (
+              <option key={y.id} value={y.id}>
+                {y.name}
+                {y.isCurrent ? ' (current)' : ''}
+              </option>
+            ))}
+          </select>
+          <button type="button" onClick={() => void load()} className="p-2 rounded-lg border border-slate-300 text-slate-600" aria-label="Refresh report">
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          <button
+            type="button"
+            onClick={download}
+            disabled={!report}
+            className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg bg-stitch-primary text-white disabled:opacity-50"
+          >
+            <Download className="w-4 h-4" /> Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            disabled={!report}
+            className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-lg border border-slate-300 text-slate-700 disabled:opacity-50"
+          >
+            <Printer className="w-4 h-4" /> Print / PDF
+          </button>
         </div>
-      </Card>
+      </div>
+
+      {error && (
+        <p className="text-sm text-rose-700" role="alert">
+          {error}
+        </p>
+      )}
+      {!report && !error && <p className="text-sm text-slate-500">Loading the report…</p>}
+
+      {report && (
+        <>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            {[
+              ['Billed', report.totals.billedEtb],
+              ['Discounts & exemptions', report.totals.discountsEtb],
+              ['Collected (allocated)', report.totals.collectedEtb],
+              ['Outstanding', report.totals.outstandingEtb],
+              ['Verified revenue', report.totals.verifiedRevenueEtb],
+              ['Refunded', report.totals.refundedEtb],
+              ['Net revenue', report.totals.netRevenueEtb],
+            ].map(([label, v]) => (
+              <Card key={label as string} className="p-4">
+                <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">{label}</p>
+                <p className="text-lg font-bold text-slate-900 font-mono mt-1">{ETB(v as number)}</p>
+              </Card>
+            ))}
+            <Card className="p-4">
+              <p className="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">Invoices</p>
+              <p className="text-lg font-bold text-slate-900 mt-1">
+                {report.totals.invoices}
+                <span className="text-xs font-normal text-slate-500"> · {report.totals.cancelledInvoices} cancelled</span>
+              </p>
+            </Card>
+          </div>
+
+          <Card className="p-4 space-y-2">
+            <h2 className="text-sm font-bold text-slate-800">By invoice kind</h2>
+            <Table
+              head={['Kind', 'Invoices', 'Billed', 'Discounts', 'Collected', 'Outstanding']}
+              rows={report.byKind.map((b) => [INVOICE_KIND_LABEL[b.key] ?? b.key, b.invoices, ETB(b.billedEtb), ETB(b.discountsEtb), ETB(b.collectedEtb), ETB(b.outstandingEtb)])}
+            />
+          </Card>
+
+          <Card className="p-4 space-y-2">
+            <h2 className="text-sm font-bold text-slate-800">Outstanding balances by grade</h2>
+            <Table
+              head={['Grade', 'Invoices', 'Billed', 'Discounts', 'Collected', 'Outstanding']}
+              rows={report.byGrade.map((b) => [b.key, b.invoices, ETB(b.billedEtb), ETB(b.discountsEtb), ETB(b.collectedEtb), ETB(b.outstandingEtb)])}
+            />
+          </Card>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Card className="p-4 space-y-2">
+              <h2 className="text-sm font-bold text-slate-800">Billed by fee category</h2>
+              <Table head={['Category', 'Billed']} rows={report.billedByCategory.map((c) => [c.category, ETB(c.billedEtb)])} />
+            </Card>
+            <Card className="p-4 space-y-2">
+              <h2 className="text-sm font-bold text-slate-800">Verified collections by channel</h2>
+              <Table
+                head={['Channel', 'Payments', 'Amount']}
+                rows={report.collectionsByChannel.map((c) => [PROVIDER_LABEL[c.provider] ?? c.provider, c.count, ETB(c.amountEtb)])}
+              />
+            </Card>
+            <Card className="p-4 space-y-2">
+              <h2 className="text-sm font-bold text-slate-800">Verified collections by month</h2>
+              <Table head={['Month', 'Amount']} rows={report.collectionsByMonth.map((m) => [m.month, ETB(m.amountEtb)])} />
+            </Card>
+            <Card className="p-4 space-y-2">
+              <h2 className="text-sm font-bold text-slate-800">Payment attempts (pending, failed, verified)</h2>
+              <Table
+                head={['Channel', 'Status', 'Count', 'Amount']}
+                rows={report.paymentStates.map((p) => [PROVIDER_LABEL[p.provider] ?? p.provider, p.status, p.count, ETB(p.amountEtb)])}
+              />
+            </Card>
+            <Card className="p-4 space-y-2">
+              <h2 className="text-sm font-bold text-slate-800">Invoice status</h2>
+              <Table head={['Status', 'Invoices']} rows={report.byInvoiceStatus.map((s) => [s.status, s.count])} />
+            </Card>
+            <Card className="p-4 space-y-2">
+              <h2 className="text-sm font-bold text-slate-800">Refunds</h2>
+              <Table head={['Status', 'Count', 'Amount']} rows={report.refunds.map((f) => [f.status, f.count, ETB(f.amountEtb)])} />
+            </Card>
+          </div>
+          <p className="text-[11px] text-slate-400">Generated {new Date(report.generatedAt).toLocaleString()} · {yearName}</p>
+        </>
+      )}
     </div>
   );
 }

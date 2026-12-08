@@ -19,6 +19,9 @@ const GET_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^invoices$/, () => '/finance/billing/invoices'],
   [new RegExp(`^invoices/(${UUID})$`), (m) => `/finance/billing/invoices/${m[1]}`],
   [/^summary$/, () => '/finance/billing/summary'],
+  [/^report$/, () => '/finance/billing/report'],
+  [/^refunds$/, () => '/finance/refunds'],
+  [/^payments$/, () => '/finance/payments'],
 ];
 
 const POST_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
@@ -32,6 +35,9 @@ const POST_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^generate$/, () => '/finance/billing/generate'],
   [new RegExp(`^invoices/(${UUID})/cancel$`), (m) => `/finance/billing/invoices/${m[1]}/cancel`],
   [/^adjustments$/, () => '/finance/adjustments'],
+  [new RegExp(`^invoices/(${UUID})/payments$`), (m) => `/finance/billing/invoices/${m[1]}/payments`],
+  [/^refunds\/request$/, () => '/finance/refunds/request'],
+  [/^refunds\/review$/, () => '/finance/refunds/review'],
 ];
 
 function resolve(params: { path: string[] }, routes: typeof GET_ROUTES): string | null {

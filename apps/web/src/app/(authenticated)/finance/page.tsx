@@ -36,17 +36,35 @@ import {
   NormalizedApplicationRecord,
 } from '@/lib/admissions-normalize';
 
+/** A returning re-enrollment case as GET /students/returning returns it; amounts come from the tariff invoice. */
 interface ReturningStudentCaseItem {
-  caseId: string;
+  id: string;
+  caseCode: string;
   studentId: string;
+  studentCode: string;
   studentName: string;
-  previousGrade: string;
+  currentGrade: string;
   targetGrade: string;
-  targetAcademicYear: string;
   status: string;
-  oneMonthTuitionFeeEtb: number;
-  paymentStatus: 'UNPAID' | 'VERIFIED';
+  financeCleared: boolean;
+  financeStatus: string;
+  billing: {
+    invoiceNumber: string;
+    invoiceStatus: string;
+    totalEtb: number;
+    paidEtb: number;
+    outstandingEtb: number;
+    /** Enrollment fee + first tuition period: what clears the case for the Registrar. */
+    requiredNowEtb: number;
+  } | null;
 }
+
+const RETURNING_PROVIDER: Record<string, string> = {
+  CBE_BIRR: 'cbebirr',
+  TELEBIRR: 'telebirr',
+  BANK_TRANSFER: 'bank',
+  CASH: 'cash',
+};
 
 interface LivePaymentRow {
   id: string;
@@ -239,21 +257,24 @@ export default function FinanceOfficerConsolePage() {
 
     setIsSubmitting(true);
     try {
-      const res = await fetch(`/api/v1/students/returning/${selectedReturningCase.caseId}/pay`, {
+      const res = await fetch(`/api/v1/students/returning/${encodeURIComponent(selectedReturningCase.caseCode)}/pay`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        // The server allocates to the tariff invoice and issues the receipt; the amount is what clears the case now.
         body: JSON.stringify({
-          paymentMethod,
-          paymentReference: paymentRef.trim(),
-          amountPaidEtb: selectedReturningCase.oneMonthTuitionFeeEtb,
+          provider: RETURNING_PROVIDER[paymentMethod] ?? 'bank',
+          providerReference: paymentRef.trim(),
+          ...(selectedReturningCase.billing ? { amountEtb: selectedReturningCase.billing.requiredNowEtb } : {}),
         }),
       });
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setFeedback(
-          `1-Month tuition payment verified (${data.data.receiptNumber}) for returning scholar ${selectedReturningCase.studentName}. Sent to Registrar!`,
+          data.data?.financeCleared
+            ? `Payment recorded (receipt ${data.payment?.receiptNumber}) for ${selectedReturningCase.studentName}. Finance-cleared and sent to the Registrar.`
+            : `Payment recorded (receipt ${data.payment?.receiptNumber}) for ${selectedReturningCase.studentName}. ${Number(data.clearance?.requiredNowEtb ?? 0).toLocaleString()} ETB still needed for clearance.`,
         );
         setSelectedReturningCase(null);
         setPaymentRef('');
@@ -477,14 +498,14 @@ export default function FinanceOfficerConsolePage() {
             <div className="flex items-center gap-2">
               <UserCheck className="w-4 h-4 text-[#B07D4F]" />
               <h2 className="text-base font-bold text-slate-900 font-heading">
-                Step 2 — Returning Students 1-Month Tuition Re-Enrollment Desk
+                Step 2 — Returning Students Re-Enrollment Fees Desk
               </h2>
               <Badge variant="neutral" className="bg-amber-50 text-amber-800 border-amber-300 text-xs">
                 {returningCases.length} Awaiting Payment
               </Badge>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Previous MAFED students continuing studies. Verify 1-month tuition to enable current academic year re-enrollment.
+              Previous MAFED students continuing studies. Re-enrollment fees come from the approved tariff; once the Enrollment fee and first period are paid (online or recorded here) the case goes to the Registrar.
             </p>
           </div>
         </div>
@@ -492,7 +513,7 @@ export default function FinanceOfficerConsolePage() {
         <div className="mt-4 overflow-x-auto">
           {returningCases.length === 0 ? (
             <div className="py-6 text-center text-xs text-slate-400">
-              No returning student cases currently awaiting 1-month tuition verification.
+              No returning student cases currently awaiting re-enrollment fees.
             </div>
           ) : (
             <table className="w-full text-left text-xs">
@@ -508,21 +529,31 @@ export default function FinanceOfficerConsolePage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {returningCases.map((rc) => (
-                  <tr key={rc.caseId} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 font-mono font-bold text-slate-900">{rc.caseId}</td>
-                    <td className="py-3 px-3 font-mono text-slate-600">{rc.studentId}</td>
+                  <tr key={rc.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-3 font-mono font-bold text-slate-900">{rc.caseCode}</td>
+                    <td className="py-3 px-3 font-mono text-slate-600">{rc.studentCode}</td>
                     <td className="py-3 px-3 font-bold text-slate-900">{rc.studentName}</td>
-                    <td className="py-3 px-3">{rc.previousGrade} → {rc.targetGrade}</td>
+                    <td className="py-3 px-3">{rc.currentGrade} → {rc.targetGrade}</td>
                     <td className="py-3 px-3 font-mono font-bold">
-                      {Number(rc.oneMonthTuitionFeeEtb || 0).toLocaleString()} ETB
+                      {rc.billing ? (
+                        <>
+                          {Number(rc.billing.requiredNowEtb).toLocaleString()} ETB
+                          <span className="block text-[10px] font-normal text-slate-500">
+                            {rc.billing.invoiceNumber} · {Number(rc.billing.outstandingEtb).toLocaleString()} ETB outstanding
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[11px] font-normal text-slate-500">Not invoiced (no tariff fees)</span>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right">
                       <Button
                         size="sm"
                         onClick={() => setSelectedReturningCase(rc)}
+                        disabled={!rc.billing || rc.financeCleared}
                         className="bg-[#B07D4F] text-slate-950 font-bold text-xs"
                       >
-                        Record Payment
+                        {rc.financeCleared ? 'Cleared' : 'Record Payment'}
                       </Button>
                     </td>
                   </tr>
@@ -736,10 +767,10 @@ export default function FinanceOfficerConsolePage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-xs font-mono font-bold text-stitch-gold-700">
-                  {selectedReturningCase.caseId} · {selectedReturningCase.studentId}
+                  {selectedReturningCase.caseCode} · {selectedReturningCase.studentCode}
                 </span>
                 <h3 className="text-base font-bold text-slate-900 font-heading">
-                  Record 1-Month Tuition for Returning Scholar
+                  Record Verified Re-Enrollment Payment
                 </h3>
               </div>
               <button
@@ -758,14 +789,20 @@ export default function FinanceOfficerConsolePage() {
               <div>
                 <span className="text-slate-600">Academic Progression:</span>{' '}
                 <span className="font-semibold text-slate-800">
-                  {selectedReturningCase.previousGrade} → {selectedReturningCase.targetGrade} ({selectedReturningCase.targetAcademicYear})
+                  {selectedReturningCase.currentGrade} → {selectedReturningCase.targetGrade}
                 </span>
               </div>
               <div>
-                <span className="text-slate-600">1-Month Tuition Amount:</span>{' '}
+                <span className="text-slate-600">Needed for clearance (Enrollment fee + first period):</span>{' '}
                 <span className="font-mono font-bold text-slate-950 text-sm">
-                  {Number(selectedReturningCase.oneMonthTuitionFeeEtb || 0).toLocaleString()} ETB
+                  {Number(selectedReturningCase.billing?.requiredNowEtb ?? 0).toLocaleString()} ETB
                 </span>
+                {selectedReturningCase.billing && (
+                  <span className="block text-[11px] text-slate-600">
+                    Invoice {selectedReturningCase.billing.invoiceNumber} (approved tariff) · total{' '}
+                    {Number(selectedReturningCase.billing.totalEtb).toLocaleString()} ETB · the student or guardian can also pay it online.
+                  </span>
+                )}
               </div>
             </div>
 

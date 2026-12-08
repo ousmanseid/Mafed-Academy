@@ -114,10 +114,15 @@ export interface TariffHistoryEntry {
 export interface InvoiceRow {
   invoiceId: string;
   invoiceNumber: string;
-  /** Student: an enrolled student's fees. Admission: an applicant's application fee. */
-  kind?: 'Student' | 'Admission';
+  /**
+   * Student: an enrolled student's fees. Admission: an applicant's application fee. Registration: an admitted
+   * applicant's registration fees. Re-enrollment: a returning student's fees before the Registrar confirms.
+   */
+  kind?: 'Student' | 'Admission' | 'Registration' | 'Re-enrollment';
+  category?: string;
   applicationNumber?: string | null;
   applicationStatus?: string | null;
+  returningCaseCode?: string | null;
   studentId: string | null;
   studentCode: string;
   studentName: string;
@@ -181,4 +186,47 @@ export const INVOICE_STATUS_LABEL: Record<string, string> = {
   Paid: 'Paid',
   Waived: 'Exempted',
   Cancelled: 'Cancelled',
+};
+
+export interface ManualPaymentResult {
+  paymentId: string;
+  receiptId: string;
+  receiptNumber: string;
+  invoiceNumber: string;
+  amountEtb: number;
+  outstandingEtb: number;
+  invoiceStatus: string;
+  outcomes: Array<{ kind: string; applicationNumber?: string; caseCode?: string }>;
+}
+
+export interface FinanceReport {
+  academicYearId: string | null;
+  generatedAt: string;
+  totals: {
+    billedEtb: number;
+    discountsEtb: number;
+    collectedEtb: number;
+    outstandingEtb: number;
+    invoices: number;
+    cancelledInvoices: number;
+    verifiedRevenueEtb: number;
+    refundedEtb: number;
+    netRevenueEtb: number;
+  };
+  byKind: Array<{ key: string; invoices: number; billedEtb: number; discountsEtb: number; collectedEtb: number; outstandingEtb: number }>;
+  byGrade: Array<{ key: string; invoices: number; billedEtb: number; discountsEtb: number; collectedEtb: number; outstandingEtb: number }>;
+  byInvoiceStatus: Array<{ status: string; count: number }>;
+  billedByCategory: Array<{ category: string; billedEtb: number }>;
+  collectionsByChannel: Array<{ provider: string; count: number; amountEtb: number }>;
+  collectionsByMonth: Array<{ month: string; amountEtb: number }>;
+  paymentStates: Array<{ provider: string; status: string; count: number; amountEtb: number }>;
+  refunds: Array<{ status: string; count: number; amountEtb: number }>;
+}
+
+/** Human labels for invoice kinds (the badge next to the payer). */
+export const INVOICE_KIND_LABEL: Record<string, string> = {
+  Student: 'Student',
+  Admission: 'Applicant · application fee',
+  Registration: 'Applicant · registration fees',
+  'Re-enrollment': 'Returning · re-enrollment',
 };

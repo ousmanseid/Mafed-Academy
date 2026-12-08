@@ -13,10 +13,12 @@ import {
   ETB,
   INVOICE_STATUS_LABEL,
   INVOICE_STATUS_STYLE,
+  INVOICE_KIND_LABEL,
   type BillingReference,
   type BillingSummary,
   type InvoiceDetail,
   type InvoiceRow,
+  type ManualPaymentResult,
 } from '@/components/finance/billing-client';
 
 interface EnrollmentRow {
@@ -312,6 +314,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
   const [msg, setMsg] = useState<Msg>(null);
   const [adj, setAdj] = useState({ type: 'Credit', amountEtb: '', reason: '' });
   const [cancelReason, setCancelReason] = useState('');
+  const [manual, setManual] = useState({ provider: 'bank', providerReference: '', amountEtb: '', notes: '' });
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -462,6 +465,50 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
                     </li>
                   ))}
                 </ul>
+              </section>
+            )}
+
+            {d.status !== 'Cancelled' && d.outstandingEtb > 0 && (
+              <section className="pt-2 border-t border-slate-100">
+                <form
+                  className="grid grid-cols-1 md:grid-cols-5 gap-2 text-xs items-end"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void act(async () => {
+                      const r = await billingPost<ManualPaymentResult>(`invoices/${invoiceId}/payments`, {
+                        provider: manual.provider,
+                        providerReference: manual.providerReference,
+                        amountEtb: Number(manual.amountEtb),
+                        notes: manual.notes || undefined,
+                      });
+                      setManual({ provider: 'bank', providerReference: '', amountEtb: '', notes: '' });
+                      return r;
+                    }, 'Payment recorded and receipt issued.');
+                  }}
+                >
+                  <div className="md:col-span-5">
+                    <p className="font-bold text-slate-700">Record a verified bank or mobile-money payment</p>
+                    <p className="text-[10px] text-slate-500">
+                      Only after checking the money arrived. Online (Chapa) payments are confirmed by the server with Chapa and are never recorded here.
+                    </p>
+                  </div>
+                  <select value={manual.provider} onChange={(e) => setManual({ ...manual, provider: e.target.value })} className="px-2 py-1.5 border border-slate-200 rounded-lg" aria-label="Payment channel">
+                    <option value="bank">Bank transfer / deposit</option>
+                    <option value="telebirr">telebirr</option>
+                    <option value="cbebirr">CBE Birr</option>
+                    <option value="mpesa">M-Pesa</option>
+                    <option value="cash">Cash at the Finance Office</option>
+                  </select>
+                  <input required minLength={3} maxLength={120} placeholder="Transaction reference" aria-label="Transaction reference" value={manual.providerReference} onChange={(e) => setManual({ ...manual, providerReference: e.target.value })} className="px-2 py-1.5 border border-slate-200 rounded-lg" />
+                  <input required type="number" min={0.01} max={d.outstandingEtb} step={0.01} placeholder={`Amount (max ${d.outstandingEtb})`} aria-label="Amount received" value={manual.amountEtb} onChange={(e) => setManual({ ...manual, amountEtb: e.target.value })} className="px-2 py-1.5 border border-slate-200 rounded-lg" />
+                  <input placeholder="Notes (optional)" aria-label="Payment notes" value={manual.notes} onChange={(e) => setManual({ ...manual, notes: e.target.value })} className="px-2 py-1.5 border border-slate-200 rounded-lg" />
+                  <Button type="submit" size="sm" disabled={busy || d.pendingOnlinePayments > 0}>
+                    Record payment
+                  </Button>
+                  {d.pendingOnlinePayments > 0 && (
+                    <p className="md:col-span-5 text-[10px] text-amber-700">An online payment is open for this invoice; wait until it is confirmed or fails.</p>
+                  )}
+                </form>
               </section>
             )}
 
@@ -708,9 +755,11 @@ export default function StudentInvoicesPage() {
                       <span className="font-semibold text-slate-800 block">{r.studentName}</span>
                       <span className="text-[10px] text-slate-500">
                         {r.studentCode} · {r.grade}
-                        {r.kind === 'Admission' && (
+                        {r.kind && r.kind !== 'Student' && (
                           <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            Applicant{r.applicationStatus ? ` · ${r.applicationStatus}` : ''}
+                            {INVOICE_KIND_LABEL[r.kind] ?? r.kind}
+                            {r.applicationStatus ? ` · ${r.applicationStatus}` : ''}
+                            {r.returningCaseCode ? ` · ${r.returningCaseCode}` : ''}
                           </span>
                         )}
                       </span>

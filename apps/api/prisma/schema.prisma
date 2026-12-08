@@ -518,7 +518,8 @@ model ReturningCase {
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  student  Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
 
   @@unique([studentId, academicYearId])
   @@index([status, financeStatus])
@@ -1453,12 +1454,15 @@ model Invoice {
   feeVersionId        String   @map("fee_version_id") @db.Uuid
   studentEnrollmentId String?  @map("student_enrollment_id") @db.Uuid
   applicationId       String?  @map("application_id") @db.Uuid
+  /// Returning student's re-enrollment invoice, issued before the new year's enrollment exists.
+  returningCaseId     String?  @map("returning_case_id") @db.Uuid
   totalAmountEtb      Decimal  @map("total_amount_etb") @db.Decimal(12, 2)
   currency            String   @default("ETB") @db.Char(3)
   status              String   @default("Issued") @db.VarChar(30) // Issued, PartiallyPaid, Paid, Cancelled
   issuedAt            DateTime @default(now()) @map("issued_at") @db.Timestamptz
 
   feeVersion         FeeVersion          @relation(fields: [feeVersionId], references: [id], onDelete: Restrict)
+  returningCase      ReturningCase?      @relation(fields: [returningCaseId], references: [id], onDelete: Restrict)
   invoiceItems       InvoiceItem[]
   monthlyObligations MonthlyObligation[]
   adjustments        Adjustment[]
@@ -1466,6 +1470,7 @@ model Invoice {
 
   @@index([studentEnrollmentId])
   @@index([applicationId])
+  @@index([returningCaseId])
   @@index([status, issuedAt])
   @@map("invoice")
 }

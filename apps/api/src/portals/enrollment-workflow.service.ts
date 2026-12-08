@@ -30,7 +30,17 @@ import {
   ensureApplicationInvoiceTx,
   findApplicationInvoice,
   markApplicationPaymentVerifiedTx,
+  registrationFeeStatus,
 } from '../finance/admission-fee.js';
+import { issueRegistrationInvoiceTx, reevaluateReturningCaseTx } from '../finance/payment-outcomes.js';
+import {
+  billEnrollmentFeesTx,
+  ensureReturningInvoiceTx,
+  linkAdmissionInvoicesTx,
+  linkReturningInvoicesTx,
+  returningClearance,
+} from '../finance/enrollment-billing.js';
+import { recordManualInvoicePaymentTx } from '../finance/manual-payment.js';
 
 const APPLICATION_NUMBER_LOCK_KEY = 'smis:application-number';
 
@@ -1608,6 +1618,32 @@ export class EnrollmentWorkflowService {
           },
           tx,
         );
+        // REQ-ADM-04 / C-17: when the campaign charges no application fee there is nothing for Finance to verify
+        // at this stage; the application goes on to registration and its registration fees are invoiced.
+        if (nextApp.campaign?.applicationFeeRequired === false) {
+          const waived = await tx.application.update({
+            where: { id: app.id },
+            data: { status: 'PaymentVerified', financeStatus: 'NotRequired', registrarStatus: 'ReadyForEnrollment' },
+            include: {
+              campaign: true,
+              subjectMarks: true,
+              applicationDocuments: { include: { documentFile: true } },
+              transferRecords: true,
+              statusHistory: { orderBy: { createdAt: 'asc' } },
+            },
+          });
+          await tx.applicationStatusHistory.create({
+            data: {
+              applicationId: app.id,
+              fromStatus: 'ApprovedByAdmissions',
+              toStatus: 'PaymentVerified',
+              actorUserId: caller.userId!,
+              reason: 'This admission campaign charges no application fee; forwarded to the Registrar.',
+            },
+          });
+          await issueRegistrationInvoiceTx(tx, app.id);
+          return waived;
+        }
         return nextApp;
       });
 
@@ -2213,6 +2249,8 @@ export class EnrollmentWorkflowService {
         verifiedBy: 'Finance',
       });
       if (!marked) throw Errors.conflict('This application was verified by someone else. Refresh and try again.');
+      // Gate 2: the registration fees (Registration and Enrollment items of the approved tariff) are invoiced now.
+      await issueRegistrationInvoiceTx(tx, app.id);
       const updatedApp = await tx.application.findUniqueOrThrow({
         where: { id: app.id },
         include: {
@@ -2737,6 +2775,7 @@ export class EnrollmentWorkflowService {
           return true;
         });
 
+      const regFees = await this.registrationFeesFor((readyAppsRaw || []).map((a: any) => a.id));
       return {
         success: true,
         currentAcademicYear: hydratedYear,
@@ -2749,7 +2788,7 @@ export class EnrollmentWorkflowService {
         streams,
         subjects: hydratedSubjects,
         curricula: hydratedCurricula,
-        readyApplications: (readyAppsRaw || []).map((a) => this.mapApplicationRow(a)),
+        readyApplications: (readyAppsRaw || []).map((a) => ({ ...this.mapApplicationRow(a), registrationFees: regFees.get(a.id) ?? null })),
         students: mappedStudents,
       };
     }
@@ -3073,6 +3112,7 @@ export class EnrollmentWorkflowService {
       throw Errors.conflict(`Application ${app.applicationNumber} has already been enrolled.`);
     }
 
+
     const dupStudent = await this.prisma.student.findUnique({
       where: { personId: app.applicantPersonId },
     });
@@ -3141,6 +3181,21 @@ export class EnrollmentWorkflowService {
       requestedSubjectIds: body.subjectIds,
     });
     const courseSubjectIds = Array.from(new Set(plannedCourses.map((c) => c.subjectId)));
+
+    // Finance gate 2 (C-21): the registration fees of the approved tariff are paid, or waived by an authorized
+    // exemption, before the student is registered. Issued now if Finance verified the fee before this rule existed.
+    let regFees = await registrationFeeStatus(this.prisma, app);
+    if (!regFees.cleared && !regFees.invoiceId) {
+      await this.prisma.$transaction((tx) => issueRegistrationInvoiceTx(tx, app.id));
+      regFees = await registrationFeeStatus(this.prisma, app);
+    }
+    if (!regFees.cleared) {
+      throw Errors.illegalState(
+        `Registration fees are not paid: ${regFees.outstandingEtb.toFixed(2)} ETB outstanding on ${regFees.invoiceNumber ?? 'the registration invoice'}. ` +
+          'The applicant pays them online or at the Finance Office; Finance can record an authorized exemption.',
+        'REGISTRATION_FEES_UNPAID',
+      );
+    }
 
     const created = await this.prisma.$transaction(async (tx) => {
       const registrationClaim = await tx.application.updateMany({
@@ -3237,6 +3292,10 @@ export class EnrollmentWorkflowService {
         registeredByUserId: caller.userId,
         courses: plannedCourses,
       });
+
+      // The applicant's admission invoices and payments now belong to the student (portal, receipts), and the
+      // Enrollment fee paid at admission counts as billed for this year.
+      await linkAdmissionInvoicesTx(tx, app.id, enrollment.id, student.id);
 
       const cardSerial = `ID-${studentCode.replace(/\//g, '-')}`;
       const qrHash = crypto.createHash('sha256').update(`${studentCode}:${enrollment.id}`).digest('hex');
@@ -3471,8 +3530,13 @@ export class EnrollmentWorkflowService {
     this.realtime?.publish({ domain: 'admissions', action: 'APPLICATION_ENROLLED', targetApplicationId: app.id });
     this.realtime?.publish({ domain: 'director', action: 'ENROLLMENT_UPDATED' });
 
+    // The new student's year fees (tuition and other recurring fees of the approved tariff) are invoiced at
+    // registration. A billing failure never undoes a registration: it is reported and Finance bills from the desk.
+    const yearBilling = await this.billNewEnrollment(created.enrollment.id, caller);
+
     return {
       success: true,
+      yearBilling,
       registrationStatus: 'Registration Completed',
       accountProvisioningStatus: 'Student Account Created',
       credentialsDeliveryStatus: mailResult.sent ? 'Credentials Sent' : 'Credential Delivery Failed',
@@ -3494,6 +3558,65 @@ export class EnrollmentWorkflowService {
         sectionName: sectionObj?.name || null,
       },
     };
+  }
+
+  /**
+   * Registration-fee (finance gate 2) status of applications for the Registrar's queue, in one query:
+   * invoice, total, paid and outstanding from the ledger.
+   */
+  private async registrationFeesFor(applicationIds: string[]) {
+    const out = new Map<string, { invoiceNumber: string; totalEtb: number; paidEtb: number; outstandingEtb: number; status: string }>();
+    if (applicationIds.length === 0) return out;
+    const invoices = await this.prisma.invoice.findMany({
+      where: {
+        applicationId: { in: applicationIds },
+        status: { not: 'Cancelled' },
+        invoiceItems: { none: { feeItem: { category: { equals: 'Application', mode: 'insensitive' } } } },
+      },
+      select: {
+        applicationId: true,
+        invoiceNumber: true,
+        totalAmountEtb: true,
+        monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
+      },
+      take: applicationIds.length * 2,
+    });
+    for (const inv of invoices) {
+      const paid = inv.monthlyObligations.reduce((sum, o) => sum + Number(o.amountAllocated), 0);
+      const outstanding = inv.monthlyObligations
+        .filter((o) => o.status !== 'Adjusted')
+        .reduce((sum, o) => sum + Math.max(0, Number(o.amountDue) - Number(o.amountAllocated)), 0);
+      out.set(inv.applicationId!, {
+        invoiceNumber: inv.invoiceNumber,
+        totalEtb: Math.round(Number(inv.totalAmountEtb) * 100) / 100,
+        paidEtb: Math.round(paid * 100) / 100,
+        outstandingEtb: Math.round(outstanding * 100) / 100,
+        status: outstanding <= 0.009 ? 'Paid' : paid > 0 ? 'PartiallyPaid' : 'Unpaid',
+      });
+    }
+    return out;
+  }
+
+  /** Bills a new enrollment for the tariff fees not yet invoiced to it. Never throws. */
+  private async billNewEnrollment(studentEnrollmentId: string, caller: { userId: string; actorCode: string; ipAddress?: string }) {
+    try {
+      const out = await this.prisma.$transaction((tx) => billEnrollmentFeesTx(tx, studentEnrollmentId));
+      if (!out) return { invoiced: false, reason: 'Nothing to invoice: no approved tariff in force, or every fee is already invoiced.' };
+      await this.audit.log({
+        entityType: 'Invoice',
+        entityId: out.invoice.id,
+        action: 'ENROLLMENT_INVOICE_GENERATED',
+        actorUserId: caller.userId,
+        actorCode: caller.actorCode,
+        ipAddress: caller.ipAddress,
+        afterState: { invoiceNumber: out.invoice.invoiceNumber, studentEnrollmentId, feeVersionId: out.feeVersionId, feeItemIds: out.feeItemIds, atRegistration: true },
+      });
+      this.realtime?.publish({ domain: 'finance', action: 'INVOICE_ISSUED' } as any);
+      return { invoiced: true, invoiceNumber: out.invoice.invoiceNumber, totalAmountEtb: out.invoice.totalAmountEtbNumber };
+    } catch (err: any) {
+      this.logger?.warn?.(`Invoicing enrollment ${studentEnrollmentId} at registration deferred: ${err?.message ?? err}`);
+      return { invoiced: false, reason: String(err?.message ?? err).slice(0, 200) };
+    }
   }
 
   async directRegisterStudent(
@@ -5249,6 +5372,41 @@ export class EnrollmentWorkflowService {
       include: { student: { include: { person: true } } },
       take: 100,
     });
+    // Re-enrollment invoices and clearance (from the tariff and the ledger), one batch for the page.
+    const caseInvoices = cases.length
+      ? await this.prisma.invoice.findMany({
+          where: { returningCaseId: { in: cases.map((c) => c.id) }, status: { not: 'Cancelled' } },
+          select: {
+            returningCaseId: true,
+            invoiceNumber: true,
+            status: true,
+            totalAmountEtb: true,
+            monthlyObligations: { select: { periodNo: true, amountDue: true, amountAllocated: true, status: true }, orderBy: { periodNo: 'asc' } },
+          },
+          take: cases.length * 2,
+        })
+      : [];
+    const billingByCase = new Map(
+      caseInvoices.map((inv) => {
+        const first = inv.monthlyObligations[0];
+        const firstLeft = first && first.status !== 'Adjusted' ? Math.max(0, Number(first.amountDue) - Number(first.amountAllocated)) : 0;
+        const paid = inv.monthlyObligations.reduce((sum, o) => sum + Number(o.amountAllocated), 0);
+        const outstanding = inv.monthlyObligations
+          .filter((o) => o.status !== 'Adjusted')
+          .reduce((sum, o) => sum + Math.max(0, Number(o.amountDue) - Number(o.amountAllocated)), 0);
+        return [
+          inv.returningCaseId!,
+          {
+            invoiceNumber: inv.invoiceNumber,
+            invoiceStatus: inv.status,
+            totalEtb: Math.round(Number(inv.totalAmountEtb) * 100) / 100,
+            paidEtb: Math.round(paid * 100) / 100,
+            outstandingEtb: Math.round(outstanding * 100) / 100,
+            requiredNowEtb: Math.round(Math.min(firstLeft, outstanding) * 100) / 100,
+          },
+        ] as const;
+      }),
+    );
 
     return {
       success: true,
@@ -5268,6 +5426,7 @@ export class EnrollmentWorkflowService {
         registrarStatus: c.registrarStatus,
         status: c.status,
         createdAt: c.createdAt,
+        billing: billingByCase.get(c.id) ?? null,
       })),
     };
   }
@@ -5315,16 +5474,32 @@ export class EnrollmentWorkflowService {
       afterState: { caseCode, studentCode: student.studentCode, targetGrade: body.targetGrade },
     });
 
+    let billing: { invoiceNumber: string | null; requiredNowEtb: number; note?: string } = { invoiceNumber: null, requiredNowEtb: 0 };
+    try {
+      const out = await this.returningCaseBilling(created.id);
+      billing = { invoiceNumber: out.invoice?.invoiceNumber ?? null, requiredNowEtb: out.clearance.requiredNowEtb };
+      if (!out.invoice) billing.note = 'No fees to invoice: the approved tariff has no fees for the target grade.';
+    } catch (err: any) {
+      billing.note = String(err?.message ?? err).slice(0, 200);
+    }
+
     this.realtime?.publish({ domain: 'registrar', action: 'RETURNING_CASE_CREATED', targetStudentId: student.id });
     this.realtime?.publish({ domain: 'finance', action: 'RETURNING_CASE_AWAITING_PAYMENT', targetStudentId: student.id });
-    return { success: true, data: created };
+    return { success: true, data: created, billing };
   }
 
-  async payReturningCase(
-    caseIdOrCode: string,
-    body: { provider?: string; providerReference?: string; amountEtb?: number },
-    caller: { userId: string; actorCode: string; ipAddress?: string },
-  ) {
+  /** The returning case's re-enrollment invoice (created from the approved tariff when missing) and its clearance. */
+  async returningCaseBilling(caseIdOrCode: string) {
+    const retCase = await this.findReturningCase(caseIdOrCode);
+    const grade = await this.resolveGradeByLevel(retCase.targetGrade);
+    const invoice = await this.prisma.$transaction((tx) =>
+      ensureReturningInvoiceTx(tx, { returningCaseId: retCase.id, studentId: retCase.studentId, academicYearId: retCase.academicYearId, gradeId: grade.id }),
+    );
+    const clearance = await returningClearance(this.prisma, retCase.id);
+    return { retCase, invoice, clearance };
+  }
+
+  private async findReturningCase(caseIdOrCode: string) {
     const retCase = await this.prisma.returningCase.findFirst({
       where: {
         OR: [
@@ -5335,62 +5510,60 @@ export class EnrollmentWorkflowService {
       include: { student: { include: { person: true } } },
     });
     if (!retCase) throw Errors.notFound('Returning case not found.');
+    return retCase;
+  }
 
-    const provider = String(body.provider || 'telebirr').toLowerCase();
-    const providerReference = String(body.providerReference || `RET-PAY-${Date.now()}`).trim();
-    const amountEtb = Number(body.amountEtb || 2000);
-    let receiptNumber = '';
+  /**
+   * Finance records a verified bank or mobile-money payment for a returning student's re-enrollment invoice.
+   * The amount defaults to what clearance needs now (Enrollment fee + first tuition period, from the tariff);
+   * the case is cleared by the shared payment outcomes once that is settled. Chapa payments are made by the
+   * student or guardian from their portal and verified with Chapa, never recorded here.
+   */
+  async payReturningCase(
+    caseIdOrCode: string,
+    body: {
+      provider?: string;
+      providerReference?: string;
+      amountEtb?: number;
+      paymentMethod?: string;
+      paymentReference?: string;
+      amountPaidEtb?: number;
+      notes?: string;
+    },
+    caller: { userId: string; actorCode: string; ipAddress?: string },
+  ) {
+    const { retCase, invoice, clearance } = await this.returningCaseBilling(caseIdOrCode);
+    if (!invoice) {
+      throw Errors.illegalState(
+        'There is nothing to invoice for this re-enrollment: the approved tariff for the academic year has no fees for the target grade.',
+        'NO_APPLICABLE_FEES',
+      );
+    }
+    if (retCase.financeCleared) throw Errors.conflict('This returning case is already finance-cleared.', 'ALREADY_CLEARED');
+    const provider = String(body.provider ?? body.paymentMethod ?? '').trim().toLowerCase();
+    const providerReference = String(body.providerReference ?? body.paymentReference ?? '').trim();
+    const requested = Number(body.amountEtb ?? body.amountPaidEtb);
+    const amountEtb = Number.isFinite(requested) && requested > 0 ? requested : clearance.requiredNowEtb;
 
-    const updated = await this.prisma.$transaction(async (tx) => {
-      receiptNumber = await nextReceiptNumber(tx);
-      const payment = await tx.payment.create({
-        data: {
-          studentId: retCase.studentId,
+    const result = await this.prisma.$transaction(
+      (tx) =>
+        recordManualInvoicePaymentTx(tx, this.audit, {
+          invoiceId: invoice.id,
           provider,
           providerReference,
-          amount: new Prisma.Decimal(amountEtb.toFixed(2)),
-          currency: 'ETB',
-          status: 'Receipted',
-          verifiedByUserId: caller.userId,
-          verifiedAt: new Date(),
-        },
-      });
-      await tx.receipt.create({
-        data: {
-          receiptNumber,
-          paymentId: payment.id,
-          issuedToName: this.formatPersonName(retCase.student.person),
-          amountEtb: new Prisma.Decimal(amountEtb.toFixed(2)),
-          coveredPeriodsJson: ['ReturningTuitionMonth1'],
-        },
-      });
-      const savedCase = await tx.returningCase.update({
-        where: { id: retCase.id },
-        data: {
-          financeCleared: true,
-          financeStatus: 'Verified',
-          paymentReference: providerReference,
-          registrarStatus: 'ReadyForConfirmation',
-          status: 'Awaiting Registrar Confirmation',
-        },
-      });
-      await this.audit.log(
-        {
-          entityType: 'ReturningCase',
-          entityId: retCase.id,
-          action: 'RETURNING_CASE_PAID',
+          amountEtb,
+          notes: body.notes ?? `Returning case ${retCase.caseCode}`,
           actorUserId: caller.userId,
           actorCode: caller.actorCode,
-          afterState: { caseCode: retCase.caseCode, receiptNumber, amountEtb },
-        },
-        tx,
-      );
-      return savedCase;
-    });
-
+          ipAddress: caller.ipAddress,
+        }),
+      { timeout: 20000 },
+    );
+    const updated = await this.prisma.returningCase.findUnique({ where: { id: retCase.id } });
+    const after = await returningClearance(this.prisma, retCase.id);
     this.realtime?.publish({ domain: 'finance', action: 'RETURNING_CASE_PAID', targetStudentId: retCase.studentId });
-    this.realtime?.publish({ domain: 'registrar', action: 'RETURNING_CASE_READY', targetStudentId: retCase.studentId });
-    return { success: true, data: updated };
+    if (updated?.financeCleared) this.realtime?.publish({ domain: 'registrar', action: 'RETURNING_CASE_READY', targetStudentId: retCase.studentId });
+    return { success: true, data: updated, payment: result, clearance: after };
   }
 
   async confirmReturningCase(
@@ -5407,7 +5580,11 @@ export class EnrollmentWorkflowService {
     });
     if (!retCase) throw Errors.notFound('Returning case not found.');
     if (!retCase.financeCleared) {
-      throw Errors.illegalState('Finance tuition clearance is required before re-enrollment confirmation.');
+      // An authorized waiver or discount may have cleared it without a payment.
+      const re = await this.prisma.$transaction((tx) =>
+        reevaluateReturningCaseTx(tx, this.audit, retCase.id, { actorUserId: caller.userId, actorCode: caller.actorCode, verifiedBy: 'Finance' }),
+      );
+      if (!re) throw Errors.illegalState('Finance tuition clearance is required before re-enrollment confirmation.', 'FINANCE_CLEARANCE_REQUIRED');
     }
 
     const grade = await this.resolveGradeByLevel(retCase.targetGrade);
@@ -5467,6 +5644,8 @@ export class EnrollmentWorkflowService {
           status: 'Active',
         },
       });
+
+      await linkReturningInvoicesTx(tx, retCase.id, yearEnrollment.id);
 
       await registerEnrollmentCourses(tx, {
         studentId: retCase.studentId,

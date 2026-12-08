@@ -157,14 +157,15 @@ export class ApplicantChapaController {
   @HttpCode(HttpStatus.OK)
   async checkout(
     @Param('applicationNumber') applicationNumber: string,
-    @Body() body: { method?: string },
+    @Body() body: { method?: string; stage?: string },
     @CurrentSession() session?: SmisSession,
     @Headers('x-applicant-email') email?: string,
   ) {
     // Only the applicant pays: staff record manual payments through Finance verification instead.
     const app = await this.chapa.resolveApplicantApplication(applicationNumber, session, email);
     const method = typeof body?.method === 'string' && /^[a-z0-9_-]{2,40}$/i.test(body.method) ? body.method : undefined;
-    const out = await this.chapa.startApplicationCheckout(app, session, method);
+    const stage = body?.stage === 'registration' || body?.stage === 'application' ? body.stage : undefined;
+    const out = await this.chapa.startApplicationCheckout(app, session, method, stage);
     return { ...out, mode: 'test' as const, returnsToSite: this.client.returnUrl(out.txRef) !== null };
   }
 

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
 import { ActorCode } from '@mafed/shared';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
@@ -125,6 +126,26 @@ export class FeeBillingController {
   @HttpCode(HttpStatus.OK)
   cancel(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: string }, @CurrentSession() session: SmisSession) {
     return this.billing.cancelInvoice(id, String(body?.reason ?? ''), session.userId);
+  }
+
+  /** Finance records a payment it verified by hand (bank, mobile money, cash) against an invoice. Never Chapa. */
+  @Post('invoices/:id/payments')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_01)
+  recordPayment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { provider?: string; providerReference?: string; amountEtb?: number; notes?: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req?: Request,
+  ) {
+    return this.billing.recordManualPayment(id, body, { userId: session.userId, actorCode: session.actorCode, ipAddress: req?.ip });
+  }
+
+  /** Financial report for an academic year (ledger figures; verified revenue only). */
+  @Get('report')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_15, ActorCode.ACT_16)
+  report(@Query('academicYearId') academicYearId?: string) {
+    return this.billing.report(optUuid(academicYearId));
   }
 
   @Get('summary')

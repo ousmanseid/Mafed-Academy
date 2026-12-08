@@ -17,6 +17,15 @@ import {
   SETTLED_PAYMENT_STATUSES,
   round2,
 } from './invoice-builder.js';
+import { admissionStageOf } from './admission-fee.js';
+import { recordManualInvoicePaymentTx } from './manual-payment.js';
+
+/** Every billed party: enrolled students, applicants (admission stages) and returning students before confirmation. */
+const BILLED_TARGETS: Prisma.InvoiceWhereInput[] = [
+  { studentEnrollmentId: { not: null } },
+  { applicationId: { not: null } },
+  { returningCaseId: { not: null } },
+];
 
 const SETTLED = ['Verified', 'Allocated', 'Receipted'];
 const PENDING = ['Initiated', 'Pending', 'Timeout'];
@@ -350,8 +359,8 @@ export class FeeBillingService {
   async listInvoices(query: InvoiceListQuery) {
     const take = Math.min(Math.max(Number(query.take) || 50, 1), 200);
     const skip = Math.max(Number(query.skip) || 0, 0);
-    // Student invoices and applicants' admission-fee invoices.
-    const where: Prisma.InvoiceWhereInput = { OR: [{ studentEnrollmentId: { not: null } }, { applicationId: { not: null } }] };
+    // Student invoices, applicants' admission invoices and returning students' re-enrollment invoices.
+    const where: Prisma.InvoiceWhereInput = { OR: [...BILLED_TARGETS] };
     const q = (query.q ?? '').trim();
     if (query.academicYearId || query.gradeId || q) {
       const enrollments = await this.prisma.studentEnrollment.findMany({
@@ -395,7 +404,28 @@ export class FeeBillingService {
         });
         appWhere.applicationId = { in: apps.map((a) => a.id) };
       }
-      where.OR = [{ studentEnrollmentId: { in: enrollments.map((e) => e.id) } }, appWhere];
+      const returningWhere: Prisma.InvoiceWhereInput = {
+        studentEnrollmentId: null,
+        returningCaseId: { not: null },
+        ...(query.academicYearId ? { feeVersion: { academicYearId: query.academicYearId } } : {}),
+        ...(q && !/^INV-/i.test(q)
+          ? {
+              returningCase: {
+                OR: [
+                  { caseCode: { contains: q, mode: 'insensitive' } },
+                  { student: { studentCode: { contains: q, mode: 'insensitive' } } },
+                  { student: { person: { firstName: { contains: q, mode: 'insensitive' } } } },
+                  { student: { person: { lastName: { contains: q, mode: 'insensitive' } } } },
+                ],
+              },
+            }
+          : {}),
+      };
+      where.OR = [
+        { studentEnrollmentId: { in: enrollments.map((e) => e.id) } },
+        appWhere,
+        ...(query.gradeId ? [] : [returningWhere]),
+      ];
       if (q && /^INV-/i.test(q)) where.invoiceNumber = { contains: q, mode: 'insensitive' };
     }
     const statusFilter = (query.status ?? '').trim();
@@ -422,11 +452,20 @@ export class FeeBillingService {
       invoiceNumber: true,
       studentEnrollmentId: true,
       applicationId: true,
+      returningCaseId: true,
+      returningCase: {
+        select: {
+          caseCode: true,
+          studentId: true,
+          targetGrade: true,
+          student: { select: { studentCode: true, person: { select: { firstName: true, middleName: true, lastName: true } } } },
+        },
+      },
       totalAmountEtb: true,
       status: true,
       issuedAt: true,
       feeVersion: { select: { name: true, academicYearId: true } },
-      invoiceItems: { select: { description: true, amountEtb: true } },
+      invoiceItems: { select: { description: true, amountEtb: true, feeItem: { select: { category: true } } } },
       monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
       adjustments: { select: { adjustmentType: true, amountEtb: true } },
       payments: { select: { status: true, provider: true, amount: true }, take: 50 },
@@ -468,16 +507,26 @@ export class FeeBillingService {
       const a = r.applicationId ? aById.get(r.applicationId) : undefined;
       const f = invoiceFigures(r);
       const status = r.monthlyObligations.length > 0 ? derivedInvoiceStatus(r.status, { paid: f.paid, outstanding: f.outstanding, reductions: f.reductions }) : r.status;
+      const rc = r.returningCase;
+      // Admission (application fee) and Registration (registration fees) are the applicant's admission stages;
+      // a returning student's re-enrollment invoice keeps its kind after the Registrar links it to the enrollment.
+      const kind = a
+        ? admissionStageOf(r.invoiceItems) === 'Application' ? ('Admission' as const) : ('Registration' as const)
+        : rc
+          ? ('Re-enrollment' as const)
+          : ('Student' as const);
       return {
         invoiceId: r.id,
         invoiceNumber: r.invoiceNumber,
-        kind: a ? ('Admission' as const) : ('Student' as const),
+        kind,
+        category: [...new Set(r.invoiceItems.map((i) => i.feeItem?.category).filter(Boolean))].join(', '),
         applicationNumber: a?.applicationNumber ?? null,
         applicationStatus: a?.status ?? null,
-        studentId: e?.studentId ?? null,
-        studentCode: e?.student.studentCode ?? a?.applicationNumber ?? '',
-        studentName: e ? personName(e.student.person) : a?.studentName ?? '',
-        grade: e ? gradeById.get(e.gradeId) ?? null : a?.targetGradeId ? gradeById.get(a.targetGradeId) ?? null : null,
+        returningCaseCode: rc?.caseCode ?? null,
+        studentId: e?.studentId ?? rc?.studentId ?? null,
+        studentCode: e?.student.studentCode ?? rc?.student.studentCode ?? a?.applicationNumber ?? '',
+        studentName: e ? personName(e.student.person) : rc ? personName(rc.student.person) : a?.studentName ?? '',
+        grade: e ? gradeById.get(e.gradeId) ?? null : a?.targetGradeId ? gradeById.get(a.targetGradeId) ?? null : rc?.targetGrade ?? null,
         academicYear: yearById.get(r.feeVersion.academicYearId) ?? null,
         tariff: r.feeVersion.name,
         description: [...new Set(r.invoiceItems.map((i) => i.description))].join(', '),
@@ -627,7 +676,7 @@ export class FeeBillingService {
       this.prisma.feeVersion.groupBy({ by: ['status'], where: yearId ? { academicYearId: yearId } : {}, _count: { _all: true } }),
       this.prisma.feeItem.count({ where: { feeVersion: { ...(yearId ? { academicYearId: yearId } : {}), status: { in: BILLABLE_FEE_VERSION_STATUSES } } } }),
       this.prisma.invoice.findMany({
-        where: { ...enrollmentFilter, OR: [{ studentEnrollmentId: { not: null } }, { applicationId: { not: null } }] },
+        where: { ...enrollmentFilter, OR: [...BILLED_TARGETS] },
         select: {
           status: true,
           totalAmountEtb: true,
@@ -642,6 +691,8 @@ export class FeeBillingService {
       this.prisma.receipt.count(),
       this.prisma.payment.groupBy({ by: ['status'], where: { provider: 'chapa' }, _sum: { amount: true }, _count: { _all: true } }),
     ]);
+    const refunded = await this.prisma.refund.aggregate({ where: { status: { in: ['Approved', 'Processed'] } }, _sum: { amountEtb: true } });
+    const refundedEtb = round2(Number(refunded._sum.amountEtb ?? 0));
 
     const inv = { total: 0, issued: 0, partiallyPaid: 0, paid: 0, waived: 0, cancelled: 0, feesAssigned: 0 };
     let billed = 0, collected = 0, outstanding = 0, discounts = 0;
@@ -679,6 +730,9 @@ export class FeeBillingService {
       payments: {
         verifiedRevenueEtb: sumOf(payments, SETTLED),
         verifiedCount: countOf(payments, SETTLED),
+        // Approved refunds leave the ledger (allocations reversed); net revenue is verified money less refunds.
+        refundedEtb,
+        netRevenueEtb: round2(sumOf(payments, SETTLED) - refundedEtb),
         pendingEtb: sumOf(payments, PENDING),
         pendingCount: countOf(payments, PENDING),
         failedCount: countOf(payments, FAILED),
@@ -691,6 +745,143 @@ export class FeeBillingService {
         failedCount: countOf(chapaGroups, FAILED),
       },
       receipts: receiptCount,
+    };
+  }
+
+  /**
+   * Finance records a payment it verified by hand (bank transfer, deposit slip, mobile money) against any live
+   * invoice: allocation, receipt and the workflow outcomes shared with online payments. Never Chapa.
+   */
+  async recordManualPayment(
+    invoiceId: string,
+    body: { provider?: string; providerReference?: string; amountEtb?: number; notes?: string },
+    actor: { userId: string; actorCode: string; ipAddress?: string },
+  ) {
+    if (!UUID_RE.test(invoiceId ?? '')) throw Errors.notFound('Invoice not found.');
+    const notes = typeof body?.notes === 'string' ? body.notes.trim().slice(0, 500) || null : null;
+    return this.prisma.$transaction(
+      (tx) =>
+        recordManualInvoicePaymentTx(tx, this.audit, {
+          invoiceId,
+          provider: String(body?.provider ?? ''),
+          providerReference: String(body?.providerReference ?? ''),
+          amountEtb: Number(body?.amountEtb),
+          notes,
+          actorUserId: actor.userId,
+          actorCode: actor.actorCode,
+          ipAddress: actor.ipAddress,
+        }),
+      { timeout: 20000 },
+    );
+  }
+
+  /**
+   * Financial report for one academic year, from the ledger: billed, discounts, collected and outstanding by
+   * invoice kind, fee category and grade; verified collections by channel and month; online payment states;
+   * refunds. Revenue is verified money only.
+   */
+  async report(academicYearId?: string) {
+    const yearId =
+      academicYearId ?? (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
+    const yearFilter: Prisma.InvoiceWhereInput = yearId ? { feeVersion: { academicYearId: yearId } } : {};
+    const rows = await this.prisma.invoice.findMany({
+      where: { ...yearFilter, OR: [...BILLED_TARGETS] },
+      select: this.invoiceSelect(),
+      orderBy: { issuedAt: 'desc' },
+      take: 20000,
+    });
+    const mapped = await this.mapInvoices(rows);
+    const live = mapped.filter((r) => r.status !== 'Cancelled');
+    const bucket = () => ({ invoices: 0, billedEtb: 0, discountsEtb: 0, collectedEtb: 0, outstandingEtb: 0 });
+    const add = (m: Map<string, ReturnType<typeof bucket>>, key: string, r: (typeof live)[number]) => {
+      const b = m.get(key) ?? bucket();
+      b.invoices++;
+      b.billedEtb = round2(b.billedEtb + r.originalAmountEtb + r.chargesEtb);
+      b.discountsEtb = round2(b.discountsEtb + r.discountEtb);
+      b.collectedEtb = round2(b.collectedEtb + r.amountPaidEtb);
+      b.outstandingEtb = round2(b.outstandingEtb + r.outstandingEtb);
+      m.set(key, b);
+    };
+    const byKind = new Map<string, ReturnType<typeof bucket>>();
+    const byGrade = new Map<string, ReturnType<typeof bucket>>();
+    const byStatus = new Map<string, number>();
+    for (const r of live) {
+      add(byKind, r.kind, r);
+      add(byGrade, r.grade ?? 'Unassigned', r);
+      byStatus.set(r.status, (byStatus.get(r.status) ?? 0) + 1);
+    }
+    // Billed by fee category from the invoice lines (recurring lines are billed once per period).
+    const lines = await this.prisma.invoiceItem.findMany({
+      where: { invoice: { ...yearFilter, status: { not: 'Cancelled' }, OR: [...BILLED_TARGETS] } },
+      select: {
+        amountEtb: true,
+        feeItem: { select: { category: true, isRecurringPeriodized: true } },
+        invoice: { select: { _count: { select: { monthlyObligations: true } } } },
+      },
+      take: 50000,
+    });
+    const byCategory = new Map<string, number>();
+    for (const l of lines) {
+      const periods = l.feeItem.isRecurringPeriodized ? Math.max(1, l.invoice._count.monthlyObligations) : 1;
+      const cat = l.feeItem.category || 'Other';
+      byCategory.set(cat, round2((byCategory.get(cat) ?? 0) + Number(l.amountEtb) * periods));
+    }
+    const invoiceIds = rows.map((r) => r.id);
+    const [settled, states, refunds] = await Promise.all([
+      this.prisma.payment.findMany({
+        where: { invoiceId: { in: invoiceIds }, status: { in: SETTLED_PAYMENT_STATUSES } },
+        select: { provider: true, amount: true, verifiedAt: true, createdAt: true },
+        take: 50000,
+      }),
+      this.prisma.payment.groupBy({
+        by: ['provider', 'status'],
+        where: { invoiceId: { in: invoiceIds } },
+        _sum: { amount: true },
+        _count: { _all: true },
+      }),
+      this.prisma.refund.groupBy({
+        by: ['status'],
+        where: { payment: { invoiceId: { in: invoiceIds } } },
+        _sum: { amountEtb: true },
+        _count: { _all: true },
+      }),
+    ]);
+    const byChannel = new Map<string, { count: number; amountEtb: number }>();
+    const byMonth = new Map<string, number>();
+    for (const p of settled) {
+      const c = byChannel.get(p.provider) ?? { count: 0, amountEtb: 0 };
+      c.count++;
+      c.amountEtb = round2(c.amountEtb + Number(p.amount));
+      byChannel.set(p.provider, c);
+      const month = (p.verifiedAt ?? p.createdAt).toISOString().slice(0, 7);
+      byMonth.set(month, round2((byMonth.get(month) ?? 0) + Number(p.amount)));
+    }
+    const refundedEtb = round2(
+      refunds.filter((r) => r.status === 'Approved' || r.status === 'Processed').reduce((sum, r) => sum + Number(r._sum.amountEtb ?? 0), 0),
+    );
+    const totals = live.reduce(
+      (t, r) => ({
+        billedEtb: round2(t.billedEtb + r.originalAmountEtb + r.chargesEtb),
+        discountsEtb: round2(t.discountsEtb + r.discountEtb),
+        collectedEtb: round2(t.collectedEtb + r.amountPaidEtb),
+        outstandingEtb: round2(t.outstandingEtb + r.outstandingEtb),
+      }),
+      { billedEtb: 0, discountsEtb: 0, collectedEtb: 0, outstandingEtb: 0 },
+    );
+    const verifiedEtb = round2(settled.reduce((sum, p) => sum + Number(p.amount), 0));
+    const toRows = (m: Map<string, ReturnType<typeof bucket>>) => [...m.entries()].map(([key, v]) => ({ key, ...v })).sort((x, y) => x.key.localeCompare(y.key));
+    return {
+      academicYearId: yearId,
+      generatedAt: new Date().toISOString(),
+      totals: { ...totals, invoices: live.length, cancelledInvoices: mapped.length - live.length, verifiedRevenueEtb: verifiedEtb, refundedEtb, netRevenueEtb: round2(verifiedEtb - refundedEtb) },
+      byKind: toRows(byKind),
+      byGrade: toRows(byGrade),
+      byInvoiceStatus: [...byStatus.entries()].map(([status, count]) => ({ status, count })),
+      billedByCategory: [...byCategory.entries()].map(([category, billedEtb]) => ({ category, billedEtb })).sort((x, y) => x.category.localeCompare(y.category)),
+      collectionsByChannel: [...byChannel.entries()].map(([provider, v]) => ({ provider, ...v })),
+      collectionsByMonth: [...byMonth.entries()].map(([month, amountEtb]) => ({ month, amountEtb })).sort((x, y) => x.month.localeCompare(y.month)),
+      paymentStates: states.map((g) => ({ provider: g.provider, status: g.status, count: g._count._all, amountEtb: round2(Number(g._sum.amount ?? 0)) })),
+      refunds: refunds.map((r) => ({ status: r.status, count: r._count._all, amountEtb: round2(Number(r._sum.amountEtb ?? 0)) })),
     };
   }
 

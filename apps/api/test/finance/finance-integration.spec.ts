@@ -482,7 +482,8 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       ),
     ).rejects.toThrow(/Requester cannot approve their own refund/);
 
-    // Approved by Director
+    // Approved by Director (this payment has no allocations left to reverse in the mock ledger)
+    mockPrisma.paymentAllocation.findMany.mockResolvedValue([]);
     mockPrisma.refund.update.mockResolvedValue({
       id: 'ref-1',
       paymentId: 'pay-500',

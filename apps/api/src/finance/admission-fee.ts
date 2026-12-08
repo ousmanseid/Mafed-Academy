@@ -2,7 +2,9 @@ import { Prisma } from '@prisma/client';
 import { Errors } from '@mafed/shared';
 import type { AuditLogService } from '../audit/audit-log.service.js';
 import {
+  ADMISSION_REGISTRATION_CATEGORIES,
   createInvoiceWithObligations,
+  loadEffectiveFeeVersion,
   invoiceFigures,
   lockInvoicing,
   refreshInvoiceStatusTx,
@@ -52,10 +54,12 @@ export async function applicationFeeFor(
   });
 }
 
-/** The live (not cancelled) application invoice, if one exists. */
+const APPLICATION_ITEM = { feeItem: { category: { equals: 'Application', mode: 'insensitive' as const } } };
+
+/** The live (not cancelled) application-fee invoice, if one exists. */
 export function findApplicationInvoice(db: Pick<Tx, 'invoice'>, applicationId: string) {
   return db.invoice.findFirst({
-    where: { applicationId, status: { not: 'Cancelled' } },
+    where: { applicationId, status: { not: 'Cancelled' }, invoiceItems: { some: APPLICATION_ITEM } },
     select: { id: true, invoiceNumber: true, totalAmountEtb: true, status: true },
     orderBy: { issuedAt: 'asc' },
   });
@@ -247,4 +251,133 @@ export async function markApplicationPaymentVerifiedTx(tx: Tx, audit: AuditLogSe
     tx,
   );
   return { applicationNumber: app.applicationNumber, fromStatus: app.status };
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Gate 2: registration fees (Registration and Enrollment items) of an admitted applicant
+// ---------------------------------------------------------------------------------------------------
+
+/** Application statuses in which the registration fees can be paid: application fee settled, not yet registered. */
+export const REGISTRATION_FEE_PAYABLE_STATUSES = ['PaymentVerified'];
+
+/** Which admission stage an application-linked invoice bills. */
+export type AdmissionStage = 'Application' | 'Registration';
+
+export function admissionStageOf(items: Array<{ feeItem: { category: string } | null }>): AdmissionStage {
+  return items.some((i) => i.feeItem?.category?.toLowerCase() === 'application') ? 'Application' : 'Registration';
+}
+
+/** The live registration-fees invoice of an application (an application invoice without an Application fee). */
+export function findRegistrationInvoice(db: Pick<Tx, 'invoice'>, applicationId: string) {
+  return db.invoice.findFirst({
+    where: { applicationId, status: { not: 'Cancelled' }, invoiceItems: { none: APPLICATION_ITEM } },
+    select: { id: true, invoiceNumber: true, totalAmountEtb: true, status: true },
+    orderBy: { issuedAt: 'asc' },
+  });
+}
+
+/**
+ * The Registration and Enrollment fees an admitted applicant owes before registration, from the approved
+ * tariff in force today for the admission's academic year (grade-specific and school-wide items, as for
+ * enrollment billing). Empty when the tariff has none: then there is nothing to pay at this stage.
+ */
+export async function registrationFeeItemsFor(
+  db: Pick<Tx, 'feeVersion' | 'academicYear' | 'admissionCampaign'>,
+  app: Pick<FeeApplication, 'campaignId' | 'targetGradeId'>,
+  asOf: Date = new Date(),
+) {
+  const campaign = app.campaignId
+    ? await db.admissionCampaign.findUnique({ where: { id: app.campaignId }, select: { academicYearId: true } })
+    : null;
+  const academicYearId =
+    campaign?.academicYearId ?? (await db.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
+  if (!academicYearId) return null;
+  const version = await loadEffectiveFeeVersion(db, academicYearId, asOf);
+  if (!version) return null;
+  const items = version.feeItems.filter(
+    (fi) =>
+      ADMISSION_REGISTRATION_CATEGORIES.has(fi.category.toLowerCase()) &&
+      (!fi.gradeId || fi.gradeId === app.targetGradeId) &&
+      Number(fi.amountEtb) > 0,
+  );
+  return { version, items };
+}
+
+/**
+ * Returns the application's registration-fees invoice, creating it from the approved tariff when it does
+ * not exist yet; null when the tariff has no Registration or Enrollment fee. Takes the invoicing lock.
+ */
+export async function ensureRegistrationInvoiceTx(tx: Tx, app: FeeApplication) {
+  await lockInvoicing(tx);
+  const existing = await findRegistrationInvoice(tx, app.id);
+  if (existing) return { ...existing, created: false };
+  const fees = await registrationFeeItemsFor(tx, app);
+  if (!fees || fees.items.length === 0) return null;
+  const invoice = await createInvoiceWithObligations(tx, {
+    feeVersion: { id: fees.version.id, periodCount: fees.version.periodCount, effectiveFrom: fees.version.effectiveFrom },
+    applicationId: app.id,
+    periodLabel: 'Registration fees',
+    // Registration and Enrollment are one-time fees whatever the tariff flag says.
+    items: fees.items.map((fi) => ({
+      id: fi.id,
+      category: fi.category,
+      description: fi.description,
+      amountEtb: fi.amountEtb,
+      isRecurringPeriodized: false,
+    })),
+  });
+  return {
+    id: invoice.id,
+    invoiceNumber: invoice.invoiceNumber,
+    totalAmountEtb: invoice.totalAmountEtb,
+    status: invoice.status,
+    created: true,
+  };
+}
+
+export interface RegistrationFeeStatus {
+  /** True when the tariff has registration fees or an invoice was issued for them. */
+  required: boolean;
+  /** True when nothing is left to pay (paid, waived, or nothing required). */
+  cleared: boolean;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  totalEtb: number;
+  paidEtb: number;
+  outstandingEtb: number;
+  status: string;
+}
+
+/** Where an application stands on its registration fees, from the database. */
+export async function registrationFeeStatus(
+  db: Pick<Tx, 'invoice' | 'feeVersion' | 'academicYear' | 'admissionCampaign'>,
+  app: Pick<FeeApplication, 'id' | 'campaignId' | 'targetGradeId'>,
+): Promise<RegistrationFeeStatus> {
+  const invoice = await findRegistrationInvoice(db, app.id);
+  if (invoice) {
+    const f = await invoiceOutstandingTx(db, invoice.id);
+    const outstanding = f?.outstanding ?? 0;
+    return {
+      required: true,
+      cleared: outstanding <= 0.009,
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      totalEtb: round2(Number(invoice.totalAmountEtb)),
+      paidEtb: f?.paid ?? 0,
+      outstandingEtb: outstanding,
+      status: outstanding <= 0.009 ? 'Paid' : (f?.paid ?? 0) > 0 ? 'PartiallyPaid' : 'Unpaid',
+    };
+  }
+  const fees = await registrationFeeItemsFor(db, app);
+  const total = round2((fees?.items ?? []).reduce((sum, fi) => sum + Number(fi.amountEtb), 0));
+  return {
+    required: total > 0,
+    cleared: total <= 0,
+    invoiceId: null,
+    invoiceNumber: null,
+    totalEtb: total,
+    paidEtb: 0,
+    outstandingEtb: total,
+    status: total > 0 ? 'NotInvoiced' : 'NotRequired',
+  };
 }

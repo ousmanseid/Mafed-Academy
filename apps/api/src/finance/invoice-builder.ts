@@ -13,7 +13,22 @@ import { Errors } from '@mafed/shared';
 const INVOICE_LOCK_KEY = 4_804_169_001;
 
 /** Fee categories that are billed to applicants at admission, never on an enrolled student's invoice. */
-export const ADMISSION_ONLY_CATEGORIES: ReadonlySet<string> = new Set(['application']);
+/**
+ * Fee stages (BR-006, C-21):
+ * - Application: paid by the applicant once Admissions approves (gate 1), on the application-fee invoice.
+ * - Registration and Enrollment: paid by the admitted applicant before the Registrar registers them (gate 2),
+ *   on the registration invoice of the application. Enrollment is also billed each new academic year.
+ * - Everything else (tuition/educational, reinforcement, ...): billed to the student's enrollment.
+ * Application and Registration are one-time admission fees and are never billed to an enrollment invoice,
+ * so returning students are never charged them again.
+ */
+export const APPLICATION_FEE_CATEGORY = 'application';
+export const ADMISSION_REGISTRATION_CATEGORIES: ReadonlySet<string> = new Set(['registration', 'enrollment']);
+export const ADMISSION_ONLY_CATEGORIES: ReadonlySet<string> = new Set(['application', 'registration']);
+
+/** Same fee across tariff versions: category, label and grade. */
+export const feeKey = (i: { category: string; description?: string | null; gradeId?: string | null }) =>
+  `${String(i.category).toLowerCase()}|${(i.description ?? '').trim().toLowerCase()}|${i.gradeId ?? ''}`;
 
 /** Tariff statuses whose fee items may be billed. Approval sets Active; Approved is accepted from older data. */
 export const BILLABLE_FEE_VERSION_STATUSES = ['Active', 'Approved'];
@@ -98,8 +113,12 @@ export interface CreateInvoiceInput {
   /** Exactly one of studentEnrollmentId (an enrolled student) or applicationId (an applicant's admission fee). */
   studentEnrollmentId?: string | null;
   applicationId?: string | null;
+  /** A returning student's re-enrollment invoice before the new enrollment exists. */
+  returningCaseId?: string | null;
   items: BillableFeeItem[];
   issuedAt?: Date;
+  /** Label of a one-time invoice's single obligation (default: "Application fee" / "One-time fees"). */
+  periodLabel?: string;
 }
 
 type EffectiveDated = { versionNo: number; status: string; effectiveFrom: Date; effectiveTo: Date | null };
@@ -171,7 +190,7 @@ export async function resolveApplicationFee(
   if (!academicYearId) return null;
   const version = await loadEffectiveFeeVersion(db, academicYearId, input.asOf);
   if (!version) return null;
-  const applicationItems = version.feeItems.filter((fi) => ADMISSION_ONLY_CATEGORIES.has(fi.category.toLowerCase()));
+  const applicationItems = version.feeItems.filter((fi) => fi.category.toLowerCase() === APPLICATION_FEE_CATEGORY);
   const item =
     (input.gradeId ? applicationItems.find((fi) => fi.gradeId === input.gradeId) : undefined) ??
     applicationItems.find((fi) => !fi.gradeId);
@@ -196,8 +215,8 @@ export async function resolveApplicationFee(
  */
 export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceInput) {
   if (input.items.length === 0) throw Errors.validation('Select at least one fee to invoice.', undefined, 'NO_FEE_ITEMS');
-  if (!input.studentEnrollmentId === !input.applicationId) {
-    throw Errors.validation('An invoice is billed to either one enrollment or one application.', undefined, 'INVOICE_TARGET');
+  if ([input.studentEnrollmentId, input.applicationId, input.returningCaseId].filter(Boolean).length !== 1) {
+    throw Errors.validation('An invoice is billed to exactly one enrollment, application or returning case.', undefined, 'INVOICE_TARGET');
   }
   const periodCount = Math.min(Math.max(input.feeVersion.periodCount ?? 10, 1), 12);
   let oneTime = 0;
@@ -220,6 +239,7 @@ export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceI
       feeVersionId: input.feeVersion.id,
       studentEnrollmentId: input.studentEnrollmentId ?? null,
       applicationId: input.applicationId ?? null,
+      returningCaseId: input.returningCaseId ?? null,
       totalAmountEtb: new Prisma.Decimal(total.toFixed(2)),
       currency: 'ETB',
       status: 'Issued',
@@ -249,7 +269,9 @@ export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceI
       return {
         invoiceId: invoice.id,
         periodNo: period,
-        periodLabel: input.applicationId
+        periodLabel: input.periodLabel && monthly === 0
+          ? input.periodLabel
+          : input.applicationId
           ? 'Application fee'
           : monthly > 0
             ? (PERIOD_LABELS[period - 1] ?? `Period ${period}`)

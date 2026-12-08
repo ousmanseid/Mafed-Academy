@@ -4,7 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
-import { applyDebit, applyReduction } from './invoice-builder.js';
+import { applyDebit, applyReduction, refreshInvoiceStatusTx, round2 } from './invoice-builder.js';
 
 export interface RequestRefundDto {
   paymentId: string;
@@ -160,6 +160,75 @@ export class RefundAdjustmentService {
   }
 
   /**
+   * Reverses up to `amountEtb` of a payment's allocations, latest period first, with negative (compensating)
+   * allocation rows, and reopens the periods. Returns the amount reversed. Never deletes history.
+   */
+  private async reverseAllocationsTx(tx: Prisma.TransactionClient, paymentId: string, amountEtb: number, userId: string, refundId: string) {
+    const allocations = await tx.paymentAllocation.findMany({
+      where: { paymentId },
+      select: { obligationId: true, amount: true, obligation: { select: { periodNo: true, amountDue: true, amountAllocated: true, invoiceId: true } } },
+      take: 200,
+    });
+    const net = new Map<string, { amount: number; periodNo: number; due: number; allocated: number; invoiceId: string }>();
+    for (const a of allocations) {
+      const cur = net.get(a.obligationId) ?? {
+        amount: 0,
+        periodNo: a.obligation.periodNo,
+        due: Number(a.obligation.amountDue),
+        allocated: Number(a.obligation.amountAllocated),
+        invoiceId: a.obligation.invoiceId,
+      };
+      cur.amount = round2(cur.amount + Number(a.amount));
+      net.set(a.obligationId, cur);
+    }
+    let left = round2(amountEtb);
+    let reversed = 0;
+    const invoices = new Set<string>();
+    const steps: Array<{ obligationId: string; take: number; allocated: number; due: number }> = [];
+    for (const [obligationId, o] of [...net.entries()].sort((x, y) => y[1].periodNo - x[1].periodNo)) {
+      if (left <= 0.009) break;
+      const take = round2(Math.min(left, o.amount, o.allocated));
+      if (take <= 0) continue;
+      steps.push({ obligationId, take, allocated: round2(o.allocated - take), due: o.due });
+      invoices.add(o.invoiceId);
+      left = round2(left - take);
+      reversed = round2(reversed + take);
+    }
+    if (steps.length) {
+      await tx.paymentAllocation.createMany({
+        data: steps.map((st) => ({
+          paymentId,
+          obligationId: st.obligationId,
+          amount: new Prisma.Decimal((-st.take).toFixed(2)),
+          allocatedByUserId: userId,
+        })),
+      });
+      // Independent obligation rows of one payment (at most one invoice's periods).
+      await Promise.all(
+        steps.map((st) =>
+          tx.monthlyObligation.update({
+            where: { id: st.obligationId },
+            data: {
+              amountAllocated: new Prisma.Decimal(st.allocated.toFixed(2)),
+              status: st.allocated <= 0.009 ? 'Unpaid' : st.allocated + 0.009 >= st.due ? 'Paid' : 'PartiallyPaid',
+            },
+          }),
+        ),
+      );
+    }
+    await Promise.all([...invoices].map((id) => this.reopenInvoiceTx(tx, id)));
+    this.logger.log(`Refund ${refundId}: reversed ${reversed.toFixed(2)} ETB of payment ${paymentId}`);
+    return reversed;
+  }
+
+  /** A refunded invoice that was Paid goes back to its derived status (PartiallyPaid / Issued). */
+  private async reopenInvoiceTx(tx: Prisma.TransactionClient, invoiceId: string) {
+    const inv = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { status: true } });
+    if (inv && inv.status === 'Paid') await tx.invoice.update({ where: { id: invoiceId }, data: { status: 'PartiallyPaid' } });
+    await refreshInvoiceStatusTx(tx, invoiceId);
+  }
+
+  /**
    * Step 2: Review and approve/reject refund (BR-024, SC-06, SC-29, TC-046)
    * Strictly enforces separation of duties: requester CANNOT approve their own refund.
    */
@@ -207,6 +276,18 @@ export class RefundAdjustmentService {
       });
 
       if (targetStatus === 'Approved') {
+        // The refunded money leaves the ledger: the payment's allocations are reversed (latest period first) by
+        // compensating entries, so balances, invoice status and revenue reflect it. Nothing is deleted.
+        const reversed = await this.reverseAllocationsTx(tx, refund.payment.id, Number(refund.amountEtb), approverUserId, refund.id);
+        await tx.paymentEvent.create({
+          data: {
+            paymentId: refund.payment.id,
+            fromStatus: refund.payment.status,
+            toStatus: refund.payment.status,
+            actorUserId: approverUserId,
+            metadataJson: { step: 'refund_reversal', refundId: refund.id, amountEtb: Number(refund.amountEtb), reversedEtb: reversed },
+          },
+        });
         // If refund equals or covers total payment amount, transition payment to 'Refunded'
         const payment = refund.payment;
         if (Number(refund.amountEtb) >= Number(payment.amount)) {

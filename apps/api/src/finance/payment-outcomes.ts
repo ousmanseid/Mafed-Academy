@@ -1,0 +1,245 @@
+import { Prisma } from '@prisma/client';
+import type { AuditLogService } from '../audit/audit-log.service.js';
+import {
+  admissionStageOf,
+  ensureRegistrationInvoiceTx,
+  invoiceOutstandingTx,
+  markApplicationPaymentVerifiedTx,
+} from './admission-fee.js';
+import { returningClearance } from './enrollment-billing.js';
+import { round2 } from './invoice-builder.js';
+
+/**
+ * What a settled payment unlocks in the school's workflows. One place for every payment channel (Chapa,
+ * Finance-verified bank or mobile-money payments), so each module reacts the same way however it was paid.
+ *
+ * Financial status only: a payment never approves an application, registers a student or confirms a
+ * re-enrollment. It records that the money requirement of that step is met; the responsible office decides.
+ *   - Application fee paid    → application PaymentVerified (finance gate 1), forwarded to the Registrar,
+ *                               and the registration-fees invoice is issued from the tariff.
+ *   - Registration fees paid  → recorded on the application; the Registrar may register (finance gate 2).
+ *   - Returning first period  → returning case finance-cleared; the Registrar may confirm re-enrollment.
+ *   - Tuition and other fees  → the invoice balance only.
+ * Every step is conditional and idempotent: calling it again for the same payment changes nothing.
+ */
+
+type Tx = Prisma.TransactionClient;
+
+export const SETTLED_PAYMENT_STATUSES = ['Verified', 'Allocated', 'Receipted'];
+
+export interface OutcomeContext {
+  actorUserId: string | null;
+  actorCode: string;
+  verifiedBy: 'Finance' | 'Chapa';
+  ipAddress?: string;
+  notes?: string | null;
+}
+
+export type PaymentOutcome =
+  | { kind: 'APPLICATION_FEE_VERIFIED'; applicationId: string; applicationNumber: string; registrationInvoiceNumber: string | null }
+  | { kind: 'REGISTRATION_FEES_PAID'; applicationId: string; applicationNumber: string }
+  | { kind: 'RETURNING_CASE_CLEARED'; returningCaseId: string; caseCode: string; studentId: string };
+
+export async function applyPaymentOutcomesTx(
+  tx: Tx,
+  audit: AuditLogService,
+  paymentId: string,
+  ctx: OutcomeContext,
+): Promise<PaymentOutcome[]> {
+  const pay = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: {
+      id: true,
+      status: true,
+      amount: true,
+      provider: true,
+      providerReference: true,
+      invoiceId: true,
+      receipt: { select: { receiptNumber: true } },
+    },
+  });
+  if (!pay?.invoiceId || !pay.receipt || !SETTLED_PAYMENT_STATUSES.includes(pay.status)) return [];
+  const invoice = await tx.invoice.findUnique({
+    where: { id: pay.invoiceId },
+    select: {
+      id: true,
+      invoiceNumber: true,
+      applicationId: true,
+      returningCaseId: true,
+      invoiceItems: { select: { feeItem: { select: { category: true } } } },
+    },
+  });
+  if (!invoice) return [];
+  const figures = await invoiceOutstandingTx(tx, invoice.id);
+  const outcomes: PaymentOutcome[] = [];
+
+  if (invoice.applicationId) {
+    const stage = admissionStageOf(invoice.invoiceItems);
+    if (stage === 'Application' && figures && figures.outstanding <= 0.009) {
+      const moved = await markApplicationPaymentVerifiedTx(tx, audit, {
+        applicationId: invoice.applicationId,
+        paymentId: pay.id,
+        receiptNumber: pay.receipt.receiptNumber,
+        amountEtb: round2(Number(pay.amount)),
+        provider: pay.provider,
+        providerReference: pay.providerReference ?? '',
+        actorUserId: ctx.actorUserId,
+        actorCode: ctx.actorCode,
+        ipAddress: ctx.ipAddress,
+        notes: ctx.notes ?? null,
+        verifiedBy: ctx.verifiedBy,
+      });
+      if (moved) {
+        const reg = await issueRegistrationInvoiceTx(tx, invoice.applicationId);
+        outcomes.push({
+          kind: 'APPLICATION_FEE_VERIFIED',
+          applicationId: invoice.applicationId,
+          applicationNumber: moved.applicationNumber,
+          registrationInvoiceNumber: reg?.invoiceNumber ?? null,
+        });
+      }
+    }
+    if (stage === 'Registration' && figures && figures.outstanding <= 0.009) {
+      const done = await markRegistrationFeesPaidTx(tx, audit, invoice.applicationId, {
+        invoiceNumber: invoice.invoiceNumber,
+        receiptNumber: pay.receipt.receiptNumber,
+        paymentId: pay.id,
+        provider: pay.provider,
+        providerReference: pay.providerReference ?? '',
+        ctx,
+      });
+      if (done) outcomes.push({ kind: 'REGISTRATION_FEES_PAID', applicationId: invoice.applicationId, applicationNumber: done });
+    }
+  }
+
+  if (invoice.returningCaseId) {
+    const cleared = await clearReturningCaseTx(tx, audit, invoice.returningCaseId, {
+      receiptNumber: pay.receipt.receiptNumber,
+      providerReference: pay.providerReference ?? '',
+      paymentId: pay.id,
+      ctx,
+    });
+    if (cleared) outcomes.push(cleared);
+  }
+  return outcomes;
+}
+
+/** Issues the registration-fees invoice of an application whose fee gate 1 is met (none when the tariff has none). */
+export async function issueRegistrationInvoiceTx(tx: Tx, applicationId: string) {
+  const app = await tx.application.findUnique({
+    where: { id: applicationId },
+    select: {
+      id: true, applicationNumber: true, campaignId: true, targetGradeId: true, submittedAt: true, createdAt: true,
+      studentName: true, paymentInfoJson: true,
+    },
+  });
+  if (!app) return null;
+  return ensureRegistrationInvoiceTx(tx, app);
+}
+
+async function markRegistrationFeesPaidTx(
+  tx: Tx,
+  audit: AuditLogService,
+  applicationId: string,
+  v: { invoiceNumber: string; receiptNumber: string; paymentId: string; provider: string; providerReference: string; ctx: OutcomeContext },
+): Promise<string | null> {
+  // Row lock: two settlements of the same invoice cannot both record it.
+  await tx.$queryRaw`SELECT id FROM application WHERE id = ${applicationId}::uuid FOR UPDATE`;
+  const app = await tx.application.findUnique({
+    where: { id: applicationId },
+    select: { id: true, applicationNumber: true, status: true, paymentInfoJson: true },
+  });
+  if (!app) return null;
+  const info = (app.paymentInfoJson && typeof app.paymentInfoJson === 'object' ? app.paymentInfoJson : {}) as Record<string, any>;
+  if (info.registrationFees?.status === 'Paid') return null;
+  const now = new Date();
+  await tx.application.update({
+    where: { id: app.id },
+    data: {
+      paymentInfoJson: {
+        ...info,
+        registrationFees: {
+          status: 'Paid',
+          invoiceNumber: v.invoiceNumber,
+          receiptNumber: v.receiptNumber,
+          paymentId: v.paymentId,
+          provider: v.provider,
+          reference: v.providerReference,
+          verifiedBy: v.ctx.verifiedBy,
+          paidAt: now.toISOString(),
+        },
+      } as Prisma.InputJsonValue,
+    },
+  });
+  await tx.applicationStatusHistory.create({
+    data: {
+      applicationId: app.id,
+      fromStatus: app.status,
+      toStatus: app.status,
+      actorUserId: v.ctx.actorUserId,
+      reason:
+        v.ctx.verifiedBy === 'Chapa'
+          ? `Registration fees (${v.invoiceNumber}) paid online (Chapa TEST ${v.providerReference}) and verified with Chapa by the school's server. Receipt ${v.receiptNumber}. The Registrar may now register the student.`
+          : `Registration fees (${v.invoiceNumber}) verified by Finance (${v.provider}: ${v.providerReference}). Receipt ${v.receiptNumber}. The Registrar may now register the student.`,
+    },
+  });
+  await audit.log(
+    {
+      entityType: 'Application',
+      entityId: app.id,
+      action: 'ADMISSION_REGISTRATION_FEES_PAID',
+      actorUserId: v.ctx.actorUserId ?? undefined,
+      actorCode: v.ctx.actorCode,
+      ipAddress: v.ctx.ipAddress,
+      afterState: { applicationNumber: app.applicationNumber, invoiceNumber: v.invoiceNumber, receiptNumber: v.receiptNumber, verifiedBy: v.ctx.verifiedBy },
+    },
+    tx,
+  );
+  return app.applicationNumber;
+}
+
+async function clearReturningCaseTx(
+  tx: Tx,
+  audit: AuditLogService,
+  returningCaseId: string,
+  v: { receiptNumber: string; providerReference: string; paymentId: string; ctx: OutcomeContext },
+): Promise<PaymentOutcome | null> {
+  const clearance = await returningClearance(tx, returningCaseId);
+  if (!clearance.cleared) return null;
+  const moved = await tx.returningCase.updateMany({
+    where: { id: returningCaseId, financeCleared: false },
+    data: {
+      financeCleared: true,
+      financeStatus: 'Verified',
+      paymentReference: v.providerReference.slice(0, 120) || null,
+      registrarStatus: 'ReadyForConfirmation',
+      status: 'Awaiting Registrar Confirmation',
+    },
+  });
+  if (moved.count !== 1) return null;
+  const c = await tx.returningCase.findUnique({ where: { id: returningCaseId }, select: { caseCode: true, studentId: true } });
+  await audit.log(
+    {
+      entityType: 'ReturningCase',
+      entityId: returningCaseId,
+      action: 'RETURNING_CASE_PAID',
+      actorUserId: v.ctx.actorUserId ?? undefined,
+      actorCode: v.ctx.actorCode,
+      ipAddress: v.ctx.ipAddress,
+      afterState: {
+        caseCode: c?.caseCode,
+        invoiceNumber: clearance.invoiceNumber,
+        receiptNumber: v.receiptNumber,
+        paymentId: v.paymentId,
+        verifiedBy: v.ctx.verifiedBy,
+      },
+    },
+    tx,
+  );
+  return { kind: 'RETURNING_CASE_CLEARED', returningCaseId, caseCode: c?.caseCode ?? '', studentId: c?.studentId ?? '' };
+}
+
+/** Finance clearance after a waiver or discount (no payment): re-evaluates a returning case. */
+export async function reevaluateReturningCaseTx(tx: Tx, audit: AuditLogService, returningCaseId: string, ctx: OutcomeContext) {
+  return clearReturningCaseTx(tx, audit, returningCaseId, { receiptNumber: '', providerReference: '', paymentId: '', ctx });
+}

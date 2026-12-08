@@ -11,6 +11,7 @@ import {
   applyReduction,
   createInvoiceWithObligations,
   feeItemLabel,
+  feeKey,
   lockInvoicing,
 } from './invoice-builder.js';
 
@@ -29,8 +30,6 @@ export interface AssignFeesDto {
 /** Enrollment statuses that may receive invoices. */
 export const BILLABLE_ENROLLMENT_STATUSES = ['Pending', 'Active', 'Repeating'];
 
-const feeKey = (i: { category: string; description?: string | null; gradeId?: string | null }) =>
-  `${String(i.category).toLowerCase()}|${(i.description ?? '').trim().toLowerCase()}|${i.gradeId ?? ''}`;
 
 export interface GenerateObligationsDto {
   studentEnrollmentId?: string;
