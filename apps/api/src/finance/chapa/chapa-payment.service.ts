@@ -503,8 +503,14 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   private mismatch(v: ChapaVerification, txRef: string, expectedAmount: number): string | null {
     if (v.merchantReference && v.merchantReference !== txRef) return `Reference mismatch: Chapa returned ${v.merchantReference}.`;
     if (v.currency !== 'ETB') return `Currency mismatch: expected ETB, Chapa returned ${v.currency ?? 'none'}.`;
-    if (v.amountEtb === null || Math.abs(v.amountEtb - expectedAmount) > 0.009) {
-      return `Amount mismatch: expected ${expectedAmount.toFixed(2)} ETB, Chapa returned ${v.amountEtb ?? 'none'}.`;
+    // When the payer bears Chapa's fee, `amount` is the gross collected (order amount + service_fee).
+    // Accept only an exact match of the order amount, either gross or net of the fee Chapa reports.
+    const same = (a: number) => Math.abs(a - expectedAmount) <= 0.009;
+    const net = v.amountEtb !== null && v.serviceFeeEtb !== null ? v.amountEtb - v.serviceFeeEtb : null;
+    if (v.amountEtb === null || !(same(v.amountEtb) || (net !== null && same(net)))) {
+      return `Amount mismatch: expected ${expectedAmount.toFixed(2)} ETB, Chapa returned ${v.amountEtb ?? 'none'}${
+        v.serviceFeeEtb !== null ? ` (service fee ${v.serviceFeeEtb})` : ''
+      }.`;
     }
     return null;
   }

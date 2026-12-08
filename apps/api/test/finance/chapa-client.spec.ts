@@ -6,6 +6,7 @@ import {
   isTestKey,
   normalizeEthiopianPhone,
 } from '../../src/finance/chapa/chapa.client.js';
+import { ChapaPaymentService } from '../../src/finance/chapa/chapa-payment.service.js';
 
 const ENV_KEYS = [
   'CHAPA_MODE', 'CHAPA_SECRET_KEY', 'CHAPA_PUBLIC_KEY', 'CHAPA_WEBHOOK_SECRET', 'CHAPA_API_BASE_URL',
@@ -113,6 +114,12 @@ describe('ChapaClient v2 calls', () => {
     expect(await c.verify('MISSING')).toMatchObject({ found: false, status: 'not_found' });
   });
 
+  it('reports Chapa service_fee (observed in the sandbox: amount 461250 = 450000 + fee 11250)', async () => {
+    stubFetch(() => ({ status: 200, body: { status: 'success', data: { status: 'SUCCESS', amount: 461250, service_fee: 11250, currency: 'ETB', merchant_reference: 'MF1' } } }));
+    expect(await new ChapaClient().verify('MF1')).toMatchObject({ amountEtb: 4612.5, serviceFeeEtb: 112.5 });
+  });
+
+
   it('lists only methods Chapa enables for ETB in Ethiopia that the school accepts', async () => {
     stubFetch(() => ({
       status: 200,
@@ -155,5 +162,24 @@ describe('webhook signature and references', () => {
     expect(normalizeEthiopianPhone('+251911223344')).toBe('0911223344');
     expect(normalizeEthiopianPhone('0711223344')).toBe('0711223344');
     expect(normalizeEthiopianPhone('12345')).toBeNull();
+  });
+});
+
+describe('ChapaPaymentService amount check', () => {
+  const svc = Object.create(ChapaPaymentService.prototype) as any;
+  const v = (amountEtb: number | null, serviceFeeEtb: number | null, extra: Record<string, unknown> = {}) => ({
+    found: true, status: 'success', merchantReference: 'MF1', amountEtb, serviceFeeEtb, currency: 'ETB', chapaReference: null, method: null, ...extra,
+  });
+  it('accepts the order amount gross or net of the fee Chapa reports', () => {
+    expect(svc.mismatch(v(4500, null), 'MF1', 4500)).toBeNull();
+    expect(svc.mismatch(v(4500, 112.5), 'MF1', 4500)).toBeNull();
+    expect(svc.mismatch(v(4612.5, 112.5), 'MF1', 4500)).toBeNull();
+  });
+  it('still quarantines any other difference, currency or reference', () => {
+    expect(svc.mismatch(v(4612.5, null), 'MF1', 4500)).toMatch(/Amount mismatch/);
+    expect(svc.mismatch(v(4600, 112.5), 'MF1', 4500)).toMatch(/Amount mismatch/);
+    expect(svc.mismatch(v(1, 0), 'MF1', 4500)).toMatch(/Amount mismatch/);
+    expect(svc.mismatch(v(4500, null, { currency: 'USD' }), 'MF1', 4500)).toMatch(/Currency mismatch/);
+    expect(svc.mismatch(v(4500, null, { merchantReference: 'MF2' }), 'MF1', 4500)).toMatch(/Reference mismatch/);
   });
 });

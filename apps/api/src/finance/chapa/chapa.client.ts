@@ -57,7 +57,10 @@ export interface ChapaVerification {
   /** Chapa's payment status, lower-cased: success, pending, failed, cancelled, incomplete, blocked, auth_needed. */
   status: string;
   merchantReference: string | null;
+  /** Gross amount Chapa collected (includes the service fee when the payer bears it). */
   amountEtb: number | null;
+  /** Chapa's `service_fee`, when reported. */
+  serviceFeeEtb: number | null;
   currency: string | null;
   chapaReference: string | null;
   method: string | null;
@@ -269,17 +272,19 @@ export class ChapaClient {
     }
     const data = body?.data && typeof body.data === 'object' ? body.data : null;
     if (status === 404 || (status === 400 && !data)) {
-      return { found: false, status: 'not_found', merchantReference, amountEtb: null, currency: null, chapaReference: null, method: null };
+      return { found: false, status: 'not_found', merchantReference, amountEtb: null, serviceFeeEtb: null, currency: null, chapaReference: null, method: null };
     }
     if (status >= 400 || !data) {
       throw Errors.illegalState(`Payment verification failed: ${ChapaClient.message(body)}`, 'GATEWAY_UNAVAILABLE');
     }
     const cents = Number(data.amount);
+    const feeCents = data.service_fee === undefined || data.service_fee === null ? NaN : Number(data.service_fee);
     return {
       found: true,
       status: String(data.status ?? '').toLowerCase(),
       merchantReference: data.merchant_reference ?? null,
       amountEtb: Number.isFinite(cents) ? Math.round(cents) / 100 : null,
+      serviceFeeEtb: Number.isFinite(feeCents) ? Math.round(feeCents) / 100 : null,
       currency: data.currency ? String(data.currency).toUpperCase() : null,
       chapaReference: data.chapa_reference ?? null,
       method: data.payment_method ? String(data.payment_method).toLowerCase() : null,
