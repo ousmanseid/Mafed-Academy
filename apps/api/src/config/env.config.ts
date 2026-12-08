@@ -67,6 +67,16 @@ export const envSchema = z.object({
   TELEBIRR_WEBHOOK_SECRET: z.string().default('dev_telebirr_secret_at_least_32_chars_len'),
   CBE_BIRR_SECRET_KEY: z.string().optional().default(''),
   CBE_BIRR_WEBHOOK_SECRET: z.string().default('dev_cbe_secret_at_least_32_chars_len'),
+  // Chapa hosted checkout (test first; never switched to live automatically)
+  CHAPA_MODE: z.enum(['test', 'live']).default('test'),
+  CHAPA_PUBLIC_KEY: z.string().optional().default(''),
+  CHAPA_SECRET_KEY: z.string().optional().default(''),
+  CHAPA_ENCRYPTION_KEY: z.string().optional().default(''),
+  CHAPA_WEBHOOK_SECRET: z.string().optional().default(''),
+  CHAPA_API_BASE_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().default('https://api.chapa.global')),
+  CHAPA_CALLBACK_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  CHAPA_RETURN_URL: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().optional()),
+  CHAPA_ENABLED_METHODS: z.string().default('telebirr,cbebirr,cbe'),
 
   // Keleme AI (MOD-14, INT-11)
   KELEME_AI_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(true),
@@ -122,6 +132,12 @@ export const envSchema = z.object({
   }
   if (!env.CBE_BIRR_SECRET_KEY || env.CBE_BIRR_SECRET_KEY.length < 16) {
     fail('CBE_BIRR_SECRET_KEY', 'A real CBE_BIRR_SECRET_KEY is required in production.');
+  }
+
+  if (env.CHAPA_SECRET_KEY) {
+    const isTestKey = /^CHAPA_TEST_/i.test(env.CHAPA_SECRET_KEY) || /_TEST-/i.test(env.CHAPA_SECRET_KEY);
+    if (env.CHAPA_MODE === 'live' && isTestKey) fail('CHAPA_SECRET_KEY', 'A TEST Chapa key cannot be used with CHAPA_MODE=live.');
+    if (env.CHAPA_MODE === 'test' && !isTestKey) fail('CHAPA_SECRET_KEY', 'A LIVE Chapa key requires CHAPA_MODE=live to be set explicitly.');
   }
 
   const developmentSecretPattern = /dev_|_dev_|development|mock|placeholder|replace_in_production|change_me/i;

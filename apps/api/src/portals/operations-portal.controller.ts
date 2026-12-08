@@ -35,18 +35,13 @@ export class OperationsPortalController {
     return this.ops.handleHrLeave(body, { userId: session.userId, actorCode: session.actorCode });
   }
 
-  @Get('finance/payments')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_16)
-  async getFinancePayments() {
-    const res = await this.ops.listFinancePaymentsAndRefunds();
-    return { success: true, data: res.payments };
-  }
+  // GET finance/payments is served by FinanceController (search, provider filter, student and invoice
+  // details). A second registration here shadowed it and returned bare rows.
 
   @Get('finance/refunds')
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_16)
   async getFinanceRefunds() {
-    const res = await this.ops.listFinancePaymentsAndRefunds();
-    return { success: true, data: res.refunds };
+    return { success: true, data: await this.ops.listFinanceRefunds() };
   }
 
   @Get('staff/appointments')

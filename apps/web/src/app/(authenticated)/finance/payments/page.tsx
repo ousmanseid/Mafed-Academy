@@ -36,6 +36,11 @@ interface PaymentRecord {
   rejectedReason?: string | null;
   verifiedAt?: string | null;
   createdAt: string;
+  invoiceNumber?: string | null;
+  paymentMethod?: string | null;
+  studentName?: string | null;
+  studentCode?: string | null;
+  isConfirmedRevenue?: boolean;
   receipt?: {
     id: string;
     receiptNumber: string;
@@ -55,6 +60,7 @@ export default function PaymentVerificationDeskPage() {
   });
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
+  const [filterProvider, setFilterProvider] = useState<'ALL' | 'chapa' | 'manual'>('ALL');
   const [isLoading, setIsLoading] = useState(
     () => !Array.isArray(getCachedSnapshot<PaymentRecord[]>('/api/v1/finance/payments/verify')),
   );
@@ -161,9 +167,14 @@ export default function PaymentVerificationDeskPage() {
       (p.receipt?.receiptNumber || '').toLowerCase().includes(q) ||
       (p.receipt?.issuedToName || '').toLowerCase().includes(q) ||
       (linkedApp?.studentFullName || '').toLowerCase().includes(q) ||
-      (linkedApp?.applicationNumber || '').toLowerCase().includes(q);
-    if (filterStatus === 'ALL') return matchesSearch;
-    return matchesSearch && p.status === filterStatus;
+      (linkedApp?.applicationNumber || '').toLowerCase().includes(q) ||
+      (p.invoiceNumber || '').toLowerCase().includes(q) ||
+      (p.studentName || '').toLowerCase().includes(q) ||
+      (p.studentCode || '').toLowerCase().includes(q);
+    const matchesProvider =
+      filterProvider === 'ALL' || (filterProvider === 'chapa' ? p.provider === 'chapa' : p.provider !== 'chapa');
+    if (filterStatus === 'ALL') return matchesSearch && matchesProvider;
+    return matchesSearch && matchesProvider && p.status === filterStatus;
   });
 
   return (
@@ -244,8 +255,22 @@ export default function PaymentVerificationDeskPage() {
               <option value="ALL">All Statuses</option>
               <option value="Initiated">Initiated</option>
               <option value="Pending">Pending</option>
+              <option value="Verified">Verified</option>
+              <option value="Allocated">Allocated</option>
               <option value="Receipted">Receipted</option>
+              <option value="Timeout">Timed out</option>
               <option value="Failed">Rejected / Failed</option>
+            </select>
+
+            <select
+              value={filterProvider}
+              onChange={(e) => setFilterProvider(e.target.value as 'ALL' | 'chapa' | 'manual')}
+              className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg text-slate-700"
+              aria-label="Payment channel"
+            >
+              <option value="ALL">All channels</option>
+              <option value="chapa">Chapa (online)</option>
+              <option value="manual">Cash / bank / manual</option>
             </select>
           </div>
         </div>
@@ -284,8 +309,14 @@ export default function PaymentVerificationDeskPage() {
                       </td>
                       <td className="py-3 px-3">
                         <div className="font-semibold text-slate-800">
-                          {linkedApp?.studentFullName || t.receipt?.issuedToName || 'Candidate'}
+                          {t.studentName || linkedApp?.studentFullName || t.receipt?.issuedToName || 'Candidate'}
                         </div>
+                        {t.invoiceNumber && (
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            {t.studentCode ? `${t.studentCode} · ` : ''}
+                            {t.invoiceNumber}
+                          </div>
+                        )}
                         {linkedApp && (
                           <div className="text-[10px] text-slate-400 font-mono">
                             {linkedApp.applicationNumber}
@@ -296,7 +327,19 @@ export default function PaymentVerificationDeskPage() {
                       <td className="py-3 px-3 font-mono font-bold text-slate-900">
                         ETB {Number(t.amount || 0).toLocaleString()}
                       </td>
-                      <td className="py-3 px-3">{t.provider}</td>
+                      <td className="py-3 px-3">
+                        {t.provider === 'chapa' ? (
+                          <div>
+                            <span className="inline-flex px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
+                              Chapa
+                            </span>
+                            <div className="text-[10px] text-slate-500 mt-0.5">{t.paymentMethod || 'method pending'}</div>
+                          </div>
+                        ) : (
+                          t.provider
+                        )}
+                        <div className="text-[10px] text-slate-400">{new Date(t.createdAt).toLocaleString()}</div>
+                      </td>
                       <td className="py-3 px-3">
                         {t.evidenceFileId ? (
                           <button
@@ -331,6 +374,13 @@ export default function PaymentVerificationDeskPage() {
                         >
                           {t.status}
                         </Badge>
+                        <div className="text-[10px] mt-1 text-slate-500">
+                          {t.isConfirmedRevenue
+                            ? t.provider === 'chapa'
+                              ? 'Verified with Chapa'
+                              : 'Verified'
+                            : 'Not counted as revenue'}
+                        </div>
                       </td>
                       <td className="py-3 px-3 text-right">
                         {canAct && linkedApp ? (

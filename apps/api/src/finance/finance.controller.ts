@@ -20,6 +20,7 @@ import {
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode, Errors } from '@mafed/shared';
+import { Prisma } from '@prisma/client';
 import { FeeVersionService, type ProposeFeeVersionDto } from './fee-version.service.js';
 import { FeeItemService, type CreateFeeItemDto } from './fee-item.service.js';
 import {
@@ -247,13 +248,33 @@ export class FinanceController {
   // ==========================================
 
   @Get('payments')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
-  async listPayments(@Query('status') status?: string, @Query('limit') limit?: string) {
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  async listPayments(
+    @Query('status') status?: string,
+    @Query('limit') limit?: string,
+    @Query('provider') provider?: string,
+    @Query('q') q?: string,
+  ) {
     if (!this.prisma) return [];
     const take = Math.min(Math.max(Number(limit || 100), 1), 250);
+    const where: Prisma.PaymentWhereInput = {};
+    if (status) where.status = status;
+    if (provider) where.provider = provider;
+    const term = (q ?? '').trim().slice(0, 80);
+    if (term) {
+      where.OR = [
+        { providerReference: { contains: term, mode: 'insensitive' } },
+        { invoice: { is: { invoiceNumber: { contains: term, mode: 'insensitive' } } } },
+        { receipt: { is: { receiptNumber: { contains: term, mode: 'insensitive' } } } },
+      ];
+    }
     const payments = await this.prisma.payment.findMany({
-      where: status ? { status } : undefined,
-      include: { receipt: true, paymentEvents: { orderBy: { createdAt: 'desc' }, take: 5 } },
+      where,
+      include: {
+        receipt: true,
+        invoice: { select: { invoiceNumber: true } },
+        paymentEvents: { orderBy: { createdAt: 'desc' }, take: 5 },
+      },
       orderBy: { createdAt: 'desc' },
       take,
     });
@@ -320,6 +341,9 @@ export class FinanceController {
         applicantEmail: app?.applicantEmail ?? null,
         studentName: stuName ?? appName,
         studentCode: stu?.studentCode ?? null,
+        invoiceNumber: p.invoice?.invoiceNumber ?? null,
+        // Only gateway-verified or Finance-verified money counts as confirmed revenue.
+        isConfirmedRevenue: ['Verified', 'Allocated', 'Receipted'].includes(p.status),
       };
     });
   }

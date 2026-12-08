@@ -838,6 +838,11 @@ export class OperationsPortalService {
     };
   }
 
+  async listFinanceRefunds() {
+    const refunds = await this.prisma.refund.findMany({ orderBy: { createdAt: 'desc' }, take: 100, include: { payment: true } });
+    return refunds.map((r) => ({ ...r, amountEtb: Number(r.amountEtb) }));
+  }
+
   async listStaffAppointments() {
     const rows = await this.prisma.appointment.findMany({
       orderBy: { createdAt: 'desc' },

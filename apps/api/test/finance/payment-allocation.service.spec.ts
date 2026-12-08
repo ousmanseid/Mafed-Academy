@@ -25,6 +25,9 @@ describe('PaymentAllocationService (IC-08, IC-09, P-7, TC-045, TC-049)', () => {
       paymentEvent: {
         create: vi.fn(),
       },
+      studentEnrollment: {
+        findMany: vi.fn().mockResolvedValue([{ id: 'enr-1' }]),
+      },
     };
 
     mockAudit = {
@@ -208,5 +211,13 @@ describe('PaymentAllocationService (IC-08, IC-09, P-7, TC-045, TC-049)', () => {
     expect(result.allocations).toHaveLength(2);
     expect(result.allocations[0].amountAllocated).toBe(1000);
     expect(result.allocations[1].amountAllocated).toBe(800);
+    // Invoices are scoped through the student's enrollments (invoice has no student_id column).
+    expect(mockPrisma.monthlyObligation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          invoice: expect.objectContaining({ studentEnrollmentId: { in: ['enr-1'] } }),
+        }),
+      }),
+    );
   });
 });

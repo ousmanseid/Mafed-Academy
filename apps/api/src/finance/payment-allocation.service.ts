@@ -287,11 +287,17 @@ export class PaymentAllocationService {
     }
 
     // Find all invoices with unpaid/partially paid obligations for this student
+    // Invoices are linked to the student through their enrollments (invoice has no student_id column).
+    const enrollments = await this.prisma.studentEnrollment.findMany({
+      where: { studentId: payment.studentId },
+      select: { id: true },
+      take: 50,
+    });
     const obligations = await this.prisma.monthlyObligation.findMany({
       where: {
-        invoice: { studentId: payment.studentId },
+        invoice: { studentEnrollmentId: { in: enrollments.map((e) => e.id) }, status: { not: 'Cancelled' } },
         status: { in: ['Unpaid', 'PartiallyPaid'] },
-      } as Prisma.MonthlyObligationWhereInput,
+      },
       orderBy: [{ dueDate: 'asc' }, { periodNo: 'asc' }],
     });
 
