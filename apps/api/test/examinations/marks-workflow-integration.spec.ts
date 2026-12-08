@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { withScopedReviewMocks } from '../helpers/marks-review-mocks.js';
 import { AssessmentWeightingService } from '../../src/examinations/assessment-weighting.service.js';
 import { GradeScaleService } from '../../src/examinations/grade-scale.service.js';
 import { MarkEntryService } from '../../src/examinations/mark-entry.service.js';
@@ -285,6 +286,9 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
             findFirst: vi.fn().mockResolvedValue(null),
             create: vi.fn().mockResolvedValue({ id: 'sub-1', status: 'Submitted' }),
             update: vi.fn().mockImplementation((args) => ({ id: args.where.id, ...args.data })),
+            // Guarded review transitions act on the shared submission row.
+            updateMany: (args: any) => prisma.markSubmission.updateMany(args),
+            findUnique: (args: any) => prisma.markSubmission.findUnique(args),
           },
           markSubmissionLine: {
             create: vi.fn().mockResolvedValue({ id: 'line-1' }),
@@ -312,6 +316,7 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
 
     weightingService = new AssessmentWeightingService(prisma, audit);
     entryService = new MarkEntryService(prisma, audit, outbox, teacherAssignment, weightingService);
+    withScopedReviewMocks(prisma);
     verificationService = new MarkVerificationService(prisma, audit, appointmentService);
     lockService = new MarksLockService(prisma, audit, outbox, gradeScale);
     adjustmentService = new MarksAuditAdjustmentService(prisma, audit, outbox, gradeScale);

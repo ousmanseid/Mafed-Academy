@@ -28,7 +28,56 @@ export class TeacherOpsService {
     return employee;
   }
 
+  /**
+   * One round trip: the teacher's active assignments with year, section, grade, stream, subject,
+   * department and live enrollment count. Every teacher page needs this scope; it used to take
+   * 9 queries in 4 sequential round trips per request (including full grade/stream/department reads).
+   */
+  private async getEnrichedAssignmentsSql(employeeId: string) {
+    const rows = await this.prisma.$queryRaw<Array<{
+      id: string; employee_id: string; academic_year_id: string; section_id: string; subject_id: string;
+      assignment_role: string; year_name: string | null; year_code: string | null; section_name: string | null;
+      grade_id: string | null; grade_name: string | null; stream_name: string | null; subject_code: string | null;
+      subject_name: string | null; department_id: string | null; department_name: string | null; enrolled: number;
+    }>>`
+      SELECT ta.id, ta.employee_id, ta.academic_year_id, ta.section_id, ta.subject_id, ta.assignment_role,
+             ay.name AS year_name, ay.code AS year_code, s.name AS section_name,
+             g.id AS grade_id, g.name AS grade_name, st.name AS stream_name,
+             sub.code AS subject_code, sub.name AS subject_name, sub.department_id, d.name AS department_name,
+             COALESCE(ec.enrolled, 0)::int AS enrolled
+        FROM teacher_assignment ta
+        LEFT JOIN academic_year ay ON ay.id = ta.academic_year_id
+        LEFT JOIN section s ON s.id = ta.section_id
+        LEFT JOIN grade g ON g.id = s.grade_id
+        LEFT JOIN stream st ON st.id = s.stream_id
+        LEFT JOIN subject sub ON sub.id = ta.subject_id
+        LEFT JOIN department d ON d.id = sub.department_id
+        LEFT JOIN LATERAL (
+          SELECT COUNT(*) AS enrolled FROM student_enrollment se
+           WHERE se.section_id = ta.section_id AND se.status IN ('Active', 'Repeating')
+        ) ec ON TRUE
+       WHERE ta.employee_id = ${employeeId}::uuid AND ta.is_active = TRUE`;
+    return rows.map((r) => ({
+      id: r.id,
+      employeeId: r.employee_id,
+      academicYearId: r.academic_year_id,
+      academicYearName: r.year_name || r.year_code || r.academic_year_id,
+      sectionId: r.section_id,
+      sectionName: `${r.grade_name ? `${r.grade_name}-` : ''}${r.section_name || r.section_id}${r.stream_name ? ` (${r.stream_name})` : ''}`,
+      gradeId: r.grade_id || null,
+      gradeName: r.grade_name || null,
+      subjectId: r.subject_id,
+      subjectCode: r.subject_code || '',
+      subjectName: r.subject_name || r.subject_id,
+      departmentId: r.department_id || null,
+      departmentName: r.department_name || null,
+      assignmentRole: r.assignment_role,
+      enrolledStudentsCount: Number(r.enrolled) || 0,
+    }));
+  }
+
   private async getEnrichedAssignments(employeeId: string) {
+    if (typeof (this.prisma as any).$queryRaw === 'function') return this.getEnrichedAssignmentsSql(employeeId);
     const assignments = await this.prisma.teacherAssignment.findMany({
       where: { employeeId, isActive: true },
     });
@@ -553,11 +602,92 @@ export class TeacherOpsService {
     );
   }
 
+  /**
+   * Roster + attendance summary + visible pastoral notes for the teacher's sections in two queries.
+   * Previously: enrollment, student and person loads in sequence, then a Prisma groupBy with every
+   * enrollment id bound as a parameter (~1,350 ids for a 10-section teacher). Same output shape.
+   */
+  private async listSectionStudentsSql(
+    employeeId: string,
+    sectionIds: string[],
+    assignments: Array<{ sectionId: string; sectionName: string }>,
+  ) {
+    const [rows, notes] = await Promise.all([
+      this.prisma.$queryRaw<Array<{
+        enrollment_id: string; student_id: string; section_id: string | null; student_code: string;
+        first_name: string | null; middle_name: string | null; last_name: string | null; gender: string | null;
+        total_att: number; absent: number;
+      }>>`
+        SELECT se.id AS enrollment_id, se.student_id, se.section_id, s.student_code,
+               p.first_name, p.middle_name, p.last_name, p.gender::text AS gender,
+               COALESCE(a.total, 0)::int AS total_att, COALESCE(a.absent, 0)::int AS absent
+          FROM student_enrollment se
+          JOIN student s ON s.id = se.student_id
+          JOIN person p ON p.id = s.person_id
+          LEFT JOIN LATERAL (
+            SELECT COUNT(*) AS total,
+                   COUNT(*) FILTER (WHERE ar.status IN ('AbsentUnexcused', 'AbsentExcused')) AS absent
+              FROM attendance_record ar
+             WHERE ar.student_enrollment_id = se.id
+          ) a ON TRUE
+         WHERE se.section_id = ANY(${sectionIds}::uuid[])
+           AND se.status IN ('Active', 'Repeating')`,
+      this.prisma.$queryRaw<Array<{
+        id: string; student_enrollment_id: string; note_type: string; summary: string;
+        is_confidential: boolean; created_at: Date;
+      }>>`
+        SELECT n.id, n.student_enrollment_id, n.note_type, n.summary, n.is_confidential, n.created_at
+          FROM teacher_pastoral_note n
+          JOIN student_enrollment se ON se.id = n.student_enrollment_id
+         WHERE se.section_id = ANY(${sectionIds}::uuid[])
+           AND se.status IN ('Active', 'Repeating')
+           -- Confidential notes are visible only to the teacher who wrote them.
+           AND (n.is_confidential = FALSE OR n.teacher_employee_id = ${employeeId}::uuid)
+         ORDER BY n.created_at DESC`,
+    ]);
+
+    const sectionNameMap = new Map(assignments.map((a) => [a.sectionId, a.sectionName]));
+    const notesByEnrollment = new Map<string, typeof notes>();
+    for (const n of notes) {
+      const arr = notesByEnrollment.get(n.student_enrollment_id) || [];
+      arr.push(n);
+      notesByEnrollment.set(n.student_enrollment_id, arr);
+    }
+    return rows
+      .map((r) => {
+        const totalAtt = Number(r.total_att) || 0;
+        const absCount = Number(r.absent) || 0;
+        return {
+          studentEnrollmentId: r.enrollment_id,
+          studentId: r.student_id,
+          studentCode: r.student_code,
+          fullName: [r.first_name, r.middle_name, r.last_name].filter(Boolean).join(' '),
+          gender: r.gender,
+          sectionId: r.section_id,
+          sectionName: r.section_id ? sectionNameMap.get(r.section_id) || r.section_id : 'Unassigned',
+          attendanceRate: totalAtt > 0 ? Math.round(((totalAtt - absCount) / totalAtt) * 100) : 100,
+          absenceCount: absCount,
+          pastoralNotes: (notesByEnrollment.get(r.enrollment_id) || []).map((n) => ({
+            id: n.id,
+            noteType: n.note_type,
+            summary: n.summary,
+            isConfidential: n.is_confidential,
+            createdAt: new Date(n.created_at).toISOString(),
+          })),
+        };
+      })
+      .sort((a, b) => a.studentCode.localeCompare(b.studentCode));
+  }
+
   async listStudentsWithPastoral(session: SmisSession) {
     const employee = await this.getEmployeeByPersonId(session.personId);
     const assignments = await this.getEnrichedAssignments(employee.id);
     const sectionIds = [...new Set(assignments.map((a) => a.sectionId))];
     if (sectionIds.length === 0) return { students: [], assignments };
+
+    if (typeof (this.prisma as any).$queryRaw === 'function') {
+      return { students: await this.listSectionStudentsSql(employee.id, sectionIds, assignments), assignments };
+    }
 
     const enrollments = await this.prisma.studentEnrollment.findMany({
       where: {

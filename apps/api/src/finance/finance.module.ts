@@ -14,6 +14,9 @@ import { BankDirectTransferAdapter } from './bank-transfer.adapter.js';
 import { PaymentAllocationService } from './payment-allocation.service.js';
 import { ReceiptService } from './receipt.service.js';
 import { RefundAdjustmentService } from './refund-adjustment.service.js';
+import { ChapaClient } from './chapa/chapa.client.js';
+import { ChapaPaymentService } from './chapa/chapa-payment.service.js';
+import { ChapaController, ChapaWebhookController } from './chapa/chapa.controller.js';
 
 // Controllers
 import { FinanceController } from './finance.controller.js';
@@ -26,7 +29,7 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
  */
 @Module({
   imports: [DatabaseModule, AuditModule, EventsModule],
-  controllers: [FinanceController, PaymentWebhookController],
+  controllers: [FinanceController, PaymentWebhookController, ChapaController, ChapaWebhookController],
   providers: [
     FeeVersionService,
     FeeItemService,
@@ -38,6 +41,8 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
     PaymentAllocationService,
     ReceiptService,
     RefundAdjustmentService,
+    ChapaClient,
+    ChapaPaymentService,
   ],
   exports: [
     FeeVersionService,
@@ -50,6 +55,8 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
     PaymentAllocationService,
     ReceiptService,
     RefundAdjustmentService,
+    ChapaClient,
+    ChapaPaymentService,
   ],
 })
 export class FinanceModule {}

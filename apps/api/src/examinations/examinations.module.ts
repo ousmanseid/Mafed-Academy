@@ -8,6 +8,8 @@ import { AssessmentWeightingService } from './assessment-weighting.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
 import { MarkEntryService } from './mark-entry.service.js';
 import { MarkVerificationService } from './mark-verification.service.js';
+import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
+import { ExaminationSetupService } from './examination-setup.service.js';
 import { MarksLockService } from './marks-lock.service.js';
 import { MarksAuditAdjustmentService } from './marks-audit-adjustment.service.js';
 import { StudentReportCardService } from './student-report-card.service.js';
@@ -23,6 +25,8 @@ import { ExaminationsController } from './examinations.controller.js';
   ],
   controllers: [ExaminationsController],
   providers: [
+    ExaminationSetupService,
+    MarksWorkflowNotifierService,
     AssessmentWeightingService,
     GradeScaleService,
     MarkEntryService,
@@ -32,6 +36,7 @@ import { ExaminationsController } from './examinations.controller.js';
     StudentReportCardService,
   ],
   exports: [
+    MarksWorkflowNotifierService,
     AssessmentWeightingService,
     GradeScaleService,
     MarkEntryService,

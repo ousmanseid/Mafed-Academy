@@ -30,7 +30,7 @@ export const Card = React.forwardRef<HTMLDivElement, CardProps>(
         data-state={state}
         className={cn(
           'rounded-xl border border-stitch-border bg-white text-stitch-slate-dark shadow-stitch-card transition-all duration-200 overflow-hidden',
-          hoverable && 'hover:shadow-stitch-hover hover:border-stitch-border-strong',
+          hoverable && 'ui-card-interactive hover:shadow-stitch-hover hover:border-stitch-border-strong',
           state === 'error' && 'border-red-300 bg-red-50/20',
           className
         )}

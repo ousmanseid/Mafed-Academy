@@ -5,6 +5,7 @@ import {
   Get,
   Optional,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -24,6 +25,7 @@ import {
   type CreateAssessmentComponentDto,
 } from './assessment-weighting.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
+import { ExaminationSetupService, type CreateExaminationDto } from './examination-setup.service.js';
 import {
   MarkEntryService,
   type SaveDraftMarksDto,
@@ -57,7 +59,13 @@ export class ExaminationsController {
     private readonly marksAdjustment: MarksAuditAdjustmentService,
     private readonly reportCardService: StudentReportCardService,
     @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly examSetupService?: ExaminationSetupService,
   ) {}
+
+  private get examSetup(): ExaminationSetupService {
+    if (!this.examSetupService) throw Errors.internal('Examination setup service unavailable.');
+    return this.examSetupService;
+  }
 
   /**
    * Marks are always recorded under the caller's own employee profile; a client-supplied
@@ -133,6 +141,29 @@ export class ExaminationsController {
   /**
    * Retrieve active institutional grade scale boundaries
    */
+  /** Examination configuration: list exams, terms (with semester) and grades for an academic year. */
+  @Get('setup')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_09)
+  async listExaminationSetup(@Query('academicYearId') academicYearId?: string) {
+    return await this.examSetup.list(academicYearId);
+  }
+
+  @Post('setup')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async createExamination(@Body() dto: CreateExaminationDto, @CurrentSession() session: SmisSession) {
+    return await this.examSetup.create(dto, session.userId);
+  }
+
+  @Patch('setup/:id/status')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async updateExaminationStatus(
+    @Param('id') id: string,
+    @Body() body: { status: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.examSetup.updateStatus(id, body?.status, session.userId);
+  }
+
   @Get('grade-scale')
   getGradeScale() {
     return this.gradeScale.getGradeBands();
@@ -203,7 +234,7 @@ export class ExaminationsController {
    * Tier 1: Department Head review of subject marks (BR-018, IC-05, TC-037)
    */
   @Post('marks/review/department')
-  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_09)
   async reviewDepartmentMarks(
     @Body() dto: ReviewSubjectMarksDto,
     @CurrentSession() session: SmisSession,
@@ -215,7 +246,7 @@ export class ExaminationsController {
    * Tier 2: Head of Grade review of grade marks (BR-018, IC-05, TC-033)
    */
   @Post('marks/review/grade')
-  @RequireActor(ActorCode.ACT_10, ActorCode.ACT_02)
+  @RequireActor(ActorCode.ACT_10)
   async reviewGradeMarks(
     @Body() dto: ReviewGradeMarksDto,
     @CurrentSession() session: SmisSession,
@@ -246,6 +277,36 @@ export class ExaminationsController {
       });
     }
     return submission;
+  }
+
+  /**
+   * Registrar final-approval queue: packages per examination and section with each subject's status.
+   */
+  @Get('results/packages')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  async listPublicationPackages(
+    @Query('academicYearId') academicYearId?: string,
+    @Query('examinationId') examinationId?: string,
+  ) {
+    return await this.marksLock.listPublicationPackages({ academicYearId, examinationId });
+  }
+
+  @Get('results/packages/:markSubmissionId/lines')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  async getPackageLines(@Param('markSubmissionId') markSubmissionId: string) {
+    return await this.marksLock.getPackageLines(markSubmissionId);
+  }
+
+  /**
+   * Registrar returns an incorrect Head-of-Grade-approved package to the Department Head.
+   */
+  @Post('results/return')
+  @RequireActor(ActorCode.ACT_04)
+  async returnResults(
+    @Body() body: { markSubmissionId: string; comments: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.markVerification.registrarReturn(body?.markSubmissionId, session.userId, body?.comments);
   }
 
   /**

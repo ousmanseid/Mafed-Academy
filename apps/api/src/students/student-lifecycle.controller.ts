@@ -121,6 +121,7 @@ export class StudentLifecycleController {
       academicYearId: body.academicYearId,
       sectionId: body.sectionId,
       assignedByUserId: session.userId,
+      actorCode: session.actorCode,
     });
   }
 

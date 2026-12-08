@@ -1461,6 +1461,7 @@ model Invoice {
   invoiceItems       InvoiceItem[]
   monthlyObligations MonthlyObligation[]
   adjustments        Adjustment[]
+  payments           Payment[]
 
   @@index([studentEnrollmentId])
   @@index([applicationId])
@@ -1516,9 +1517,13 @@ model Payment {
   evidenceFileId    String?   @map("evidence_file_id") @db.Uuid
   notes             String?   @db.Text
   rejectedReason    String?   @map("rejected_reason") @db.Text
+  invoiceId         String?   @map("invoice_id") @db.Uuid // Chapa: the invoice this attempt pays
+  paymentMethod     String?   @map("payment_method") @db.VarChar(40) // method reported by the gateway (telebirr, cbebirr, ...)
+  checkoutUrl       String?   @map("checkout_url") @db.Text
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
+  invoice            Invoice?            @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   paymentEvents      PaymentEvent[]
   paymentAllocations PaymentAllocation[]
   receipt            Receipt?
@@ -1529,6 +1534,7 @@ model Payment {
   @@index([studentId, createdAt])
   @@index([applicationId])
   @@index([status, provider, createdAt], map: "idx_payment_verification_queue")
+  @@index([invoiceId, status], map: "idx_payment_invoice_status")
   @@map("payment")
 }
 
@@ -1557,6 +1563,7 @@ model ProviderCallback {
   processingOutcome String   @map("processing_outcome") @db.VarChar(40)
   receivedAt        DateTime @default(now()) @map("received_at") @db.Timestamptz
 
+  @@index([provider, providerEventId], map: "idx_provider_callback_event")
   @@map("provider_callback")
 }
 

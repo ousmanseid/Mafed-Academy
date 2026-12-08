@@ -65,6 +65,11 @@ export class SmisExceptionFilter implements ExceptionFilter {
         code = ApiErrorCode.ERR_07;
         message = 'A conflicting record with these unique details already exists.';
         subCode = 'UNIQUE_CONSTRAINT_VIOLATION';
+      } else if (prismaErr.code === 'P2023') {
+        // Malformed identifier (e.g. a non-UUID id in a URL): indistinguishable from a missing record.
+        status = HttpStatus.NOT_FOUND;
+        code = ApiErrorCode.ERR_04;
+        message = 'The requested resource was not found.'; // Uniform 404 (SC-08)
       } else if (prismaErr.code === 'P2025') {
         status = HttpStatus.NOT_FOUND;
         code = ApiErrorCode.ERR_04;
@@ -75,6 +80,18 @@ export class SmisExceptionFilter implements ExceptionFilter {
         code = ApiErrorCode.ERR_15;
         subCode = 'DATABASE_UNAVAILABLE';
         message = 'Database service is temporarily waking up or unreachable. Please retry in a moment.';
+      } else if (prismaErr.code === 'P2000') {
+        // A value exceeded its column width. Name the column (not the value) so the cause is visible.
+        const column =
+          (exception as { meta?: { column_name?: string } }).meta?.column_name ||
+          (prismaErr.message?.match(/column `?([\w.]+)`?/i)?.[1] ?? '');
+        this.logger.warn(`Value too long for column ${column || '(unknown)'} [${requestId}]: ${prismaErr.message}`);
+        status = HttpStatus.BAD_REQUEST;
+        code = ApiErrorCode.ERR_01;
+        subCode = 'VALUE_TOO_LONG';
+        message = column
+          ? `A value is too long for the field "${column}". Shorten it and retry.`
+          : 'A value is too long for one of the fields. Shorten it and retry.';
       } else if (prismaErr.code === 'P2021' || prismaErr.code === 'P2022') {
         // The database is missing a table/column the application code uses: a migration was not
         // applied to this database. Say so plainly instead of a generic failure.

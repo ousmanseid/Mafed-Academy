@@ -35,18 +35,13 @@ export class OperationsPortalController {
     return this.ops.handleHrLeave(body, { userId: session.userId, actorCode: session.actorCode });
   }
 
-  @Get('finance/payments')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_16)
-  async getFinancePayments() {
-    const res = await this.ops.listFinancePaymentsAndRefunds();
-    return { success: true, data: res.payments };
-  }
+  // GET finance/payments is served by FinanceController (search, provider filter, student and invoice
+  // details). A second registration here shadowed it and returned bare rows.
 
   @Get('finance/refunds')
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_16)
   async getFinanceRefunds() {
-    const res = await this.ops.listFinancePaymentsAndRefunds();
-    return { success: true, data: res.refunds };
+    return { success: true, data: await this.ops.listFinanceRefunds() };
   }
 
   @Get('staff/appointments')
@@ -55,15 +50,16 @@ export class OperationsPortalController {
     return this.ops.listStaffAppointments();
   }
 
-  // School-wide mark listings: approvers and leadership only. Teachers use their scoped gradebook.
+  // School-wide mark listings (including unapproved drafts): Registrar office and Director only.
+  // Department Heads and Heads of Grade use their department/grade-scoped review queues.
   @Get('examinations/marks')
-  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
   getExamMarks() {
     return this.ops.listMarksAndSubmissions();
   }
 
   @Get('examinations/marks/submissions')
-  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
   getExamSubmissions() {
     return this.ops.listMarksAndSubmissions();
   }

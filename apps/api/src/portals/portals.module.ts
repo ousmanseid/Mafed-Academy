@@ -15,6 +15,7 @@ import {
 import { OperationsPortalService } from './operations-portal.service.js';
 import { OperationsPortalController } from './operations-portal.controller.js';
 import { AcademicRecordsService } from './academic-records.service.js';
+import { StudentAcademicResultsService } from './student-academic-results.service.js';
 
 @Module({
   imports: [
@@ -32,7 +33,7 @@ import { AcademicRecordsService } from './academic-records.service.js';
     StudentWorkflowController,
     OperationsPortalController,
   ],
-  providers: [EnrollmentWorkflowService, OperationsPortalService, AcademicRecordsService],
-  exports: [EnrollmentWorkflowService, OperationsPortalService, AcademicRecordsService],
+  providers: [EnrollmentWorkflowService, OperationsPortalService, AcademicRecordsService, StudentAcademicResultsService],
+  exports: [EnrollmentWorkflowService, OperationsPortalService, AcademicRecordsService, StudentAcademicResultsService],
 })
 export class PortalsModule {}

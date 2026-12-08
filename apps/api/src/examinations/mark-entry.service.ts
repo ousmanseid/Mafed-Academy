@@ -1,9 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { TeacherSubjectAssignmentService } from '../staff/teacher-subject-assignment.service.js';
 import { AssessmentWeightingService } from './assessment-weighting.service.js';
+import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 import { semesterForTerm, type AcademicSemester } from '../academics/course-enrollment.js';
@@ -49,6 +50,7 @@ export class MarkEntryService {
     private readonly outbox: OutboxService,
     private readonly teacherAssignment: TeacherSubjectAssignmentService,
     private readonly assessmentWeighting: AssessmentWeightingService,
+    @Optional() private readonly notifier?: MarksWorkflowNotifierService,
   ) {}
 
   /**
@@ -186,18 +188,17 @@ export class MarkEntryService {
     }
 
     // Check if there is an active locked submission
+    // Newest version wins: an old ReturnedToTeacher row must not mask a newer locked submission.
     const existingSubmission = await this.prisma.markSubmission.findFirst({
       where: {
         examinationId: dto.examinationId,
         sectionId: dto.sectionId,
         subjectId: dto.subjectId,
       },
+      orderBy: { createdAt: 'desc' },
     });
 
-    if (
-      existingSubmission &&
-      ['Submitted', 'SubjectApproved', 'GradeApproved', 'Published'].includes(existingSubmission.status)
-    ) {
+    if (existingSubmission && !['Draft', 'ReturnedToTeacher'].includes(existingSubmission.status)) {
       throw Errors.conflict(
         `Marks for this examination subject are already in ${existingSubmission.status} state and cannot be modified.`,
       );
@@ -297,6 +298,10 @@ export class MarkEntryService {
       throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
     }
 
+    if (exam.status === 'Closed' || exam.status === 'Completed') {
+      throw Errors.conflict(`Cannot submit marks for ${exam.status} examination.`);
+    }
+
     // Validate 100% component weighting before submission (BR-004)
     const weightingCheck = await this.assessmentWeighting.validateSubjectWeighting(
       dto.examinationId,
@@ -341,7 +346,7 @@ export class MarkEntryService {
       throw Errors.validation('No assessment components are configured for this subject and examination.');
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // Find latest MarkSubmission (ordered newest first to preserve version history across returns)
       const latestSubmission = await tx.markSubmission.findFirst({
         where: {
@@ -507,5 +512,7 @@ export class MarkEntryService {
         totalLines: submissionLines.length,
       };
     });
+    await this.notifier?.notifyStep(result.submission.id, 'Submitted');
+    return result;
   }
 }

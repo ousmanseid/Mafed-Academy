@@ -333,6 +333,33 @@ describe('HrWorkflowService (MOD-07, MOD-11, WF-05, WF-07, BR-021)', () => {
     expect(onboardingPrisma.announcement.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: { status: 'Withdrawn' } }),
     );
+    expect(onboardingPrisma.employee.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ jobTitle: 'Senior Mathematics Teacher' }) }),
+    );
+
+    // Regression (production REC-2026-0011): a vacancy title longer than employee.job_title (100) and a
+    // qualification summary longer than employee_credential.qualification_name (180) must be fitted,
+    // not inserted raw (PostgreSQL rejected the insert and rolled back the whole registration).
+    const base = await onboardingPrisma.recruitmentApplication.findUnique();
+    const longTitle =
+      'Vacancy Announcement: Senior Physics Teacher  Position: Senior Physics Teacher Employment Type: Full-Time';
+    onboardingPrisma.recruitmentApplication.findUnique.mockResolvedValueOnce({
+      ...base,
+      vacancy: { ...base.vacancy, title: longTitle },
+      candidate: { ...base.candidate, qualificationSummary: 'M.Sc. '.repeat(60) },
+    });
+    onboardingPrisma.employee.create.mockClear();
+    onboardingPrisma.employeeCredential = { create: vi.fn() };
+    await fullService.onboardHiredCandidate('app-ok', {}, 'hr-1', ActorCode.ACT_06);
+    const jobTitle = onboardingPrisma.employee.create.mock.calls[0][0].data.jobTitle as string;
+    expect(jobTitle).toBe('Senior Physics Teacher');
+    const qual = onboardingPrisma.employeeCredential.create.mock.calls[0][0].data.qualificationName as string;
+    expect(qual.length).toBeLessThanOrEqual(180);
+
+    // An explicit HR job title that cannot fit is a validation error, not a database failure.
+    await expect(
+      fullService.onboardHiredCandidate('app-ok', { jobTitle: 'x'.repeat(101) }, 'hr-1', ActorCode.ACT_06),
+    ).rejects.toMatchObject({ httpStatus: 400 });
   });
 
   it('supports OnHold & Selected status updates, direct HR-to-applicant emails, resend, and logs to recruitmentEmailLog', async () => {

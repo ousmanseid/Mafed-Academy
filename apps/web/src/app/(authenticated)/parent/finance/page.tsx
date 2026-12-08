@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
+import { FeeInvoicesPanel } from '@/components/finance/fee-invoices-panel';
 
 export default function ParentFinancePage() {
   const {
@@ -151,6 +152,10 @@ export default function ParentFinancePage() {
         actorCode={ActorCode.ACT_12}
         customNotice="Parent Financial Portal: Tuition installments are fixed annually. Uploaded deposit slips remain marked 'Pending Verification' and do not reduce the outstanding balance until reconciled and verified by the Bursar."
       />
+
+      {activeWard.studentId && (
+        <FeeInvoicesPanel studentId={activeWard.studentId} payerLabel={activeWard.fullName} />
+      )}
 
       {/* 3 Summary Financial Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -363,49 +368,6 @@ export default function ParentFinancePage() {
               ))}
             </tbody>
           </table>
-        </div>
-      </Card>
-
-      {/* Official School Settlement Accounts Card */}
-      <Card className="p-6 bg-slate-50 border border-slate-200">
-        <h3 className="text-sm font-bold text-slate-900 mb-2 flex items-center gap-2">
-          <Building2 className="w-4 h-4 text-stitch-primary" />
-          Official MAFED Academy Settlement Accounts
-        </h3>
-        <p className="text-xs text-slate-600 mb-4">
-          Always specify the Student Permanent ID (<strong className="font-mono text-slate-900">{activeWard.studentCode}</strong>) in the payment narration/reason.
-        </p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-          <div className="p-3 bg-white rounded-xl border border-slate-200">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-              Commercial Bank of Ethiopia (CBE)
-            </span>
-            <span className="text-sm font-mono font-bold text-slate-900 mt-1 block">
-              1000 2341 8920 1
-            </span>
-            <span className="text-[10px] text-slate-500 mt-0.5 block">MAFED Education Services PLC</span>
-          </div>
-
-          <div className="p-3 bg-white rounded-xl border border-slate-200">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-              Telebirr Merchant Code
-            </span>
-            <span className="text-sm font-mono font-bold text-slate-900 mt-1 block">
-              492019
-            </span>
-            <span className="text-[10px] text-slate-500 mt-0.5 block">MAFED Bole Bulbula Campus Payment</span>
-          </div>
-
-          <div className="p-3 bg-white rounded-xl border border-slate-200">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-              Awash International Bank
-            </span>
-            <span className="text-sm font-mono font-bold text-slate-900 mt-1 block">
-              0141 0293 8410 00
-            </span>
-            <span className="text-[10px] text-slate-500 mt-0.5 block">MAFED School Account</span>
-          </div>
         </div>
       </Card>
 

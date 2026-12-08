@@ -256,3 +256,35 @@ export function getTemporaryPasswordTtlHours(): number {
   }
   return 72;
 }
+
+/**
+ * Fits free text collected during recruitment (vacancy titles, qualification summaries) into a
+ * bounded database column: collapses whitespace and cuts at a word boundary. Recruitment fields are
+ * wider than some employee columns (e.g. vacancy.title VARCHAR(160) vs employee.job_title
+ * VARCHAR(100)); inserting the raw value made PostgreSQL reject the whole registration.
+ */
+export function fitColumnText(value: string | null | undefined, max: number): string {
+  const clean = (value ?? '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const lastSpace = cut.lastIndexOf(' ');
+  return (lastSpace >= Math.floor(max * 0.6) ? cut.slice(0, lastSpace) : cut).trim();
+}
+
+/** employee.job_title column width (prisma/schema.prisma Employee.jobTitle). */
+export const EMPLOYEE_JOB_TITLE_MAX = 100;
+/** employee_credential.qualification_name column width. */
+export const CREDENTIAL_QUALIFICATION_MAX = 180;
+
+/**
+ * Employee job title derived from a vacancy title. Vacancy titles are sometimes a pasted
+ * announcement ("Vacancy Announcement: … Position: Senior Physics Teacher Employment Type: …");
+ * when the title does not fit, prefer its "Position:" segment, then fall back to a clean cut.
+ */
+export function deriveJobTitleFromVacancy(vacancyTitle: string | null | undefined): string {
+  const clean = (vacancyTitle ?? '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= EMPLOYEE_JOB_TITLE_MAX) return clean;
+  const position = clean.match(/position\s*:\s*(.+?)(?:\s+(?:employment type|type|location|deadline|salary)\s*:|$)/i)?.[1]?.trim();
+  const base = position && position.length >= 3 ? position : clean;
+  return fitColumnText(base, EMPLOYEE_JOB_TITLE_MAX).replace(/[\s:;,.\-–—]+$/, '');
+}

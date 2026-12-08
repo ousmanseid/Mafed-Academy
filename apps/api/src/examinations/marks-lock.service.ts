@@ -4,6 +4,8 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
+import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
+import { semesterForTerm } from '../academics/course-enrollment.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 
@@ -18,7 +20,7 @@ export interface PublishExaminationResultsDto {
  * Source Authority: MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, TC-039, UAT-04
  *
  * Rules:
- * - BR-019: Registrar or Director is the official publisher of approved results
+ * - BR-019: Registrar is the official publisher (final approver) of Head-of-Grade-approved results
  * - TC-039: Missing GradeApproved submissions strictly blocks publication (APPROVALS_INCOMPLETE)
  * - PR-05 / IC-06: Snapshots grades into immutable published_result records protected against updates/deletes
  * - EV-06: Emits results.published event to notify students and verified parents
@@ -33,6 +35,7 @@ export class MarksLockService {
     private readonly outbox: OutboxService,
     private readonly gradeScale: GradeScaleService,
     @Optional() private readonly mailer?: IamMailerService,
+    @Optional() private readonly notifier?: MarksWorkflowNotifierService,
   ) {}
 
   /**
@@ -51,60 +54,67 @@ export class MarksLockService {
       throw Errors.conflict('Cannot publish results for a closed examination.');
     }
 
-    // Build where clause for mark submissions
-    const submissionWhere: any = {
-      examinationId: dto.examinationId,
-    };
-    if (dto.sectionId) {
-      submissionWhere.sectionId = dto.sectionId;
+    if (exam.gradeId && exam.gradeId !== dto.gradeId) {
+      throw Errors.validation('The grade does not match the examination grade.');
     }
 
-    const submissions = await this.prisma.markSubmission.findMany({
-      where: submissionWhere,
-      include: {
-        markSubmissionLines: true,
+    // Every version of every (section, subject) package for this exam; only the newest version of
+    // each package counts — older rows superseded after a return must never block publication.
+    const allSubmissions = await this.prisma.markSubmission.findMany({
+      where: {
+        examinationId: dto.examinationId,
+        ...(dto.sectionId ? { sectionId: dto.sectionId } : {}),
       },
+      include: { markSubmissionLines: true },
+      orderBy: { createdAt: 'desc' },
     });
+    const latestByPackage = new Map<string, (typeof allSubmissions)[number]>();
+    for (const sub of allSubmissions) {
+      const key = `${sub.sectionId}:${sub.subjectId}`;
+      if (!latestByPackage.has(key)) latestByPackage.set(key, sub);
+    }
+    const submissions = [...latestByPackage.values()];
 
     if (submissions.length === 0) {
       throw Errors.validation('No mark submissions found for publication.');
     }
 
-    const examDetails = await this.prisma.examination.findUnique({
-      where: { id: dto.examinationId },
-      select: { academicYearId: true, gradeId: true },
+    // Required packages = every (section, subject) that has students registered in the course for
+    // the semester this examination assesses (the real course registrations, not a generic list).
+    const term = exam.termId
+      ? await this.prisma.term.findUnique({ where: { id: exam.termId }, select: { name: true, sequenceNo: true } })
+      : null;
+    const semester = semesterForTerm(term);
+    const registrations = await this.prisma.studentCourseRegistration.findMany({
+      where: {
+        academicYearId: exam.academicYearId,
+        gradeId: dto.gradeId,
+        status: 'Registered',
+        ...(semester ? { semester } : {}),
+        ...(dto.sectionId ? { sectionId: dto.sectionId } : {}),
+        enrollment: { status: { in: ['Active', 'Repeating'] } },
+      },
+      select: { sectionId: true, subjectId: true },
+      distinct: ['sectionId', 'subjectId'],
     });
-    if (!examDetails) {
-      throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
-    }
-
-    const curricula: Array<{ subjectId: string }> =
-      typeof (this.prisma as any).curriculum?.findMany === 'function'
-      ? ((await (this.prisma as any).curriculum.findMany({
-          where: {
-            academicYearId: examDetails.academicYearId,
-            gradeId: dto.gradeId,
-          },
-          select: { subjectId: true },
-        })) as Array<{ subjectId: string }>)
-      : [];
-    const requiredSubjectIds = new Set(curricula.map((curriculum) => curriculum.subjectId));
-    const submittedSubjectIds = new Set(submissions.map((submission) => submission.subjectId));
-    const missingSubjectIds = [...requiredSubjectIds].filter(
-      (subjectId) => !submittedSubjectIds.has(subjectId),
+    const missingPackages = registrations.filter(
+      (r) => r.sectionId && !latestByPackage.has(`${r.sectionId}:${r.subjectId}`),
     );
-    if (missingSubjectIds.length > 0) {
+    if (missingPackages.length > 0) {
       throw Errors.validation(
-        `APPROVALS_INCOMPLETE: ${missingSubjectIds.length} configured subject result(s) are missing.`,
+        `APPROVALS_INCOMPLETE: ${missingPackages.length} registered course package(s) have no submitted marks.`,
       );
     }
 
-    // TC-039: Check for incomplete approvals
-    const incompleteSubmissions = submissions.filter((s) => s.status !== 'GradeApproved');
+    // TC-039: every current package must have passed Head of Grade review (or already be published)
+    const incompleteSubmissions = submissions.filter((s) => !['GradeApproved', 'Published'].includes(s.status));
     if (incompleteSubmissions.length > 0) {
       throw Errors.conflict(
         `APPROVALS_INCOMPLETE: ${incompleteSubmissions.length} mark submission(s) have not passed GradeApproved review.`,
       );
+    }
+    if (!submissions.some((s) => s.status === 'GradeApproved')) {
+      throw Errors.conflict('NOTHING_TO_PUBLISH: all approved results for this scope are already published.');
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -243,6 +253,8 @@ export class MarksLockService {
       };
     });
 
+    await this.notifier?.notifyPublished(result.enrollmentIds, exam.name);
+
     if (
       this.mailer &&
       result.enrollmentIds.length > 0 &&
@@ -300,6 +312,177 @@ export class MarksLockService {
       publication: result.publication,
       publishedCount: result.publishedCount,
     };
+  }
+
+  /**
+   * Registrar final-approval queue: one package per (examination, section) with the latest status of
+   * every registered course subject, so the Registrar can see exactly what is ready, what is missing
+   * and what each reviewer decided before publishing (final approval) or returning.
+   */
+  async listPublicationPackages(filter: { academicYearId?: string; examinationId?: string } = {}) {
+    const year =
+      filter.academicYearId ??
+      (await this.prisma.academicYear.findFirst({ where: { status: 'Active' }, select: { id: true } }))?.id;
+    if (!year) return { academicYearId: null, examinations: [] };
+
+    const exams = await this.prisma.examination.findMany({
+      where: { academicYearId: year, ...(filter.examinationId ? { id: filter.examinationId } : {}) },
+      orderBy: [{ examWindowStart: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, status: true, gradeId: true, termId: true },
+    });
+    if (exams.length === 0) return { academicYearId: year, examinations: [] };
+
+    const [terms, grades, sections, subjects, submissions, publications] = await Promise.all([
+      this.prisma.term.findMany({ where: { academicYearId: year }, select: { id: true, name: true, sequenceNo: true } }),
+      this.prisma.grade.findMany({ select: { id: true, name: true } }),
+      this.prisma.section.findMany({ where: { academicYearId: year }, select: { id: true, name: true, gradeId: true } }),
+      this.prisma.subject.findMany({ select: { id: true, name: true, code: true } }),
+      this.prisma.markSubmission.findMany({
+        where: { examinationId: { in: exams.map((e) => e.id) } },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          examinationId: true,
+          sectionId: true,
+          subjectId: true,
+          status: true,
+          submittedAt: true,
+          submittedByUserId: true,
+          _count: { select: { markSubmissionLines: true } },
+          markApprovals: {
+            orderBy: { createdAt: 'asc' },
+            select: { approvalStage: true, decision: true, comments: true, createdAt: true },
+          },
+        },
+      }),
+      this.prisma.resultPublication.findMany({
+        where: { examinationId: { in: exams.map((e) => e.id) }, isCurrent: true },
+        select: { examinationId: true, sectionId: true, versionNo: true, publishedAt: true },
+      }),
+    ]);
+    const termById = new Map(terms.map((t) => [t.id, t]));
+    const gradeName = new Map(grades.map((g) => [g.id, g.name]));
+    const subjectById = new Map(subjects.map((s) => [s.id, s]));
+    const latest = new Map<string, (typeof submissions)[number]>();
+    for (const sub of submissions) {
+      const key = `${sub.examinationId}:${sub.sectionId}:${sub.subjectId}`;
+      if (!latest.has(key)) latest.set(key, sub);
+    }
+    const submitterIds = [...new Set([...latest.values()].map((s) => s.submittedByUserId))];
+    const submitters = submitterIds.length
+      ? await this.prisma.userAccount.findMany({
+          where: { id: { in: submitterIds } },
+          select: { id: true, person: { select: { firstName: true, lastName: true } } },
+        })
+      : [];
+    const submitterName = new Map(
+      submitters.map((u) => [u.id, `${u.person?.firstName ?? ''} ${u.person?.lastName ?? ''}`.trim()]),
+    );
+
+    const examinations = [];
+    for (const exam of exams) {
+      const semester = semesterForTerm(exam.termId ? termById.get(exam.termId) ?? null : null);
+      const regs = await this.prisma.studentCourseRegistration.groupBy({
+        by: ['sectionId', 'subjectId'],
+        where: {
+          academicYearId: year,
+          gradeId: exam.gradeId,
+          status: 'Registered',
+          ...(semester ? { semester } : {}),
+          enrollment: { status: { in: ['Active', 'Repeating'] } },
+        },
+        _count: { _all: true },
+      });
+      const sectionPackages = sections
+        .filter((sec) => sec.gradeId === exam.gradeId)
+        .map((sec) => {
+          const subjectsInSection = regs.filter((r) => r.sectionId === sec.id);
+          const lines = subjectsInSection.map((r) => {
+            const sub = latest.get(`${exam.id}:${sec.id}:${r.subjectId}`);
+            const subj = subjectById.get(r.subjectId);
+            return {
+              subjectId: r.subjectId,
+              subjectName: subj?.name ?? 'Subject',
+              subjectCode: subj?.code ?? null,
+              registeredStudents: r._count._all,
+              markSubmissionId: sub?.id ?? null,
+              status: sub?.status ?? 'NotSubmitted',
+              submittedAt: sub?.submittedAt ?? null,
+              teacherName: sub ? submitterName.get(sub.submittedByUserId) || null : null,
+              studentLines: sub?._count.markSubmissionLines ?? 0,
+              approvals: sub?.markApprovals ?? [],
+            };
+          });
+          const publication = publications.find((p) => p.examinationId === exam.id && p.sectionId === sec.id)
+            ?? publications.find((p) => p.examinationId === exam.id && p.sectionId === null);
+          const readyToPublish =
+            lines.length > 0 &&
+            lines.every((l) => ['GradeApproved', 'Published'].includes(l.status)) &&
+            lines.some((l) => l.status === 'GradeApproved');
+          return {
+            sectionId: sec.id,
+            sectionName: sec.name,
+            subjects: lines,
+            readyToPublish,
+            published: publication ? { versionNo: publication.versionNo, publishedAt: publication.publishedAt } : null,
+          };
+        })
+        .filter((p) => p.subjects.length > 0);
+      examinations.push({
+        examinationId: exam.id,
+        name: exam.name,
+        status: exam.status,
+        gradeId: exam.gradeId,
+        gradeName: gradeName.get(exam.gradeId) ?? null,
+        semester,
+        sections: sectionPackages,
+      });
+    }
+    return { academicYearId: year, examinations };
+  }
+
+  /** Student-level lines of one package, for the Registrar's verification before final approval. */
+  async getPackageLines(markSubmissionId: string) {
+    const submission = await this.prisma.markSubmission.findUnique({
+      where: { id: markSubmissionId },
+      select: {
+        id: true,
+        status: true,
+        sectionId: true,
+        subjectId: true,
+        examinationId: true,
+        markSubmissionLines: {
+          select: {
+            studentEnrollmentId: true,
+            totalWeightedScore: true,
+            studentEnrollment: {
+              select: {
+                student: {
+                  select: { studentCode: true, person: { select: { firstName: true, middleName: true, lastName: true } } },
+                },
+              },
+            },
+          },
+        },
+        markApprovals: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!submission) throw Errors.notFound(`Mark submission ${markSubmissionId} not found.`);
+    const lines = submission.markSubmissionLines
+      .map((l) => ({
+        studentEnrollmentId: l.studentEnrollmentId,
+        studentCode: l.studentEnrollment.student.studentCode,
+        studentName: [
+          l.studentEnrollment.student.person?.firstName,
+          l.studentEnrollment.student.person?.middleName,
+          l.studentEnrollment.student.person?.lastName,
+        ]
+          .filter(Boolean)
+          .join(' '),
+        score: Number(l.totalWeightedScore),
+      }))
+      .sort((a, b) => a.studentName.localeCompare(b.studentName));
+    return { ...submission, markSubmissionLines: undefined, lines };
   }
 
   /**

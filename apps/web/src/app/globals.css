@@ -71,3 +71,260 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   Mafed Academy interaction system
+   One motion language for every interactive element across all actor consoles.
+   - Hover: ~180ms ease-out; buttons scale 1.02 and read bolder.
+   - Press: ~120ms; scale 0.97, restored smoothly on release. Never delays the click.
+   - Uses the individual `scale` / `translate` properties so it composes with
+     (and never overwrites) Tailwind `transform` utilities such as centring
+     translates on absolutely-positioned controls.
+   - Disabled / loading controls stay still. Reduced-motion users get no movement.
+   - Opt out per element with `ui-motion-none`.
+   Unlayered on purpose: it sits after Tailwind utilities so the extended
+   transition list wins over `transition-colors` etc. without !important.
+   ========================================================================== */
+
+:root {
+  --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ui-hover-ms: 180ms;
+  --ui-press-ms: 120ms;
+  --ui-focus-ring: #b07d4f;
+  /* Faux-bold: thickens glyphs without changing their advance width (no layout shift). */
+  --ui-text-emphasis: 0.35px 0 0 currentColor, -0.35px 0 0 currentColor;
+}
+
+/* Smooth transitions for every interactive element without its own
+   `transition-all` / `transition-none`. */
+:is(
+    button,
+    a[href],
+    summary,
+    select,
+    textarea,
+    input,
+    [role='button'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='option'],
+    [role='switch'],
+    .ui-pressable
+  ):not(.transition-all):not(.transition-none):not(.ui-motion-none):not(.ui-cta) {
+  transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, opacity,
+    box-shadow, transform, scale, translate, text-shadow;
+  transition-duration: var(--ui-hover-ms);
+  transition-timing-function: var(--ui-ease);
+}
+
+.transition-all:is(button, a[href], [role='button'], [role='tab'], .ui-pressable):not(.ui-motion-none) {
+  transition-timing-function: var(--ui-ease);
+}
+
+:is(
+    button,
+    summary,
+    input[type='button'],
+    input[type='submit'],
+    input[type='reset'],
+    input[type='checkbox'],
+    input[type='radio'],
+    select,
+    [role='button'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='option'],
+    [role='switch']
+  ):not(:disabled):not([aria-disabled='true']) {
+  cursor: pointer;
+}
+
+/* ---- Hover (pointer devices only, so taps on touch screens never stick) ---- */
+@media (hover: hover) and (pointer: fine) {
+  /* Buttons, tabs, explicit pressables: grow slightly, read bolder */
+  :is(button, input[type='button'], input[type='submit'], input[type='reset'], [role='tab'], .ui-pressable):hover:not(
+      :disabled,
+      [aria-disabled='true'],
+      [data-state='disabled'],
+      [data-state='loading'],
+      [class*='scale-'],
+      .ui-motion-none,
+      .ui-cta
+    ) {
+    scale: 1.02;
+    text-shadow: var(--ui-text-emphasis);
+  }
+
+  /* Clickable non-button surfaces (cards, rows, menu entries): lift, don't grow */
+  :is([role='button'], [role='menuitem'], [role='option'], summary):not(button):hover:not(
+      [aria-disabled='true'],
+      [class*='scale-'],
+      .ui-motion-none
+    ) {
+    translate: 0 -1px;
+    text-shadow: var(--ui-text-emphasis);
+  }
+
+  /* Button-like and card-like links (they have a surface): subtle lift */
+  a[href]:is([class*='bg-'], [class*='border'], [class*='shadow']):hover:not(
+      [aria-disabled='true'],
+      [class*='scale-'],
+      .ui-pressable,
+      .ui-cta,
+      .ui-nav-item,
+      .ui-motion-none
+    ) {
+    translate: 0 -1px;
+  }
+
+  /* Sidebar / header navigation entries: slide toward the content */
+  .ui-nav-item:hover:not([aria-current='page'], .ui-motion-none) {
+    translate: 3px 0;
+  }
+
+  input:is([type='checkbox'], [type='radio']):hover:not(:disabled, .ui-motion-none) {
+    scale: 1.08;
+  }
+
+  .ui-card-interactive:hover:not(.ui-motion-none) {
+    translate: 0 -2px;
+  }
+}
+
+/* ---- Press ---- */
+:is(
+    button,
+    input[type='button'],
+    input[type='submit'],
+    input[type='reset'],
+    [role='button'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='option'],
+    summary,
+    .ui-pressable
+  ):active:not(
+    :disabled,
+    [aria-disabled='true'],
+    [data-state='disabled'],
+    [data-state='loading'],
+    [class*='scale-'],
+    .ui-motion-none,
+    .ui-cta
+  ) {
+  scale: 0.97;
+  translate: 0 0;
+  text-shadow: var(--ui-text-emphasis);
+  transition-duration: var(--ui-press-ms);
+}
+
+a[href]:active:not([class*='scale-'], .ui-pressable, .ui-cta, .ui-motion-none) {
+  scale: 0.98;
+  translate: 0 0;
+  transition-duration: var(--ui-press-ms);
+}
+
+input:is([type='checkbox'], [type='radio']):active:not(:disabled, .ui-motion-none) {
+  scale: 0.92;
+  transition-duration: var(--ui-press-ms);
+}
+
+/* Brand-coloured native checkboxes / radios unless a component sets its own */
+:where(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--stitch-primary);
+}
+
+/* ---- Keyboard focus: visible on every interactive element, including ones
+   that drop the mouse outline with `focus:outline-none`. ---- */
+:is(
+    button,
+    a[href],
+    summary,
+    input[type='button'],
+    input[type='submit'],
+    input[type='reset'],
+    input[type='checkbox'],
+    input[type='radio'],
+    [role='button'],
+    [role='tab'],
+    [role='menuitem'],
+    [role='option'],
+    [role='switch'],
+    .ui-pressable
+  ):focus-visible:not(:disabled) {
+  outline: 2px solid var(--ui-focus-ring);
+  outline-offset: 2px;
+}
+
+/* ---- Emphasised calls to action (Login, Log Out) ---- */
+.ui-cta {
+  transition-property: color, background-color, border-color, box-shadow, scale, translate, font-weight;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ui-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .ui-cta:hover:not(:disabled, [aria-disabled='true']) {
+    scale: 1.04;
+    font-weight: 700;
+  }
+}
+.ui-cta:focus-visible {
+  font-weight: 700;
+}
+.ui-cta:active:not(:disabled, [aria-disabled='true']) {
+  scale: 0.97;
+  font-weight: 700;
+  transition-duration: var(--ui-press-ms);
+}
+
+/* A label that can turn genuinely bold without changing the control's width:
+   an invisible bold copy reserves the widest width up front. */
+.ui-bold-stable {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+}
+.ui-bold-stable::after {
+  content: attr(data-label);
+  font-weight: 700;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* ---- Disabled controls never animate as if they were live ---- */
+:is(button, [role='button'], input, select, textarea, .ui-pressable):is(
+    :disabled,
+    [aria-disabled='true'],
+    [data-state='disabled']
+  ) {
+  scale: none;
+  translate: none;
+  text-shadow: none;
+}
+:is(button, input, select, textarea):disabled {
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+      button,
+      a[href],
+      summary,
+      input,
+      [role='button'],
+      [role='tab'],
+      [role='menuitem'],
+      [role='option'],
+      [role='switch'],
+      .ui-pressable,
+      .ui-cta,
+      .ui-nav-item,
+      .ui-card-interactive
+    ) {
+    scale: none !important;
+    translate: none !important;
+  }
+}

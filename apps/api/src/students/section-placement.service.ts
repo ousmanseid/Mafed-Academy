@@ -5,9 +5,11 @@ import { ActorCode, Errors } from '@mafed/shared';
 
 export interface AssignSectionParams {
   studentId: string;
-  academicYearId: string;
+  /** Optional: derived from the section when omitted. */
+  academicYearId?: string;
   sectionId: string;
   assignedByUserId: string;
+  actorCode?: string;
 }
 
 /**
@@ -34,13 +36,30 @@ export class SectionPlacementService {
    * Assign a student to a section with strict IC-07 capacity enforcement (UC-14, TC-014)
    */
   async assignSection(params: AssignSectionParams) {
-    const { studentId, academicYearId, sectionId, assignedByUserId } = params;
+    const { studentId, sectionId, assignedByUserId } = params;
+    if (!studentId || !sectionId) {
+      throw Errors.validation('studentId and sectionId are required.');
+    }
+
+    const section = await this.prisma.section.findUnique({
+      where: { id: sectionId },
+    });
+    if (!section) {
+      throw Errors.notFound(`Section ${sectionId} not found.`);
+    }
+    // The section fixes the academic year; a caller-supplied year must agree with it.
+    const academicYearId = params.academicYearId || section.academicYearId;
+    if (section.academicYearId !== academicYearId) {
+      throw Errors.validation(
+        `Section '${section.name}' belongs to a different academic year than enrollment.`,
+      );
+    }
 
     const enrollment = await this.prisma.studentEnrollment.findFirst({
       where: {
         studentId,
         academicYearId,
-        status: { in: ['Active', 'Pending'] },
+        status: { in: ['Active', 'Repeating', 'Pending'] },
       },
       include: {
         student: true,
@@ -50,21 +69,6 @@ export class SectionPlacementService {
     if (!enrollment) {
       throw Errors.notFound(
         `Active enrollment not found for student ${studentId} in academic year ${academicYearId}.`,
-      );
-    }
-
-    const section = await this.prisma.section.findUnique({
-      where: { id: sectionId },
-    });
-
-    if (!section) {
-      throw Errors.notFound(`Section ${sectionId} not found.`);
-    }
-
-    // Verify academic year alignment
-    if (section.academicYearId !== academicYearId) {
-      throw Errors.validation(
-        `Section '${section.name}' belongs to a different academic year than enrollment.`,
       );
     }
 
@@ -82,13 +86,20 @@ export class SectionPlacementService {
       );
     }
 
+    if (enrollment.sectionId === sectionId) {
+      return enrollment;
+    }
+
     return await this.prisma.$transaction(async (tx) => {
-      // Enforce IC-07: Check currently assigned active students in this section
+      // Serialize placements into this section so two concurrent moves cannot overfill it (TC-014).
+      await tx.$queryRaw`SELECT id FROM "section" WHERE id = ${sectionId}::uuid FOR UPDATE`;
+
+      // Enforce IC-07: Check currently assigned students in this section
       const currentCount = await tx.studentEnrollment.count({
         where: {
           sectionId,
           academicYearId,
-          status: 'Active',
+          status: { in: ['Active', 'Repeating'] },
         },
       });
 
@@ -105,15 +116,28 @@ export class SectionPlacementService {
         data: { sectionId },
       });
 
+      // Registered courses follow the student to the new section (teacher, marks and approvals are
+      // per section), so the course table stays connected to the right class.
+      const movedCourses = await tx.studentCourseRegistration.updateMany({
+        where: { studentEnrollmentId: enrollment.id, status: 'Registered' },
+        data: { sectionId },
+      });
+
       // Write Audit Log (SC-21)
       await this.audit.log(
         {
           entityType: 'StudentEnrollment',
           entityId: enrollment.id,
           action: 'UPDATE',
-          actorCode: ActorCode.ACT_03, // Registrar
+          actorCode: params.actorCode || ActorCode.ACT_04,
+          actorUserId: assignedByUserId,
           beforeState: { sectionId: enrollment.sectionId },
-          afterState: { sectionId, sectionName: section.name, assignedCapacity: currentCount + 1 },
+          afterState: {
+            sectionId,
+            sectionName: section.name,
+            assignedCapacity: currentCount + 1,
+            courseRegistrationsMoved: movedCourses.count,
+          },
         },
         tx,
       );

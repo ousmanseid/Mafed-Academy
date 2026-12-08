@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { withScopedReviewMocks } from '../helpers/marks-review-mocks.js';
 import { ActorCode, SmisDomainError } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 import { TeacherMaterialsService } from '../../src/academic-ops/teacher-materials.service.js';
@@ -514,6 +515,7 @@ describe('Specific Prompt 2: Teacher Dashboard Comprehensive Backend Suite (Reqs
       studentMark: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       $transaction: vi.fn(async (cb) => cb(verPrisma)),
     };
+    withScopedReviewMocks(verPrisma);
     const verSvc = new MarkVerificationService(verPrisma, audit, { hasActiveAppointment: vi.fn() } as any);
     await verSvc.reviewDepartmentSubjectMarks(
       { markSubmissionId: 'ms-v2', decision: 'Returned', comments: 'Check Question 3 rubric' },
