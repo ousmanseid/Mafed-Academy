@@ -695,7 +695,9 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     const eventId = `sha256:${crypto.createHash('sha256').update(rawBody, 'utf8').digest('hex')}`;
     const signatureValid = this.client.verifyWebhookSignature(rawBody, headers);
 
-    if (!signatureValid || !txRef) {
+    // TEST MODE ONLY: Chapa marks every webhook with its mode; a live-mode event is never processed.
+    const liveEvent = typeof payload?.mode === 'string' && payload.mode.toLowerCase() !== 'test';
+    if (!signatureValid || !txRef || liveEvent) {
       await this.prisma.providerCallback.create({
         data: {
           provider: CHAPA_PROVIDER,
@@ -706,6 +708,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
           processingOutcome: 'Quarantined',
         },
       });
+      if (liveEvent && signatureValid) this.logger.warn('Chapa webhook in non-test mode refused (test mode only).');
       return { httpStatus: signatureValid ? 400 : 401, outcome: 'rejected' };
     }
 

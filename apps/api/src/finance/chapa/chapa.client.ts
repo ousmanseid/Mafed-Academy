@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { chapaTestOnlyProblems } from '../../config/env.config.js';
 import * as crypto from 'crypto';
 import { Errors } from '@mafed/shared';
 
@@ -12,10 +13,12 @@ import { Errors } from '@mafed/shared';
  * Amounts are integers in cents (10000 = 100.00 ETB). `merchant_reference` is at most 20 chars.
  *
  * Keys come only from the API process environment and are never returned, logged or sent to the
- * web app. TEST and LIVE stay apart: CHAPA_MODE must match the key and is never switched for you.
+ * web app. TEST MODE ONLY: live keys, CHAPA_MODE other than "test", a non-Chapa API host and any
+ * non-test checkout are refused, both at startup (env validation) and here on every call.
  */
 
-export type ChapaMode = 'test' | 'live';
+/** The only mode this deployment supports. There is no switch to live mode anywhere. */
+export type ChapaMode = 'test';
 
 export interface ChapaMethod {
   slug: string;
@@ -76,6 +79,18 @@ function env(name: string): string {
   return String(process.env[name] ?? '').trim();
 }
 
+/** Chapa sandbox hosted checkout: https://checkout.chapa.global/test/payment/hosted/TEST... */
+export function isTestCheckoutUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:') return false;
+    const segs = u.pathname.split('/').filter(Boolean);
+    return segs[0] === 'test' && /^TEST/.test(segs[segs.length - 1] ?? '');
+  } catch {
+    return false;
+  }
+}
+
 export function isTestKey(key: string): boolean {
   return /^CHAPA_TEST_/i.test(key) || /_TEST-/i.test(key);
 }
@@ -86,16 +101,13 @@ export class ChapaClient {
   private methodsCache: { at: number; methods: ChapaMethod[] } | null = null;
 
   status(): ChapaConfigStatus {
-    const rawMode = env('CHAPA_MODE').toLowerCase();
-    const mode: ChapaMode = rawMode === 'live' ? 'live' : 'test';
+    const mode: ChapaMode = 'test';
     const secret = env('CHAPA_SECRET_KEY');
     const publicKey = env('CHAPA_PUBLIC_KEY');
     const problems: string[] = [];
-    if (rawMode && rawMode !== 'test' && rawMode !== 'live') problems.push('CHAPA_MODE must be "test" or "live"');
     if (!secret) problems.push('CHAPA_SECRET_KEY (private key) is not set');
-    if (secret && mode === 'test' && !isTestKey(secret)) problems.push('CHAPA_SECRET_KEY is not a TEST key but CHAPA_MODE=test');
-    if (secret && mode === 'live' && isTestKey(secret)) problems.push('CHAPA_SECRET_KEY is a TEST key but CHAPA_MODE=live');
-    if (publicKey && mode === 'test' && !isTestKey(publicKey)) problems.push('CHAPA_PUBLIC_KEY is not a TEST key but CHAPA_MODE=test');
+    // Same TEST-only rules as startup validation, re-checked on every call (defence in depth).
+    for (const p of chapaTestOnlyProblems(process.env)) problems.push(p.message);
     const accepted = (env('CHAPA_ENABLED_METHODS') || DEFAULT_ACCEPTED.join(','))
       .split(',')
       .map((m) => m.trim().toLowerCase())
@@ -262,6 +274,12 @@ export class ChapaClient {
     }
     // The final path segment of checkout_url is Chapa's payment reference.
     const last = checkoutUrl.split('?')[0]!.split('/').filter(Boolean).pop() ?? null;
+    // TEST MODE ONLY: Chapa's sandbox checkout lives under /test/ with a TEST... reference. Anything
+    // else is never handed to a payer.
+    if (!isTestCheckoutUrl(checkoutUrl)) {
+      this.logger.error(`Chapa returned a non-test checkout for ref=${input.merchantReference}; refused (test mode only).`);
+      throw Errors.illegalState('Online payments are available in Chapa test mode only.', 'LIVE_MODE_DISABLED');
+    }
     return { checkoutUrl, chapaReference: last };
   }
 

@@ -13,6 +13,7 @@ interface AttemptView {
   invoiceNumber: string | null;
   paymentMethod: string | null;
   receiptNumber: string | null;
+  receiptId?: string | null;
   message: string;
 }
 
@@ -29,6 +30,7 @@ function ReturnInner() {
   const [view, setView] = useState<AttemptView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [polls, setPolls] = useState(0);
+  const [round, setRound] = useState(0);
 
   useEffect(() => {
     if (!/^[A-Za-z0-9._-]{6,100}$/.test(ref)) {
@@ -67,7 +69,7 @@ function ReturnInner() {
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [ref]);
+  }, [ref, round]);
 
   const icon = view?.verified ? (
     <CheckCircle className="w-12 h-12 text-emerald-600" />
@@ -82,6 +84,10 @@ function ReturnInner() {
   return (
     <main className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-900 text-left">
+          <strong>TEST PAYMENT (Chapa sandbox).</strong> No real money is charged. If Chapa&apos;s test checkout opened in another tab,
+          finish there; this page shows the result once the school has verified it with Chapa.
+        </div>
         <div className="flex justify-center">{icon}</div>
         <h1 className="text-lg font-bold text-slate-900">
           {error ? 'Payment status unavailable' : view?.verified ? 'Payment verified' : view?.status === 'Failed' ? 'Payment not completed' : 'Confirming your payment…'}
@@ -99,6 +105,12 @@ function ReturnInner() {
             </dl>
             {!view.verified && view.status !== 'Failed' && polls >= MAX_POLLS && (
               <p className="text-xs text-slate-500">Still waiting for Chapa. You can leave this page; the invoice updates automatically once Chapa confirms.</p>
+            )}
+            {view.verified && view.receiptId && (
+              <Link href={`/payments/receipts/${view.receiptId}`} className="inline-block text-xs font-bold px-3 py-2 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700">View receipt</Link>
+            )}
+            {!view.verified && view.status !== 'Failed' && view.status !== 'Timeout' && (
+              <button type="button" onClick={() => { setPolls(0); setRound((r) => r + 1); }} className="text-xs font-bold px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Check again</button>
             )}
           </>
         )}

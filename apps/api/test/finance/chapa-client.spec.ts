@@ -3,14 +3,16 @@ import * as crypto from 'crypto';
 import {
   ChapaClient,
   generateMerchantReference,
+  isTestCheckoutUrl,
   isTestKey,
   normalizeEthiopianPhone,
 } from '../../src/finance/chapa/chapa.client.js';
+import { validateEnv } from '../../src/config/env.config.js';
 import { ChapaPaymentService } from '../../src/finance/chapa/chapa-payment.service.js';
 
 const ENV_KEYS = [
   'CHAPA_MODE', 'CHAPA_SECRET_KEY', 'CHAPA_PUBLIC_KEY', 'CHAPA_WEBHOOK_SECRET', 'CHAPA_API_BASE_URL',
-  'CHAPA_CALLBACK_URL', 'CHAPA_RETURN_URL', 'CHAPA_ENABLED_METHODS', 'API_BASE_URL', 'WEB_BASE_URL', 'PUBLIC_WEB_BASE_URL',
+  'CHAPA_CALLBACK_URL', 'CHAPA_RETURN_URL', 'CHAPA_ENABLED_METHODS', 'CHAPA_ENCRYPTION_KEY', 'API_BASE_URL', 'WEB_BASE_URL', 'PUBLIC_WEB_BASE_URL',
 ];
 let saved: Record<string, string | undefined>;
 
@@ -51,13 +53,73 @@ describe('ChapaClient configuration', () => {
     await expect(c.verify('MF1')).rejects.toMatchObject({ subCode: 'FEATURE_DISABLED' });
   });
 
-  it('keeps test and live apart', () => {
+  it('is TEST MODE ONLY: live mode, live keys and foreign hosts are refused at runtime', async () => {
+    expect(new ChapaClient().status()).toMatchObject({ configured: true, mode: 'test', problems: [] });
+
     process.env.CHAPA_MODE = 'live';
-    expect(new ChapaClient().status().problems.join(' ')).toContain('TEST key but CHAPA_MODE=live');
+    let s = new ChapaClient().status();
+    expect(s.configured).toBe(false);
+    expect(s.mode).toBe('test');
+    expect(s.problems.join(' ')).toContain('Only CHAPA_MODE=test is permitted');
     process.env.CHAPA_MODE = 'test';
-    process.env.CHAPA_SECRET_KEY = 'CHAPA_LIVE_x';
-    expect(new ChapaClient().status().problems.join(' ')).toContain('not a TEST key');
+
+    process.env.CHAPA_SECRET_KEY = 'CHAPA_LIVE_PRIV_unit';
+    s = new ChapaClient().status();
+    expect(s.configured).toBe(false);
+    expect(s.problems.join(' ')).toContain('CHAPA_SECRET_KEY must be a Chapa TEST key');
+    expect(JSON.stringify(s)).not.toContain('CHAPA_LIVE_PRIV_unit');
+    // No request ever leaves with a live key.
+    const calls = stubFetch(() => ({ status: 200, body: { status: 'success', data: [] } }));
+    await expect(new ChapaClient().checkAuthentication()).rejects.toMatchObject({ subCode: 'FEATURE_DISABLED' });
+    expect(calls).toHaveLength(0);
+    process.env.CHAPA_SECRET_KEY = 'CHAPA_TEST_unit_private';
+
+    process.env.CHAPA_PUBLIC_KEY = 'CHAPA_LIVE_PUB_unit';
+    expect(new ChapaClient().status().configured).toBe(false);
+    process.env.CHAPA_PUBLIC_KEY = 'CHAPA_TEST_unit_public';
+    process.env.CHAPA_ENCRYPTION_KEY = 'CHAPA_LIVE_ENC_unit';
+    expect(new ChapaClient().status().configured).toBe(false);
+    process.env.CHAPA_ENCRYPTION_KEY = 'CHAPA_TEST_ENC_unit';
+    process.env.CHAPA_API_BASE_URL = 'https://evil.example';
+    expect(new ChapaClient().status().configured).toBe(false);
+    delete process.env.CHAPA_API_BASE_URL;
+    expect(new ChapaClient().status().configured).toBe(true);
     expect(isTestKey('CHASECK_TEST-abc')).toBe(true);
+    expect(isTestKey('CHASECK-abc')).toBe(false);
+  });
+
+  it('stops the API at startup on live mode or any live credential (values never echoed)', () => {
+    const base = { ...process.env, NODE_ENV: 'development' };
+    expect(() => validateEnv({ ...base })).not.toThrow();
+    expect(validateEnv({ ...base, CHAPA_MODE: '' }).CHAPA_MODE).toBe('test');
+    const bad: Array<[Record<string, string>, string]> = [
+      [{ CHAPA_MODE: 'live' }, 'CHAPA_MODE'],
+      [{ CHAPA_MODE: 'LIVE' }, 'CHAPA_MODE'],
+      [{ CHAPA_SECRET_KEY: 'CHAPA_LIVE_PRIV_secretvalue1' }, 'CHAPA_SECRET_KEY'],
+      [{ CHAPA_SECRET_KEY: 'CHASECK-secretvalue1' }, 'CHAPA_SECRET_KEY'],
+      [{ CHAPA_PUBLIC_KEY: 'CHAPA_LIVE_PUB_secretvalue1' }, 'CHAPA_PUBLIC_KEY'],
+      [{ CHAPA_ENCRYPTION_KEY: 'CHAPA_LIVE_ENC_secretvalue1' }, 'CHAPA_ENCRYPTION_KEY'],
+      [{ CHAPA_API_BASE_URL: 'https://payments.example.com' }, 'CHAPA_API_BASE_URL'],
+    ];
+    for (const [over, key] of bad) {
+      let message = '';
+      try {
+        validateEnv({ ...base, ...over });
+      } catch (e: any) {
+        message = String(e?.message ?? e);
+      }
+      expect(message, key).toContain(key);
+      expect(message).not.toContain('secretvalue1');
+    }
+    // A local test double is allowed outside production only.
+    expect(() => validateEnv({ ...base, CHAPA_API_BASE_URL: 'http://127.0.0.1:4199' })).not.toThrow();
+  });
+
+  it('accepts only Chapa sandbox checkout URLs', () => {
+    expect(isTestCheckoutUrl('https://checkout.chapa.global/test/payment/hosted/TEST1666485f')).toBe(true);
+    expect(isTestCheckoutUrl('https://checkout.chapa.global/payment/hosted/1666485f')).toBe(false);
+    expect(isTestCheckoutUrl('https://checkout.chapa.global/pay/CHREF9')).toBe(false);
+    expect(isTestCheckoutUrl('http://checkout.chapa.global/test/payment/hosted/TEST1')).toBe(false);
   });
 
   it('omits non-HTTPS callback/return URLs (Chapa requires HTTPS)', () => {
@@ -73,7 +135,7 @@ describe('ChapaClient configuration', () => {
 
 describe('ChapaClient v2 calls', () => {
   it('creates hosted checkout in cents with the idempotency key and bearer auth', async () => {
-    const calls = stubFetch(() => ({ status: 200, body: { status: 'success', data: { checkout_url: 'https://checkout.chapa.global/pay/CHREF9' } } }));
+    const calls = stubFetch(() => ({ status: 200, body: { status: 'success', data: { checkout_url: 'https://checkout.chapa.global/test/payment/hosted/TESTCHREF9' } } }));
     const out = await new ChapaClient().initialize({
       merchantReference: 'MF2612081234567890',
       idempotencyKey: 'pay-1',
@@ -86,7 +148,7 @@ describe('ChapaClient v2 calls', () => {
       description: 'Invoice INV/1 (Tuition)',
       invoiceNumber: 'INV/1',
     });
-    expect(out).toEqual({ checkoutUrl: 'https://checkout.chapa.global/pay/CHREF9', chapaReference: 'CHREF9' });
+    expect(out).toEqual({ checkoutUrl: 'https://checkout.chapa.global/test/payment/hosted/TESTCHREF9', chapaReference: 'TESTCHREF9' });
     const { url, init } = calls[0]!;
     expect(url).toBe('https://api.chapa.global/v2/payments/hosted');
     const headers = init.headers as Record<string, string>;
@@ -96,6 +158,13 @@ describe('ChapaClient v2 calls', () => {
     expect(body).toMatchObject({ amount: 123450, currency: 'ETB', merchant_reference: 'MF2612081234567890', preferred_payment_methods: ['telebirr'] });
     expect(body.customer.phone_number).toBe('0911223344');
     expect(body.callback_url).toBeUndefined();
+  });
+
+  it('refuses a non-test (live) checkout returned by the gateway', async () => {
+    stubFetch(() => ({ status: 200, body: { status: 'success', data: { checkout_url: 'https://checkout.chapa.global/payment/hosted/LIVEREF1' } } }));
+    await expect(
+      new ChapaClient().initialize({ merchantReference: 'MF1', idempotencyKey: 'k', amountEtb: 10, callbackUrl: null, returnUrl: null, title: 't', description: 'd', invoiceNumber: 'i' }),
+    ).rejects.toMatchObject({ subCode: 'LIVE_MODE_DISABLED' });
   });
 
   it('surfaces a gateway rejection without inventing a checkout', async () => {

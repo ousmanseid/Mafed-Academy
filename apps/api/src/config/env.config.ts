@@ -67,8 +67,12 @@ export const envSchema = z.object({
   TELEBIRR_WEBHOOK_SECRET: z.string().default('dev_telebirr_secret_at_least_32_chars_len'),
   CBE_BIRR_SECRET_KEY: z.string().optional().default(''),
   CBE_BIRR_WEBHOOK_SECRET: z.string().default('dev_cbe_secret_at_least_32_chars_len'),
-  // Chapa hosted checkout (test first; never switched to live automatically)
-  CHAPA_MODE: z.enum(['test', 'live']).default('test'),
+  // Chapa hosted checkout: TEST MODE ONLY. Live mode is not supported by this deployment; any other
+  // value (or any LIVE credential, see chapaTestOnlyProblems) stops the API at startup.
+  CHAPA_MODE: z.preprocess(
+    (v) => (v === '' || v === undefined ? 'test' : String(v).trim().toLowerCase()),
+    z.literal('test', { message: 'Only CHAPA_MODE=test is permitted; Chapa live mode is disabled.' }),
+  ),
   CHAPA_PUBLIC_KEY: z.string().optional().default(''),
   CHAPA_SECRET_KEY: z.string().optional().default(''),
   CHAPA_ENCRYPTION_KEY: z.string().optional().default(''),
@@ -120,6 +124,12 @@ export const envSchema = z.object({
   BACKUP_ENCRYPTION_KEY: z.string().optional().default(''),
   BACKUP_STORAGE_PATH: z.string().default('./storage/backups'),
 }).superRefine((env, ctx) => {
+  // Chapa TEST-MODE-ONLY guard: applies in every environment (development, test and production).
+  // Messages name the setting only; credential values are never echoed.
+  for (const issue of chapaTestOnlyProblems(env)) {
+    ctx.addIssue({ code: 'custom', path: [issue.key], message: issue.message });
+  }
+}).superRefine((env, ctx) => {
   if (env.NODE_ENV !== 'production') return;
 
   const fail = (path: string, message: string) =>
@@ -132,12 +142,6 @@ export const envSchema = z.object({
   }
   if (!env.CBE_BIRR_SECRET_KEY || env.CBE_BIRR_SECRET_KEY.length < 16) {
     fail('CBE_BIRR_SECRET_KEY', 'A real CBE_BIRR_SECRET_KEY is required in production.');
-  }
-
-  if (env.CHAPA_SECRET_KEY) {
-    const isTestKey = /^CHAPA_TEST_/i.test(env.CHAPA_SECRET_KEY) || /_TEST-/i.test(env.CHAPA_SECRET_KEY);
-    if (env.CHAPA_MODE === 'live' && isTestKey) fail('CHAPA_SECRET_KEY', 'A TEST Chapa key cannot be used with CHAPA_MODE=live.');
-    if (env.CHAPA_MODE === 'test' && !isTestKey) fail('CHAPA_SECRET_KEY', 'A LIVE Chapa key requires CHAPA_MODE=live to be set explicitly.');
   }
 
   const developmentSecretPattern = /dev_|_dev_|development|mock|placeholder|replace_in_production|change_me/i;
@@ -169,6 +173,49 @@ export const envSchema = z.object({
     fail('API_BASE_URL', 'Public HTTPS base URLs are required in production.');
   }
 });
+
+/**
+ * Chapa must stay in TEST mode: only TEST credentials, only Chapa's official API host (or a local
+ * test double outside production). Shared by startup validation and the runtime client.
+ */
+export function chapaTestOnlyProblems(env: Record<string, unknown>): Array<{ key: string; message: string }> {
+  const get = (k: string) => String(env[k] ?? '').trim();
+  const problems: Array<{ key: string; message: string }> = [];
+  const mode = get('CHAPA_MODE').toLowerCase();
+  if (mode && mode !== 'test') {
+    problems.push({ key: 'CHAPA_MODE', message: 'Only CHAPA_MODE=test is permitted; Chapa live mode is disabled.' });
+  }
+  const looksLive = (v: string) => /live/i.test(v);
+  const isTest = (v: string) => /^CHAPA_TEST_/i.test(v) || /_TEST-/i.test(v);
+  for (const key of ['CHAPA_SECRET_KEY', 'CHAPA_PUBLIC_KEY']) {
+    const v = get(key);
+    if (v && (looksLive(v) || !isTest(v))) {
+      problems.push({ key, message: `${key} must be a Chapa TEST key (CHAPA_TEST_...); live keys are refused.` });
+    }
+  }
+  const enc = get('CHAPA_ENCRYPTION_KEY');
+  if (enc && (looksLive(enc) || (/^CHAPA_/i.test(enc) && !/^CHAPA_TEST_/i.test(enc)))) {
+    problems.push({ key: 'CHAPA_ENCRYPTION_KEY', message: 'CHAPA_ENCRYPTION_KEY must be a Chapa TEST key; live keys are refused.' });
+  }
+  const base = get('CHAPA_API_BASE_URL');
+  if (base) {
+    let host = '';
+    let protocol = '';
+    try {
+      const u = new URL(base);
+      host = u.hostname.toLowerCase();
+      protocol = u.protocol;
+    } catch {
+      host = '';
+    }
+    const official = protocol === 'https:' && (host === 'api.chapa.global' || host === 'api.chapa.co');
+    const localDouble = get('NODE_ENV') !== 'production' && (host === '127.0.0.1' || host === 'localhost');
+    if (!official && !localDouble) {
+      problems.push({ key: 'CHAPA_API_BASE_URL', message: "CHAPA_API_BASE_URL must be Chapa's official API (https://api.chapa.global)." });
+    }
+  }
+  return problems;
+}
 
 export type EnvConfig = z.infer<typeof envSchema>;
 

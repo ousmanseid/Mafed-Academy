@@ -269,7 +269,7 @@ export default function PaymentVerificationDeskPage() {
               aria-label="Payment channel"
             >
               <option value="ALL">All channels</option>
-              <option value="chapa">Chapa (online)</option>
+              <option value="chapa">Chapa TEST (online)</option>
               <option value="manual">Cash / bank / manual</option>
             </select>
           </div>
@@ -333,7 +333,12 @@ export default function PaymentVerificationDeskPage() {
                             <span className="inline-flex px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold">
                               Chapa
                             </span>
-                            <div className="text-[10px] text-slate-500 mt-0.5">{t.paymentMethod || 'method pending'}</div>
+                            <span className="ml-1 inline-flex px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold" title="Chapa sandbox (test mode): no real money">
+                              TEST
+                            </span>
+                            <div className="text-[10px] text-slate-500 mt-0.5">
+                              {t.paymentMethod || (t.isConfirmedRevenue ? 'method not reported' : 'awaiting payment')}
+                            </div>
                           </div>
                         ) : (
                           t.provider
