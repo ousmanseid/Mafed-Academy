@@ -13,6 +13,7 @@ const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-
 const GET_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^reference$/, () => '/finance/billing/reference'],
   [/^tariffs$/, () => '/finance/billing/tariffs'],
+  [new RegExp(`^tariffs/(${UUID})/history$`), (m) => `/finance/billing/tariffs/${m[1]}/history`],
   [/^enrollments$/, () => '/finance/billing/enrollments'],
   [new RegExp(`^enrollments/(${UUID})/fees$`), (m) => `/finance/billing/enrollments/${m[1]}/fees`],
   [/^invoices$/, () => '/finance/billing/invoices'],
@@ -22,7 +23,9 @@ const GET_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
 
 const POST_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [/^fee-versions\/propose$/, () => '/finance/fee-versions/propose'],
+  [new RegExp(`^fee-versions/(${UUID})/submit$`), (m) => `/finance/fee-versions/${m[1]}/submit`],
   [new RegExp(`^fee-versions/(${UUID})/approve$`), (m) => `/finance/fee-versions/${m[1]}/approve`],
+  [new RegExp(`^fee-versions/(${UUID})/reject$`), (m) => `/finance/fee-versions/${m[1]}/reject`],
   [/^fee-items$/, () => '/finance/fee-items'],
   [new RegExp(`^fee-items/(${UUID})/delete$`), (m) => `/finance/billing/fee-items/${m[1]}/delete`],
   [/^assign$/, () => '/finance/billing/assign'],

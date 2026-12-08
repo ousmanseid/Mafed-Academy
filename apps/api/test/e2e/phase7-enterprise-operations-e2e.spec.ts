@@ -212,18 +212,18 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
     mockPrisma.feeVersion.create.mockResolvedValue({
       id: 'fv-e2e',
       versionNo: 1,
-      status: 'Proposed',
+      status: 'Draft',
     });
     const proposedVersion = await feeVersionService.proposeFeeVersion(
       { academicYearId: 'ay-2026', name: 'Standard 2026/27 Tuition' },
       'accountant-1',
     );
-    expect(proposedVersion.status).toBe('Proposed');
+    expect(proposedVersion.status).toBe('Draft');
 
-    // Create item while Proposed
+    // Create item while Draft (a submitted tariff is locked)
     mockPrisma.feeVersion.findUnique.mockResolvedValue({
       id: 'fv-e2e',
-      status: 'Proposed',
+      status: 'Draft',
       isScheduleFrozen: false,
     });
     mockPrisma.feeItem.findFirst.mockResolvedValue(null);
@@ -240,14 +240,16 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
     expect(Number(item.amountEtb)).toBe(2000);
 
     // Freeze & Approve
-    mockPrisma.feeVersion.update.mockResolvedValue({ id: 'fv-e2e', isScheduleFrozen: true, status: 'Approved' });
+    mockPrisma.feeVersion.updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    mockPrisma.feeVersion.findMany = vi.fn().mockResolvedValue([]);
+    mockPrisma.feeVersion.findUniqueOrThrow = vi.fn().mockResolvedValue({ id: 'fv-e2e', status: 'Active' });
     mockPrisma.feeVersion.findUnique.mockResolvedValue({
       id: 'fv-e2e',
       status: 'Proposed',
       feeItems: [item],
     });
     const approvedVersion = await feeVersionService.approveFeeVersion('fv-e2e', 'director-1', new Date('2026-09-01'));
-    expect(approvedVersion.status).toBe('Approved');
+    expect(approvedVersion.status).toBe('Active');
     expect(mockOutbox.emit).toHaveBeenCalledWith(
       expect.objectContaining({ eventType: OutboxEventType.EV_09_FEE_VERSION_APPROVED }),
       expect.anything(),
@@ -262,7 +264,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       id: 'enr-e2e', studentId: 'student-e2e', academicYearId: 'ay-2026', gradeId: 'grade-10', status: 'Active',
       student: { studentCode: 'MAFED/2026/0100' },
     });
-    mockPrisma.feeVersion.findFirst.mockResolvedValue({ id: 'fv-e2e', name: 'Standard 2026/27 Tuition', status: 'Active', periodCount: 10, effectiveFrom: new Date('2026-09-01'), feeItems: [item] });
+    mockPrisma.feeVersion.findMany = vi.fn().mockResolvedValue([{ id: 'fv-e2e', versionNo: 1, name: 'Standard 2026/27 Tuition', status: 'Active', periodCount: 10, effectiveFrom: new Date('2026-09-01'), effectiveTo: null, feeItems: [item] }]);
     mockPrisma.feeItem.findMany = vi.fn().mockResolvedValue([{ ...item, description: null, gradeId: null, isRecurringPeriodized: true }]);
     mockPrisma.invoiceItem.findMany = vi.fn().mockResolvedValue([]);
     mockPrisma.invoiceItem.createMany = vi.fn().mockResolvedValue({ count: 1 });

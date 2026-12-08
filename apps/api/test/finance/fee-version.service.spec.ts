@@ -34,7 +34,8 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
         findMany: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
-        updateMany: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        findUniqueOrThrow: vi.fn(),
       },
       $transaction: vi.fn(async (cb) => cb(mockPrisma)),
     };
@@ -47,7 +48,7 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
   });
 
   describe('proposeFeeVersion (PR-04)', () => {
-    it('should propose fee version with versionNo 1 and status Proposed', async () => {
+    it('should create the fee version as a Draft with versionNo 1 (Finance submits it later)', async () => {
       mockPrisma.feeVersion.create.mockResolvedValue({
         id: 'fv-1',
         academicYearId,
@@ -55,7 +56,7 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
         name: '2026/2027 Standard Schedule',
         currency: 'ETB',
         periodCount: 10,
-        status: 'Proposed',
+        status: 'Draft',
       });
 
       const result = await service.proposeFeeVersion(
@@ -71,8 +72,9 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
 
       expect(result.id).toBe('fv-1');
       expect(result.currency).toBe('ETB');
-      expect(result.status).toBe('Proposed');
-      expect(mockAudit.log).toHaveBeenCalled();
+      expect(result.status).toBe('Draft');
+      expect(mockPrisma.feeVersion.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: 'Draft' }) }));
+      expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'FEE_VERSION_CREATED', actorUserId: accountantUserId }), expect.anything());
     });
 
     it('should reject if effectiveTo is before effectiveFrom', async () => {
@@ -90,40 +92,127 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
     });
   });
 
-  describe('approveFeeVersion (BR-023, SC-06, TC-040, EV-09)', () => {
-    it('should approve fee version, supersede prior versions, and emit fee_version.approved', async () => {
+  describe('submitFeeVersion (WF-14)', () => {
+    it('moves a Draft with fees to Proposed and records who submitted it', async () => {
       mockPrisma.feeVersion.findUnique.mockResolvedValue({
-        id: 'fv-1',
-        academicYearId,
-        versionNo: 1,
-        status: 'Proposed',
-        proposedByUserId: accountantUserId,
-        feeItems: [{ id: 'fi-1', category: 'Tuition' }],
-        effectiveFrom: new Date('2026-09-01'),
+        id: 'fv-1', status: 'Draft', academicYearId, versionNo: 1, name: 'T', _count: { feeItems: 2 },
       });
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue({ id: 'fv-1', status: 'Proposed' });
 
-      mockPrisma.feeVersion.update.mockResolvedValue({
-        id: 'fv-1',
-        status: 'Active',
-        approvedByUserId: directorUserId,
-      });
+      const out = await service.submitFeeVersion('fv-1', accountantUserId);
 
-      const result = await service.approveFeeVersion('fv-1', directorUserId);
-
-      expect(result.status).toBe('Active');
-      expect(mockPrisma.feeVersion.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: { status: 'Superseded' },
-        }),
-      );
-      expect(mockOutbox.emit).toHaveBeenCalledWith(
-        expect.objectContaining({
-          eventType: 'fee_version.approved',
-          aggregateType: 'fee_version',
-        }),
+      expect(out.status).toBe('Proposed');
+      expect(mockPrisma.feeVersion.updateMany).toHaveBeenCalledWith({ where: { id: 'fv-1', status: 'Draft' }, data: { status: 'Proposed' } });
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'FEE_VERSION_SUBMITTED', actorUserId: accountantUserId, entityId: 'fv-1' }),
         expect.anything(),
       );
-      expect(mockAudit.log).toHaveBeenCalled();
+    });
+
+    it('refuses to submit a tariff without fees', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue({ id: 'fv-1', status: 'Draft', _count: { feeItems: 0 } });
+      await expect(service.submitFeeVersion('fv-1', accountantUserId)).rejects.toThrow(/at least one fee/);
+    });
+
+    it('refuses to resubmit an approved tariff', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue({ id: 'fv-1', status: 'Active', _count: { feeItems: 2 } });
+      await expect(service.submitFeeVersion('fv-1', accountantUserId)).rejects.toThrow(SmisDomainError);
+    });
+
+    it('a revised Rejected tariff can be submitted again', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue({ id: 'fv-1', status: 'Rejected', academicYearId, versionNo: 1, _count: { feeItems: 1 } });
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue({ id: 'fv-1', status: 'Proposed' });
+      await service.submitFeeVersion('fv-1', accountantUserId);
+      expect(mockPrisma.feeVersion.updateMany).toHaveBeenCalledWith({ where: { id: 'fv-1', status: 'Rejected' }, data: { status: 'Proposed' } });
+    });
+
+    it('loses a race cleanly when the version changed meanwhile', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue({ id: 'fv-1', status: 'Draft', _count: { feeItems: 1 } });
+      mockPrisma.feeVersion.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.submitFeeVersion('fv-1', accountantUserId)).rejects.toThrow(/changed/);
+    });
+  });
+
+  describe('rejectFeeVersion (BR-023)', () => {
+    it('rejects a submitted tariff with a reason and records the Director', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue({ id: 'fv-1', status: 'Proposed', academicYearId, versionNo: 2 });
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue({ id: 'fv-1', status: 'Rejected' });
+
+      const out = await service.rejectFeeVersion('fv-1', directorUserId, '  Tuition too high for Grade 9  ');
+
+      expect(out.status).toBe('Rejected');
+      expect(mockPrisma.feeVersion.updateMany).toHaveBeenCalledWith({ where: { id: 'fv-1', status: 'Proposed' }, data: { status: 'Rejected' } });
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'FEE_VERSION_REJECTED', actorUserId: directorUserId, reason: 'Tuition too high for Grade 9' }),
+        expect.anything(),
+      );
+    });
+
+    it('requires a reason', async () => {
+      await expect(service.rejectFeeVersion('fv-1', directorUserId, 'no')).rejects.toThrow(/reason/);
+      expect(mockPrisma.feeVersion.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('only a tariff awaiting approval can be rejected', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue({ id: 'fv-1', status: 'Draft' });
+      await expect(service.rejectFeeVersion('fv-1', directorUserId, 'Not ready yet')).rejects.toThrow(SmisDomainError);
+    });
+  });
+
+  describe('approveFeeVersion (BR-023, SC-06, TC-040, EV-09)', () => {
+    const proposed = (effectiveFrom: string) => ({
+      id: 'fv-2',
+      academicYearId,
+      versionNo: 2,
+      status: 'Proposed',
+      proposedByUserId: accountantUserId,
+      feeItems: [{ id: 'fi-1', category: 'Tuition' }],
+      effectiveFrom: new Date(effectiveFrom),
+    });
+
+    it('approves a version in force today, supersedes the earlier one and emits fee_version.approved', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue(proposed('2020-09-01'));
+      mockPrisma.feeVersion.findMany.mockResolvedValue([{ id: 'fv-1', effectiveFrom: new Date('2020-09-01'), effectiveTo: null }]);
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue({ id: 'fv-2', status: 'Active', approvedByUserId: directorUserId });
+
+      const result = await service.approveFeeVersion('fv-2', directorUserId);
+
+      expect(result.status).toBe('Active');
+      expect(mockPrisma.feeVersion.updateMany).toHaveBeenCalledWith({ where: { id: { in: ['fv-1'] } }, data: { status: 'Superseded' } });
+      expect(mockPrisma.feeVersion.updateMany).toHaveBeenCalledWith({
+        where: { id: 'fv-2', status: 'Proposed' },
+        data: { status: 'Active', approvedByUserId: directorUserId },
+      });
+      expect(mockOutbox.emit).toHaveBeenCalledWith(
+        expect.objectContaining({ eventType: 'fee_version.approved', aggregateType: 'fee_version' }),
+        expect.anything(),
+      );
+      expect(mockAudit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'FEE_VERSION_APPROVED', actorUserId: directorUserId }), expect.anything());
+    });
+
+    it('a future-dated version leaves the current one in force until the day before it starts', async () => {
+      const future = new Date(Date.now() + 40 * 86_400_000).toISOString().slice(0, 10);
+      mockPrisma.feeVersion.findUnique.mockResolvedValue(proposed(future));
+      mockPrisma.feeVersion.findMany.mockResolvedValue([{ id: 'fv-1', effectiveFrom: new Date('2020-09-01'), effectiveTo: null }]);
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue({ id: 'fv-2', status: 'Active' });
+
+      await service.approveFeeVersion('fv-2', directorUserId);
+
+      const calls = mockPrisma.feeVersion.updateMany.mock.calls.map((c: any[]) => c[0]);
+      expect(calls.some((c: any) => c.data?.status === 'Superseded')).toBe(false);
+      const ended = calls.find((c: any) => c.data?.effectiveTo);
+      expect(ended.where).toEqual({ id: { in: ['fv-1'] } });
+      expect(ended.data.effectiveTo.toISOString().slice(0, 10)).toBe(
+        new Date(new Date(future).getTime() - 86_400_000).toISOString().slice(0, 10),
+      );
+    });
+
+    it('two Directors cannot both approve: the second loses the conditional update', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue(proposed('2020-09-01'));
+      mockPrisma.feeVersion.findMany.mockResolvedValue([]);
+      mockPrisma.feeVersion.updateMany.mockResolvedValue({ count: 0 });
+      await expect(service.approveFeeVersion('fv-2', directorUserId)).rejects.toThrow(/someone else/);
+      expect(mockOutbox.emit).not.toHaveBeenCalled();
     });
 
     it('should reject self-approval when submitter attempts to approve own fee version (SC-06)', async () => {
@@ -131,44 +220,58 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
         id: 'fv-1',
         proposedByUserId: directorUserId, // Same as approver!
         status: 'Proposed',
-        feeItems: [],
+        feeItems: [{ id: 'fi-1' }],
       });
 
-      await expect(service.approveFeeVersion('fv-1', directorUserId)).rejects.toThrow(
-        SmisDomainError,
-      );
+      await expect(service.approveFeeVersion('fv-1', directorUserId)).rejects.toThrow(SmisDomainError);
     });
 
-    it('should reject approval if fee version is not in Proposed status', async () => {
-      mockPrisma.feeVersion.findUnique.mockResolvedValue({
-        id: 'fv-1',
-        proposedByUserId: accountantUserId,
-        status: 'Active', // Already active
-        feeItems: [],
-      });
-
-      await expect(service.approveFeeVersion('fv-1', directorUserId)).rejects.toThrow(
-        SmisDomainError,
-      );
+    it('should reject approval if fee version is not in Proposed status (Draft, Rejected, Active)', async () => {
+      for (const status of ['Draft', 'Rejected', 'Active']) {
+        mockPrisma.feeVersion.findUnique.mockResolvedValue({ id: 'fv-1', proposedByUserId: accountantUserId, status, feeItems: [{ id: 'x' }] });
+        await expect(service.approveFeeVersion('fv-1', directorUserId)).rejects.toThrow(SmisDomainError);
+      }
     });
   });
 
-  describe('getActiveFeeVersion', () => {
-    it('should return active fee version with feeItems', async () => {
-      mockPrisma.feeVersion.findFirst.mockResolvedValue({
-        id: 'fv-1',
-        status: 'Active',
-        feeItems: [{ id: 'fi-1', category: 'Tuition' }],
-      });
+  describe('getActiveFeeVersion (effective-dated)', () => {
+    const v = (id: string, versionNo: number, from: string, to: string | null = null, status = 'Active') => ({
+      id, versionNo, status, effectiveFrom: new Date(from), effectiveTo: to ? new Date(to) : null, feeItems: [{ id: `${id}-item` }],
+    });
 
+    it('returns the newest approved version in force today', async () => {
+      mockPrisma.feeVersion.findMany.mockResolvedValue([v('fv-2', 2, '2021-01-01'), v('fv-1', 1, '2020-09-01')]);
       const active = await service.getActiveFeeVersion(academicYearId);
-      expect(active.id).toBe('fv-1');
+      expect(active.id).toBe('fv-2');
       expect(active.feeItems).toHaveLength(1);
     });
 
-    it('should throw notFound if no active fee version exists', async () => {
-      mockPrisma.feeVersion.findFirst.mockResolvedValue(null);
+    it('keeps billing the current version until a later-approved one takes effect', async () => {
+      const future = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+      const dayBefore = new Date(new Date(future).getTime() - 86_400_000).toISOString().slice(0, 10);
+      mockPrisma.feeVersion.findMany.mockResolvedValue([v('fv-2', 2, future), v('fv-1', 1, '2020-09-01', dayBefore)]);
+      expect((await service.getActiveFeeVersion(academicYearId)).id).toBe('fv-1');
+      expect((await service.getActiveFeeVersion(academicYearId, new Date(future))).id).toBe('fv-2');
+    });
 
+    it('a year billed in advance uses the version that takes effect first', async () => {
+      const soon = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
+      mockPrisma.feeVersion.findMany.mockResolvedValue([v('fv-1', 1, soon)]);
+      expect((await service.getActiveFeeVersion(academicYearId)).id).toBe('fv-1');
+    });
+
+    it('never bills a Draft, Proposed, Rejected or Superseded version', async () => {
+      mockPrisma.feeVersion.findMany.mockResolvedValue([
+        v('d', 4, '2020-01-01', null, 'Draft'),
+        v('p', 3, '2020-01-01', null, 'Proposed'),
+        v('r', 2, '2020-01-01', null, 'Rejected'),
+        v('s', 1, '2020-01-01', null, 'Superseded'),
+      ]);
+      await expect(service.getActiveFeeVersion(academicYearId)).rejects.toThrow(SmisDomainError);
+    });
+
+    it('should throw notFound if no active fee version exists', async () => {
+      mockPrisma.feeVersion.findMany.mockResolvedValue([]);
       await expect(service.getActiveFeeVersion(academicYearId)).rejects.toThrow(SmisDomainError);
     });
   });

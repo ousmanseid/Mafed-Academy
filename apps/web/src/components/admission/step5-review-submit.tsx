@@ -86,9 +86,10 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH'>('CBE_BIRR');
   const [paymentReference, setPaymentReference] = useState('');
   const [liveFeeEtb, setLiveFeeEtb] = useState<number>(
-    applicationFeeEtb ?? ((formData as any).step4?.totalAmountEtb || 500)
+    // Shown from the approved tariff (GET /finance/application-fee); 0 until it loads or if not set.
+    applicationFeeEtb ?? 0
   );
-  const [feeSource, setFeeSource] = useState<string>('Configured Institutional Application Fee');
+  const [feeSource, setFeeSource] = useState<string>('Approved tariff (not set yet: Finance confirms the amount after Admissions approval)');
   const [bankSlipDoc, setBankSlipDoc] = useState<CompleteApplicationData['bankSlipDoc']>();
   const [isUploadingSlip, setIsUploadingSlip] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -666,7 +667,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 <span>5. Admission &amp; Registration Fee Payment</span>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold font-mono border border-emerald-200">
-                Fee: {liveFeeEtb.toLocaleString()} ETB
+                Fee: {liveFeeEtb > 0 ? `${liveFeeEtb.toLocaleString()} ETB` : 'set by Finance'}
               </span>
             </div>
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { ApplicantFeePayment } from '@/components/admission/applicant-fee-payment';
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
@@ -278,6 +279,10 @@ export default function AdmissionStatusPage() {
               officialStudentId={result.enrolledStudentId ? 'Assigned (Check Email)' : undefined}
               onActionRequiredClick={() => setShowCorrectionForm(true)}
             />
+
+            {['ApprovedByAdmissions', 'FinancePending', 'FinanceRejected', 'PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(
+              result.status,
+            ) && <ApplicantFeePayment applicationNumber={result.applicationNumber} email={applicantEmail} />}
 
             {result.status === 'NeedsCorrection' && (
               <Card className="border-amber-300 bg-amber-50/50 shadow-sm">

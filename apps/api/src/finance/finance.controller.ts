@@ -37,6 +37,7 @@ import {
   type AllocationItem,
 } from './payment-allocation.service.js';
 import { ReceiptService, type IssueReceiptDto } from './receipt.service.js';
+import { resolveApplicationFee } from './invoice-builder.js';
 import {
   RefundAdjustmentService,
   type RequestRefundDto,
@@ -65,52 +66,33 @@ export class FinanceController {
     @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
+  /**
+   * The application fee shown to applicants: the Application fee item of the approved tariff in force for
+   * the current admission year (grade-specific first). There is no built-in default amount: when no
+   * approved tariff has an Application fee, `configured` is false and amountEtb is null.
+   */
   @Get('application-fee')
   @PublicRoute()
-  async getApplicationFee(@Query('gradeId') gradeId?: string) {
-    let amountEtb = 500;
-    let source = 'Default Institutional Application Fee';
-    let feeItemId: string | null = null;
-
-    if (this.prisma) {
-      // The approved tariff of the current academic year; the latest approved tariff of any year otherwise.
-      const currentYear = await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } });
-      const activeVersion =
-        (currentYear
-          ? await this.prisma.feeVersion.findFirst({
-              where: { academicYearId: currentYear.id, status: { in: ['Active', 'Approved'] } },
-              orderBy: { versionNo: 'desc' },
-              include: { feeItems: true },
-            })
-          : null) ??
-        (await this.prisma.feeVersion.findFirst({
-          where: { status: { in: ['Active', 'Approved'] } },
-          orderBy: [{ effectiveFrom: 'desc' }, { versionNo: 'desc' }],
-          include: { feeItems: true },
-        }));
-
-      const matchedItem = activeVersion?.feeItems.find(
-        (fi) =>
-          fi.category.toLowerCase() === 'application' &&
-          (!gradeId || fi.gradeId === gradeId || !fi.gradeId),
-      );
-      if (matchedItem) {
-        amountEtb = Number(matchedItem.amountEtb);
-        feeItemId = matchedItem.id;
-        source = `FeeVersion v${activeVersion!.versionNo}: ${matchedItem.category}`;
-      } else {
-        const cfg = await this.prisma.systemConfig.findUnique({
-          where: { key: 'admissions.application_fee_etb' },
-        });
-        const configured = Number((cfg?.valueJson as any)?.amountEtb ?? cfg?.valueJson);
-        if (Number.isFinite(configured) && configured > 0) {
-          amountEtb = configured;
-          source = 'SystemConfig admissions.application_fee_etb';
-        }
-      }
+  async getApplicationFee(@Query('gradeId') gradeId?: string, @Query('academicYearId') academicYearId?: string) {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const fee = this.prisma
+      ? await resolveApplicationFee(this.prisma, {
+          academicYearId: academicYearId && uuid.test(academicYearId) ? academicYearId : null,
+          gradeId: gradeId && uuid.test(gradeId) ? gradeId : null,
+        })
+      : null;
+    if (!fee) {
+      return { configured: false, amountEtb: null, currency: 'ETB', gradeId: gradeId || null, feeItemId: null, source: null };
     }
-
-    return { amountEtb, currency: 'ETB', gradeId: gradeId || null, feeItemId, source };
+    return {
+      configured: true,
+      amountEtb: fee.amountEtb,
+      currency: 'ETB',
+      gradeId: gradeId || null,
+      feeItemId: fee.feeItemId,
+      feeVersionId: fee.feeVersionId,
+      source: `Approved tariff ${fee.feeVersionName} (v${fee.feeVersionNo}): Application fee`,
+    };
   }
 
   @Get('fee-versions')
@@ -160,14 +142,34 @@ export class FinanceController {
     return await this.feeVersionService.proposeFeeVersion(dto, session.userId);
   }
 
+  /** Finance submits a Draft (or revised Rejected) tariff to the School Director. */
+  @Post('fee-versions/:id/submit')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_01, ActorCode.ACT_02)
+  async submitFeeVersion(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession) {
+    const out = await this.feeVersionService.submitFeeVersion(id, session.userId);
+    this.realtime?.publish({ domain: 'finance', action: 'TARIFF_SUBMITTED', actorCode: session.actorCode } as any);
+    return out;
+  }
+
   @Post('fee-versions/:id/approve')
   @RequireActor(ActorCode.ACT_03)
-  async approveFeeVersion(
+  async approveFeeVersion(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession) {
+    const out = await this.feeVersionService.approveFeeVersion(id, session.userId);
+    this.realtime?.publish({ domain: 'finance', action: 'TARIFF_APPROVED', actorCode: session.actorCode } as any);
+    return out;
+  }
+
+  /** School Director rejects a submitted tariff; a reason is required. */
+  @Post('fee-versions/:id/reject')
+  @RequireActor(ActorCode.ACT_03)
+  async rejectFeeVersion(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body('effectiveFrom') effectiveFrom: string,
+    @Body('reason') reason: string,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.feeVersionService.approveFeeVersion(id, session.userId);
+    const out = await this.feeVersionService.rejectFeeVersion(id, session.userId, reason);
+    this.realtime?.publish({ domain: 'finance', action: 'TARIFF_REJECTED', actorCode: session.actorCode } as any);
+    return out;
   }
 
   @Get('fee-versions/active')

@@ -1,0 +1,250 @@
+import { Prisma } from '@prisma/client';
+import { Errors } from '@mafed/shared';
+import type { AuditLogService } from '../audit/audit-log.service.js';
+import {
+  createInvoiceWithObligations,
+  invoiceFigures,
+  lockInvoicing,
+  refreshInvoiceStatusTx,
+  resolveApplicationFee,
+  round2,
+  type ApplicationFee,
+} from './invoice-builder.js';
+
+/**
+ * Admission (application) fee, shared by Finance's manual verification and Chapa online payment.
+ *
+ * - The amount comes from the Application fee item of the approved tariff in force for the admission's
+ *   academic year on the day the application was submitted. There is no built-in default amount.
+ * - Each application has at most one live application invoice (created under the invoicing lock), so the
+ *   applicant, Finance and Chapa all settle the same obligation and nothing can be billed twice.
+ * - The application moves to PaymentVerified only once, by a conditional update.
+ */
+
+type Tx = Prisma.TransactionClient;
+
+/** Application statuses in which the admission fee can be paid: approved by Admissions, not yet verified. */
+export const APPLICATION_PAYABLE_STATUSES = ['ApprovedByAdmissions', 'FinancePending', 'FinanceRejected'];
+
+export interface FeeApplication {
+  id: string;
+  applicationNumber: string;
+  campaignId: string | null;
+  targetGradeId: string | null;
+  submittedAt: Date | null;
+  createdAt: Date;
+  studentName?: string | null;
+  paymentInfoJson?: Prisma.JsonValue | null;
+}
+
+/** The application fee one application owes, or null when no approved tariff has an Application fee. */
+export async function applicationFeeFor(
+  db: Pick<Tx, 'feeVersion' | 'academicYear' | 'admissionCampaign'>,
+  app: Pick<FeeApplication, 'campaignId' | 'targetGradeId' | 'submittedAt' | 'createdAt'>,
+): Promise<ApplicationFee | null> {
+  const campaign = app.campaignId
+    ? await db.admissionCampaign.findUnique({ where: { id: app.campaignId }, select: { academicYearId: true } })
+    : null;
+  return resolveApplicationFee(db, {
+    academicYearId: campaign?.academicYearId ?? null,
+    gradeId: app.targetGradeId,
+    asOf: app.submittedAt ?? app.createdAt,
+  });
+}
+
+/** The live (not cancelled) application invoice, if one exists. */
+export function findApplicationInvoice(db: Pick<Tx, 'invoice'>, applicationId: string) {
+  return db.invoice.findFirst({
+    where: { applicationId, status: { not: 'Cancelled' } },
+    select: { id: true, invoiceNumber: true, totalAmountEtb: true, status: true },
+    orderBy: { issuedAt: 'asc' },
+  });
+}
+
+/**
+ * Returns the application's invoice, creating it from the approved tariff when it does not exist yet.
+ * Must run inside a transaction; takes the invoicing lock, so two requests cannot create two invoices.
+ */
+export async function ensureApplicationInvoiceTx(tx: Tx, app: FeeApplication) {
+  await lockInvoicing(tx);
+  const existing = await findApplicationInvoice(tx, app.id);
+  if (existing) return { ...existing, created: false };
+  const fee = await applicationFeeFor(tx, app);
+  if (!fee) {
+    throw Errors.illegalState(
+      'The application fee is not set: no approved tariff for this admission year has an Application fee. Finance must add it and the School Director approve the tariff.',
+      'APPLICATION_FEE_NOT_CONFIGURED',
+    );
+  }
+  const invoice = await createInvoiceWithObligations(tx, {
+    feeVersion: { id: fee.feeVersionId, periodCount: fee.periodCount, effectiveFrom: fee.effectiveFrom },
+    applicationId: app.id,
+    items: [{ id: fee.feeItemId, category: 'Application', description: null, amountEtb: fee.amountEtb, isRecurringPeriodized: false }],
+  });
+  // Every screen shows the amount of the invoice from now on.
+  const info = (app.paymentInfoJson && typeof app.paymentInfoJson === 'object' ? app.paymentInfoJson : {}) as Record<string, unknown>;
+  await tx.application.update({
+    where: { id: app.id },
+    data: {
+      paymentInfoJson: {
+        ...info,
+        requiredAmountEtb: fee.amountEtb,
+        invoiceId: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        feeVersionId: fee.feeVersionId,
+      } as Prisma.InputJsonValue,
+    },
+  });
+  return {
+    id: invoice.id,
+    invoiceNumber: invoice.invoiceNumber,
+    totalAmountEtb: invoice.totalAmountEtb,
+    status: invoice.status,
+    created: true,
+  };
+}
+
+/** Outstanding balance of an invoice (obligations, adjustments, settled payments). */
+export async function invoiceOutstandingTx(db: Pick<Tx, 'invoice'>, invoiceId: string) {
+  const inv = await db.invoice.findUnique({
+    where: { id: invoiceId },
+    select: {
+      status: true,
+      totalAmountEtb: true,
+      monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
+      adjustments: { select: { adjustmentType: true, amountEtb: true }, take: 50 },
+      payments: { select: { amount: true, status: true }, take: 50 },
+    },
+  });
+  if (!inv || inv.status === 'Cancelled') return null;
+  return invoiceFigures(inv);
+}
+
+/**
+ * Allocates a payment Finance verified by hand (bank slip, reference) to the application invoice, so the
+ * invoice, the ledger and the dashboard agree with the application. Allocates at most what is still due.
+ */
+export async function allocateManualPaymentTx(tx: Tx, invoiceId: string, paymentId: string, amountEtb: number, userId: string) {
+  const obligations = await tx.monthlyObligation.findMany({
+    where: { invoiceId, status: { in: ['Unpaid', 'PartiallyPaid'] } },
+    orderBy: [{ dueDate: 'asc' }, { periodNo: 'asc' }],
+    select: { id: true, amountDue: true, amountAllocated: true },
+    take: 12,
+  });
+  let left = round2(amountEtb);
+  const allocations: Array<{ obligationId: string; amount: number; allocated: number; due: number }> = [];
+  for (const o of obligations) {
+    if (left <= 0.009) break;
+    const due = round2(Number(o.amountDue));
+    const already = round2(Number(o.amountAllocated));
+    const amt = round2(Math.min(due - already, left));
+    if (amt <= 0) continue;
+    allocations.push({ obligationId: o.id, amount: amt, allocated: round2(already + amt), due });
+    left = round2(left - amt);
+  }
+  if (allocations.length) {
+    await tx.paymentAllocation.createMany({
+      data: allocations.map((a) => ({
+        paymentId,
+        obligationId: a.obligationId,
+        amount: new Prisma.Decimal(a.amount.toFixed(2)),
+        allocatedByUserId: userId,
+      })),
+    });
+  }
+  // An application invoice has one obligation; the updates are independent rows.
+  await Promise.all(
+    allocations.map((a) =>
+      tx.monthlyObligation.update({
+        where: { id: a.obligationId },
+        data: { amountAllocated: new Prisma.Decimal(a.allocated.toFixed(2)), status: a.allocated + 0.009 >= a.due ? 'Paid' : 'PartiallyPaid' },
+      }),
+    ),
+  );
+  await tx.payment.update({ where: { id: paymentId }, data: { invoiceId } });
+  await refreshInvoiceStatusTx(tx, invoiceId);
+}
+
+export interface AdmissionPaymentVerified {
+  applicationId: string;
+  paymentId: string;
+  receiptNumber: string;
+  amountEtb: number;
+  provider: string;
+  providerReference: string;
+  actorUserId: string | null;
+  actorCode: string;
+  ipAddress?: string;
+  notes?: string | null;
+  /** Who verified the money: Finance by hand, or the school's server with Chapa. */
+  verifiedBy: 'Finance' | 'Chapa';
+}
+
+/**
+ * Moves the application to PaymentVerified and forwards it to the Registrar (the existing business rule
+ * after Finance verification). Conditional: returns null when the application is no longer payable
+ * (already verified, or withdrawn meanwhile), so two verifications can never both apply.
+ */
+export async function markApplicationPaymentVerifiedTx(tx: Tx, audit: AuditLogService, v: AdmissionPaymentVerified) {
+  const app = await tx.application.findUnique({
+    where: { id: v.applicationId },
+    select: { id: true, applicationNumber: true, status: true, paymentInfoJson: true },
+  });
+  if (!app || !APPLICATION_PAYABLE_STATUSES.includes(app.status)) return null;
+  const info = (app.paymentInfoJson && typeof app.paymentInfoJson === 'object' ? app.paymentInfoJson : {}) as Record<string, unknown>;
+  const now = new Date();
+  const moved = await tx.application.updateMany({
+    where: { id: app.id, status: { in: APPLICATION_PAYABLE_STATUSES } },
+    data: {
+      status: 'PaymentVerified',
+      financeStatus: 'Verified',
+      financeNotes: v.notes ?? null,
+      financeVerifiedBy: v.actorUserId,
+      financeVerifiedAt: now,
+      registrarStatus: 'ReadyForEnrollment',
+      paymentInfoJson: {
+        ...info,
+        method: v.provider,
+        reference: v.providerReference,
+        amountEtb: v.amountEtb,
+        receiptNumber: v.receiptNumber,
+        paymentId: v.paymentId,
+        verifiedAt: now.toISOString(),
+        verifiedBy: v.verifiedBy,
+        status: 'Verified',
+      } as Prisma.InputJsonValue,
+    },
+  });
+  if (moved.count !== 1) return null;
+  await tx.applicationStatusHistory.create({
+    data: {
+      applicationId: app.id,
+      fromStatus: app.status,
+      toStatus: 'PaymentVerified',
+      actorUserId: v.actorUserId,
+      reason:
+        v.verifiedBy === 'Chapa'
+          ? `Application fee paid online (Chapa TEST ${v.providerReference}) and verified with Chapa by the school's server. Receipt ${v.receiptNumber} issued and forwarded to Registrar.`
+          : `Payment verified (${v.provider}: ${v.providerReference}). Receipt ${v.receiptNumber} issued and forwarded to Registrar.`,
+    },
+  });
+  await audit.log(
+    {
+      entityType: 'Payment',
+      entityId: v.paymentId,
+      action: 'ADMISSION_PAYMENT_VERIFIED',
+      actorUserId: v.actorUserId ?? undefined,
+      actorCode: v.actorCode,
+      ipAddress: v.ipAddress,
+      afterState: {
+        applicationNumber: app.applicationNumber,
+        receiptNumber: v.receiptNumber,
+        amountEtb: v.amountEtb,
+        provider: v.provider,
+        verifiedBy: v.verifiedBy,
+      },
+    },
+    tx,
+  );
+  return { applicationNumber: app.applicationNumber, fromStatus: app.status };
+}

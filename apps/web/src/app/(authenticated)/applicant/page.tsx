@@ -17,6 +17,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
+import { ApplicantFeePayment } from '@/components/admission/applicant-fee-payment';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 
@@ -510,7 +511,7 @@ export default function ApplicantDashboardPage() {
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
               <span className="text-slate-500 text-xs block">Required Admission Fee:</span>
               <span className="text-2xl font-black text-slate-900">
-                {feeAmount > 0 ? `${feeAmount.toLocaleString()} ETB` : 'Configured in Finance'}
+                {feeAmount > 0 ? `${feeAmount.toLocaleString()} ETB` : 'Not set yet by Finance'}
               </span>
               <span className="text-[11px] text-slate-500 block">
                 Fee settlement is audited and verified by the Finance Office.
@@ -542,6 +543,7 @@ export default function ApplicantDashboardPage() {
                 <span className="font-bold text-slate-900">{application.academicYear}</span>
               </div>
             </div>
+            {application.applicationNumber && <ApplicantFeePayment applicationNumber={application.applicationNumber} />}
           </Card>
         </div>
       )}

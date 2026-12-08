@@ -134,12 +134,14 @@ export class ChapaClient {
     return /^https:\/\//i.test(url) ? url : null;
   }
 
-  returnUrl(reference: string): string | null {
+  /** Where Chapa sends the payer back. `extra` adds query parameters (e.g. the application number). */
+  returnUrl(reference: string, extra?: Record<string, string>): string | null {
     const base =
       env('CHAPA_RETURN_URL') ||
       `${(env('PUBLIC_WEB_BASE_URL') || env('WEB_BASE_URL') || '').replace(/\/+$/, '')}/payments/chapa/return`;
     if (!/^https:\/\//i.test(base)) return null;
-    return `${base}${base.includes('?') ? '&' : '?'}ref=${encodeURIComponent(reference)}`;
+    const params = new URLSearchParams({ ref: reference, ...(extra ?? {}) });
+    return `${base}${base.includes('?') ? '&' : '?'}${params.toString()}`;
   }
 
   private requireConfigured(): string {

@@ -105,7 +105,7 @@ export function computeTrackerStages({
   correctionRequestedNotes,
   rejectionReason,
   financeNotes,
-  paymentRequiredEtb = 500,
+  paymentRequiredEtb = 0,
   paymentVerifiedAt,
   enrolledAt,
   officialStudentId,
@@ -174,7 +174,7 @@ export function computeTrackerStages({
         : isPaymentVerified
           ? 'Payment Verified'
           : 'Waiting for Finance Verification',
-      description: `Finance Officer verifies registration fee (${paymentRequiredEtb.toLocaleString()} ETB) and issues official receipt.`,
+      description: `Application fee${paymentRequiredEtb > 0 ? ` (${paymentRequiredEtb.toLocaleString()} ETB)` : ''} is paid online with Chapa or verified by the Finance Office, which issues the official receipt.`,
       status: isRejected
         ? 'Pending'
         : isFinanceRejected
@@ -227,7 +227,7 @@ export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProp
   correctionRequestedNotes,
   rejectionReason,
   financeNotes,
-  paymentRequiredEtb = 500,
+  paymentRequiredEtb = 0,
   paymentVerifiedAt,
   enrolledAt,
   officialStudentId,

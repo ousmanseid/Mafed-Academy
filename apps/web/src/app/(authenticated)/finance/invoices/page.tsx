@@ -708,6 +708,11 @@ export default function StudentInvoicesPage() {
                       <span className="font-semibold text-slate-800 block">{r.studentName}</span>
                       <span className="text-[10px] text-slate-500">
                         {r.studentCode} · {r.grade}
+                        {r.kind === 'Admission' && (
+                          <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            Applicant{r.applicationStatus ? ` · ${r.applicationStatus}` : ''}
+                          </span>
+                        )}
                       </span>
                     </td>
                     <td className="py-3 px-3 max-w-[220px] truncate" title={r.description}>

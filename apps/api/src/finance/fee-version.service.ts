@@ -3,6 +3,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
+import { loadEffectiveFeeVersion } from './invoice-builder.js';
 
 export interface ProposeFeeVersionDto {
   academicYearId: string;
@@ -22,13 +23,19 @@ export interface ApproveFeeVersionDto {
  * Enterprise Fee Version & Effective-Dated Policy Management Service
  * Source Authority: MOD-10, WF-14, BR-023, PR-04, TC-040
  *
+ * Workflow: Finance creates a Draft and adds its fees -> Finance submits it (Proposed) -> the School
+ * Director approves it (Active) or rejects it with a reason (Rejected; Finance may revise and resubmit).
+ * Only Draft and Rejected versions can be edited, so the Director approves exactly what was submitted.
+ * Every step is in the audit log with its actor (created, fee added/removed, submitted, approved, rejected).
+ *
  * Rules:
  * - BR-023: Fee version changes require School Director approval (ACT-03)
  * - PR-04: Fee versions are effective-dated and immutable once approved/active
  * - SC-06: Separation of duties: Submitter cannot approve their own proposed fee version
  * - Currency is strictly ETB
  * - Default institutional period count is 10 (BR-026, D-46)
- * - Approving a fee version supersedes prior active versions for the academic year
+ * - Approval is effective-dated: an earlier approved version stays in force until the day before the new
+ *   version's effectiveFrom, then ends. Issued invoices keep their amounts; only new invoices use the new version.
  * - Emits EV-09 (fee_version.approved)
  */
 @Injectable()
@@ -42,7 +49,8 @@ export class FeeVersionService {
   ) {}
 
   /**
-   * Propose a new fee version for an academic year (WF-14, PR-04)
+   * Create a new fee version (Draft) for an academic year (WF-14, PR-04). Submit it for approval when its
+   * fees are entered.
    */
   async proposeFeeVersion(dto: ProposeFeeVersionDto, proposedByUserId: string) {
     if (!dto.name || typeof dto.name !== 'string' || dto.name.trim().length === 0) {
@@ -95,7 +103,7 @@ export class FeeVersionService {
           name: dto.name.trim(),
           currency: 'ETB',
           periodCount,
-          status: 'Proposed',
+          status: 'Draft',
           effectiveFrom,
           effectiveTo,
           proposedByUserId,
@@ -127,7 +135,7 @@ export class FeeVersionService {
       await this.audit.log(
         {
           actorUserId: proposedByUserId,
-          action: 'FEE_VERSION_PROPOSED',
+          action: 'FEE_VERSION_CREATED',
           entityType: 'FeeVersion',
           entityId: feeVersion.id,
           details: {
@@ -142,7 +150,7 @@ export class FeeVersionService {
         tx,
       );
 
-      this.logger.log(`Fee version proposed: ${feeVersion.name} v${nextVersionNo} (ID: ${feeVersion.id})`);
+      this.logger.log(`Fee version created (Draft): ${feeVersion.name} v${nextVersionNo} (ID: ${feeVersion.id})`);
       return feeVersion;
     });
   }
@@ -179,27 +187,37 @@ export class FeeVersionService {
       );
     }
 
-    return await this.prisma.$transaction(async (tx) => {
-      // 1. Supersede any previously Active or Approved fee version for this academic year
-      await tx.feeVersion.updateMany({
-        where: {
-          academicYearId: feeVersion.academicYearId,
-          status: { in: ['Approved', 'Active'] },
-          id: { not: feeVersionId },
-        },
-        data: {
-          status: 'Superseded',
-        },
-      });
+    const effectiveFrom = new Date(feeVersion.effectiveFrom);
+    const today = new Date();
+    const takesEffectNow = effectiveFrom.getTime() <= Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+    const dayBefore = new Date(effectiveFrom.getTime() - 86_400_000);
 
-      // 2. Mark this fee version as Approved & Active
-      const approvedVersion = await tx.feeVersion.update({
-        where: { id: feeVersionId },
-        data: {
-          status: 'Active',
-          approvedByUserId,
-        },
+    return await this.prisma.$transaction(async (tx) => {
+      // 1. Earlier approved versions of the year: fully replaced ones (same or later start, or the new one
+      //    already in force) become Superseded; one still in force until the new start date ends the day before.
+      const earlier = await tx.feeVersion.findMany({
+        where: { academicYearId: feeVersion.academicYearId, status: { in: ['Approved', 'Active'] }, id: { not: feeVersionId } },
+        select: { id: true, effectiveFrom: true, effectiveTo: true },
+        take: 50,
       });
+      const supersede = earlier.filter((v) => takesEffectNow || new Date(v.effectiveFrom) >= effectiveFrom).map((v) => v.id);
+      const endEarly = earlier
+        .filter((v) => !supersede.includes(v.id) && (!v.effectiveTo || new Date(v.effectiveTo) > dayBefore))
+        .map((v) => v.id);
+      if (supersede.length) {
+        await tx.feeVersion.updateMany({ where: { id: { in: supersede } }, data: { status: 'Superseded' } });
+      }
+      if (endEarly.length) {
+        await tx.feeVersion.updateMany({ where: { id: { in: endEarly } }, data: { effectiveTo: dayBefore } });
+      }
+
+      // 2. Mark this fee version as Approved & Active (conditional: two Directors cannot both decide it)
+      const moved = await tx.feeVersion.updateMany({
+        where: { id: feeVersionId, status: 'Proposed' },
+        data: { status: 'Active', approvedByUserId },
+      });
+      if (moved.count !== 1) throw Errors.conflict('This tariff was decided by someone else. Refresh and try again.');
+      const approvedVersion = await tx.feeVersion.findUniqueOrThrow({ where: { id: feeVersionId } });
 
       // 3. Emit transactional outbox event EV-09: fee_version.approved
       await this.outbox.emit(
@@ -229,6 +247,9 @@ export class FeeVersionService {
             academicYearId: feeVersion.academicYearId,
             versionNo: feeVersion.versionNo,
             itemCount: feeVersion.feeItems.length,
+            effectiveFrom: feeVersion.effectiveFrom,
+            supersededFeeVersionIds: supersede,
+            endedEarlyFeeVersionIds: endEarly,
           },
         },
         tx,
@@ -240,20 +261,86 @@ export class FeeVersionService {
   }
 
   /**
+   * Finance submits a Draft (or a Rejected version it has revised) to the School Director (WF-14).
+   */
+  async submitFeeVersion(feeVersionId: string, submittedByUserId: string) {
+    const feeVersion = await this.prisma.feeVersion.findUnique({
+      where: { id: feeVersionId },
+      select: { id: true, status: true, academicYearId: true, versionNo: true, name: true, _count: { select: { feeItems: true } } },
+    });
+    if (!feeVersion) throw Errors.notFound(`Fee version ${feeVersionId} not found.`);
+    if (!['Draft', 'Rejected'].includes(feeVersion.status)) {
+      throw Errors.conflict(`Only a Draft or Rejected tariff can be submitted; this one is '${feeVersion.status}'.`);
+    }
+    if (feeVersion._count.feeItems === 0) {
+      throw Errors.validation('Add at least one fee before submitting this tariff for approval.', undefined, 'FEE_VERSION_EMPTY');
+    }
+    return await this.prisma.$transaction(async (tx) => {
+      // Conditional update: a concurrent submit or decision on the same version cannot both succeed.
+      const moved = await tx.feeVersion.updateMany({
+        where: { id: feeVersionId, status: feeVersion.status },
+        data: { status: 'Proposed' },
+      });
+      if (moved.count !== 1) throw Errors.conflict('This tariff changed while you were submitting it. Refresh and try again.');
+      await this.audit.log(
+        {
+          actorUserId: submittedByUserId,
+          action: 'FEE_VERSION_SUBMITTED',
+          entityType: 'FeeVersion',
+          entityId: feeVersionId,
+          details: {
+            academicYearId: feeVersion.academicYearId,
+            versionNo: feeVersion.versionNo,
+            fromStatus: feeVersion.status,
+            itemCount: feeVersion._count.feeItems,
+          },
+        },
+        tx,
+      );
+      return tx.feeVersion.findUniqueOrThrow({ where: { id: feeVersionId } });
+    });
+  }
+
+  /**
+   * School Director rejects a submitted tariff with a reason (BR-023). It is never billable; Finance can
+   * revise its fees and submit it again.
+   */
+  async rejectFeeVersion(feeVersionId: string, rejectedByUserId: string, reason: string) {
+    const why = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
+    if (why.length < 5) throw Errors.validation('Give a reason (at least 5 characters) for rejecting this tariff.');
+    const feeVersion = await this.prisma.feeVersion.findUnique({
+      where: { id: feeVersionId },
+      select: { id: true, status: true, academicYearId: true, versionNo: true },
+    });
+    if (!feeVersion) throw Errors.notFound(`Fee version ${feeVersionId} not found.`);
+    if (feeVersion.status !== 'Proposed') {
+      throw Errors.conflict(`Only a tariff awaiting approval can be rejected; this one is '${feeVersion.status}'.`);
+    }
+    return await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.feeVersion.updateMany({ where: { id: feeVersionId, status: 'Proposed' }, data: { status: 'Rejected' } });
+      if (moved.count !== 1) throw Errors.conflict('This tariff was decided by someone else. Refresh and try again.');
+      await this.audit.log(
+        {
+          actorUserId: rejectedByUserId,
+          action: 'FEE_VERSION_REJECTED',
+          entityType: 'FeeVersion',
+          entityId: feeVersionId,
+          reason: why,
+          details: { academicYearId: feeVersion.academicYearId, versionNo: feeVersion.versionNo, reason: why },
+        },
+        tx,
+      );
+      this.logger.log(`Fee version ${feeVersionId} v${feeVersion.versionNo} rejected by Director ${rejectedByUserId}`);
+      return tx.feeVersion.findUniqueOrThrow({ where: { id: feeVersionId } });
+    });
+  }
+
+  /**
    * Get active fee version for an academic year
    */
-  async getActiveFeeVersion(academicYearId: string) {
-    const active = await this.prisma.feeVersion.findFirst({
-      // Approval sets Active; Approved is accepted for versions approved before that rule.
-      where: {
-        academicYearId,
-        status: { in: ['Active', 'Approved'] },
-      },
-      include: {
-        feeItems: true,
-      },
-      orderBy: { versionNo: 'desc' },
-    });
+  async getActiveFeeVersion(academicYearId: string, asOf: Date = new Date()) {
+    // The approved version in force on asOf (Approved is accepted for versions approved before Active).
+    const active = await loadEffectiveFeeVersion(this.prisma, academicYearId, asOf);
 
     if (!active) {
       throw Errors.notFound(`No active fee version found for academic year ${academicYearId}.`);

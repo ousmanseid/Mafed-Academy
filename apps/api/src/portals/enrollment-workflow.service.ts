@@ -23,6 +23,14 @@ import {
 } from '../parents/guardian-management.service.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { retryOnUniqueCollision } from '../common/unique-collision-retry.js';
+import { nextReceiptNumber, resolveApplicationFee } from '../finance/invoice-builder.js';
+import {
+  allocateManualPaymentTx,
+  applicationFeeFor,
+  ensureApplicationInvoiceTx,
+  findApplicationInvoice,
+  markApplicationPaymentVerifiedTx,
+} from '../finance/admission-fee.js';
 
 const APPLICATION_NUMBER_LOCK_KEY = 'smis:application-number';
 
@@ -160,24 +168,13 @@ export class EnrollmentWorkflowService {
     return await this.prisma.stream.findUnique({ where: { code } });
   }
 
-  private async resolveApplicationFeeEtb(gradeId?: string): Promise<number> {
-    const activeVersion = await this.prisma.feeVersion.findFirst({
-      where: { status: { in: ['Approved', 'Active'] } },
-      orderBy: { versionNo: 'desc' },
-      include: { feeItems: true },
-    });
-    const matched = activeVersion?.feeItems.find(
-      (fi) => fi.category.toLowerCase() === 'application' && (!gradeId || fi.gradeId === gradeId || !fi.gradeId),
-    );
-    if (matched) return Number(matched.amountEtb);
-
-    const cfg = await this.prisma.systemConfig.findUnique({
-      where: { key: 'admissions.application_fee_etb' },
-    });
-    const configured = Number((cfg?.valueJson as any)?.amountEtb ?? cfg?.valueJson);
-    if (Number.isFinite(configured) && configured > 0) return configured;
-
-    return 500;
+  /**
+   * Application fee from the Application fee item of the approved tariff in force for the admission year
+   * (grade-specific first). null when no approved tariff has one: there is no built-in default amount.
+   */
+  private async resolveApplicationFeeEtb(gradeId: string | null | undefined, academicYearId: string | null): Promise<number | null> {
+    const fee = await resolveApplicationFee(this.prisma, { academicYearId, gradeId: gradeId ?? null });
+    return fee ? fee.amountEtb : null;
   }
 
   private async generateApplicationNumber(
@@ -202,18 +199,6 @@ export class EnrollmentWorkflowService {
     while (await this.prisma.student.findUnique({ where: { studentCode: code } })) {
       seq += 1;
       code = `MAFED/${yr}/${String(seq).padStart(4, '0')}`;
-    }
-    return code;
-  }
-
-  private async generateReceiptNumber(): Promise<string> {
-    const yr = new Date().getFullYear();
-    const count = await this.prisma.receipt.count();
-    let seq = count + 1;
-    let code = `RCT-${yr}-${String(seq).padStart(6, '0')}`;
-    while (await this.prisma.receipt.findUnique({ where: { receiptNumber: code } })) {
-      seq += 1;
-      code = `RCT-${yr}-${String(seq).padStart(6, '0')}`;
     }
     return code;
   }
@@ -580,7 +565,8 @@ export class EnrollmentWorkflowService {
     const personal = (row.personalInfoJson as Record<string, any> | null) || {};
     const parent = (row.parentContactJson as Record<string, any> | null) || {};
     const payment = (row.paymentInfoJson as Record<string, any> | null) || {};
-    const requiredFeeEtb = Number(payment.requiredAmountEtb ?? payment.amountEtb ?? 500);
+    // Recorded from the approved tariff at submission (or the application invoice). 0 = not set yet.
+    const requiredFeeEtb = Number(payment.requiredAmountEtb ?? payment.amountEtb ?? 0) || 0;
     const paymentVerified =
       row.financeStatus === 'Verified' || row.status === 'PaymentVerified' || row.status === 'Enrolled';
 
@@ -751,7 +737,10 @@ export class EnrollmentWorkflowService {
     const admissionCycle = String(body.admissionCycle || body.academicYear || year.code);
     // Assigned inside the insert transaction below, under a lock (see insertApplication).
     let applicationNumber = '';
-    const requiredFeeEtb = await this.resolveApplicationFeeEtb(grade.id);
+    // No fee when the campaign waives it (TBD-03); otherwise the approved tariff's Application fee, or 0
+    // (not set yet: Finance sets the tariff and the amount is fixed when the applicant pays).
+    const requiredFeeEtb =
+      campaign.applicationFeeRequired === false ? 0 : ((await this.resolveApplicationFeeEtb(grade.id, year.id)) ?? 0);
 
     const incomingDocs: any[] = [];
     if (Array.isArray(body.documents) && body.documents.length > 0) {
@@ -1964,7 +1953,35 @@ export class EnrollmentWorkflowService {
     const decision = String(body.action || 'VERIFY').toUpperCase();
     const paymentInfo = (app.paymentInfoJson as Record<string, any> | null) || {};
     const provider = String(body.provider || paymentInfo.method || 'telebirr').toLowerCase();
-    const requiredFee = await this.resolveApplicationFeeEtb(app.targetGradeId);
+    if (provider === 'chapa') {
+      throw Errors.validation('Chapa payments are verified with Chapa automatically; Finance verifies bank and mobile-money references here.');
+    }
+    // An online (Chapa) payment in progress or already received: a manual decision now could double-charge
+    // or contradict it. Finance can re-check it with "Reconcile with Chapa".
+    const chapaPayments = await this.prisma.payment.findMany({
+      where: { applicationId: app.id, provider: 'chapa', status: { in: ['Initiated', 'Pending', 'Verified', 'Allocated', 'Receipted'] } },
+      select: { providerReference: true, status: true },
+      take: 5,
+    });
+    const paidOnline = chapaPayments.find((p) => ['Verified', 'Allocated', 'Receipted'].includes(p.status));
+    if (paidOnline) {
+      throw Errors.conflict(
+        `This application fee was already paid online (Chapa TEST ${paidOnline.providerReference}) and verified with Chapa.`,
+        'ALREADY_PAID_ONLINE',
+      );
+    }
+    if (chapaPayments.length > 0) {
+      throw Errors.conflict(
+        `This applicant has an online (Chapa TEST) payment ${chapaPayments[0]!.providerReference} in status ${chapaPayments[0]!.status}. Reconcile it with Chapa before verifying a manual payment.`,
+        'CHECKOUT_IN_PROGRESS',
+      );
+    }
+    // The amount owed: the application invoice when there is one, else the approved tariff's fee.
+    const appInvoice = await findApplicationInvoice(this.prisma, app.id);
+    const tariffFee = appInvoice ? null : await applicationFeeFor(this.prisma, app);
+    const requiredFee = appInvoice
+      ? Number(appInvoice.totalAmountEtb)
+      : (tariffFee?.amountEtb ?? (Number(paymentInfo.requiredAmountEtb) || 0));
     const amountEtb = Number(body.amount ?? paymentInfo.amountEtb ?? requiredFee);
     const financeNotes = String(body.notes || body.rejectionReason || '').trim() || null;
 
@@ -1975,7 +1992,7 @@ export class EnrollmentWorkflowService {
       }
 
       const existingPayment = await this.prisma.payment.findFirst({
-        where: { applicationId: app.id },
+        where: { applicationId: app.id, provider: { not: 'chapa' } },
         orderBy: { createdAt: 'desc' },
       });
 
@@ -2091,6 +2108,12 @@ export class EnrollmentWorkflowService {
       };
     }
 
+    if (!(requiredFee > 0)) {
+      throw Errors.illegalState(
+        'The application fee is not set: no approved tariff for this admission year has an Application fee. Add it to the tariff and have the School Director approve it first.',
+        'APPLICATION_FEE_NOT_CONFIGURED',
+      );
+    }
     if (!Number.isFinite(amountEtb) || amountEtb < requiredFee) {
       throw Errors.validation(
         `Verified payment amount (${amountEtb} ETB) cannot be less than required registration fee (${requiredFee} ETB).`,
@@ -2112,13 +2135,14 @@ export class EnrollmentWorkflowService {
       throw Errors.conflict(`Payment transaction reference '${providerReference}' has already been used for another record.`);
     }
 
-    const receiptNumber = await this.generateReceiptNumber();
     const existingPendingPayment = await this.prisma.payment.findFirst({
-      where: { applicationId: app.id },
+      where: { applicationId: app.id, provider: { not: 'chapa' } },
       orderBy: { createdAt: 'desc' },
     });
 
     const result = await this.prisma.$transaction(async (tx) => {
+      // Sequential receipt number under a lock (a count + 1 outside the transaction could repeat).
+      const receiptNumber = await nextReceiptNumber(tx);
       const payment = existingPendingPayment
         ? await tx.payment.update({
             where: { id: existingPendingPayment.id },
@@ -2170,25 +2194,27 @@ export class EnrollmentWorkflowService {
         },
       });
 
-      const updatedApp = await tx.application.update({
+      // The application invoice (from the approved tariff) records the money too, so Finance's ledger,
+      // the dashboard and the application agree. Applications whose fee is not in a tariff keep the receipt only.
+      const invoice = tariffFee || appInvoice ? await ensureApplicationInvoiceTx(tx, app) : null;
+      if (invoice) await allocateManualPaymentTx(tx, invoice.id, payment.id, Math.min(amountEtb, Number(invoice.totalAmountEtb)), caller.userId);
+
+      const marked = await markApplicationPaymentVerifiedTx(tx, this.audit, {
+        applicationId: app.id,
+        paymentId: payment.id,
+        receiptNumber: receipt.receiptNumber,
+        amountEtb,
+        provider,
+        providerReference,
+        actorUserId: caller.userId,
+        actorCode: caller.actorCode,
+        ipAddress: caller.ipAddress,
+        notes: financeNotes,
+        verifiedBy: 'Finance',
+      });
+      if (!marked) throw Errors.conflict('This application was verified by someone else. Refresh and try again.');
+      const updatedApp = await tx.application.findUniqueOrThrow({
         where: { id: app.id },
-        data: {
-          status: 'PaymentVerified',
-          financeStatus: 'Verified',
-          financeNotes,
-          financeVerifiedBy: caller.userId,
-          financeVerifiedAt: new Date(),
-          registrarStatus: 'ReadyForEnrollment',
-          paymentInfoJson: {
-            ...paymentInfo,
-            method: provider,
-            reference: providerReference,
-            amountEtb,
-            receiptNumber: receipt.receiptNumber,
-            verifiedAt: new Date().toISOString(),
-            status: 'Verified',
-          },
-        },
         include: {
           campaign: true,
           subjectMarks: true,
@@ -2197,33 +2223,6 @@ export class EnrollmentWorkflowService {
           statusHistory: { orderBy: { createdAt: 'asc' } },
         },
       });
-
-      await tx.applicationStatusHistory.create({
-        data: {
-          applicationId: app.id,
-          fromStatus: app.status,
-          toStatus: 'PaymentVerified',
-          actorUserId: caller.userId,
-          reason: `Payment verified (${provider}: ${providerReference}). Receipt ${receipt.receiptNumber} issued and forwarded to Registrar.`,
-        },
-      });
-
-      await this.audit.log(
-        {
-          entityType: 'Payment',
-          entityId: payment.id,
-          action: 'ADMISSION_PAYMENT_VERIFIED',
-          actorUserId: caller.userId,
-          actorCode: caller.actorCode,
-          ipAddress: caller.ipAddress,
-          afterState: {
-            applicationNumber: app.applicationNumber,
-            receiptNumber: receipt.receiptNumber,
-            amountEtb,
-          },
-        },
-        tx,
-      );
 
       return { payment, receipt, updatedApp };
     });
@@ -5340,9 +5339,10 @@ export class EnrollmentWorkflowService {
     const provider = String(body.provider || 'telebirr').toLowerCase();
     const providerReference = String(body.providerReference || `RET-PAY-${Date.now()}`).trim();
     const amountEtb = Number(body.amountEtb || 2000);
-    const receiptNumber = await this.generateReceiptNumber();
+    let receiptNumber = '';
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      receiptNumber = await nextReceiptNumber(tx);
       const payment = await tx.payment.create({
         data: {
           studentId: retCase.studentId,

@@ -30,6 +30,12 @@ export class FeeBillingController {
     return this.billing.listTariffs(optUuid(academicYearId));
   }
 
+  @Get('tariffs/:id/history')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  tariffHistory(@Param('id', ParseUUIDPipe) id: string) {
+    return this.billing.tariffHistory(id);
+  }
+
   @Post('fee-items/:id/delete')
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
   @HttpCode(HttpStatus.OK)

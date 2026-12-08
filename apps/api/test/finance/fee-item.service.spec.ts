@@ -20,7 +20,7 @@ describe('FeeItemService (MOD-10, BR-006, TC-041)', () => {
 
     mockPrisma = {
       feeVersion: {
-        findUnique: vi.fn().mockResolvedValue({ id: fvId, status: 'Proposed' }),
+        findUnique: vi.fn().mockResolvedValue({ id: fvId, status: 'Draft' }),
       },
       grade: {
         findUnique: vi.fn().mockResolvedValue({ id: 'grade-9', name: 'Grade 9' }),
@@ -108,13 +108,13 @@ describe('FeeItemService (MOD-10, BR-006, TC-041)', () => {
   });
 
   describe('deleteFeeItem', () => {
-    it('should delete fee item when fee version is Proposed', async () => {
+    it('should delete fee item when fee version is Draft', async () => {
       mockPrisma.feeItem.findUnique.mockResolvedValue({
         id: 'fi-1',
         feeVersionId: fvId,
         category: 'Transport',
         amountEtb: new Prisma.Decimal(800),
-        feeVersion: { status: 'Proposed' },
+        feeVersion: { status: 'Draft' },
       });
 
       const result = await service.deleteFeeItem('fi-1', userId);

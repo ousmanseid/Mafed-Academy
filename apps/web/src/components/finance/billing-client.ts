@@ -88,14 +88,36 @@ export interface Tariff {
   proposedBy: string | null;
   proposedByUserId: string;
   approvedBy: string | null;
+  approvedAt?: string | null;
+  submittedBy?: string | null;
+  submittedAt?: string | null;
+  rejectedBy?: string | null;
+  rejectedAt?: string | null;
+  rejectionReason?: string | null;
+  /** Approved versions: InForce (bills today), Scheduled (starts later) or Ended (replaced by a newer one). */
+  effectiveState?: 'InForce' | 'Scheduled' | 'Ended' | null;
+  effectiveTo?: string | null;
   createdAt: string;
   invoiceCount: number;
   feeItems: TariffItem[];
 }
 
+export interface TariffHistoryEntry {
+  id: string;
+  action: string;
+  at: string;
+  by: string | null;
+  reason: string | null;
+  fee: { category: string; description: string | null; amountEtb: number | null } | null;
+}
+
 export interface InvoiceRow {
   invoiceId: string;
   invoiceNumber: string;
+  /** Student: an enrolled student's fees. Admission: an applicant's application fee. */
+  kind?: 'Student' | 'Admission';
+  applicationNumber?: string | null;
+  applicationStatus?: string | null;
   studentId: string | null;
   studentCode: string;
   studentName: string;

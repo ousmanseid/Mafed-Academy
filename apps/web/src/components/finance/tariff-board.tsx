@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle, Plus, RefreshCw, Trash2, Lock, AlertCircle } from 'lucide-react';
+import { CheckCircle, Plus, RefreshCw, Trash2, Lock, AlertCircle, Send, XCircle, History } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { billingGet, billingPost, ETB, type BillingReference, type Tariff } from './billing-client';
+import { billingGet, billingPost, ETB, type BillingReference, type Tariff, type TariffHistoryEntry } from './billing-client';
 
 const STATUS_STYLE: Record<string, string> = {
   Proposed: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -14,14 +14,39 @@ const STATUS_STYLE: Record<string, string> = {
   Active: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Approved: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Superseded: 'bg-slate-100 text-slate-500 border-slate-200',
+  Rejected: 'bg-rose-50 text-rose-800 border-rose-200',
 };
+
+const HISTORY_LABEL: Record<string, string> = {
+  FEE_VERSION_CREATED: 'Created as draft',
+  FEE_VERSION_PROPOSED: 'Proposed',
+  FEE_ITEM_CREATED: 'Fee added',
+  FEE_ITEM_DELETED: 'Fee removed',
+  FEE_VERSION_SUBMITTED: 'Submitted for Director approval',
+  FEE_VERSION_APPROVED: 'Approved by the School Director',
+  FEE_VERSION_REJECTED: 'Rejected by the School Director',
+};
+
+function statusLabel(t: Tariff): string {
+  if (t.status === 'Draft') return 'Draft · not submitted';
+  if (t.status === 'Proposed') return 'Awaiting Director approval';
+  if (t.status === 'Rejected') return 'Rejected · revise and resubmit';
+  if (t.status === 'Active' || t.status === 'Approved') {
+    if (t.effectiveState === 'Scheduled') return 'Approved · takes effect later';
+    if (t.effectiveState === 'Ended') return 'Approved · replaced by a newer tariff';
+    return 'Approved · billable';
+  }
+  return t.status;
+}
 
 const ONE_TIME = new Set(['Application', 'Registration', 'Enrollment']);
 
 /**
  * Fee tariffs (fee versions) for an academic year.
- * - mode "finance": propose a tariff, add / remove fee items while it awaits approval.
- * - mode "director": approve proposed tariffs (BR-023). The API refuses self-approval (SC-06).
+ * - mode "finance": create a draft tariff, add / remove its fees, submit it to the School Director; revise
+ *   and resubmit a rejected one. A submitted tariff is locked until the Director decides.
+ * - mode "director": approve or reject (with a reason) submitted tariffs (BR-023). The API refuses
+ *   self-approval (SC-06). Every step is recorded with who did it (History).
  */
 export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [ref, setRef] = useState<BillingReference | null>(null);
@@ -35,6 +60,24 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [proposal, setProposal] = useState({ name: '', effectiveFrom: '', periodCount: 10, copyFromFeeVersionId: '' });
   const [itemFor, setItemFor] = useState<string | null>(null);
   const [item, setItem] = useState({ category: 'Tuition', description: '', gradeId: '', amountEtb: '', isRecurringPeriodized: true });
+  const [rejectFor, setRejectFor] = useState<string | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
+  const [historyFor, setHistoryFor] = useState<string | null>(null);
+  const [history, setHistory] = useState<TariffHistoryEntry[]>([]);
+
+  const toggleHistory = async (id: string) => {
+    if (historyFor === id) {
+      setHistoryFor(null);
+      return;
+    }
+    setHistoryFor(id);
+    setHistory([]);
+    try {
+      setHistory(await billingGet<TariffHistoryEntry[]>(`tariffs/${id}/history`));
+    } catch (e: any) {
+      setMessage({ tone: 'error', text: e.message });
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,7 +130,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
           periodCount: Number(proposal.periodCount),
           copyFromFeeVersionId: proposal.copyFromFeeVersionId || undefined,
         }),
-      'Tariff proposed. Add its fees, then ask the School Director to approve it.',
+      'Draft tariff created. Add its fees, then submit it to the School Director for approval.',
     );
     if (done) {
       setShowPropose(false);
@@ -173,7 +216,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
 
       {mode === 'finance' && showPropose && (
         <Card className="p-5 border-slate-200 bg-white">
-          <h2 className="text-sm font-bold text-slate-900 mb-3">Propose a tariff for {year?.name}</h2>
+          <h2 className="text-sm font-bold text-slate-900 mb-3">New tariff (draft) for {year?.name}</h2>
           <form onSubmit={propose} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
             <label className="flex flex-col gap-1">
               <span className="font-semibold text-slate-600">Name</span>
@@ -227,7 +270,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                 Cancel
               </Button>
               <Button type="submit" size="sm" disabled={busy === 'propose'}>
-                Propose tariff
+                Create draft
               </Button>
             </div>
           </form>
@@ -245,15 +288,22 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-bold text-slate-900">{t.name}</h2>
                 <Badge className={`${STATUS_STYLE[t.status] ?? STATUS_STYLE.Draft} text-[10px]`}>
-                  {t.status === 'Proposed' ? 'Awaiting Director approval' : t.status === 'Active' ? 'Approved · billable' : t.status}
+                  {statusLabel(t)}
                 </Badge>
                 <span className="text-[11px] text-slate-400">v{t.versionNo}</span>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                {t.academicYear} · {t.periodCount} billing periods · from {String(t.effectiveFrom).slice(0, 10)} · proposed by{' '}
-                {t.proposedBy ?? 'unknown'}
+                {t.academicYear} · {t.periodCount} billing periods · from {String(t.effectiveFrom).slice(0, 10)}
+                {t.effectiveTo ? ` to ${String(t.effectiveTo).slice(0, 10)}` : ''} · created by {t.proposedBy ?? 'unknown'}
+                {t.submittedBy ? ` · submitted by ${t.submittedBy}` : ''}
                 {t.approvedBy ? ` · approved by ${t.approvedBy}` : ''} · {t.invoiceCount} invoice(s)
               </p>
+              {t.status === 'Rejected' && (
+                <p className="text-xs text-rose-700 mt-1" role="note">
+                  Rejected{t.rejectedBy ? ` by ${t.rejectedBy}` : ''}
+                  {t.rejectedAt ? ` on ${String(t.rejectedAt).slice(0, 10)}` : ''}: {t.rejectionReason ?? 'no reason recorded'}
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-2">
               {!t.editable && (
@@ -266,20 +316,100 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   <Plus className="w-3.5 h-3.5 mr-1" /> Add fee
                 </Button>
               )}
-              {mode === 'director' && t.status === 'Proposed' && (
+              <Button variant="ghost" size="sm" className="text-xs" onClick={() => void toggleHistory(t.id)}>
+                <History className="w-3.5 h-3.5 mr-1" /> History
+              </Button>
+              {mode === 'finance' && t.editable && (
                 <Button
                   size="sm"
                   className="text-xs"
-                  disabled={busy === `approve-${t.id}` || t.feeItems.length === 0}
+                  disabled={busy === `submit-${t.id}` || t.feeItems.length === 0}
+                  title={t.feeItems.length === 0 ? 'Add at least one fee first' : undefined}
                   onClick={() =>
-                    void run(`approve-${t.id}`, () => billingPost(`fee-versions/${t.id}/approve`, {}), `${t.name} approved. Finance can now bill it.`)
+                    void run(
+                      `submit-${t.id}`,
+                      () => billingPost(`fee-versions/${t.id}/submit`, {}),
+                      `${t.name} submitted. The School Director can now approve or reject it.`,
+                    )
                   }
                 >
-                  <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve tariff
+                  <Send className="w-3.5 h-3.5 mr-1" /> {t.status === 'Rejected' ? 'Resubmit for approval' : 'Submit for approval'}
                 </Button>
+              )}
+              {mode === 'director' && t.status === 'Proposed' && (
+                <>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-xs text-rose-700 border-rose-200"
+                    onClick={() => {
+                      setRejectFor(rejectFor === t.id ? null : t.id);
+                      setRejectReason('');
+                    }}
+                  >
+                    <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
+                  </Button>
+                  <Button
+                    size="sm"
+                    className="text-xs"
+                    disabled={busy === `approve-${t.id}` || t.feeItems.length === 0}
+                    onClick={() =>
+                      void run(`approve-${t.id}`, () => billingPost(`fee-versions/${t.id}/approve`, {}), `${t.name} approved. Finance can now bill it.`)
+                    }
+                  >
+                    <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve tariff
+                  </Button>
+                </>
               )}
             </div>
           </div>
+
+          {mode === 'director' && rejectFor === t.id && (
+            <form
+              className="flex flex-col md:flex-row gap-2 py-3 border-b border-slate-100 text-xs"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const ok = await run(
+                  `reject-${t.id}`,
+                  () => billingPost(`fee-versions/${t.id}/reject`, { reason: rejectReason.trim() }),
+                  `${t.name} rejected. Finance has been told why and can revise it.`,
+                );
+                if (ok) setRejectFor(null);
+              }}
+            >
+              <label className="flex-1 flex flex-col gap-1">
+                <span className="font-semibold text-slate-600">Reason for rejecting (shown to Finance)</span>
+                <input
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  value={rejectReason}
+                  onChange={(e) => setRejectReason(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                />
+              </label>
+              <div className="flex items-end">
+                <Button type="submit" size="sm" variant="danger" disabled={busy === `reject-${t.id}` || rejectReason.trim().length < 5}>
+                  Confirm rejection
+                </Button>
+              </div>
+            </form>
+          )}
+
+          {historyFor === t.id && (
+            <ol className="py-3 border-b border-slate-100 text-[11px] text-slate-600 space-y-1" aria-label={`History of ${t.name}`}>
+              {history.length === 0 && <li className="text-slate-400">Loading…</li>}
+              {history.map((h) => (
+                <li key={h.id}>
+                  <span className="font-mono text-slate-400">{String(h.at).slice(0, 16).replace('T', ' ')}</span> ·{' '}
+                  <strong className="text-slate-800">{HISTORY_LABEL[h.action] ?? h.action}</strong>
+                  {h.fee ? ` (${h.fee.category}${h.fee.description ? `: ${h.fee.description}` : ''}${h.fee.amountEtb != null ? `, ${ETB(Number(h.fee.amountEtb))}` : ''})` : ''}
+                  {h.by ? ` · by ${h.by}` : ''}
+                  {h.reason ? ` · "${h.reason}"` : ''}
+                </li>
+              ))}
+            </ol>
+          )}
 
           {mode === 'finance' && itemFor === t.id && (
             <form onSubmit={(e) => void addItem(e, t.id)} className="grid grid-cols-1 md:grid-cols-6 gap-3 text-xs py-4 border-b border-slate-100">
@@ -407,6 +537,11 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
               </tbody>
             </table>
           </div>
+          {mode === 'finance' && t.status === 'Proposed' && (
+            <p className="mt-2 text-[11px] text-slate-500 flex items-center gap-1">
+              <Lock className="w-3.5 h-3.5" /> Submitted: locked while the School Director reviews it.
+            </p>
+          )}
           {mode === 'director' && t.status === 'Proposed' && t.feeItems.length === 0 && (
             <p className="mt-2 text-[11px] text-amber-700 flex items-center gap-1">
               <AlertCircle className="w-3.5 h-3.5" /> Finance has not added any fees yet.

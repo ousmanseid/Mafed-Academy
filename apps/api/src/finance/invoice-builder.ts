@@ -95,9 +95,98 @@ export async function invoicedFeeItemIds(tx: Tx, studentEnrollmentId: string): P
 
 export interface CreateInvoiceInput {
   feeVersion: { id: string; periodCount: number | null; effectiveFrom: Date };
-  studentEnrollmentId: string;
+  /** Exactly one of studentEnrollmentId (an enrolled student) or applicationId (an applicant's admission fee). */
+  studentEnrollmentId?: string | null;
+  applicationId?: string | null;
   items: BillableFeeItem[];
   issuedAt?: Date;
+}
+
+type EffectiveDated = { versionNo: number; status: string; effectiveFrom: Date; effectiveTo: Date | null };
+
+const utcDay = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+
+/**
+ * The tariff in force on `asOf` among one academic year's versions (PR-04: effective-dated).
+ * - In force: approved, effectiveFrom <= asOf and not ended; the newest version wins.
+ * - Nothing in force yet (a tariff approved ahead of its start date): the one that takes effect first,
+ *   so a coming year can be billed in advance.
+ * - Every approved version has ended: the newest one, so late billing still uses the last approved fees.
+ * Draft, Proposed, Rejected and Superseded versions are never selected.
+ */
+export function pickEffectiveFeeVersion<T extends EffectiveDated>(versions: T[], asOf: Date = new Date()): T | null {
+  const approved = versions.filter((v) => BILLABLE_FEE_VERSION_STATUSES.includes(v.status));
+  if (approved.length === 0) return null;
+  const day = utcDay(asOf).getTime();
+  const newest = (a: T, b: T) => b.versionNo - a.versionNo;
+  const inForce = approved.filter(
+    (v) => utcDay(new Date(v.effectiveFrom)).getTime() <= day && (!v.effectiveTo || utcDay(new Date(v.effectiveTo)).getTime() >= day),
+  );
+  if (inForce.length) return inForce.sort(newest)[0]!;
+  const upcoming = approved
+    .filter((v) => utcDay(new Date(v.effectiveFrom)).getTime() > day)
+    .sort((a, b) => new Date(a.effectiveFrom).getTime() - new Date(b.effectiveFrom).getTime() || newest(a, b));
+  if (upcoming.length) return upcoming[0]!;
+  return approved.sort(newest)[0]!;
+}
+
+/** Loads the effective tariff (with its fee items) of an academic year. */
+export async function loadEffectiveFeeVersion(
+  db: Pick<Tx, 'feeVersion'>,
+  academicYearId: string,
+  asOf: Date = new Date(),
+) {
+  const versions = await db.feeVersion.findMany({
+    where: { academicYearId, status: { in: BILLABLE_FEE_VERSION_STATUSES } },
+    include: { feeItems: true },
+    orderBy: { versionNo: 'desc' },
+    take: 50,
+  });
+  return pickEffectiveFeeVersion(versions, asOf);
+}
+
+export interface ApplicationFee {
+  amountEtb: number;
+  feeVersionId: string;
+  feeVersionNo: number;
+  feeVersionName: string;
+  feeItemId: string;
+  academicYearId: string;
+  periodCount: number;
+  effectiveFrom: Date;
+  gradeSpecific: boolean;
+}
+
+/**
+ * The application fee an applicant owes, from the Application fee item of the approved tariff in force
+ * for the admission's academic year (grade-specific item first, then the school-wide one).
+ * Returns null when no approved tariff has an Application fee: there is no built-in default amount.
+ */
+export async function resolveApplicationFee(
+  db: Pick<Tx, 'feeVersion' | 'academicYear'>,
+  input: { academicYearId?: string | null; gradeId?: string | null; asOf?: Date },
+): Promise<ApplicationFee | null> {
+  const academicYearId =
+    input.academicYearId ?? (await db.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
+  if (!academicYearId) return null;
+  const version = await loadEffectiveFeeVersion(db, academicYearId, input.asOf);
+  if (!version) return null;
+  const applicationItems = version.feeItems.filter((fi) => ADMISSION_ONLY_CATEGORIES.has(fi.category.toLowerCase()));
+  const item =
+    (input.gradeId ? applicationItems.find((fi) => fi.gradeId === input.gradeId) : undefined) ??
+    applicationItems.find((fi) => !fi.gradeId);
+  if (!item || !(Number(item.amountEtb) > 0)) return null;
+  return {
+    amountEtb: round2(Number(item.amountEtb)),
+    feeVersionId: version.id,
+    feeVersionNo: version.versionNo,
+    feeVersionName: version.name,
+    feeItemId: item.id,
+    academicYearId,
+    periodCount: version.periodCount,
+    effectiveFrom: version.effectiveFrom,
+    gradeSpecific: !!item.gradeId,
+  };
 }
 
 /**
@@ -107,6 +196,9 @@ export interface CreateInvoiceInput {
  */
 export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceInput) {
   if (input.items.length === 0) throw Errors.validation('Select at least one fee to invoice.', undefined, 'NO_FEE_ITEMS');
+  if (!input.studentEnrollmentId === !input.applicationId) {
+    throw Errors.validation('An invoice is billed to either one enrollment or one application.', undefined, 'INVOICE_TARGET');
+  }
   const periodCount = Math.min(Math.max(input.feeVersion.periodCount ?? 10, 1), 12);
   let oneTime = 0;
   let monthly = 0;
@@ -126,7 +218,8 @@ export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceI
     data: {
       invoiceNumber,
       feeVersionId: input.feeVersion.id,
-      studentEnrollmentId: input.studentEnrollmentId,
+      studentEnrollmentId: input.studentEnrollmentId ?? null,
+      applicationId: input.applicationId ?? null,
       totalAmountEtb: new Prisma.Decimal(total.toFixed(2)),
       currency: 'ETB',
       status: 'Issued',
@@ -156,7 +249,11 @@ export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceI
       return {
         invoiceId: invoice.id,
         periodNo: period,
-        periodLabel: monthly > 0 ? (PERIOD_LABELS[period - 1] ?? `Period ${period}`) : 'One-time fees',
+        periodLabel: input.applicationId
+          ? 'Application fee'
+          : monthly > 0
+            ? (PERIOD_LABELS[period - 1] ?? `Period ${period}`)
+            : 'One-time fees',
         dueDate,
         amountDue: new Prisma.Decimal(amount.toFixed(2)),
         amountAllocated: new Prisma.Decimal(0),

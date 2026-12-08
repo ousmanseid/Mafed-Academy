@@ -12,6 +12,8 @@ import {
   derivedInvoiceStatus,
   feeItemLabel,
   invoiceFigures,
+  loadEffectiveFeeVersion,
+  pickEffectiveFeeVersion,
   SETTLED_PAYMENT_STATUSES,
   round2,
 } from './invoice-builder.js';
@@ -86,7 +88,30 @@ export class FeeBillingService {
     ]);
     const gradeById = new Map(grades.map((g) => [g.id, g.name]));
     const yearById = new Map(years.map((y) => [y.id, y]));
-    const userIds = [...new Set(versions.flatMap((v) => [v.proposedByUserId, v.approvedByUserId].filter(Boolean) as string[]))];
+    // The version each year bills today (effective-dated), and the workflow steps from the audit log.
+    const effectiveByYear = new Map<string, string | undefined>();
+    for (const yid of new Set(versions.map((v) => v.academicYearId))) {
+      effectiveByYear.set(yid, pickEffectiveFeeVersion(versions.filter((v) => v.academicYearId === yid))?.id);
+    }
+    const steps = versions.length
+      ? await this.prisma.auditLog.findMany({
+          where: {
+            targetEntity: 'FeeVersion',
+            targetId: { in: versions.map((v) => v.id) },
+            action: { in: ['FEE_VERSION_SUBMITTED', 'FEE_VERSION_REJECTED', 'FEE_VERSION_APPROVED'] },
+          },
+          select: { targetId: true, action: true, actorUserId: true, reason: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+          take: 1000,
+        })
+      : [];
+    const lastStep = (id: string, action: string) => steps.find((st) => st.targetId === id && st.action === action);
+    const userIds = [
+      ...new Set([
+        ...versions.flatMap((v) => [v.proposedByUserId, v.approvedByUserId].filter(Boolean) as string[]),
+        ...(steps.map((st) => st.actorUserId).filter(Boolean) as string[]),
+      ]),
+    ];
     const users = userIds.length
       ? await this.prisma.userAccount.findMany({
           where: { id: { in: userIds } },
@@ -95,13 +120,30 @@ export class FeeBillingService {
         })
       : [];
     const userName = new Map(users.map((u) => [u.id, personName(u.person) || u.username]));
-    return versions.map((v) => ({
+    const today = new Date();
+    return versions.map((v) => {
+      const submitted = lastStep(v.id, 'FEE_VERSION_SUBMITTED');
+      const rejected = v.status === 'Rejected' ? lastStep(v.id, 'FEE_VERSION_REJECTED') : undefined;
+      const approved = lastStep(v.id, 'FEE_VERSION_APPROVED');
+      const isApproved = BILLABLE_FEE_VERSION_STATUSES.includes(v.status);
+      const billable = isApproved && effectiveByYear.get(v.academicYearId) === v.id;
+      const effectiveState = !isApproved
+        ? null
+        : billable
+          ? new Date(v.effectiveFrom) > today
+            ? 'Scheduled'
+            : 'InForce'
+          : new Date(v.effectiveFrom) > today
+            ? 'Scheduled'
+            : 'Ended';
+      return {
       id: v.id,
       name: v.name,
       versionNo: v.versionNo,
       status: v.status,
-      billable: BILLABLE_FEE_VERSION_STATUSES.includes(v.status),
-      editable: ['Draft', 'Proposed'].includes(v.status),
+      billable,
+      effectiveState,
+      editable: ['Draft', 'Rejected'].includes(v.status),
       academicYearId: v.academicYearId,
       academicYear: yearById.get(v.academicYearId)?.name ?? null,
       periodCount: v.periodCount,
@@ -110,6 +152,12 @@ export class FeeBillingService {
       proposedBy: userName.get(v.proposedByUserId) ?? null,
       proposedByUserId: v.proposedByUserId,
       approvedBy: v.approvedByUserId ? userName.get(v.approvedByUserId) ?? null : null,
+      approvedAt: approved?.createdAt ?? null,
+      submittedBy: submitted?.actorUserId ? userName.get(submitted.actorUserId) ?? null : null,
+      submittedAt: submitted?.createdAt ?? null,
+      rejectedBy: rejected?.actorUserId ? userName.get(rejected.actorUserId) ?? null : null,
+      rejectedAt: rejected?.createdAt ?? null,
+      rejectionReason: rejected?.reason ?? null,
       createdAt: v.createdAt,
       invoiceCount: v._count.invoices,
       feeItems: v.feeItems.map((i) => ({
@@ -124,7 +172,45 @@ export class FeeBillingService {
         annualAmountEtb: round2(Number(i.amountEtb) * (i.isRecurringPeriodized ? v.periodCount : 1)),
         admissionOnly: ADMISSION_ONLY_CATEGORIES.has(i.category.toLowerCase()),
       })),
-    }));
+      };
+    });
+  }
+
+  /** Who did what to a tariff, oldest first: created, fees added/removed, submitted, approved, rejected. */
+  async tariffHistory(feeVersionId: string) {
+    const version = await this.prisma.feeVersion.findUnique({ where: { id: feeVersionId }, select: { id: true } });
+    if (!version) throw Errors.notFound('Tariff not found.');
+    const rows = await this.prisma.auditLog.findMany({
+      where: {
+        OR: [
+          { targetEntity: 'FeeVersion', targetId: feeVersionId },
+          { targetEntity: 'FeeItem', afterRedacted: { path: ['feeVersionId'], equals: feeVersionId } },
+        ],
+      },
+      select: { id: true, action: true, actorUserId: true, reason: true, afterRedacted: true, createdAt: true },
+      orderBy: { createdAt: 'asc' },
+      take: 500,
+    });
+    const ids = [...new Set(rows.map((r) => r.actorUserId).filter(Boolean) as string[])];
+    const users = ids.length
+      ? await this.prisma.userAccount.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
+          take: ids.length,
+        })
+      : [];
+    const name = new Map(users.map((u) => [u.id, personName(u.person) || u.username]));
+    return rows.map((r) => {
+      const d = (r.afterRedacted ?? {}) as Record<string, unknown>;
+      return {
+        id: r.id,
+        action: r.action,
+        at: r.createdAt,
+        by: r.actorUserId ? name.get(r.actorUserId) ?? null : null,
+        reason: r.reason,
+        fee: typeof d.category === 'string' ? { category: d.category, description: d.description ?? null, amountEtb: d.amountEtb ?? null } : null,
+      };
+    });
   }
 
   /** Enrollments Finance can bill, with what is already invoiced to each. */
@@ -214,11 +300,7 @@ export class FeeBillingService {
       },
     });
     if (!enrollment) throw Errors.notFound('Enrollment not found.');
-    const version = await this.prisma.feeVersion.findFirst({
-      where: { academicYearId: enrollment.academicYearId, status: { in: BILLABLE_FEE_VERSION_STATUSES } },
-      include: { feeItems: true },
-      orderBy: { versionNo: 'desc' },
-    });
+    const version = await loadEffectiveFeeVersion(this.prisma, enrollment.academicYearId);
     const billed = await this.prisma.invoiceItem.findMany({
       where: { invoice: { studentEnrollmentId, status: { not: 'Cancelled' } } },
       select: { feeItemId: true, invoice: { select: { invoiceNumber: true } }, feeItem: { select: { category: true, description: true, gradeId: true } } },
@@ -268,7 +350,8 @@ export class FeeBillingService {
   async listInvoices(query: InvoiceListQuery) {
     const take = Math.min(Math.max(Number(query.take) || 50, 1), 200);
     const skip = Math.max(Number(query.skip) || 0, 0);
-    const where: Prisma.InvoiceWhereInput = { studentEnrollmentId: { not: null } };
+    // Student invoices and applicants' admission-fee invoices.
+    const where: Prisma.InvoiceWhereInput = { OR: [{ studentEnrollmentId: { not: null } }, { applicationId: { not: null } }] };
     const q = (query.q ?? '').trim();
     if (query.academicYearId || query.gradeId || q) {
       const enrollments = await this.prisma.studentEnrollment.findMany({
@@ -290,7 +373,29 @@ export class FeeBillingService {
         select: { id: true },
         take: 5000,
       });
-      where.studentEnrollmentId = { in: enrollments.map((e) => e.id) };
+      const appWhere: Prisma.InvoiceWhereInput = {
+        applicationId: { not: null },
+        ...(query.academicYearId ? { feeVersion: { academicYearId: query.academicYearId } } : {}),
+      };
+      if (query.gradeId || (q && !/^INV-/i.test(q))) {
+        const apps = await this.prisma.application.findMany({
+          where: {
+            ...(query.gradeId ? { targetGradeId: query.gradeId } : {}),
+            ...(q && !/^INV-/i.test(q)
+              ? {
+                  OR: [
+                    { applicationNumber: { contains: q, mode: 'insensitive' } },
+                    { studentName: { contains: q, mode: 'insensitive' } },
+                  ],
+                }
+              : {}),
+          },
+          select: { id: true },
+          take: 5000,
+        });
+        appWhere.applicationId = { in: apps.map((a) => a.id) };
+      }
+      where.OR = [{ studentEnrollmentId: { in: enrollments.map((e) => e.id) } }, appWhere];
       if (q && /^INV-/i.test(q)) where.invoiceNumber = { contains: q, mode: 'insensitive' };
     }
     const statusFilter = (query.status ?? '').trim();
@@ -316,6 +421,7 @@ export class FeeBillingService {
       id: true,
       invoiceNumber: true,
       studentEnrollmentId: true,
+      applicationId: true,
       totalAmountEtb: true,
       status: true,
       issuedAt: true,
@@ -341,24 +447,37 @@ export class FeeBillingService {
           take: enrollmentIds.length,
         })
       : [];
-    const [grades, years] = await Promise.all([
+    const applicationIds = [...new Set(rows.map((r) => r.applicationId).filter(Boolean) as string[])];
+    const [grades, years, applications] = await Promise.all([
       this.prisma.grade.findMany({ select: { id: true, name: true }, take: 100 }),
       this.prisma.academicYear.findMany({ select: { id: true, name: true }, take: 100 }),
+      applicationIds.length
+        ? this.prisma.application.findMany({
+            where: { id: { in: applicationIds } },
+            select: { id: true, applicationNumber: true, studentName: true, targetGradeId: true, status: true },
+            take: applicationIds.length,
+          })
+        : Promise.resolve([]),
     ]);
     const eById = new Map(enrollments.map((e) => [e.id, e]));
+    const aById = new Map(applications.map((a) => [a.id, a]));
     const gradeById = new Map(grades.map((g) => [g.id, g.name]));
     const yearById = new Map(years.map((y) => [y.id, y.name]));
     return rows.map((r) => {
-      const e = eById.get(r.studentEnrollmentId!);
+      const e = r.studentEnrollmentId ? eById.get(r.studentEnrollmentId) : undefined;
+      const a = r.applicationId ? aById.get(r.applicationId) : undefined;
       const f = invoiceFigures(r);
       const status = r.monthlyObligations.length > 0 ? derivedInvoiceStatus(r.status, { paid: f.paid, outstanding: f.outstanding, reductions: f.reductions }) : r.status;
       return {
         invoiceId: r.id,
         invoiceNumber: r.invoiceNumber,
+        kind: a ? ('Admission' as const) : ('Student' as const),
+        applicationNumber: a?.applicationNumber ?? null,
+        applicationStatus: a?.status ?? null,
         studentId: e?.studentId ?? null,
-        studentCode: e?.student.studentCode ?? '',
-        studentName: personName(e?.student.person),
-        grade: e ? gradeById.get(e.gradeId) ?? null : null,
+        studentCode: e?.student.studentCode ?? a?.applicationNumber ?? '',
+        studentName: e ? personName(e.student.person) : a?.studentName ?? '',
+        grade: e ? gradeById.get(e.gradeId) ?? null : a?.targetGradeId ? gradeById.get(a.targetGradeId) ?? null : null,
         academicYear: yearById.get(r.feeVersion.academicYearId) ?? null,
         tariff: r.feeVersion.name,
         description: [...new Set(r.invoiceItems.map((i) => i.description))].join(', '),
@@ -508,7 +627,7 @@ export class FeeBillingService {
       this.prisma.feeVersion.groupBy({ by: ['status'], where: yearId ? { academicYearId: yearId } : {}, _count: { _all: true } }),
       this.prisma.feeItem.count({ where: { feeVersion: { ...(yearId ? { academicYearId: yearId } : {}), status: { in: BILLABLE_FEE_VERSION_STATUSES } } } }),
       this.prisma.invoice.findMany({
-        where: { ...enrollmentFilter, studentEnrollmentId: { not: null } },
+        where: { ...enrollmentFilter, OR: [{ studentEnrollmentId: { not: null } }, { applicationId: { not: null } }] },
         select: {
           status: true,
           totalAmountEtb: true,

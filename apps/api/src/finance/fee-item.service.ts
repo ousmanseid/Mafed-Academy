@@ -34,7 +34,7 @@ export interface CreateFeeItemDto {
  * Rules:
  * - BR-006: Distinct fee categories (Application, Enrollment, Educational, Reinforcement, Other)
  * - amountEtb must be > 0.00
- * - Fee items can only be created/modified when FeeVersion is Draft or Proposed
+ * - Fee items can only be created/modified when FeeVersion is Draft or Rejected (submitted versions are locked)
  * - Recurring periodized fees are billed across the 10 annual periods (IC-12)
  */
 @Injectable()
@@ -90,9 +90,9 @@ export class FeeItemService {
       throw Errors.notFound(`Fee version ${dto.feeVersionId} not found.`);
     }
 
-    if (!['Draft', 'Proposed'].includes(feeVersion.status)) {
+    if (!['Draft', 'Rejected'].includes(feeVersion.status)) {
       throw Errors.conflict(
-        `Cannot modify fee schedule of a fee version with status '${feeVersion.status}'. Only Draft or Proposed fee schedules can be modified.`,
+        `Cannot modify fee schedule of a fee version with status '${feeVersion.status}'. Only Draft or Rejected tariffs can be edited; a submitted tariff is locked while the Director reviews it.`,
       );
     }
 
@@ -166,7 +166,7 @@ export class FeeItemService {
 
     // A schedule is locked by Director approval: Approved/Active/Superseded versions reject every change
     // (createFeeItem / deleteFeeItem). There is no separate frozen flag to set.
-    const frozen = !['Draft', 'Proposed'].includes(feeVersion.status);
+    const frozen = !['Draft', 'Rejected'].includes(feeVersion.status);
     return { feeVersionId, status: feeVersion.status, frozen, message: frozen ? 'Schedule is locked.' : 'The schedule is locked when the School Director approves this version.' };
   }
 
@@ -202,7 +202,7 @@ export class FeeItemService {
       throw Errors.notFound(`Fee item ${feeItemId} not found.`);
     }
 
-    if (!['Draft', 'Proposed'].includes(feeItem.feeVersion.status)) {
+    if (!['Draft', 'Rejected'].includes(feeItem.feeVersion.status)) {
       throw Errors.conflict(
         `Cannot delete fee item from an immutable fee version in status '${feeItem.feeVersion.status}'.`,
       );
