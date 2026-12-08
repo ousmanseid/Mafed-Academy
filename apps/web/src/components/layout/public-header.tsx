@@ -12,6 +12,8 @@ import {
   X,
   Lock,
   ArrowRight,
+  LogIn,
+  LogOut,
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { fetchAuthMe } from '@/lib/auth-me';
@@ -443,9 +445,10 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                       <button
                         type="button"
                         onClick={handleSignOut}
-                        className="w-full text-left px-3 py-2 text-xs font-bold text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                        className="ui-cta w-full flex items-center gap-2 text-left px-3 py-2 text-xs font-semibold text-red-600 hover:text-red-700 hover:bg-red-50 hover:shadow-sm rounded-lg cursor-pointer"
                       >
-                        Sign Out
+                        <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span className="ui-bold-stable" data-label="Log Out">Log Out</span>
                       </button>
                     </div>
                   </div>
@@ -454,9 +457,10 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             ) : (
               <Link
                 href="/login"
-                className="text-white hover:text-[#DFB478] font-semibold transition-colors"
+                className="ui-cta inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full border border-[#DFB478]/60 bg-white/5 text-white font-semibold shadow-none hover:bg-[#DFB478] hover:border-[#DFB478] hover:text-[#0B1843] hover:shadow-[0_6px_18px_-6px_rgba(223,180,120,0.8)] active:bg-[#caa065] active:shadow-[0_2px_6px_-3px_rgba(223,180,120,0.8)]"
               >
-                Login
+                <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+                <span className="ui-bold-stable" data-label="Login">Login</span>
               </Link>
             )}
 
@@ -794,17 +798,19 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="w-full text-center py-2 text-xs font-bold text-red-600 bg-red-50 rounded block border border-red-200"
+                  className="ui-cta w-full flex items-center justify-center gap-2 py-2 text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 active:bg-red-100 rounded border border-red-200 hover:border-red-300"
                 >
-                  Sign Out
+                  <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Log Out</span>
                 </button>
               </div>
             ) : (
               <Link
                 href="/login"
                 onClick={() => setMobileMenuOpen(false)}
-                className="w-full text-center py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0B1843] text-white rounded"
+                className="ui-cta w-full flex items-center justify-center gap-2 py-2.5 text-xs font-bold uppercase tracking-wider bg-[#0B1843] hover:bg-[#162A63] active:bg-[#07102E] text-white rounded shadow-sm hover:shadow-md"
               >
+                <LogIn className="w-3.5 h-3.5 text-[#DFB478]" aria-hidden="true" />
                 Portal Login
               </Link>
             )}

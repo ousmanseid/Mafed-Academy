@@ -514,7 +514,8 @@ export function AuthenticatedLayout({
                     key={item.href}
                     href={item.href}
                     onClick={() => setSidebarOpen(false)}
-                    className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
+                    aria-current={isActive ? 'page' : undefined}
+                    className={`ui-nav-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
                       isActive
                         ? 'bg-white text-stitch-primary shadow-sm border-l-4 border-stitch-crimson'
                         : 'text-slate-200 hover:bg-white/10 hover:text-white'
@@ -544,7 +545,8 @@ export function AuthenticatedLayout({
               <Link
                 href="/profile"
                 onClick={() => setSidebarOpen(false)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
+                aria-current={pathname.startsWith('/profile') ? 'page' : undefined}
+                className={`ui-nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
                   pathname.startsWith('/profile')
                     ? 'bg-white text-stitch-primary shadow-sm border-l-4 border-stitch-crimson'
                     : 'text-slate-200 hover:bg-white/10 hover:text-white'
@@ -556,7 +558,7 @@ export function AuthenticatedLayout({
               <Link
                 href="/change-password"
                 onClick={() => setSidebarOpen(false)}
-                className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white transition-all"
+                className="ui-nav-item flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 hover:bg-white/10 hover:text-white transition-all"
               >
                 <KeyRound className="w-4 h-4 text-stitch-gold-300" />
                 <span>Change Password</span>
@@ -579,11 +581,12 @@ export function AuthenticatedLayout({
           <div className="mt-3 pt-3 border-t border-white/10 flex items-center justify-between text-[11px]">
             <span className="font-mono text-stitch-gold-300">{user.actorCode}</span>
             <button
+              type="button"
               onClick={handleLogout}
-              className="flex items-center gap-1 text-red-300 hover:text-red-200 font-semibold transition-colors cursor-pointer"
+              className="ui-cta flex items-center gap-1 -mx-2 -my-1 px-2 py-1 rounded-md border border-transparent text-red-300 hover:text-white hover:bg-red-500/25 hover:border-red-300/40 active:bg-red-500/35 font-semibold cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="ui-bold-stable" data-label="Log Out">Log Out</span>
             </button>
           </div>
         </div>

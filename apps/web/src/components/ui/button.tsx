@@ -14,15 +14,15 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const variantStyles: Record<string, string> = {
   primary:
-    'bg-stitch-primary text-white hover:bg-stitch-primary-700 active:bg-stitch-primary-900 border border-transparent focus:ring-2 focus:ring-stitch-gold focus:ring-offset-2',
+    'bg-stitch-primary text-white hover:bg-stitch-primary-700 active:bg-stitch-primary-900 border border-transparent hover:shadow-md active:shadow-sm focus-visible:ring-2 focus-visible:ring-stitch-gold focus-visible:ring-offset-2',
   gold:
-    'bg-stitch-gold text-slate-900 font-semibold hover:bg-stitch-gold-600 active:bg-stitch-gold-700 shadow-stitch-gold focus:ring-2 focus:ring-stitch-primary focus:ring-offset-2',
+    'bg-stitch-gold text-slate-900 font-semibold hover:bg-stitch-gold-600 active:bg-stitch-gold-700 shadow-stitch-gold focus-visible:ring-2 focus-visible:ring-stitch-primary focus-visible:ring-offset-2',
   outline:
-    'bg-transparent text-stitch-primary border-2 border-stitch-primary hover:bg-stitch-primary-50 active:bg-stitch-primary-100 focus:ring-2 focus:ring-stitch-primary',
+    'bg-transparent text-stitch-primary border-2 border-stitch-primary hover:bg-stitch-primary-50 hover:shadow-sm active:bg-stitch-primary-100 focus-visible:ring-2 focus-visible:ring-stitch-primary',
   ghost:
     'bg-transparent text-stitch-slate-body hover:bg-stitch-surface-muted hover:text-stitch-primary active:bg-slate-200',
   danger:
-    'bg-red-600 text-white hover:bg-red-700 active:bg-red-800 focus:ring-2 focus:ring-red-500 focus:ring-offset-2',
+    'bg-red-600 text-white hover:bg-red-700 active:bg-red-800 hover:shadow-md active:shadow-sm focus-visible:ring-2 focus-visible:ring-red-500 focus-visible:ring-offset-2',
 };
 
 const sizeStyles: Record<string, string> = {
@@ -59,7 +59,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         aria-busy={isLoading}
         data-state={isLoading ? 'loading' : isError ? 'error' : isDisabled ? 'disabled' : 'default'}
         className={cn(
-          'inline-flex items-center justify-center transition-all duration-150 select-none cursor-pointer',
+          'inline-flex items-center justify-center transition-all duration-200 select-none cursor-pointer',
           sizeStyles[size],
           variantStyles[variant],
           // Standard State 5: Disabled

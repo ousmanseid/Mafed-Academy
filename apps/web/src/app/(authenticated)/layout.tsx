@@ -230,10 +230,10 @@ export default function AuthenticatedGroupLayout({
           <p className="text-xs text-slate-500">Contact the school administration if you believe this is a mistake.</p>
           <button
             onClick={handleSignOutAndSwitch}
-            className="mt-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            className="ui-cta mt-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-700 hover:shadow-sm text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Sign Out</span>
+            <span>Log Out</span>
           </button>
         </div>
       </div>
@@ -355,10 +355,10 @@ export default function AuthenticatedGroupLayout({
 
             <button
               onClick={handleSignOutAndSwitch}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="ui-cta px-4 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-red-50 hover:border-red-200 hover:text-red-700 hover:shadow-sm text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
+              <span>Log Out</span>
             </button>
           </div>
         </div>
