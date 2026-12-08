@@ -248,6 +248,7 @@ export const REGISTRAR_NAV_ITEMS: NavItem[] = [
   { label: 'Student Roster', href: '/registrar/students', icon: GraduationCap, allowedActors: [ActorCode.ACT_04] },
   { label: 'Section Allocations', href: '/registrar/sections', icon: Users, allowedActors: [ActorCode.ACT_04] },
   { label: 'Transcripts & Results', href: '/registrar/transcripts', icon: Award, allowedActors: [ActorCode.ACT_04] },
+  { label: 'Examinations & Final Approval', href: '/registrar/results', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_04] },
   { label: 'Digital ID Cards', href: '/registrar/id-cards', icon: ShieldCheck, allowedActors: [ActorCode.ACT_04] },
   { label: 'Guardian Links', href: '/registrar/guardians', icon: HeartHandshake, allowedActors: [ActorCode.ACT_04] },
   { label: 'Matriculation Intake', href: '/registrar/admissions', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_04] },

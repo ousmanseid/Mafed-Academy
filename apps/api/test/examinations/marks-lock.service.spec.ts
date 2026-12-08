@@ -33,6 +33,8 @@ describe('MarksLockService (MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, 
       examination: {
         findUnique: vi.fn().mockResolvedValue({ id: examId, status: 'Active' }),
       },
+      term: { findUnique: vi.fn().mockResolvedValue(null) },
+      studentCourseRegistration: { findMany: vi.fn().mockResolvedValue([]) },
       markSubmission: {
         findMany: vi.fn(),
         update: vi.fn(),
@@ -68,6 +70,7 @@ describe('MarksLockService (MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, 
       mockPrisma.markSubmission.findMany.mockResolvedValue([
         {
           id: 'sub-1',
+          sectionId: 'sec-9a',
           subjectId: 'math-1',
           status: 'GradeApproved',
           markSubmissionLines: [
@@ -113,11 +116,15 @@ describe('MarksLockService (MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, 
       mockPrisma.markSubmission.findMany.mockResolvedValue([
         {
           id: 'sub-1',
+          sectionId: 'sec-9a',
+          subjectId: 'math-1',
           status: 'GradeApproved',
           markSubmissionLines: [],
         },
         {
           id: 'sub-2',
+          sectionId: 'sec-9a',
+          subjectId: 'eng-1',
           status: 'SubjectApproved', // Not yet GradeApproved!
           markSubmissionLines: [],
         },
@@ -143,6 +150,7 @@ describe('MarksLockService (MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, 
       mockPrisma.markSubmission.findMany.mockResolvedValue([
         {
           id: 'sub-1',
+          sectionId: 'sec-9a',
           subjectId: 'math-1',
           status: 'GradeApproved',
           markSubmissionLines: [
@@ -169,6 +177,53 @@ describe('MarksLockService (MOD-08, BR-019, PR-05, IC-06, WF-07, EV-06, TC-036, 
           data: { isCurrent: false },
         }),
       );
+    });
+  });
+
+  describe('publication completeness against course registrations (BR-019)', () => {
+    it('ignores superseded submission versions returned earlier (newest version per package counts)', async () => {
+      // findMany is ordered newest first.
+      mockPrisma.markSubmission.findMany.mockResolvedValue([
+        {
+          id: 'sub-v2',
+          sectionId: 'sec-9a',
+          subjectId: 'math-1',
+          status: 'GradeApproved',
+          markSubmissionLines: [
+            { studentEnrollmentId: 'enr-1', totalWeightedScore: new Prisma.Decimal(75), componentBreakdown: {} },
+          ],
+        },
+        { id: 'sub-v1', sectionId: 'sec-9a', subjectId: 'math-1', status: 'ReturnedToTeacher', markSubmissionLines: [] },
+      ]);
+      const result = await service.publishExaminationResults({ examinationId: examId, gradeId }, publisherUserId);
+      expect(result.publishedCount).toBe(1);
+    });
+
+    it('blocks publication when a registered course package has no submission at all', async () => {
+      mockPrisma.studentCourseRegistration.findMany.mockResolvedValue([
+        { sectionId: 'sec-9a', subjectId: 'math-1' },
+        { sectionId: 'sec-9a', subjectId: 'bio-1' },
+      ]);
+      mockPrisma.markSubmission.findMany.mockResolvedValue([
+        {
+          id: 'sub-1',
+          sectionId: 'sec-9a',
+          subjectId: 'math-1',
+          status: 'GradeApproved',
+          markSubmissionLines: [],
+        },
+      ]);
+      await expect(
+        service.publishExaminationResults({ examinationId: examId, gradeId }, publisherUserId),
+      ).rejects.toThrow(/APPROVALS_INCOMPLETE/);
+      expect(mockPrisma.resultPublication.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a grade that does not match the examination', async () => {
+      mockPrisma.examination.findUnique.mockResolvedValue({ id: examId, status: 'Active', gradeId: 'grade-10' });
+      await expect(
+        service.publishExaminationResults({ examinationId: examId, gradeId }, publisherUserId),
+      ).rejects.toThrow(SmisDomainError);
     });
   });
 

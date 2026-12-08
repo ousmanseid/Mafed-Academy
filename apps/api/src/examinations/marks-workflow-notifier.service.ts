@@ -1,0 +1,197 @@
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ActorCode } from '@mafed/shared';
+import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
+
+/**
+ * Routes each step of the marks approval chain (WF-06/WF-07) to the next responsible actor:
+ *   Teacher submit      -> Department Head(s) of the subject's department
+ *   Dept Head approve   -> Head(s) of Grade of the section's grade
+ *   Dept Head return    -> submitting teacher
+ *   Head of Grade approve -> Registrar(s)
+ *   Head of Grade return  -> Department Head(s)
+ *   Registrar return      -> Department Head(s)
+ *   Registrar publish     -> students (+ verified parents) of the published enrollments
+ *
+ * Notifications are best-effort: a delivery failure never rolls back the approval decision.
+ */
+export type MarksWorkflowStep =
+  | 'Submitted'
+  | 'DeptApproved'
+  | 'DeptReturned'
+  | 'GradeApproved'
+  | 'GradeReturned'
+  | 'RegistrarReturned';
+
+@Injectable()
+export class MarksWorkflowNotifierService {
+  private readonly logger = new Logger(MarksWorkflowNotifierService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly realtime?: RealtimeService,
+  ) {}
+
+  private async activeAppointeeUserIds(where: {
+    appointmentType: 'DepartmentHead' | 'HeadOfGrade';
+    departmentId?: string | null;
+    gradeId?: string | null;
+  }): Promise<string[]> {
+    const today = new Date();
+    const appointments = await this.prisma.appointment.findMany({
+      where: {
+        appointmentType: where.appointmentType,
+        status: 'Active',
+        startDate: { lte: today },
+        endDate: { gte: today },
+        ...(where.departmentId ? { departmentId: where.departmentId } : {}),
+        ...(where.gradeId ? { gradeId: where.gradeId } : {}),
+      },
+      select: { employee: { select: { person: { select: { userAccount: { select: { id: true, status: true } } } } } } },
+    });
+    return appointments
+      .map((a: any) => a.employee?.person?.userAccount)
+      .filter((u: any) => u && u.status === 'Active')
+      .map((u: any) => u.id as string);
+  }
+
+  private async registrarUserIds(): Promise<string[]> {
+    const rows = await this.prisma.userRole.findMany({
+      where: { revokedAt: null, role: { code: ActorCode.ACT_04 }, user: { status: 'Active' } },
+      select: { userId: true },
+    });
+    return rows.map((r) => r.userId);
+  }
+
+  private async createMany(recipients: string[], title: string, body: string) {
+    const unique = [...new Set(recipients.filter(Boolean))];
+    if (unique.length === 0) return 0;
+    await this.prisma.notification.createMany({
+      data: unique.map((recipientUserId) => ({
+        recipientUserId,
+        category: 'Academic',
+        title: title.slice(0, 160),
+        body,
+      })),
+    });
+    return unique.length;
+  }
+
+  async notifyStep(markSubmissionId: string, step: MarksWorkflowStep, comments?: string | null) {
+    try {
+      const submission = await this.prisma.markSubmission.findUnique({
+        where: { id: markSubmissionId },
+        select: {
+          id: true,
+          sectionId: true,
+          subjectId: true,
+          submittedByUserId: true,
+          examination: { select: { name: true, gradeId: true } },
+        },
+      });
+      if (!submission) return;
+      const [subject, section] = await Promise.all([
+        this.prisma.subject.findUnique({
+          where: { id: submission.subjectId },
+          select: { name: true, departmentId: true },
+        }),
+        this.prisma.section.findUnique({
+          where: { id: submission.sectionId },
+          select: { name: true, gradeId: true },
+        }),
+      ]);
+      const label = `${subject?.name ?? 'Subject'} · ${section?.name ?? 'Section'} · ${submission.examination?.name ?? 'Examination'}`;
+      const note = comments ? ` Comment: ${comments}` : '';
+      const gradeId = section?.gradeId ?? submission.examination?.gradeId ?? null;
+
+      let recipients: string[] = [];
+      let title = '';
+      let body = '';
+      switch (step) {
+        case 'Submitted':
+          recipients = await this.activeAppointeeUserIds({
+            appointmentType: 'DepartmentHead',
+            departmentId: subject?.departmentId,
+          });
+          title = 'Marks submitted for department review';
+          body = `${label} was submitted and is waiting for your review.`;
+          break;
+        case 'DeptApproved':
+          recipients = await this.activeAppointeeUserIds({ appointmentType: 'HeadOfGrade', gradeId });
+          title = 'Marks approved by Department Head';
+          body = `${label} is waiting for Head of Grade review.`;
+          break;
+        case 'DeptReturned':
+          recipients = [submission.submittedByUserId];
+          title = 'Marks returned for correction';
+          body = `${label} was returned by the Department Head.${note}`;
+          break;
+        case 'GradeApproved':
+          recipients = await this.registrarUserIds();
+          title = 'Results ready for final approval';
+          body = `${label} was approved by the Head of Grade and is ready for Registrar final approval.`;
+          break;
+        case 'GradeReturned':
+        case 'RegistrarReturned':
+          recipients = await this.activeAppointeeUserIds({
+            appointmentType: 'DepartmentHead',
+            departmentId: subject?.departmentId,
+          });
+          title =
+            step === 'GradeReturned' ? 'Results returned by Head of Grade' : 'Results returned by Registrar';
+          body = `${label} was returned to the department for review.${note}`;
+          break;
+      }
+      await this.createMany(recipients, title, body);
+      this.realtime?.publish({ domain: 'academics', action: `marks.${step}` });
+    } catch (err) {
+      this.logger.warn(`Marks workflow notification failed (${step}): ${(err as Error).message}`);
+    }
+  }
+
+  /** In-app notice to each student (and verified parents with notification access) whose results were published. */
+  async notifyPublished(enrollmentIds: string[], examName: string) {
+    if (enrollmentIds.length === 0) return;
+    try {
+      const enrollments = await this.prisma.studentEnrollment.findMany({
+        where: { id: { in: enrollmentIds } },
+        select: {
+          studentId: true,
+          student: {
+            select: {
+              person: { select: { userAccount: { select: { id: true } } } },
+              parentStudentLinks: {
+                where: { verificationStatus: 'Verified', isActive: true, notificationAccess: true },
+                select: { guardian: { select: { person: { select: { userAccount: { select: { id: true } } } } } } },
+              },
+            },
+          },
+        },
+      });
+      const rows: Array<{ recipientUserId: string; studentContextId: string }> = [];
+      for (const e of enrollments as any[]) {
+        const studentUser = e.student?.person?.userAccount?.id;
+        if (studentUser) rows.push({ recipientUserId: studentUser, studentContextId: e.studentId });
+        for (const link of e.student?.parentStudentLinks ?? []) {
+          const parentUser = link.guardian?.person?.userAccount?.id;
+          if (parentUser) rows.push({ recipientUserId: parentUser, studentContextId: e.studentId });
+        }
+      }
+      if (rows.length) {
+        await this.prisma.notification.createMany({
+          data: rows.map((r) => ({
+            ...r,
+            category: 'Academic',
+            title: 'New approved results available',
+            body: `Approved results for ${examName} are now available in Registered Courses and Academic History.`,
+          })),
+        });
+      }
+      for (const e of enrollments) {
+        this.realtime?.publish({ domain: 'results', action: 'results.published', targetStudentId: e.studentId });
+      }
+    } catch (err) {
+      this.logger.warn(`Results-published notification failed: ${(err as Error).message}`);
+    }
+  }
+}

@@ -65,6 +65,11 @@ export class SmisExceptionFilter implements ExceptionFilter {
         code = ApiErrorCode.ERR_07;
         message = 'A conflicting record with these unique details already exists.';
         subCode = 'UNIQUE_CONSTRAINT_VIOLATION';
+      } else if (prismaErr.code === 'P2023') {
+        // Malformed identifier (e.g. a non-UUID id in a URL): indistinguishable from a missing record.
+        status = HttpStatus.NOT_FOUND;
+        code = ApiErrorCode.ERR_04;
+        message = 'The requested resource was not found.'; // Uniform 404 (SC-08)
       } else if (prismaErr.code === 'P2025') {
         status = HttpStatus.NOT_FOUND;
         code = ApiErrorCode.ERR_04;

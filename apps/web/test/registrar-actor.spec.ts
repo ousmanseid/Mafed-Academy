@@ -18,14 +18,15 @@ describe('ACT-04: Registrar Actor Specification & Backend Proxy Integrity', () =
     vi.unstubAllGlobals();
   });
 
-  it('defines the official 10 dedicated registrar navigation items', () => {
-    expect(REGISTRAR_NAV_ITEMS).toHaveLength(10);
+  it('defines the official 11 dedicated registrar navigation items', () => {
+    expect(REGISTRAR_NAV_ITEMS).toHaveLength(11);
 
     const labels = REGISTRAR_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Overview Console');
     expect(labels).toContain('Student Roster');
     expect(labels).toContain('Section Allocations');
     expect(labels).toContain('Transcripts & Results');
+    expect(labels).toContain('Examinations & Final Approval');
     expect(labels).toContain('Digital ID Cards');
     expect(labels).toContain('Guardian Links');
     expect(labels).toContain('Matriculation Intake');

@@ -724,10 +724,6 @@ export class EnrollmentWorkflowService {
         semester: String(m.semester || 'Annual'),
       }));
 
-    const previousAcademicHistory =
-      body.previousAcademicHistory && typeof body.previousAcademicHistory === 'object'
-        ? body.previousAcademicHistory
-        : null;
     const targetGradeNumberMatch = gradeLevel.match(/\d+/);
     const targetGradeNumber = targetGradeNumberMatch ? Number(targetGradeNumberMatch[0]) : 9;
     if (targetGradeNumber === 9 && validMarks.length > 0) {
@@ -735,27 +731,10 @@ export class EnrollmentWorkflowService {
         'Grade 9 entrants must not submit previous subject marks or transcripts; only the Grade 8 Ministry examination result is required.',
       );
     }
-    if (targetGradeNumber >= 10) {
-      const requiredPreviousGrades =
-        targetGradeNumber === 10
-          ? [9]
-          : targetGradeNumber === 11
-            ? [9, 10]
-            : [9, 10, 11];
-      const declaredGrades = Array.isArray(previousAcademicHistory?.grades)
-        ? previousAcademicHistory.grades.map((gradeEntry: any) =>
-            Number(gradeEntry?.gradeNumber ?? gradeEntry?.grade),
-          ).filter((value: number) => Number.isFinite(value))
-        : [];
-      const missingGrades = requiredPreviousGrades.filter(
-        (requiredGrade) => !declaredGrades.includes(requiredGrade),
-      );
-      if (missingGrades.length > 0 && validMarks.length === 0) {
-        throw Errors.validation(
-          `Grade ${targetGradeNumber} entrants must provide previous academic marks for Grade ${missingGrades.join(', ')}.`,
-        );
-      }
-    }
+    // Grade 10+ entrants' previous-grade report cards are verified and recorded by the Registrar at
+    // registration (POST /registrar/students/:id/previous-records), from the documents the applicant
+    // presents. The public form does not collect them, so they are not required here; any marks the
+    // applicant does declare are kept with the application.
 
     if (pathway === 'Transfer' && !previousSchool) {
       throw Errors.validation('Transfer applicants (Grade 10+) must provide their previous school name.');
@@ -3060,7 +3039,12 @@ export class EnrollmentWorkflowService {
         gradeLevel: string;
         schoolName?: string;
         termName: string;
-        subjects: Array<{ subjectName: string; score: number; maxMarks?: number }>;
+        subjects: Array<{ subjectName: string; score: number; maxMarks?: number; yearlyAverage?: number | null; rank?: number | null }>;
+        /** TransferHistorical (default), DirectEntry, or MinistryExam (Grade 8 national examination). */
+        sourceType?: string;
+        semesterRank?: string | number | null;
+        annualAverage?: number | null;
+        overallRank?: string | number | null;
       }>;
     },
     caller: { userId: string; actorCode: string; ipAddress?: string },
@@ -3374,56 +3358,62 @@ export class EnrollmentWorkflowService {
         tx,
       );
 
-      return { student, enrollment, userAccount, regAuditId: regAudit.id };
-    });
+      // Prior report cards / Ministry results are part of the registration: saved atomically with it.
+      if (Array.isArray(body.historicalRecords) && body.historicalRecords.length > 0 && this.academicRecords) {
+        for (const hr of body.historicalRecords) {
+          if (!hr.subjects || hr.subjects.length === 0) continue;
+          await this.academicRecords.saveStudentAcademicRecord(
+            {
+              studentId: student.id,
+              academicYear: hr.academicYear,
+              gradeLevel: hr.gradeLevel,
+              schoolName: hr.schoolName || app.previousSchool || 'Previous School',
+              sourceType: hr.sourceType === 'MinistryExam' || hr.sourceType === 'DirectEntry' ? hr.sourceType : 'TransferHistorical',
+              termName: hr.termName,
+              subjects: hr.subjects,
+              semesterRank: hr.semesterRank,
+              annualAverage: hr.annualAverage,
+              overallRank: hr.overallRank,
+              preserveExisting: true,
+            },
+            caller,
+            tx,
+          );
+        }
+      } else if (app.subjectMarks.length > 0 && this.academicRecords) {
+        const groupedBySem = new Map<string, Array<{ subjectName: string; score: number; maxMarks: number }>>();
+        for (const m of app.subjectMarks) {
+          const sem = m.semester.toLowerCase().includes('2') ? 'Semester 2' : 'Semester 1';
+          const list = groupedBySem.get(sem) || [];
+          list.push({ subjectName: m.subjectName, score: Number(m.marks), maxMarks: Number(m.maxMarks || 100) });
+          groupedBySem.set(sem, list);
+        }
+        // Admission subject marks come from the applicant's previous school/grade. File them as
+        // historical records of the preceding academic year so they never occupy (or later collide
+        // with) the student's current MAFED academic-year results.
+        const previousGradeNumber =
+          app.transferRecords[0]?.lastGradeCompleted ??
+          (Number.isFinite(grade.gradeNumber) ? grade.gradeNumber - 1 : null);
+        for (const [sem, subs] of groupedBySem.entries()) {
+          await this.academicRecords.saveStudentAcademicRecord(
+            {
+              studentId: student.id,
+              academicYear: previousAcademicYearLabel(year.code),
+              gradeLevel: previousGradeNumber ? `Grade ${previousGradeNumber}` : 'Previous Grade',
+              schoolName: app.previousSchool || 'Previous School',
+              sourceType: app.pathway === 'Transfer' ? 'TransferHistorical' : 'DirectEntry',
+              termName: sem,
+              subjects: subs,
+              preserveExisting: true,
+            },
+            caller,
+            tx,
+          );
+        }
+      }
 
-    if (Array.isArray(body.historicalRecords) && body.historicalRecords.length > 0 && this.academicRecords) {
-      for (const hr of body.historicalRecords) {
-        if (!hr.subjects || hr.subjects.length === 0) continue;
-        await this.academicRecords.saveStudentAcademicRecord(
-          {
-            studentId: created.student.id,
-            academicYear: hr.academicYear,
-            gradeLevel: hr.gradeLevel,
-            schoolName: hr.schoolName || app.previousSchool || 'Previous School',
-            sourceType: 'TransferHistorical',
-            termName: hr.termName,
-            subjects: hr.subjects,
-            preserveExisting: true,
-          },
-          caller,
-        );
-      }
-    } else if (app.subjectMarks.length > 0 && this.academicRecords) {
-      const groupedBySem = new Map<string, Array<{ subjectName: string; score: number; maxMarks: number }>>();
-      for (const m of app.subjectMarks) {
-        const sem = m.semester.toLowerCase().includes('2') ? 'Semester 2' : 'Semester 1';
-        const list = groupedBySem.get(sem) || [];
-        list.push({ subjectName: m.subjectName, score: Number(m.marks), maxMarks: Number(m.maxMarks || 100) });
-        groupedBySem.set(sem, list);
-      }
-      // Admission subject marks come from the applicant's previous school/grade. File them as
-      // historical records of the preceding academic year so they never occupy (or later collide
-      // with) the student's current MAFED academic-year results.
-      const previousGradeNumber =
-        app.transferRecords[0]?.lastGradeCompleted ??
-        (Number.isFinite(grade.gradeNumber) ? grade.gradeNumber - 1 : null);
-      for (const [sem, subs] of groupedBySem.entries()) {
-        await this.academicRecords.saveStudentAcademicRecord(
-          {
-            studentId: created.student.id,
-            academicYear: previousAcademicYearLabel(year.code),
-            gradeLevel: previousGradeNumber ? `Grade ${previousGradeNumber}` : 'Previous Grade',
-            schoolName: app.previousSchool || 'Previous School',
-            sourceType: app.pathway === 'Transfer' ? 'TransferHistorical' : 'DirectEntry',
-            termName: sem,
-            subjects: subs,
-            preserveExisting: true,
-          },
-          caller,
-        );
-      }
-    }
+      return { student, enrollment, userAccount, regAuditId: regAudit.id };
+    }, { timeout: 30000 });
 
     const sectionObj = body.sectionId
       ? await this.prisma.section.findUnique({ where: { id: body.sectionId } })
@@ -3529,9 +3519,15 @@ export class EnrollmentWorkflowService {
         gradeLevel: string;
         schoolName?: string;
         termName: string;
-        subjects: Array<{ subjectName: string; score: number; maxMarks?: number }>;
+        subjects: Array<{ subjectName: string; score: number; maxMarks?: number; yearlyAverage?: number | null; rank?: number | null }>;
+        /** TransferHistorical (default), DirectEntry, or MinistryExam (Grade 8 national examination). */
+        sourceType?: string;
+        semesterRank?: string | number | null;
+        annualAverage?: number | null;
+        overallRank?: string | number | null;
       }>;
       subjectMarks?: Array<{ subjectName: string; marks: number; maxMarks?: number; semester?: string }>;
+      previousSchool?: string;
     },
     caller: { userId: string; actorCode: string; ipAddress?: string },
   ) {
@@ -3740,35 +3736,53 @@ export class EnrollmentWorkflowService {
         tx,
       );
 
-      return { student, enrollment, account, regAuditId: regAudit.id };
-    });
-
-    if (Array.isArray(body.historicalRecords) && this.academicRecords) {
-      for (const hr of body.historicalRecords) {
-        if (!hr.subjects?.length) continue;
-        await this.academicRecords.saveStudentAcademicRecord(
-          { studentId: created.student.id, ...hr, sourceType: 'TransferHistorical', preserveExisting: true },
-          caller,
-        );
+      // Prior records are saved atomically with the registration.
+      if (Array.isArray(body.historicalRecords) && this.academicRecords) {
+        for (const hr of body.historicalRecords) {
+          if (!hr.subjects?.length) continue;
+          await this.academicRecords.saveStudentAcademicRecord(
+            {
+              studentId: student.id,
+              ...hr,
+              sectionId: undefined,
+              sourceType: hr.sourceType === 'MinistryExam' || hr.sourceType === 'DirectEntry' ? hr.sourceType : 'TransferHistorical',
+              preserveExisting: true,
+            },
+            caller,
+            tx,
+          );
+        }
+      } else if (Array.isArray(body.subjectMarks) && body.subjectMarks.length > 0 && this.academicRecords) {
+        // Marks typed at registration describe the student's previous grade; current-year MAFED marks
+        // only ever come from the Teacher → Department Head → Head of Grade → Registrar chain.
+        const bySemester = new Map<string, Array<{ subjectName: string; score: number; maxMarks: number }>>();
+        for (const m of body.subjectMarks) {
+          const sem = String(m.semester || '').includes('2') ? 'Semester 2' : 'Semester 1';
+          bySemester.set(sem, [
+            ...(bySemester.get(sem) ?? []),
+            { subjectName: m.subjectName, score: Number(m.marks), maxMarks: Number(m.maxMarks || 100) },
+          ]);
+        }
+        for (const [sem, subjects] of bySemester) {
+          await this.academicRecords.saveStudentAcademicRecord(
+            {
+              studentId: student.id,
+              academicYear: previousAcademicYearLabel(year.code),
+              gradeLevel: Number.isFinite(grade.gradeNumber) ? `Grade ${grade.gradeNumber - 1}` : 'Previous Grade',
+              schoolName: body.previousSchool || 'Previous School',
+              sourceType: 'DirectEntry',
+              termName: sem,
+              subjects,
+              preserveExisting: true,
+            },
+            caller,
+            tx,
+          );
+        }
       }
-    } else if (Array.isArray(body.subjectMarks) && body.subjectMarks.length > 0 && this.academicRecords) {
-      await this.academicRecords.saveStudentAcademicRecord(
-        {
-          studentId: created.student.id,
-          academicYear: year.code,
-          gradeLevel: grade.name,
-          schoolName: 'MAFED Academy',
-          sourceType: 'MAFED',
-          termName: body.subjectMarks[0]?.semester || 'Semester 1',
-          subjects: body.subjectMarks.map((m) => ({
-            subjectName: m.subjectName,
-            score: Number(m.marks),
-            maxMarks: Number(m.maxMarks || 100),
-          })),
-        },
-        caller,
-      );
-    }
+
+      return { student, enrollment, account, regAuditId: regAudit.id };
+    }, { timeout: 30000 });
 
     const secObj = body.sectionId ? await this.prisma.section.findUnique({ where: { id: body.sectionId } }) : null;
 
@@ -3854,7 +3868,12 @@ export class EnrollmentWorkflowService {
         gradeLevel: string;
         schoolName?: string;
         termName: string;
-        subjects: Array<{ subjectName: string; score: number; maxMarks?: number }>;
+        subjects: Array<{ subjectName: string; score: number; maxMarks?: number; yearlyAverage?: number | null; rank?: number | null }>;
+        /** TransferHistorical (default), DirectEntry, or MinistryExam (Grade 8 national examination). */
+        sourceType?: string;
+        semesterRank?: string | number | null;
+        annualAverage?: number | null;
+        overallRank?: string | number | null;
       }>;
     },
     caller: { userId: string; actorCode: string; ipAddress?: string },
@@ -4423,6 +4442,8 @@ export class EnrollmentWorkflowService {
                 JOIN user_account gua ON gua.person_id = g.person_id
                WHERE psl.student_id = s.id
                  AND psl.verification_status = 'Verified'
+                 AND psl.is_active = true
+                 AND psl.academic_access = true
                  AND gua.id::text = ${session.userId}
             )
             ${cleanId ? Prisma.sql`AND (s.id::text = ${cleanId} OR s.student_code = ${cleanId})` : Prisma.empty}
@@ -4461,6 +4482,8 @@ export class EnrollmentWorkflowService {
         const links = await this.prisma.parentStudentLink.findMany({
           where: {
             verificationStatus: 'Verified',
+            isActive: true,
+            academicAccess: true,
             guardian: { person: { userAccount: { id: session.userId } } },
           },
           include: {
@@ -4568,6 +4591,7 @@ export class EnrollmentWorkflowService {
                       LEFT JOIN result_publication rp ON rp.id = pr.result_publication_id
                       LEFT JOIN examination ex ON ex.id = rp.examination_id
                       WHERE pr.student_enrollment_id = ANY(${enrollmentIds}::uuid[])
+                        AND rp.is_current = true
                     )`
                   : Prisma.sql`'[]'::json`
               },
@@ -4802,7 +4826,7 @@ export class EnrollmentWorkflowService {
         () =>
           enrollmentIds.length
             ? this.prisma.publishedResult.findMany({
-                where: { studentEnrollmentId: { in: enrollmentIds } },
+                where: { studentEnrollmentId: { in: enrollmentIds }, resultPublication: { isCurrent: true } },
                 include: { resultPublication: { include: { examination: true } } },
                 orderBy: { publishedAt: 'desc' },
               })

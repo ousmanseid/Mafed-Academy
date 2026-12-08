@@ -161,7 +161,28 @@ function useStudentStoreState(enabled = true) {
           if (payload.digitalIdCard !== undefined) setDigitalIdCard(payload.digitalIdCard);
 
           const obligations = json.feeObligations || payload.finance?.invoices;
-          if (Array.isArray(obligations)) setFeeObligationsState(obligations);
+          if (Array.isArray(obligations)) {
+            // The API returns invoices ({ invoiceNumber, totalAmountEtb, status, issuedAt }); map them to
+            // the obligation rows the finance views read so amounts are never undefined.
+            setFeeObligationsState(
+              obligations.map((o: any, idx: number): MonthlyFeeObligation => {
+                if (typeof o?.amountDueEtb === 'number') return o;
+                const total = Number(o?.totalAmountEtb ?? 0);
+                const status = String(o?.status || 'Outstanding');
+                const paid = status === 'Paid';
+                return {
+                  periodNo: idx + 1,
+                  periodLabel: o?.invoiceNumber || `Invoice ${idx + 1}`,
+                  dueDate: o?.dueDate || o?.issuedAt || '',
+                  amountDueEtb: total,
+                  amountAllocatedEtb: paid ? total : Number(o?.amountPaidEtb ?? 0),
+                  status: (['Paid', 'Unpaid', 'PartiallyPaid', 'Upcoming', 'PendingVerification', 'Outstanding'].includes(status)
+                    ? status
+                    : paid ? 'Paid' : 'Outstanding') as MonthlyFeeObligation['status'],
+                };
+              }),
+            );
+          }
 
           const payList = json.payments || payload.finance?.payments;
           if (Array.isArray(payList)) setPaymentsState(payList);

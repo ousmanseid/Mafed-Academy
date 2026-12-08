@@ -1,8 +1,15 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { LeadershipAppointmentService } from '../staff/leadership-appointment.service.js';
+import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
 import { Errors } from '@mafed/shared';
+
+function assertSubmissionId(id: unknown): asserts id is string {
+  if (typeof id !== 'string' || !id.trim()) {
+    throw Errors.validation('markSubmissionId is required.');
+  }
+}
 
 export interface ReviewSubjectMarksDto {
   markSubmissionId: string;
@@ -20,13 +27,20 @@ export interface ReviewGradeMarksDto {
 
 /**
  * Enterprise Mark Verification & Sequential Tier Approval Service
- * Source Authority: MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, TC-037, UAT-04
+ * Source Authority: MOD-08, WF-06/WF-07, BR-018, IC-05, IC-11, SC-06, TC-033, TC-037, UAT-04
  *
- * Enforces institutional review workflow:
- * - Tier 1: Department Head Review (SubjectApproved or ReturnedToTeacher)
- * - Tier 2: Head of Grade Review (GradeApproved or ReturnedToTeacher)
- * - Separation of Duties (IC-05, SC-06): Approver CANNOT approve their own submitted marks
- * - Returned marks require mandatory feedback and unlock marks for teacher editing
+ * Chain (docs/WORKFLOWS.md WF-06):
+ *   Draft -> Submitted (teacher)
+ *   Submitted | ReturnedToDeptHead -> SubjectApproved | ReturnedToTeacher (Department Head)
+ *   SubjectApproved -> GradeApproved | ReturnedToDeptHead (Head of Grade)
+ *   GradeApproved -> Published (Registrar, MarksLockService) | ReturnedToDeptHead (Registrar return)
+ *
+ * - Every reviewer must hold an ACTIVE appointment whose scope covers the submission
+ *   (Department Head: subject's department; Head of Grade: section's grade) — enforced here, so
+ *   no route can bypass it (IC-11).
+ * - Separation of duties: a reviewer can never approve marks they submitted (IC-05, SC-06).
+ * - Status transitions are compare-and-set, so two concurrent reviewers cannot both act.
+ * - Only a return to the teacher unlocks the student marks for editing.
  */
 @Injectable()
 export class MarkVerificationService {
@@ -36,12 +50,104 @@ export class MarkVerificationService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly appointmentService: LeadershipAppointmentService,
+    @Optional() private readonly notifier?: MarksWorkflowNotifierService,
   ) {}
+
+  /**
+   * Resolves the reviewer's active appointment that covers this submission, or throws.
+   */
+  private async resolveScopedAppointment(
+    stage: 'DepartmentHead' | 'HeadOfGrade',
+    approverUserId: string,
+    submission: { subjectId: string; sectionId: string },
+    requestedAppointmentId?: string,
+  ): Promise<string> {
+    const user = await this.prisma.userAccount.findUnique({
+      where: { id: approverUserId },
+      select: { personId: true },
+    });
+    if (!user) throw Errors.forbidden('Reviewer account not found.');
+
+    let scope: { departmentId?: string; gradeId?: string } = {};
+    if (stage === 'DepartmentHead') {
+      const subject = await this.prisma.subject.findUnique({
+        where: { id: submission.subjectId },
+        select: { departmentId: true },
+      });
+      if (!subject) throw Errors.notFound('Subject for this submission was not found.');
+      scope = { departmentId: subject.departmentId };
+    } else {
+      const section = await this.prisma.section.findUnique({
+        where: { id: submission.sectionId },
+        select: { gradeId: true },
+      });
+      if (!section) throw Errors.notFound('Section for this submission was not found.');
+      scope = { gradeId: section.gradeId };
+    }
+
+    const today = new Date();
+    const appointment = await this.prisma.appointment.findFirst({
+      where: {
+        ...(requestedAppointmentId ? { id: requestedAppointmentId } : {}),
+        appointmentType: stage,
+        status: 'Active',
+        startDate: { lte: today },
+        endDate: { gte: today },
+        employee: { personId: user.personId },
+        ...scope,
+      },
+      select: { id: true },
+    });
+    if (!appointment) {
+      throw Errors.forbidden(
+        stage === 'DepartmentHead'
+          ? 'Department Head may only review submissions within their appointed department.'
+          : 'Head of Grade may only review submissions belonging to their appointed grade.',
+        stage === 'DepartmentHead' ? 'DEPARTMENT_SCOPE_MISMATCH' : 'GRADE_SCOPE_MISMATCH',
+      );
+    }
+    return appointment.id;
+  }
+
+  private async unlockMarksForTeacher(
+    tx: any,
+    submission: { examinationId: string; subjectId: string; sectionId: string },
+  ) {
+    const components = await tx.assessmentComponent.findMany({
+      where: { examinationId: submission.examinationId, subjectId: submission.subjectId },
+      select: { id: true },
+    });
+    await tx.studentMark.updateMany({
+      where: {
+        assessmentComponentId: { in: components.map((c: { id: string }) => c.id) },
+        studentEnrollment: { sectionId: submission.sectionId },
+        status: 'LockedInSubmission',
+      },
+      data: { status: 'Draft' },
+    });
+  }
+
+  private async transition(
+    tx: any,
+    id: string,
+    fromStatuses: string[],
+    toStatus: string,
+  ) {
+    const res = await tx.markSubmission.updateMany({
+      where: { id, status: { in: fromStatuses } },
+      data: { status: toStatus },
+    });
+    if (res.count !== 1) {
+      throw Errors.conflict('This mark submission was already reviewed by someone else. Refresh and try again.');
+    }
+    return tx.markSubmission.findUnique({ where: { id } });
+  }
 
   /**
    * Tier 1: Department Head Review of Subject Marks (BR-018, IC-05, TC-037)
    */
   async reviewDepartmentSubjectMarks(dto: ReviewSubjectMarksDto, approverUserId: string) {
+    assertSubmissionId(dto.markSubmissionId);
     const submission = await this.prisma.markSubmission.findUnique({
       where: { id: dto.markSubmissionId },
     });
@@ -50,9 +156,10 @@ export class MarkVerificationService {
       throw Errors.notFound(`Mark submission ${dto.markSubmissionId} not found.`);
     }
 
-    if (submission.status !== 'Submitted') {
+    const reviewable = ['Submitted', 'ReturnedToDeptHead'];
+    if (!reviewable.includes(submission.status)) {
       throw Errors.conflict(
-        `Mark submission cannot be reviewed in status '${submission.status}'. Expected 'Submitted'.`,
+        `Mark submission cannot be reviewed in status '${submission.status}'. Expected 'Submitted' or 'ReturnedToDeptHead'.`,
       );
     }
 
@@ -63,53 +170,34 @@ export class MarkVerificationService {
       );
     }
 
-    // Returned decision requires mandatory comments/feedback
     if (dto.decision === 'Returned' && (!dto.comments || dto.comments.trim().length === 0)) {
       throw Errors.validation('Mandatory comments/feedback must be provided when returning marks to teacher.');
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const appointmentId = await this.resolveScopedAppointment(
+      'DepartmentHead',
+      approverUserId,
+      submission,
+      dto.appointmentId,
+    );
+
+    const result = await this.prisma.$transaction(async (tx) => {
       const newStatus = dto.decision === 'Approved' ? 'SubjectApproved' : 'ReturnedToTeacher';
+      const updatedSubmission = await this.transition(tx, submission.id, reviewable, newStatus);
 
-      const updatedSubmission = await tx.markSubmission.update({
-        where: { id: dto.markSubmissionId },
-        data: {
-          status: newStatus,
-        },
-      });
-
-      // Record MarkApproval audit row
       const approval = await tx.markApproval.create({
         data: {
           markSubmissionId: dto.markSubmissionId,
           approvalStage: 'DepartmentHead',
           approverUserId,
-          appointmentId: dto.appointmentId || null,
+          appointmentId,
           decision: dto.decision,
           comments: dto.comments?.trim() || null,
         },
       });
 
-      // If returned to teacher, unlock student marks back to Draft (strictly scoped to submitted section)
       if (dto.decision === 'Returned') {
-        const components = await tx.assessmentComponent.findMany({
-          where: {
-            examinationId: submission.examinationId,
-            subjectId: submission.subjectId,
-          },
-        });
-        const compIds = components.map((c) => c.id);
-
-        await tx.studentMark.updateMany({
-          where: {
-            assessmentComponentId: { in: compIds },
-            ...(submission.sectionId ? { studentEnrollment: { sectionId: submission.sectionId } } : {}),
-            status: 'LockedInSubmission',
-          },
-          data: {
-            status: 'Draft',
-          },
-        });
+        await this.unlockMarksForTeacher(tx, submission);
       }
 
       await this.audit.log(
@@ -123,24 +211,30 @@ export class MarkVerificationService {
             newStatus,
             decision: dto.decision,
             comments: dto.comments,
+            appointmentId,
           },
         },
         tx,
       );
 
-      this.logger.log(`Department Head ${approverUserId} ${dto.decision} submission ${dto.markSubmissionId}`);
-
-      return {
-        submission: updatedSubmission,
-        approval,
-      };
+      return { submission: updatedSubmission, approval };
     });
+
+    this.logger.log(`Department Head ${approverUserId} ${dto.decision} submission ${dto.markSubmissionId}`);
+    await this.notifier?.notifyStep(
+      dto.markSubmissionId,
+      dto.decision === 'Approved' ? 'DeptApproved' : 'DeptReturned',
+      dto.comments,
+    );
+    return result;
   }
 
   /**
-   * Tier 2: Head of Grade Review of Grade Results (BR-018, IC-05, TC-033)
+   * Tier 2: Head of Grade Review of Grade Results (BR-018, IC-05, TC-033).
+   * A return goes back to the Department Head (WF-06), who either re-approves or returns to the teacher.
    */
   async reviewHeadOfGradeMarks(dto: ReviewGradeMarksDto, approverUserId: string) {
+    assertSubmissionId(dto.markSubmissionId);
     const submission = await this.prisma.markSubmission.findUnique({
       where: { id: dto.markSubmissionId },
     });
@@ -155,7 +249,6 @@ export class MarkVerificationService {
       );
     }
 
-    // Separation of Duties IC-05 & SC-06
     if (submission.submittedByUserId === approverUserId) {
       throw Errors.forbidden(
         'Separation of duties violation: Head of Grade cannot approve their own submitted marks (IC-05, SC-06).',
@@ -166,47 +259,27 @@ export class MarkVerificationService {
       throw Errors.validation('Mandatory comments must be provided when returning marks.');
     }
 
-    return await this.prisma.$transaction(async (tx) => {
-      const newStatus = dto.decision === 'Approved' ? 'GradeApproved' : 'ReturnedToTeacher';
+    const appointmentId = await this.resolveScopedAppointment(
+      'HeadOfGrade',
+      approverUserId,
+      submission,
+      dto.appointmentId,
+    );
 
-      const updatedSubmission = await tx.markSubmission.update({
-        where: { id: dto.markSubmissionId },
-        data: {
-          status: newStatus,
-        },
-      });
+    const result = await this.prisma.$transaction(async (tx) => {
+      const newStatus = dto.decision === 'Approved' ? 'GradeApproved' : 'ReturnedToDeptHead';
+      const updatedSubmission = await this.transition(tx, submission.id, ['SubjectApproved'], newStatus);
 
       const approval = await tx.markApproval.create({
         data: {
           markSubmissionId: dto.markSubmissionId,
           approvalStage: 'HeadOfGrade',
           approverUserId,
-          appointmentId: dto.appointmentId || null,
+          appointmentId,
           decision: dto.decision,
           comments: dto.comments?.trim() || null,
         },
       });
-
-      if (dto.decision === 'Returned') {
-        const components = await tx.assessmentComponent.findMany({
-          where: {
-            examinationId: submission.examinationId,
-            subjectId: submission.subjectId,
-          },
-        });
-        const compIds = components.map((c) => c.id);
-
-        await tx.studentMark.updateMany({
-          where: {
-            assessmentComponentId: { in: compIds },
-            ...(submission.sectionId ? { studentEnrollment: { sectionId: submission.sectionId } } : {}),
-            status: 'LockedInSubmission',
-          },
-          data: {
-            status: 'Draft',
-          },
-        });
-      }
 
       await this.audit.log(
         {
@@ -219,18 +292,66 @@ export class MarkVerificationService {
             newStatus,
             decision: dto.decision,
             comments: dto.comments,
+            appointmentId,
           },
         },
         tx,
       );
 
-      this.logger.log(`Head of Grade ${approverUserId} ${dto.decision} submission ${dto.markSubmissionId}`);
-
-      return {
-        submission: updatedSubmission,
-        approval,
-      };
+      return { submission: updatedSubmission, approval };
     });
+
+    this.logger.log(`Head of Grade ${approverUserId} ${dto.decision} submission ${dto.markSubmissionId}`);
+    await this.notifier?.notifyStep(
+      dto.markSubmissionId,
+      dto.decision === 'Approved' ? 'GradeApproved' : 'GradeReturned',
+      dto.comments,
+    );
+    return result;
+  }
+
+  /**
+   * Registrar final-approval stage: return a GradeApproved package that is incorrect.
+   * It goes back to the Department Head (who can re-approve or return to the teacher).
+   * The Registrar's approval itself is the publication (MarksLockService.publishExaminationResults).
+   */
+  async registrarReturn(markSubmissionId: string, registrarUserId: string, comments: string) {
+    assertSubmissionId(markSubmissionId);
+    if (!comments || comments.trim().length < 5) {
+      throw Errors.validation('A reason (at least 5 characters) is required to return results.');
+    }
+    const submission = await this.prisma.markSubmission.findUnique({ where: { id: markSubmissionId } });
+    if (!submission) throw Errors.notFound(`Mark submission ${markSubmissionId} not found.`);
+    if (submission.status !== 'GradeApproved') {
+      throw Errors.conflict(
+        `Only Head-of-Grade-approved results can be returned by the Registrar (current status '${submission.status}').`,
+      );
+    }
+    const result = await this.prisma.$transaction(async (tx) => {
+      const updated = await this.transition(tx, markSubmissionId, ['GradeApproved'], 'ReturnedToDeptHead');
+      const approval = await tx.markApproval.create({
+        data: {
+          markSubmissionId,
+          approvalStage: 'Registrar',
+          approverUserId: registrarUserId,
+          decision: 'Returned',
+          comments: comments.trim(),
+        },
+      });
+      await this.audit.log(
+        {
+          actorUserId: registrarUserId,
+          action: 'REGISTRAR_RESULTS_RETURNED',
+          entityType: 'MarkSubmission',
+          entityId: markSubmissionId,
+          details: { previousStatus: 'GradeApproved', newStatus: 'ReturnedToDeptHead', comments },
+        },
+        tx,
+      );
+      return { submission: updated, approval };
+    });
+    await this.notifier?.notifyStep(markSubmissionId, 'RegistrarReturned', comments);
+    return result;
   }
 
   /**

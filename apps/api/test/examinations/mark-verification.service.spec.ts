@@ -10,6 +10,10 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
   let mockPrisma: any;
   let mockAudit: any;
   let mockAppointmentService: any;
+  let current: any;
+  const setSubmission = (row: any) => {
+    current = { sectionId: 'section-9a', examinationId: 'exam-1', subjectId: 'sub-1', ...row };
+  };
 
   const subId = 'sub-1111';
   const teacherUserId = 'teacher-1';
@@ -25,10 +29,33 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
       hasActiveAppointment: vi.fn().mockResolvedValue(true),
     };
 
+    current = null;
     mockPrisma = {
+      // Stateful submission row: updateMany applies the status guard like the database does.
       markSubmission: {
-        findUnique: vi.fn(),
+        findUnique: vi.fn(async () => current),
+        updateMany: vi.fn(async ({ where, data }: any) => {
+          if (current && current.id === where.id && where.status.in.includes(current.status)) {
+            current = { ...current, ...data };
+            return { count: 1 };
+          }
+          return { count: 0 };
+        }),
         update: vi.fn(),
+      },
+      userAccount: { findUnique: vi.fn(async ({ where }: any) => ({ personId: `person-of-${where.id}` })) },
+      subject: { findUnique: vi.fn().mockResolvedValue({ departmentId: 'dept-science' }) },
+      section: { findUnique: vi.fn().mockResolvedValue({ gradeId: 'grade-9' }) },
+      appointment: {
+        findFirst: vi.fn(async ({ where }: any) =>
+          // Appointed: dept head over dept-science, grade head over grade-9.
+          (where.appointmentType === 'DepartmentHead' && where.departmentId === 'dept-science' &&
+            where.employee.personId === `person-of-${deptHeadUserId}`) ||
+          (where.appointmentType === 'HeadOfGrade' && where.gradeId === 'grade-9' &&
+            where.employee.personId === `person-of-${gradeHeadUserId}`)
+            ? { id: `appt-${where.appointmentType}` }
+            : null,
+        ),
       },
       markApproval: {
         create: vi.fn(),
@@ -51,7 +78,7 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
 
   describe('Tier 1: Department Head Review (TC-037, UAT-04)', () => {
     it('should approve subject marks and update status to SubjectApproved', async () => {
-      mockPrisma.markSubmission.findUnique.mockResolvedValue({
+      setSubmission({
         id: subId,
         submittedByUserId: teacherUserId,
         status: 'Submitted',
@@ -92,7 +119,7 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
     });
 
     it('should strictly reject self-approval when Dept Head is also the submitter (IC-05, SC-06, TC-037)', async () => {
-      mockPrisma.markSubmission.findUnique.mockResolvedValue({
+      setSubmission({
         id: subId,
         submittedByUserId: deptHeadUserId, // Same as approver!
         status: 'Submitted',
@@ -110,7 +137,7 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
     });
 
     it('should unlock marks back to Draft when marks are Returned with comments', async () => {
-      mockPrisma.markSubmission.findUnique.mockResolvedValue({
+      setSubmission({
         id: subId,
         submittedByUserId: teacherUserId,
         status: 'Submitted',
@@ -141,7 +168,7 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
     });
 
     it('should reject Returned decision if comments are empty', async () => {
-      mockPrisma.markSubmission.findUnique.mockResolvedValue({
+      setSubmission({
         id: subId,
         submittedByUserId: teacherUserId,
         status: 'Submitted',
@@ -162,7 +189,7 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
 
   describe('Tier 2: Head of Grade Review (BR-018, TC-033)', () => {
     it('should approve subject-approved marks and update status to GradeApproved', async () => {
-      mockPrisma.markSubmission.findUnique.mockResolvedValue({
+      setSubmission({
         id: subId,
         submittedByUserId: teacherUserId,
         status: 'SubjectApproved',
@@ -188,7 +215,7 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
     });
 
     it('should reject Head of Grade review if marks are not SubjectApproved first', async () => {
-      mockPrisma.markSubmission.findUnique.mockResolvedValue({
+      setSubmission({
         id: subId,
         submittedByUserId: teacherUserId,
         status: 'Submitted', // Still at tier 1!
@@ -202,6 +229,63 @@ describe('MarkVerificationService (MOD-08, WF-07, BR-018, IC-05, SC-06, TC-033, 
           },
           gradeHeadUserId,
         ),
+      ).rejects.toThrow(SmisDomainError);
+    });
+  });
+
+  describe('Scope, return routing and Registrar return (WF-06, BR-019)', () => {
+    it('rejects a Department Head outside the subject department (DEPARTMENT_SCOPE_MISMATCH)', async () => {
+      setSubmission({ id: subId, submittedByUserId: teacherUserId, status: 'Submitted' });
+      mockPrisma.subject.findUnique.mockResolvedValue({ departmentId: 'dept-languages' });
+      await expect(
+        service.reviewDepartmentSubjectMarks({ markSubmissionId: subId, decision: 'Approved' }, deptHeadUserId),
+      ).rejects.toMatchObject({ httpStatus: 403, subCode: 'DEPARTMENT_SCOPE_MISMATCH' });
+      expect(current.status).toBe('Submitted');
+    });
+
+    it('rejects a Head of Grade of another grade (GRADE_SCOPE_MISMATCH)', async () => {
+      setSubmission({ id: subId, submittedByUserId: teacherUserId, status: 'SubjectApproved' });
+      mockPrisma.section.findUnique.mockResolvedValue({ gradeId: 'grade-10' });
+      await expect(
+        service.reviewHeadOfGradeMarks({ markSubmissionId: subId, decision: 'Approved' }, gradeHeadUserId),
+      ).rejects.toMatchObject({ httpStatus: 403, subCode: 'GRADE_SCOPE_MISMATCH' });
+    });
+
+    it('Head of Grade return goes back to the Department Head and keeps marks locked', async () => {
+      setSubmission({ id: subId, submittedByUserId: teacherUserId, status: 'SubjectApproved' });
+      const result = await service.reviewHeadOfGradeMarks(
+        { markSubmissionId: subId, decision: 'Returned', comments: 'Rank inputs missing for two students' },
+        gradeHeadUserId,
+      );
+      expect(result.submission.status).toBe('ReturnedToDeptHead');
+      expect(mockPrisma.studentMark.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('Department Head can re-review a package returned by the Head of Grade', async () => {
+      setSubmission({ id: subId, submittedByUserId: teacherUserId, status: 'ReturnedToDeptHead' });
+      const result = await service.reviewDepartmentSubjectMarks(
+        { markSubmissionId: subId, decision: 'Approved' },
+        deptHeadUserId,
+      );
+      expect(result.submission.status).toBe('SubjectApproved');
+    });
+
+    it('Registrar return requires a reason and only applies to GradeApproved packages', async () => {
+      setSubmission({ id: subId, submittedByUserId: teacherUserId, status: 'GradeApproved' });
+      await expect(service.registrarReturn(subId, 'registrar-1', 'no')).rejects.toThrow(SmisDomainError);
+      const result = await service.registrarReturn(subId, 'registrar-1', 'Section 9A averages look wrong');
+      expect(result.submission.status).toBe('ReturnedToDeptHead');
+      expect(mockPrisma.markApproval.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ approvalStage: 'Registrar', decision: 'Returned' }) }),
+      );
+      await expect(service.registrarReturn(subId, 'registrar-1', 'Second return attempt')).rejects.toThrow(SmisDomainError);
+    });
+
+    it('a concurrent second review of the same package is rejected', async () => {
+      setSubmission({ id: subId, submittedByUserId: teacherUserId, status: 'Submitted' });
+      mockPrisma.markSubmission.updateMany.mockResolvedValueOnce({ count: 0 });
+      await expect(
+        service.reviewDepartmentSubjectMarks({ markSubmissionId: subId, decision: 'Approved' }, deptHeadUserId),
       ).rejects.toThrow(SmisDomainError);
     });
   });

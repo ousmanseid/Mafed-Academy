@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
 import Link from 'next/link';
 import {
   GraduationCap,
@@ -75,15 +76,8 @@ export default function StudentDashboardPage() {
   const [uploadNote, setUploadNote] = useState('');
   const [submitSuccess, setSubmitSuccess] = useState(false);
 
-  // Returning Student Workflow State (Type 2 Reporting)
-  const [reportingModalOpen, setReportingModalOpen] = useState(false);
-  const [reportingAcademicYear, setReportingAcademicYear] = useState('2017 E.C. (2026/2027)');
-  const [reportingTargetGrade, setReportingTargetGrade] = useState('Grade 11');
-  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
-  const [reportingNotice, setReportingNotice] = useState<string | null>(null);
-
-  // Filter today's timetable periods (e.g. Wednesday in semester)
-  const currentDay = 'Wednesday';
+  // Today's timetable periods (by the device's current weekday)
+  const currentDay = new Date().toLocaleDateString('en-US', { weekday: 'long' });
   const todayClasses = timetable
     .filter((p) => p.dayOfWeek === currentDay)
     .sort((a, b) => a.periodNo - b.periodNo);
@@ -105,43 +99,6 @@ export default function StudentDashboardPage() {
       setQuickUploadModalOpen(false);
       setUploadNote('');
     }, 1500);
-  };
-
-  const handleReportForNewAcademicYear = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSubmittingReport(true);
-    try {
-      const res = await fetch('/api/v1/students/returning', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          studentId: profile.studentIdNumber,
-          targetAcademicYear: reportingAcademicYear,
-          targetGrade: reportingTargetGrade,
-          initiatedBy: `${profile.fullName} (Self-Reporting Student ACT-11)`,
-        }),
-      });
-
-      const data = await res.json();
-      if (data.success) {
-        setReportingNotice(
-          `Re-enrollment reporting confirmed! Docket ${data.data.caseId} created. Transferred to Registrar and Finance for 1-month tuition payment confirmation.`
-        );
-        setTimeout(() => {
-          setReportingModalOpen(false);
-        }, 2500);
-      } else {
-        const errMsg =
-          typeof data?.error === 'string'
-            ? data.error
-            : data?.error?.message || data?.message || 'Failed to submit reporting docket';
-        setReportingNotice(`Error: ${errMsg}`);
-      }
-    } catch (err: any) {
-      setReportingNotice(`Error: ${err.message || 'Network error submitting reporting docket'}`);
-    } finally {
-      setIsSubmittingReport(false);
-    }
   };
 
   return (
@@ -177,14 +134,6 @@ export default function StudentDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            onClick={() => setReportingModalOpen(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-gold text-slate-900 text-xs font-bold hover:bg-[#B07D4F] transition-colors shadow-xs"
-          >
-            <Sparkles className="w-4 h-4 text-slate-900" />
-            <span>Report for New Academic Year</span>
-          </Button>
-
           <Link
             href={profile.studentIdNumber ? `/verify/id-card/${encodeURIComponent(profile.studentIdNumber)}` : '/student/profile'}
             target={profile.studentIdNumber ? '_blank' : undefined}
@@ -557,214 +506,9 @@ export default function StudentDashboardPage() {
         </div>
       </div>
 
-      {/* Enrolled Curriculum & Registered Subjects Section */}
+      {/* Registered Courses (with Registrar-approved marks) & Academic History */}
       <Card className="p-6 bg-white border-stitch-border">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-stitch-primary/10 text-stitch-primary flex items-center justify-center font-bold">
-              <BookOpen className="w-5 h-5 text-stitch-primary" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 font-heading">
-                Official Registered Subjects &amp; Curriculum Load
-              </h2>
-              <p className="text-xs text-slate-500">
-                {currentAcademicYear
-                  ? `Current academic year ${currentAcademicYear.academicYearName || currentAcademicYear.academicYear} · ${currentAcademicYear.gradeName || ''}${currentAcademicYear.sectionName ? ` · Section ${currentAcademicYear.sectionName}` : ''}`
-                  : 'Active enrollment roster confirmed and sealed by the Registrar Office ACT-04'}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-stitch-primary bg-stitch-primary/10 px-3 py-1 rounded-full border border-stitch-primary/20">
-              {effectiveSubjects.length} Courses
-            </span>
-            <span className="text-xs font-bold text-slate-700 bg-slate-100 px-3 py-1 rounded-full border border-slate-200">
-              {effectiveSubjects.reduce((acc: number, s: any) => acc + (s.periodsPerWeek || 0), 0)} Periods/Week
-            </span>
-          </div>
-        </div>
-
-        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-[11px] font-bold text-slate-600 border-b border-slate-200">
-              <tr>
-                <th className="p-3">Course Code</th>
-                <th className="p-3">Subject Name</th>
-                <th className="p-3">Curriculum Tier</th>
-                <th className="p-3 text-center">Periods / Wk</th>
-                <th className="p-3 text-center">Semester(s)</th>
-                <th className="p-3">Lead Instructor</th>
-                <th className="p-3 text-center">Enrollment Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {effectiveSubjects.map((s: any) => (
-                <tr key={s.subjectId || s.subjectCode} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="p-3 font-mono font-bold text-stitch-primary">{s.subjectCode}</td>
-                  <td className="p-3 font-semibold text-slate-900">{s.subjectName}</td>
-                  <td className="p-3">
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        s.category === 'CORE'
-                          ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                          : 'bg-amber-50 text-amber-700 border border-amber-200'
-                      }`}
-                    >
-                      {s.category}
-                    </span>
-                  </td>
-                  <td className="p-3 text-center font-bold text-slate-700">{s.periodsPerWeek}</td>
-                  <td className="p-3 text-center text-slate-600">
-                    {Array.isArray(s.semesters) && s.semesters.length > 0 ? s.semesters.join(', ') : s.semester || '—'}
-                  </td>
-                  <td className="p-3 text-slate-600">{s.instructorName || 'Department Faculty'}</td>
-                  <td className="p-3 text-center">
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                      <Check className="w-3 h-3 text-emerald-600" />
-                      Enrolled &amp; Active
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
-
-      {Array.isArray(historicalCourses) && historicalCourses.length > 0 && (
-        <Card className="p-6 bg-white border-stitch-border">
-          <div className="pb-4 border-b border-slate-100">
-            <h2 className="text-base font-bold text-slate-900 font-heading">Previous Academic Years — Course Enrollment</h2>
-            <p className="text-xs text-slate-500">
-              Courses from earlier MAFED academic years, kept separately from your current enrollment
-            </p>
-          </div>
-          <div className="mt-4 space-y-4">
-            {historicalCourses.map((year: any) => (
-              <div key={year.studentEnrollmentId} className="rounded-xl border border-slate-200">
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2 text-xs">
-                  <span className="font-bold text-slate-800">
-                    {year.academicYearName || year.academicYear} · {year.gradeName}
-                    {year.sectionName ? ` · Section ${year.sectionName}` : ''}
-                  </span>
-                  <span className="font-semibold text-slate-500">{year.status}</span>
-                </div>
-                <ul className="divide-y divide-slate-100 text-xs">
-                  {(year.courses || []).map((c: any) => (
-                    <li key={c.subjectId} className="flex items-center justify-between px-3 py-2">
-                      <span>
-                        <span className="font-mono font-bold text-stitch-primary mr-2">{c.subjectCode}</span>
-                        <span className="text-slate-800">{c.subjectName}</span>
-                      </span>
-                      <span className="text-slate-500">{(c.semesters || [c.semester]).join(', ')}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
-      {/* Structured Multi-Year Academic History Section */}
-      <Card className="p-6 bg-white border-stitch-border">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-stitch-gold/20 text-stitch-gold-700 flex items-center justify-center font-bold">
-              <Award className="w-5 h-5 text-stitch-gold-700" />
-            </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 font-heading">
-                Academic History &amp; National Examination Dossier
-              </h2>
-              <p className="text-xs text-slate-500">
-                Longitudinal academic performance record permanently archived under ID {profile.studentIdNumber}
-              </p>
-            </div>
-          </div>
-          <span className="text-xs font-bold text-emerald-800 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 self-start sm:self-center flex items-center gap-1">
-            <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
-            Ministry Authenticated
-          </span>
-        </div>
-
-        <div className="mt-4 space-y-4">
-          {((academicHistory && academicHistory.length > 0 ? academicHistory : priorAcademicTranscripts) || []).length > 0 ? (
-            ((academicHistory && academicHistory.length > 0 ? academicHistory : priorAcademicTranscripts) as any[]).map((item: any, idx: number) => (
-              <div
-                key={idx}
-                className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-colors space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-2 gap-2">
-                  <div className="flex items-center gap-2">
-                    <School className="w-4 h-4 text-stitch-primary shrink-0" />
-                    <span className="font-bold text-slate-900 text-sm">
-                      {item.gradeLevel || item.grade} · {item.academicYear}
-                    </span>
-                    <span className="text-xs text-slate-500 font-normal">({item.schoolName || 'MAFED Academy'})</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-white border border-slate-200 text-slate-800">
-                      Average: {item.annual?.average ?? item.semester2?.average ?? item.semester1?.average ?? item.average ?? item.averageScore ?? 0}%
-                    </span>
-                    {(item.annual?.totalMarks ?? item.totalMarks) && (
-                      <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600">
-                        Total: {item.annual?.totalMarks ?? item.totalMarks} pts
-                      </span>
-                    )}
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                      {item.annual?.promotionStatus || item.promotionStatus || item.academicResult || 'Recorded'}
-                    </span>
-                  </div>
-                </div>
-
-                {((item.annual?.subjects || item.semester1?.subjects || item.subjects) || []).length > 0 && (
-                  <div>
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1.5">
-                      Subject Marks Breakdown
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {((item.annual?.subjects || item.semester1?.subjects || item.subjects) as any[]).map((sub: any, sIdx: number) => (
-                        <div
-                          key={sIdx}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-xs flex items-center gap-1.5 shadow-2xs"
-                        >
-                          <span className="font-medium text-slate-800">{sub.subjectName}:</span>
-                          <span className="font-bold text-stitch-primary font-mono">
-                            {sub.annualAverage ?? sub.score}
-                          </span>
-                          {sub.remarks && (
-                            <span className="text-[10px] text-slate-400">({sub.remarks})</span>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))
-          ) : (
-            /* Fallback display for inaugural or legacy records */
-            <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-2">
-                <div className="flex items-center gap-2">
-                  <School className="w-4 h-4 text-stitch-primary" />
-                  <span className="font-bold text-slate-900 text-sm">
-                    Grade 8 National Ministry Examination
-                  </span>
-                  <span className="text-xs text-slate-500">(Ministry Examination Center)</span>
-                </div>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
-                  Passed National Examination · Promoted to High School
-                </span>
-              </div>
-              <p className="text-xs text-slate-600">
-                Official Ministry Examination Certificate verified during admission. All academic transcripts for subsequent grades will be appended to this dossier upon term completion.
-              </p>
-            </div>
-          )}
-        </div>
+        <StudentAcademicRecordsPanel />
       </Card>
 
       {/* Quick Assignment Upload Modal */}
@@ -856,128 +600,6 @@ export default function StudentDashboardPage() {
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
                     Confirm & Submit
-                  </Button>
-                </div>
-              </form>
-            )}
-          </Card>
-        </div>
-      )}
-      {/* Type 2 Returning Student Re-enrollment Reporting Modal */}
-      {reportingModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <Card className="max-w-lg w-full p-6 bg-white border-stitch-border shadow-2xl rounded-2xl space-y-5 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-stitch-gold/20 text-slate-900 flex items-center justify-center font-bold">
-                  <GraduationCap className="w-4 h-4 text-[#B07D4F]" />
-                </div>
-                <div>
-                  <h3 className="font-serif font-bold text-slate-900 text-base">
-                    Report for New Academic Year
-                  </h3>
-                  <span className="text-[10px] text-slate-500 font-mono">
-                    Workflow Type 2: Returning MAFED Scholar Re-Enrollment
-                  </span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReportingModalOpen(false)}
-                className="text-slate-400 hover:text-slate-700 text-sm font-bold p-1"
-              >
-                ✕
-              </button>
-            </div>
-
-            {reportingNotice ? (
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-center space-y-3">
-                <CheckCircle className="w-10 h-10 text-emerald-600 mx-auto" />
-                <h4 className="font-bold text-sm text-emerald-900">Reporting Docket Submitted!</h4>
-                <p className="text-xs text-emerald-700 leading-relaxed">{reportingNotice}</p>
-              </div>
-            ) : (
-              <form onSubmit={handleReportForNewAcademicYear} className="space-y-4">
-                {/* Verified Historical Profile Retrieval (Preserves exact Student ID & Account) */}
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
-                  <div className="flex justify-between items-center text-slate-700">
-                    <span className="text-slate-500">Student ID (Verified):</span>
-                    <span className="font-mono font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
-                      {profile.studentIdNumber}
-                    </span>
-                  </div>
-                  <div className="flex justify-between items-center text-slate-700">
-                    <span className="text-slate-500">Completed Grade / Section:</span>
-                    <span className="font-bold text-slate-900">{profile.grade} ({profile.section})</span>
-                  </div>
-                  <div className="flex justify-between items-center text-slate-700">
-                    <span className="text-slate-500">Academic Standing (Average):</span>
-                    <span className="font-bold text-emerald-700">
-                      {overallAveragePct ? `${Number(overallAveragePct).toFixed(1)}%` : 'Promoted'}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-400 border-t border-slate-200 pt-1.5 flex items-center gap-1">
-                    <CheckCircle className="w-3 h-3 text-emerald-600" />
-                    <span>Zero duplicate accounts created. Your student history will be linked.</span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Upcoming Academic Year
-                    </label>
-                    <input
-                      type="text"
-                      value={reportingAcademicYear}
-                      onChange={(e) => setReportingAcademicYear(e.target.value)}
-                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-slate-100 font-medium"
-                      readOnly
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                      Advancing Target Grade
-                    </label>
-                    <select
-                      value={reportingTargetGrade}
-                      onChange={(e) => setReportingTargetGrade(e.target.value)}
-                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-white font-medium"
-                    >
-                      <option value="Grade 10">Grade 10</option>
-                      <option value="Grade 11">Grade 11 (Natural / Social)</option>
-                      <option value="Grade 12">Grade 12 (Natural / Social)</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs">
-                  <p className="font-bold flex items-center gap-1.5 text-amber-950 mb-1">
-                    <AlertTriangle className="w-3.5 h-3.5 text-amber-700" />
-                    Next Steps After Reporting:
-                  </p>
-                  <p className="text-[11px] leading-relaxed">
-                    1. The Registrar confirms eligibility for the requested grade.<br />
-                    2. Finance verifies payment for Month 1 (Meskerem) tuition.<br />
-                    3. Your section allocation will be finalized under your existing ID.
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setReportingModalOpen(false)}
-                    className="text-xs"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={isSubmittingReport}
-                    className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
-                  >
-                    {isSubmittingReport ? 'Submitting...' : 'Confirm & Submit Reporting'}
                   </Button>
                 </div>
               </form>

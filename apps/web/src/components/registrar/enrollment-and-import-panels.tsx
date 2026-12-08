@@ -31,8 +31,29 @@ interface HistoricalRecordBlock {
   academicYear: string;
   gradeLevel: string;
   schoolName: string;
-  termName: 'Semester 1' | 'Semester 2';
-  subjects: Array<{ subjectName: string; score: number; maxMarks: number }>;
+  termName: 'Semester 1' | 'Semester 2' | 'Ministry Examination';
+  subjects: Array<{ subjectName: string; score: number | ''; maxMarks: number }>;
+}
+
+/** Drops blank rows (never sent as zeros) and tags Grade 8 Ministry results with their source. */
+function prepareHistoricalRecords(records: HistoricalRecordBlock[]) {
+  const cleaned = records
+    .map((r) => ({
+      ...r,
+      academicYear: r.academicYear.trim(),
+      schoolName: r.schoolName.trim(),
+      gradeLevel: r.termName === 'Ministry Examination' ? 'Grade 8' : r.gradeLevel.trim(),
+      sourceType: r.termName === 'Ministry Examination' ? 'MinistryExam' : 'TransferHistorical',
+      subjects: r.subjects
+        .filter((sub) => sub.subjectName.trim() && sub.score !== '')
+        .map((sub) => ({ ...sub, subjectName: sub.subjectName.trim(), score: Number(sub.score) })),
+    }))
+    .filter((r) => r.subjects.length > 0);
+  const incomplete = cleaned.find((r) => !r.academicYear || !r.schoolName || !r.gradeLevel);
+  if (incomplete) {
+    throw new Error('Each previous record needs its academic year, grade and issuing school.');
+  }
+  return cleaned.length > 0 ? cleaned : undefined;
 }
 
 interface EnrollmentRegistrationModalProps {
@@ -194,14 +215,11 @@ export function EnrollmentRegistrationModal({
     setHistoricalRecords((prev) => [
       ...prev,
       {
-        academicYear: '2025/2026',
-        gradeLevel: 'Grade 9',
-        schoolName: applicant?.previousSchool || 'Prior Secondary School',
-        termName: 'Semester 1',
-        subjects: [
-          { subjectName: 'Mathematics', score: 85, maxMarks: 100 },
-          { subjectName: 'English', score: 82, maxMarks: 100 },
-        ],
+        academicYear: '',
+        gradeLevel: '',
+        schoolName: applicant?.previousSchool || '',
+        termName: prev.length === 0 ? 'Ministry Examination' : 'Semester 1',
+        subjects: [{ subjectName: '', score: '', maxMarks: 100 }],
       },
     ]);
   };
@@ -283,6 +301,14 @@ export function EnrollmentRegistrationModal({
       return;
     }
 
+    let preparedHistory: ReturnType<typeof prepareHistoricalRecords>;
+    try {
+      preparedHistory = prepareHistoricalRecords(historicalRecords);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Previous academic records are incomplete.');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const url =
@@ -301,7 +327,7 @@ export function EnrollmentRegistrationModal({
               subjectIds: selectedSubjectIds,
               accountManagementMode: accountManagementMode || 'Self',
               guardian: guardianPayload,
-              historicalRecords: historicalRecords.length > 0 ? historicalRecords : undefined,
+              historicalRecords: preparedHistory,
             }
           : {
               existingStudentId: directStudentType === 'EXISTING' ? existingStudentId : undefined,
@@ -319,7 +345,7 @@ export function EnrollmentRegistrationModal({
               subjectIds: selectedSubjectIds,
               accountManagementMode: accountManagementMode || undefined,
               guardian: guardianPayload,
-              historicalRecords: historicalRecords.length > 0 ? historicalRecords : undefined,
+              historicalRecords: preparedHistory,
             };
 
       const res = await fetch(url, {
@@ -647,6 +673,7 @@ export function EnrollmentRegistrationModal({
                     }
                     className="p-1.5 rounded border bg-white"
                   >
+                    <option value="Ministry Examination">Grade 8 Ministry examination</option>
                     <option value="Semester 1">Semester 1</option>
                     <option value="Semester 2">Semester 2</option>
                   </select>
@@ -692,7 +719,7 @@ export function EnrollmentRegistrationModal({
                                 ? {
                                     ...row,
                                     subjects: row.subjects.map((s, si) =>
-                                      si === sIdx ? { ...s, score: Number(e.target.value) } : s,
+                                      si === sIdx ? { ...s, score: e.target.value === '' ? '' : Number(e.target.value) } : s,
                                     ),
                                   }
                                 : row,
@@ -733,7 +760,7 @@ export function EnrollmentRegistrationModal({
                           idx === rIdx
                             ? {
                                 ...row,
-                                subjects: [...row.subjects, { subjectName: '', score: 0, maxMarks: 100 }],
+                                subjects: [...row.subjects, { subjectName: '', score: '', maxMarks: 100 }],
                               }
                             : row,
                         ),

@@ -25,6 +25,7 @@ import {
 import type { SmisSession } from '../auth/session.service.js';
 import { EnrollmentWorkflowService } from './enrollment-workflow.service.js';
 import { AcademicRecordsService } from './academic-records.service.js';
+import { StudentAcademicResultsService } from './student-academic-results.service.js';
 
 /**
  * Who may record an admission workflow decision (verify, approve, reject, waitlist, request correction,
@@ -367,6 +368,29 @@ export class RegistrarWorkflowController {
     const saved = await this.academicRecords.saveStudentAcademicRecord(body, {
       userId: session.userId,
       actorCode: session.actorCode,
+      enforceApprovalChain: true,
+    });
+    return { success: true, data: saved };
+  }
+
+  /**
+   * Previous academic history of a transfer / manually registered student: Grade 8 Ministry results
+   * and earlier grades' Semester 1 / Semester 2 report cards with yearly averages and ranks, saved
+   * atomically with the issuing school and year.
+   */
+  @Post('students/:id/previous-records')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async saveStudentPreviousRecords(
+    @Param('id') studentId: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.academicRecords) {
+      throw Errors.internal('Academic records service unavailable.');
+    }
+    const saved = await this.academicRecords.saveStudentPreviousRecords(studentId, body, {
+      userId: session.userId,
+      actorCode: session.actorCode,
     });
     return { success: true, data: saved };
   }
@@ -494,7 +518,36 @@ export class RegistrarWorkflowController {
 @Controller('students')
 @UseGuards(SmisAuthzGuard)
 export class StudentWorkflowController {
-  constructor(private readonly workflow: EnrollmentWorkflowService) {}
+  constructor(
+    private readonly workflow: EnrollmentWorkflowService,
+    @Optional() private readonly academicResults?: StudentAcademicResultsService,
+  ) {}
+
+  private get results(): StudentAcademicResultsService {
+    if (!this.academicResults) throw Errors.internal('Student academic results service unavailable.');
+    return this.academicResults;
+  }
+
+  /** One connected table: registered courses with Registrar-approved S1/S2 marks, yearly averages, ranks. */
+  @Get('me/registered-courses')
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
+  async getMyRegisteredCourses(
+    @CurrentSession() session: SmisSession,
+    @Query('studentId') studentId?: string,
+  ) {
+    const id = await this.results.resolveStudentForSession(session, studentId);
+    return { success: true, data: await this.results.getRegisteredCourses(id) };
+  }
+
+  @Get('me/academic-history')
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
+  async getMyAcademicHistory(
+    @CurrentSession() session: SmisSession,
+    @Query('studentId') studentId?: string,
+  ) {
+    const id = await this.results.resolveStudentForSession(session, studentId);
+    return { success: true, data: await this.results.getAcademicHistory(id) };
+  }
 
   @Get('me')
   @RequireActor(

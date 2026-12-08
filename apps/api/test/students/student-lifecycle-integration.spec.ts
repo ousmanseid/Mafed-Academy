@@ -56,6 +56,7 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
       },
       $transaction: vi.fn(async (cb) => {
         const tx = {
+          $queryRaw: vi.fn().mockResolvedValue([]),
           studentCourseRegistration: {
             createMany: vi.fn().mockResolvedValue({ count: 2 }),
             updateMany: vi.fn().mockResolvedValue({ count: 0 }),

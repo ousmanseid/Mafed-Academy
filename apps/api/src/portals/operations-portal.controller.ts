@@ -55,15 +55,16 @@ export class OperationsPortalController {
     return this.ops.listStaffAppointments();
   }
 
-  // School-wide mark listings: approvers and leadership only. Teachers use their scoped gradebook.
+  // School-wide mark listings (including unapproved drafts): Registrar office and Director only.
+  // Department Heads and Heads of Grade use their department/grade-scoped review queues.
   @Get('examinations/marks')
-  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
   getExamMarks() {
     return this.ops.listMarksAndSubmissions();
   }
 
   @Get('examinations/marks/submissions')
-  @RequireActor(ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_04, ActorCode.ACT_03)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03)
   getExamSubmissions() {
     return this.ops.listMarksAndSubmissions();
   }

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { withScopedReviewMocks } from '../helpers/marks-review-mocks.js';
 import { AcademicYearService } from '../../src/academics/academic-year.service.js';
 import { CurriculumService } from '../../src/academics/curriculum.service.js';
 import { ClassroomService } from '../../src/academics/classroom.service.js';
@@ -321,6 +322,7 @@ describe('Academic Operations & Teaching Lifecycle E2E Suite (WF-05, WF-06, WF-0
 
     weightingService = new AssessmentWeightingService(prisma, audit);
     markEntryService = new MarkEntryService(prisma, audit, outbox, assignmentService, weightingService);
+    withScopedReviewMocks(prisma);
     markVerificationService = new MarkVerificationService(prisma, audit, appointmentService);
     marksLockService = new MarksLockService(prisma, audit, outbox, gradeScaleService);
     reportCardService = new StudentReportCardService(prisma, gradeScaleService, thresholdService);

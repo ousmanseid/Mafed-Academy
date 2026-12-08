@@ -21,7 +21,13 @@ export interface NumericalSubjectScoreInput {
   passingMark?: number;
   rank?: number | null;
   remarks?: string;
+  /** Yearly (annual) subject average as printed on an external report card; stored, never recalculated. */
+  yearlyAverage?: number | null;
 }
+
+/** Record sources whose ranks and averages come from another authority and must be stored as entered. */
+export const EXTERNAL_RECORD_SOURCES = new Set(['TransferHistorical', 'Transfer', 'DirectEntry', 'MinistryExam', 'ExcelImport']);
+export const MINISTRY_EXAM_TERM = 'Ministry Examination';
 
 export interface SaveAcademicRecordDto {
   studentId: string;
@@ -37,6 +43,10 @@ export interface SaveAcademicRecordDto {
   promotionStatus?: string;
   remarks?: string;
   subjects: NumericalSubjectScoreInput[];
+  /** Entered rank for external records, e.g. "4" or "4 / 52". */
+  semesterRank?: string | number | null;
+  annualAverage?: number | null;
+  overallRank?: string | number | null;
   /**
    * Registration-time history import: never overwrite an existing record for the same
    * student/year/grade/semester, and never attach the student's new (current) section to it.
@@ -104,6 +114,9 @@ export class AcademicRecordsService {
     if (clean === '2' || clean === 'sem2' || clean === 'sem 2' || clean === 'semester 2') {
       return 'Semester 2';
     }
+    if (clean === 'ministry' || clean === 'ministry exam' || clean === 'ministry examination' || clean === 'national exam') {
+      return MINISTRY_EXAM_TERM;
+    }
     return term?.trim() || 'Semester 1';
   }
 
@@ -123,6 +136,9 @@ export class AcademicRecordsService {
       const maxMarks = Number(item.maxMarks ?? 100);
       if (!Number.isFinite(maxMarks) || maxMarks <= 0 || maxMarks > 1000) {
         throw Errors.validation(`Invalid maximum marks (${maxMarks}) for subject '${name}'.`);
+      }
+      if (item.score === null || item.score === undefined || String(item.score).trim() === '') {
+        throw Errors.validation(`A score is required for '${name}'; leave out subjects without a recorded mark.`);
       }
       const score = Number(item.score);
       if (!Number.isFinite(score) || score < 0 || score > maxMarks) {
@@ -148,6 +164,9 @@ export class AcademicRecordsService {
         isPassing: roundedScore >= passingMark,
         rank: item.rank ?? null,
         remarks: item.remarks?.trim() || null,
+        ...(item.yearlyAverage !== undefined && item.yearlyAverage !== null && Number.isFinite(Number(item.yearlyAverage))
+          ? { yearlyAverage: Math.round(Number(item.yearlyAverage) * 100) / 100 }
+          : {}),
       };
     });
 
@@ -169,9 +188,11 @@ export class AcademicRecordsService {
    */
   async saveStudentAcademicRecord(
     dto: SaveAcademicRecordDto,
-    caller: { userId: string; actorCode: string },
+    caller: { userId: string; actorCode: string; enforceApprovalChain?: boolean },
+    tx?: Prisma.TransactionClient,
   ) {
-    const student = await this.prisma.student.findFirst({
+    const db = (tx ?? this.prisma) as PrismaService;
+    const student = await db.student.findFirst({
       where: { OR: [{ id: dto.studentId }, { studentCode: dto.studentId }] },
       include: {
         person: true,
@@ -186,42 +207,73 @@ export class AcademicRecordsService {
 
     let ay: { id: string; code: string; name: string } | null = null;
     if (dto.academicYearId) {
-      ay = await this.prisma.academicYear.findUnique({ where: { id: dto.academicYearId } });
+      ay = await db.academicYear.findUnique({ where: { id: dto.academicYearId } });
     } else if (dto.academicYear) {
-      ay = await this.prisma.academicYear.findFirst({
+      ay = await db.academicYear.findFirst({
         where: { OR: [{ code: dto.academicYear }, { name: dto.academicYear }] },
       });
     } else if (latestEnrollment) {
-      ay = await this.prisma.academicYear.findUnique({ where: { id: latestEnrollment.academicYearId } });
+      ay = await db.academicYear.findUnique({ where: { id: latestEnrollment.academicYearId } });
     }
     const ayLabel = dto.academicYear?.trim() || ay?.code || ay?.name || '2026-2027';
 
     let grade: { id: string; name: string; gradeNumber: number } | null = null;
     if (dto.gradeId) {
-      grade = await this.prisma.grade.findUnique({ where: { id: dto.gradeId } });
+      grade = await db.grade.findUnique({ where: { id: dto.gradeId } });
     } else if (dto.gradeLevel) {
       const numMatch = dto.gradeLevel.match(/\d+/);
       const gradeNum = numMatch ? Number(numMatch[0]) : undefined;
       if (gradeNum) {
-        grade = await this.prisma.grade.findFirst({ where: { gradeNumber: gradeNum } });
+        grade = await db.grade.findFirst({ where: { gradeNumber: gradeNum } });
       }
     } else if (latestEnrollment) {
-      grade = await this.prisma.grade.findUnique({ where: { id: latestEnrollment.gradeId } });
+      grade = await db.grade.findUnique({ where: { id: latestEnrollment.gradeId } });
     }
     const gradeLabel = dto.gradeLevel?.trim() || grade?.name || 'Grade 9';
 
     let section: { id: string; name: string } | null = null;
     if (dto.sectionId) {
-      section = await this.prisma.section.findUnique({ where: { id: dto.sectionId } });
-    } else if (latestEnrollment?.sectionId && !dto.preserveExisting) {
-      section = await this.prisma.section.findUnique({ where: { id: latestEnrollment.sectionId } });
+      section = await db.section.findUnique({ where: { id: dto.sectionId } });
+    } else if (latestEnrollment?.sectionId && !dto.preserveExisting && !EXTERNAL_RECORD_SOURCES.has(String(dto.sourceType || 'MAFED'))) {
+      section = await db.section.findUnique({ where: { id: latestEnrollment.sectionId } });
     }
     const sectionLabel = dto.sectionName?.trim() || section?.name || null;
 
     const semesterName = this.normalizeTermName(dto.termName);
+    const sourceType = String(dto.sourceType || 'MAFED');
+    const isExternal = EXTERNAL_RECORD_SOURCES.has(sourceType);
+    if (semesterName === MINISTRY_EXAM_TERM && sourceType !== 'MinistryExam') {
+      throw Errors.validation('Ministry examination results must use sourceType MinistryExam.');
+    }
+    const textOrNull = (v: unknown) =>
+      v !== undefined && v !== null && String(v).trim() ? String(v).trim().slice(0, 30) : null;
+    const enteredRank = textOrNull(dto.semesterRank);
+    const enteredOverallRank = textOrNull(dto.overallRank);
+    let enteredAnnualAverage: number | null = null;
+    if (dto.annualAverage !== undefined && dto.annualAverage !== null && String(dto.annualAverage) !== '') {
+      enteredAnnualAverage = Number(dto.annualAverage);
+      if (!Number.isFinite(enteredAnnualAverage) || enteredAnnualAverage < 0 || enteredAnnualAverage > 100) {
+        throw Errors.validation('Annual average must be a number between 0 and 100.');
+      }
+    }
+    if (!isExternal && (enteredRank || enteredOverallRank || enteredAnnualAverage !== null)) {
+      throw Errors.validation('Ranks and averages of MAFED records are calculated from approved marks and cannot be entered.');
+    }
+    if (!isExternal && caller.enforceApprovalChain && ay) {
+      const currentEnrollment = student.enrollments.find(
+        (e) => e.academicYearId === ay!.id && ['Active', 'Repeating'].includes(e.status),
+      );
+      if (currentEnrollment) {
+        // Current-year MAFED marks only enter through Teacher → Department Head → Head of Grade → Registrar.
+        throw Errors.forbidden(
+          'Current academic year MAFED marks cannot be entered directly; they are published from approved mark submissions.',
+          'APPROVAL_CHAIN_REQUIRED',
+        );
+      }
+    }
     const { subjects, totalMarks, maxTotalMarks, average } = this.normalizeSubjects(dto.subjects);
 
-    const existing = await this.prisma.studentAcademicRecord.findUnique({
+    const existing = await db.studentAcademicRecord.findUnique({
       where: {
         studentId_academicYear_grade_semester: {
           studentId: student.id,
@@ -238,7 +290,7 @@ export class AcademicRecordsService {
     }
 
     const record = existing
-      ? await this.prisma.studentAcademicRecord.update({
+      ? await db.studentAcademicRecord.update({
         where: { id: existing.id },
         data: {
           academicYearId: ay?.id ?? existing.academicYearId,
@@ -247,6 +299,7 @@ export class AcademicRecordsService {
           sectionName: sectionLabel,
           schoolName: dto.schoolName?.trim() || existing.schoolName || 'MAFED Academy',
           sourceType: dto.sourceType || existing.sourceType || 'MAFED',
+          ...(isExternal ? { semesterRank: enteredRank, overallRank: enteredOverallRank } : {}),
           subjectsJson: subjects as unknown as Prisma.InputJsonValue,
           totalMarks: new Prisma.Decimal(totalMarks),
           maxTotalMarks: new Prisma.Decimal(maxTotalMarks),
@@ -256,7 +309,7 @@ export class AcademicRecordsService {
           verifiedBy: caller.userId,
         },
       })
-      : await this.prisma.studentAcademicRecord.create({
+      : await db.studentAcademicRecord.create({
         data: {
           studentId: student.id,
           academicYearId: ay?.id ?? null,
@@ -266,8 +319,10 @@ export class AcademicRecordsService {
           sectionId: section?.id ?? null,
           sectionName: sectionLabel,
           schoolName: dto.schoolName?.trim() || 'MAFED Academy',
-          sourceType: dto.sourceType || 'MAFED',
+          sourceType,
           semester: semesterName,
+          semesterRank: isExternal ? enteredRank : null,
+          overallRank: isExternal ? enteredOverallRank : null,
           subjectsJson: subjects as unknown as Prisma.InputJsonValue,
           totalMarks: new Prisma.Decimal(totalMarks),
           maxTotalMarks: new Prisma.Decimal(maxTotalMarks),
@@ -278,8 +333,22 @@ export class AcademicRecordsService {
         },
       });
 
-    await this.recalculateCohortRanks(ayLabel, gradeLabel, semesterName);
-    await this.recalculateAnnualSummaryForStudent(student.id, ayLabel, gradeLabel);
+    if (!isExternal) {
+      await this.recalculateCohortRanks(ayLabel, gradeLabel, semesterName, db);
+    }
+    if (semesterName !== MINISTRY_EXAM_TERM) {
+      await this.recalculateAnnualSummaryForStudent(student.id, ayLabel, gradeLabel, db);
+    }
+    if (isExternal && (enteredAnnualAverage !== null || enteredOverallRank)) {
+      // Report-card figures from the previous school are authoritative: store them as entered.
+      await db.studentAcademicRecord.updateMany({
+        where: { studentId: student.id, academicYear: ayLabel, grade: gradeLabel },
+        data: {
+          ...(enteredAnnualAverage !== null ? { annualAverage: new Prisma.Decimal(enteredAnnualAverage) } : {}),
+          ...(enteredOverallRank ? { overallRank: enteredOverallRank } : {}),
+        },
+      });
+    }
 
     await this.audit.log({
       entityType: 'StudentAcademicRecord',
@@ -295,25 +364,96 @@ export class AcademicRecordsService {
         totalMarks,
         maxTotalMarks,
         average,
+        sourceType,
+        semesterRank: enteredRank,
+        annualAverage: enteredAnnualAverage,
+        overallRank: enteredOverallRank,
       },
-    });
+    }, tx);
 
-    this.realtime?.publish({
+    // Inside a caller's transaction the caller publishes once the whole batch has committed.
+    if (!tx) this.realtime?.publish({
       domain: 'results',
       action: 'ACADEMIC_RECORD_SAVED',
       targetStudentId: student.id,
       actorCode: caller.actorCode,
     });
 
-    return await this.prisma.studentAcademicRecord.findUnique({ where: { id: record.id } });
+    return await db.studentAcademicRecord.findUnique({ where: { id: record.id } });
+  }
+
+  /**
+   * Saves a student's complete prior academic history in one transaction: Grade 8 Ministry
+   * examination results plus, for each earlier grade, Semester 1 / Semester 2 report cards with the
+   * yearly averages and ranks printed by the previous school. Either every record is stored or none is.
+   */
+  async saveStudentPreviousRecords(
+    studentIdOrCode: string,
+    dto: { records: Array<Omit<SaveAcademicRecordDto, 'studentId'>> },
+    caller: { userId: string; actorCode: string },
+  ) {
+    const records = Array.isArray(dto?.records) ? dto.records : [];
+    if (records.length === 0) {
+      throw Errors.validation('At least one previous academic record is required.');
+    }
+    if (records.length > 40) {
+      throw Errors.validation('At most 40 previous records can be saved at once.');
+    }
+    for (const r of records) {
+      const source = String(r.sourceType || '');
+      if (!EXTERNAL_RECORD_SOURCES.has(source)) {
+        throw Errors.validation('Previous records must be TransferHistorical, DirectEntry or MinistryExam records.');
+      }
+      if (!String(r.academicYear || '').trim() && !r.academicYearId) {
+        throw Errors.validation('Each previous record needs the academic year it belongs to.');
+      }
+      if (!String(r.gradeLevel || '').trim() && !r.gradeId) {
+        throw Errors.validation('Each previous record needs its grade.');
+      }
+      if (!String(r.schoolName || '').trim()) {
+        throw Errors.validation('Each previous record needs the school that issued it.');
+      }
+    }
+    const student = await this.prisma.student.findFirst({
+      where: { OR: [{ id: studentIdOrCode }, { studentCode: studentIdOrCode }] },
+      select: { id: true },
+    });
+    if (!student) {
+      throw Errors.notFound(`Student '${studentIdOrCode}' not found.`);
+    }
+    const saved = await this.prisma.$transaction(
+      async (tx) => {
+        const out = [];
+        for (const r of records) {
+          out.push(
+            await this.saveStudentAcademicRecord(
+              { ...r, studentId: student.id, sectionId: undefined, preserveExisting: false } as SaveAcademicRecordDto,
+              caller,
+              tx,
+            ),
+          );
+        }
+        return out;
+      },
+      { timeout: 30000 },
+    );
+    this.realtime?.publish({
+      domain: 'results',
+      action: 'ACADEMIC_RECORD_SAVED',
+      targetStudentId: student.id,
+      actorCode: caller.actorCode,
+    });
+    return saved;
   }
 
   /**
    * Computes dense numerical rankings (total & per-subject) across a cohort
    */
-  async recalculateCohortRanks(academicYear: string, grade: string, semester: string) {
-    const records = await this.prisma.studentAcademicRecord.findMany({
-      where: { academicYear, grade, semester },
+  async recalculateCohortRanks(academicYear: string, grade: string, semester: string, client?: PrismaService) {
+    const db = client ?? this.prisma;
+    // Only MAFED records form a ranking cohort; transfer/ministry ranks were set by other schools.
+    const records = await db.studentAcademicRecord.findMany({
+      where: { academicYear, grade, semester, sourceType: 'MAFED' },
     });
     if (records.length === 0) return;
 
@@ -374,11 +514,11 @@ export class AcademicRecordsService {
       };
     });
 
-    if (typeof (this.prisma as any).$queryRaw === 'function') {
+    if (typeof (db as any).$queryRaw === 'function') {
       const ids = updates.map((u) => u.id);
       const ranks = updates.map((u) => u.semesterRank);
       const jsons = updates.map((u) => JSON.stringify(u.subjectsJson));
-      await this.prisma.$queryRaw`
+      await db.$queryRaw`
         UPDATE "student_academic_record" AS sar
            SET "semester_rank" = v."semester_rank",
                "subjects_json" = v."subjects_json"::jsonb,
@@ -390,7 +530,7 @@ export class AcademicRecordsService {
     } else {
       await Promise.all(
         updates.map((u) =>
-          this.prisma.studentAcademicRecord.update({
+          db.studentAcademicRecord.update({
             where: { id: u.id },
             data: {
               semesterRank: u.semesterRank,
@@ -406,8 +546,10 @@ export class AcademicRecordsService {
     studentId: string,
     academicYear: string,
     grade: string,
+    client?: PrismaService,
   ) {
-    const semRecords = await this.prisma.studentAcademicRecord.findMany({
+    const db = client ?? this.prisma;
+    const semRecords = await db.studentAcademicRecord.findMany({
       where: {
         studentId,
         academicYear,
@@ -434,7 +576,7 @@ export class AcademicRecordsService {
 
     const promoStatus = sem1 && sem2 ? (annualAvg >= 50 ? 'Promoted' : 'Retained') : null;
 
-    await this.prisma.studentAcademicRecord.updateMany({
+    await db.studentAcademicRecord.updateMany({
       where: { studentId, academicYear, grade, semester: { in: ['Semester 1', 'Semester 2'] } },
       data: {
         annualTotalMarks: new Prisma.Decimal(Math.round(annualTotalMarks * 100) / 100),
