@@ -20,6 +20,10 @@ import {
   getHrRecruitmentEmail,
   getMissingSmtpConfigKeys,
   getTemporaryPasswordTtlHours,
+  fitColumnText,
+  deriveJobTitleFromVacancy,
+  EMPLOYEE_JOB_TITLE_MAX,
+  CREDENTIAL_QUALIFICATION_MAX,
   normalizeStage,
   parseStringList,
   POST_APPROVAL_STAGES,
@@ -3021,6 +3025,13 @@ export class HrWorkflowService {
     if (isNaN(hireDate.getTime())) {
       throw Errors.validation('A valid hire date is required.');
     }
+    // Job title: an explicit HR value must fit; otherwise reuse the vacancy title, fitted to the column.
+    const requestedJobTitle = dto.jobTitle?.replace(/\s+/g, ' ').trim() || '';
+    if (requestedJobTitle.length > EMPLOYEE_JOB_TITLE_MAX) {
+      throw Errors.validation(`Job title must be at most ${EMPLOYEE_JOB_TITLE_MAX} characters.`);
+    }
+    const jobTitle =
+      requestedJobTitle || deriveJobTitleFromVacancy(app.vacancy.title) || 'Teacher';
     const contractType = (acceptedTerms?.contractType || app.offerContractType || 'Permanent') as string;
     const salaryEtb = Number(acceptedTerms?.salaryEtb ?? app.offerSalaryEtb);
     if (!Number.isFinite(salaryEtb) || salaryEtb <= 0) {
@@ -3075,7 +3086,7 @@ export class HrWorkflowService {
           personId: person.id,
           employeeCode,
           departmentId: app.vacancy.departmentId,
-          jobTitle: dto.jobTitle?.trim() || app.vacancy.title,
+          jobTitle,
           employmentStatus: 'Active',
           registrationSource: 'Recruitment',
           teachingMajor: app.teachingMajor || app.vacancy.requiredMajor || null,
@@ -3101,7 +3112,7 @@ export class HrWorkflowService {
         await tx.employeeCredential.create({
           data: {
             employeeId: employee.id,
-            qualificationName: app.candidate.qualificationSummary,
+            qualificationName: fitColumnText(app.candidate.qualificationSummary, CREDENTIAL_QUALIFICATION_MAX),
             institutionName: 'Verified during MAFED Recruitment',
             graduationYear: year - Math.max(1, app.experienceYears),
             moeEquivalenceCertified: app.qualificationsVerified,

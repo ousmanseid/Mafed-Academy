@@ -407,8 +407,8 @@ function AwaitingAssignmentPanel({ overview }: { overview: NonNullable<ReturnTyp
           <div className="space-y-2">
             <h2 className="text-lg font-serif font-black text-slate-900">Welcome to Mafed Academy</h2>
             <p className="text-sm text-slate-700 leading-relaxed">
-              Your account is active. You are currently waiting for your Department Head to assign your grade and
-              section. Once your assignment is completed, your classes and student information will appear here.
+              Your account is active. You are waiting for your Department Head to assign your grade, section, and
+              subject. Once your assignment is completed, your classes and student information will appear here.
             </p>
             <p className="text-[11px] text-slate-400">
               This page checks for new assignments automatically

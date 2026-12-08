@@ -74,6 +74,21 @@ describe('SmisExceptionFilter (SC-08, SC-13, ERR-01..15)', () => {
     }
   });
 
+  it('maps a value-too-long error (P2000) to a 400 naming the column, not a generic 500', () => {
+    const filter = new SmisExceptionFilter();
+    const { host, statusMock, jsonMock } = createMockHost();
+    const err = Object.assign(new Error("The provided value for the column is too long for the column's type. Column: job_title"), {
+      name: 'PrismaClientKnownRequestError',
+      code: 'P2000',
+      meta: { column_name: 'job_title' },
+    });
+    filter.catch(err, host);
+    expect(statusMock).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
+    const body = jsonMock.mock.calls[0]![0];
+    expect(body.error.subCode).toBe('VALUE_TOO_LONG');
+    expect(body.error.message).toContain('job_title');
+  });
+
   it('sanitizes unknown system errors to prevent SQL or stack trace leakage (SC-13)', () => {
     const filter = new SmisExceptionFilter();
     const { host, statusMock, jsonMock } = createMockHost();
