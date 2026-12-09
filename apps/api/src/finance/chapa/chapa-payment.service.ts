@@ -645,7 +645,9 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         return 'The student is registered; remaining fees are paid from the student portal.';
       }
       if (!REGISTRATION_FEE_PAYABLE_STATUSES.includes(app.status)) {
-        return 'The registration fees are payable once the application fee is verified.';
+        return app.financeStatus === 'Verified'
+          ? 'The registration fees are payable once the Admissions Office has approved the application.'
+          : 'The registration fees are payable once the application fee is verified.';
       }
     }
     // A bank or mobile-money reference the applicant submitted is waiting for Finance: paying again online

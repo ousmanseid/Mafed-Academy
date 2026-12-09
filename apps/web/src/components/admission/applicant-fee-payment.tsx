@@ -204,7 +204,7 @@ export function ApplicantFeePayment({ applicationNumber, email }: { applicationN
                   st.paid ? 'bg-emerald-100 text-emerald-800' : !st.required ? 'bg-slate-100 text-slate-600' : 'bg-amber-100 text-amber-800'
                 }`}
               >
-                {st.paid ? 'Paid' : !st.required ? 'Not required' : st.invoice ? 'Due' : 'Not yet due'}
+                {st.paid ? 'Paid' : !st.required ? 'Not required' : st.invoice || st.canPayOnline ? 'Due' : 'Not yet due'}
               </span>
             </div>
             {st.lines.length > 0 && (
@@ -237,7 +237,9 @@ export function ApplicantFeePayment({ applicationNumber, email }: { applicationN
               <p className="text-xs text-emerald-700 flex items-center gap-1">
                 <CheckCircle className="w-4 h-4" />
                 {st.stage === 'application'
-                  ? ' Application fee paid and verified. Your application is with the Registrar.'
+                  ? ['Submitted', 'UnderReview', 'NeedsCorrection'].includes(summary?.applicationStatus ?? '')
+                    ? ' Application fee paid and verified. Your application is with the Admissions Office for review.'
+                    : ' Application fee paid and verified. Your application is with the Registrar.'
                   : ' Registration fees paid and verified. The Registrar can now complete your registration.'}
               </p>
             ) : st.canPayOnline ? (

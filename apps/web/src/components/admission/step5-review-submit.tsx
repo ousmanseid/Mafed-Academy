@@ -31,7 +31,6 @@ import { Step1Data } from './step1-personal-info';
 import { Step2GuardianData } from './step2-guardian-info';
 import { Step3AcademicData } from './step3-academic-info';
 import { Step4Data, UploadedDoc } from './step4-document-upload';
-import { ApplicantFeePayment } from './applicant-fee-payment';
 
 export interface CompleteApplicationData {
   step1: Step1Data;
@@ -330,17 +329,6 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               )}
             </div>
           </div>
-
-          {/* Pay the application fee online now (Chapa TEST), or later from the status page. */}
-          {paymentMethod === 'ONLINE' && (
-            <div id="pay-application-fee" className="space-y-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Pay the Application Fee Online</h4>
-              <ApplicantFeePayment
-                applicationNumber={submissionResult.trackingCode}
-                email={formData.step1?.studentEmail?.trim() || formData.step2?.guardianEmail?.trim() || undefined}
-              />
-            </div>
-          )}
 
           {/* Next Steps Workflow Roadmap */}
           <div className="space-y-3 pt-2 border-t border-slate-100">

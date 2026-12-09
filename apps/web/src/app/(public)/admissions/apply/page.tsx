@@ -22,6 +22,7 @@ import { Step3AcademicInfo, Step3AcademicData } from '@/components/admission/ste
 import { Step4DocumentUpload, Step4Data } from '@/components/admission/step4-document-upload';
 import { Step5ReviewSubmit, CompleteApplicationData } from '@/components/admission/step5-review-submit';
 import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
+import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { Button } from '@/components/ui/button';
 
@@ -32,6 +33,7 @@ interface ActiveSubmittedApp {
   pathway?: string;
   submittedAt: string;
   status: string;
+  financeStatus?: string;
   admissionNotes?: string;
   correctionRequestedNotes?: string;
   paymentVerifiedAt?: string;
@@ -43,6 +45,16 @@ interface ActiveSubmittedApp {
 export default function ApplyPage() {
   const { isOpen: isAdmissionOpen, isLoading } = useAdmissionStatus();
   const [currentStep, setCurrentStep] = useState(1);
+  // The applicant's email proves ownership for paying online. Kept for this browser tab only (sessionStorage),
+  // never in the long-lived localStorage pointer.
+  const [payEmail, setPayEmail] = useState('');
+  useEffect(() => {
+    try {
+      setPayEmail(sessionStorage.getItem(APPLICANT_PAY_EMAIL_KEY) || '');
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
   const [submittedApp, setSubmittedApp] = useState<ActiveSubmittedApp | null>(null);
   const [isLoadingExisting, setIsLoadingExisting] = useState(true);
 
@@ -56,7 +68,17 @@ export default function ApplyPage() {
         if (parsed?.applicationNumber) {
           setSubmittedApp(parsed);
           // Fetch live backend status via public ?code= lookup
-          fetch(`/api/v1/admissions/applications?code=${encodeURIComponent(parsed.applicationNumber)}`)
+          // The public lookup needs the application's email (kept for this tab only, see payEmail).
+          let proofEmail = '';
+          try {
+            proofEmail = sessionStorage.getItem(APPLICANT_PAY_EMAIL_KEY) || '';
+          } catch {
+            /* storage unavailable */
+          }
+          fetch(`/api/v1/admissions/applications?code=${encodeURIComponent(parsed.applicationNumber)}`, {
+            cache: 'no-store',
+            headers: proofEmail ? { 'x-applicant-email': proofEmail } : undefined,
+          })
             .then((r) => (r.ok ? r.json() : null))
             .then((res) => {
               const liveApp = Array.isArray(res?.data)
@@ -70,6 +92,7 @@ export default function ApplyPage() {
                   pathway: liveApp.pathway || parsed.pathway || 'New',
                   submittedAt: liveApp.submittedAt || parsed.submittedAt,
                   status: liveApp.status || parsed.status,
+                  financeStatus: liveApp.financeStatus,
                   admissionNotes: liveApp.admissionNotes,
                   correctionRequestedNotes: liveApp.correctionRequestedNotes,
                   paymentVerifiedAt: liveApp.paymentVerifiedAt,
@@ -272,6 +295,14 @@ export default function ApplyPage() {
     // Save non-sensitive application pointer to prevent duplicate submissions in browser
     localStorage.setItem('mafed_submitted_application', JSON.stringify(submittedRecord));
     setSubmittedApp(submittedRecord);
+    if (contactEmail) {
+      setPayEmail(contactEmail);
+      try {
+        sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, contactEmail);
+      } catch {
+        /* storage unavailable */
+      }
+    }
 
     return {
       success: true,
@@ -333,6 +364,7 @@ export default function ApplyPage() {
           pathway={submittedApp.pathway || 'New'}
           submittedAt={submittedApp.submittedAt}
           status={submittedApp.status}
+          financeStatus={submittedApp.financeStatus}
           admissionNotes={submittedApp.admissionNotes}
           correctionRequestedNotes={submittedApp.correctionRequestedNotes}
           paymentVerifiedAt={submittedApp.paymentVerifiedAt}
@@ -340,6 +372,22 @@ export default function ApplyPage() {
           officialStudentId={submittedApp.officialStudentId}
           accountUsername={submittedApp.accountUsername}
         />
+
+        {/* Application fee: pay online with Chapa (TEST) right away, before or after the Admissions decision. */}
+        {payEmail ? (
+          <ApplicantFeePayment applicationNumber={submittedApp.applicationNumber} email={payEmail} />
+        ) : (
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            To pay the application fee online, open the{' '}
+            <Link
+              href={`/admissions/status?code=${encodeURIComponent(submittedApp.applicationNumber)}`}
+              className="font-bold underline"
+            >
+              application status page
+            </Link>{' '}
+            and confirm the email address used on the application.
+          </div>
+        )}
 
         {/* Helpful links */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
