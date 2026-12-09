@@ -31,13 +31,14 @@ import { Step1Data } from './step1-personal-info';
 import { Step2GuardianData } from './step2-guardian-info';
 import { Step3AcademicData } from './step3-academic-info';
 import { Step4Data, UploadedDoc } from './step4-document-upload';
+import { ApplicantFeePayment } from './applicant-fee-payment';
 
 export interface CompleteApplicationData {
   step1: Step1Data;
   step2: Step2GuardianData;
   step3: Step3AcademicData;
   step4: Step4Data;
-  paymentMethod?: 'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH';
+  paymentMethod?: 'ONLINE' | 'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH';
   paymentReference?: string;
   bankSlipDoc?: {
     documentFileId?: string;
@@ -83,7 +84,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   const [signature, setSignature] = useState(
     formData.step2?.guardianFullName || formData.step1?.guardianFullName || ''
   );
-  const [paymentMethod, setPaymentMethod] = useState<'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH'>('CBE_BIRR');
+  const [paymentMethod, setPaymentMethod] = useState<'ONLINE' | 'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH'>('ONLINE');
   const [paymentReference, setPaymentReference] = useState('');
   const [liveFeeEtb, setLiveFeeEtb] = useState<number>(
     // Shown from the approved tariff (GET /finance/application-fee); 0 until it loads or if not set.
@@ -213,8 +214,9 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         step3: formData.step3,
         step4: formData.step4,
         paymentMethod,
-        paymentReference: paymentReference.trim() || undefined,
-        bankSlipDoc,
+        // Online (Chapa): paid on the confirmation page right after submitting, never a typed reference.
+        paymentReference: paymentMethod === 'ONLINE' ? undefined : paymentReference.trim() || undefined,
+        bankSlipDoc: paymentMethod === 'ONLINE' ? undefined : bankSlipDoc,
         declarationAgreed: agreed,
         guardianSignature: signature,
         idempotencyKey,
@@ -227,7 +229,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           portalUsername: result.portalUsername,
           applicantPasscode: result.applicantPasscode,
           feeAmountEtb: result.feeAmountEtb ?? liveFeeEtb,
-          paymentStatus: result.paymentStatus || 'Pending Finance Verification',
+          paymentStatus:
+            paymentMethod === 'ONLINE' ? 'Awaiting online payment' : result.paymentStatus || 'Pending Finance Verification',
         });
       } else {
         setSubmitError('Application submission failed. Please verify your connection and try again.');
@@ -327,6 +330,17 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               )}
             </div>
           </div>
+
+          {/* Pay the application fee online now (Chapa TEST), or later from the status page. */}
+          {paymentMethod === 'ONLINE' && (
+            <div id="pay-application-fee" className="space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Pay the Application Fee Online</h4>
+              <ApplicantFeePayment
+                applicationNumber={submissionResult.trackingCode}
+                email={formData.step1?.studentEmail?.trim() || formData.step2?.guardianEmail?.trim() || undefined}
+              />
+            </div>
+          )}
 
           {/* Next Steps Workflow Roadmap */}
           <div className="space-y-3 pt-2 border-t border-slate-100">
@@ -672,7 +686,19 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             </div>
 
             <p className="text-xs text-slate-500">
-              Source: <strong className="text-slate-700">{feeSource}</strong>. Select your payment method and enter your transaction reference or deposit slip code. Submitting payment keeps the transaction <strong>Pending</strong> until verified by the Finance Office or confirmed by the payment gateway.
+              Source: <strong className="text-slate-700">{feeSource}</strong>.{' '}
+              {paymentMethod === 'ONLINE' ? (
+                <>
+                  Pay online with <strong>Chapa</strong> (card, Telebirr, CBE Birr and other wallets) right after you submit: the payment
+                  screen opens on the confirmation page. The payment is verified with Chapa automatically and your receipt is issued
+                  at once. You can also pay later from the application status page.
+                </>
+              ) : (
+                <>
+                  Enter your transaction reference or deposit slip code. The payment stays <strong>Pending</strong> until the Finance
+                  Office verifies it.
+                </>
+              )}
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -682,6 +708,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 </label>
                 <div className="grid grid-cols-2 gap-2">
                   {[
+                    { value: 'ONLINE', label: 'Pay online (Chapa)', icon: '💳' },
                     { value: 'CBE_BIRR', label: 'CBE Birr / Bank', icon: '🏦' },
                     { value: 'TELEBIRR', label: 'Telebirr', icon: '📱' },
                     { value: 'BANK_TRANSFER', label: 'Deposit Slip', icon: '📄' },
@@ -704,6 +731,15 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 </div>
               </div>
 
+              {paymentMethod === 'ONLINE' ? (
+                <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-900 space-y-1.5">
+                  <span className="font-bold block">Secure online payment</span>
+                  <span className="block leading-relaxed">
+                    No reference to type. After you submit, choose <strong>Pay with Chapa</strong> on the confirmation page. The amount
+                    is the application fee of the approved tariff{liveFeeEtb > 0 ? ` (${liveFeeEtb.toLocaleString()} ETB)` : ''}.
+                  </span>
+                </div>
+              ) : (
               <div className="space-y-3">
                 <Input
                   label="Transaction Reference / Deposit Slip Number"
@@ -733,6 +769,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                   </div>
                 )}
               </div>
+              )}
             </div>
           </div>
 

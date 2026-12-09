@@ -77,7 +77,7 @@ const STATUS_TEXT: Record<string, string> = {
 const PROVIDER_TEXT: Record<string, string> = { chapa: 'Chapa (TEST)', bank: 'Bank', telebirr: 'telebirr', cbebirr: 'CBE Birr', mpesa: 'M-Pesa', cash: 'Cash' };
 
 /**
- * Applicant pays the admission fees with Chapa (TEST mode): the application fee once Admissions has approved
+ * Applicant pays the admission fees with Chapa (TEST mode): the application fee from submission (before or after the Admissions decision)
  * the application, then the registration fees once the application fee is verified. Amounts are what the
  * server computes from the approved tariff; this component never sends an amount. A payment counts only after
  * the school's server has verified it with Chapa (or the Finance Office has verified a bank payment).

@@ -280,7 +280,7 @@ export default function AdmissionStatusPage() {
               onActionRequiredClick={() => setShowCorrectionForm(true)}
             />
 
-            {['ApprovedByAdmissions', 'FinancePending', 'FinanceRejected', 'PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(
+            {['Submitted', 'UnderReview', 'NeedsCorrection', 'ApprovedByAdmissions', 'FinancePending', 'FinanceRejected', 'PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(
               result.status,
             ) && <ApplicantFeePayment applicationNumber={result.applicationNumber} email={applicantEmail} />}
 

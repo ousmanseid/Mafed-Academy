@@ -11,7 +11,7 @@ import * as crypto from 'crypto';
 import { ChapaClient, generateMerchantReference, type ChapaVerification } from './chapa.client.js';
 import { derivedInvoiceStatus, invoiceFigures } from '../invoice-builder.js';
 import {
-  APPLICATION_PAYABLE_STATUSES,
+  APPLICATION_FEE_PAYABLE_STATUSES,
   applicationFeeFor,
   ensureApplicationInvoiceTx,
   findApplicationInvoice,
@@ -637,8 +637,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       if (app.financeStatus === 'Verified' || ['PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(app.status)) {
         return 'The application fee is already paid.';
       }
-      if (!APPLICATION_PAYABLE_STATUSES.includes(app.status)) {
-        return 'The application fee is payable once the Admissions Office has approved the application.';
+      if (!APPLICATION_FEE_PAYABLE_STATUSES.includes(app.status)) {
+        return 'The application fee cannot be paid for this application (it was not submitted, or was rejected or withdrawn).';
       }
     } else {
       if (app.enrolledStudentId || ['RegistrationProcessing', 'Enrolled'].includes(app.status)) {
@@ -800,7 +800,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     const stage: ApplicantStage =
       requested === 'registration' || requested === 'application'
         ? requested
-        : APPLICATION_PAYABLE_STATUSES.includes(app.status)
+        : APPLICATION_FEE_PAYABLE_STATUSES.includes(app.status) && app.financeStatus !== 'Verified'
           ? 'application'
           : 'registration';
     const blocker = await this.applicantBlocker(app, stage);

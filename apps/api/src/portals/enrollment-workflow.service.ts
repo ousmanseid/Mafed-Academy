@@ -821,7 +821,10 @@ export class EnrollmentWorkflowService {
         '',
     ).trim();
     let providerRef = submittedRef;
-    const initialPaymentStatus = submittedRef ? 'Pending' : 'Initiated';
+    // 'online': the applicant pays with Chapa from the confirmation page right after submitting. No payment row is
+    // recorded now: the Chapa checkout creates its own, verified with Chapa by the school's server.
+    const paysOnline = paymentMethod === 'online' && !submittedRef;
+    const initialPaymentStatus = submittedRef ? 'Pending' : paysOnline ? 'AwaitingOnlinePayment' : 'Initiated';
 
     const insertApplication = () => this.prisma.$transaction(async (tx) => {
       // BR-001 numbers are sequential (count + 1). Computed outside a lock, simultaneous submissions got
@@ -945,35 +948,37 @@ export class EnrollmentWorkflowService {
         });
       }
 
-      const payment = await tx.payment.create({
-        data: {
-          applicationId: app.id,
-          provider: paymentMethod,
-          providerReference: providerRef,
-          amount: new Prisma.Decimal(requiredFeeEtb.toFixed(2)),
-          currency: 'ETB',
-          status: initialPaymentStatus,
-          evidenceFileId: bankSlipFileId || null,
-          notes: submittedRef
-            ? `Applicant submitted payment reference '${submittedRef}' for verification.`
-            : 'Application fee payment initiated — awaiting completion/verification.',
-        },
-      });
-
-      await tx.paymentEvent.create({
-        data: {
-          paymentId: payment.id,
-          fromStatus: null,
-          toStatus: initialPaymentStatus,
-          actorUserId: applicantAccountId,
-          metadataJson: {
-            applicationNumber,
+      if (!paysOnline) {
+        const payment = await tx.payment.create({
+          data: {
+            applicationId: app.id,
             provider: paymentMethod,
             providerReference: providerRef,
-            amountEtb: requiredFeeEtb,
+            amount: new Prisma.Decimal(requiredFeeEtb.toFixed(2)),
+            currency: 'ETB',
+            status: initialPaymentStatus,
+            evidenceFileId: bankSlipFileId || null,
+            notes: submittedRef
+              ? `Applicant submitted payment reference '${submittedRef}' for verification.`
+              : 'Application fee payment initiated — awaiting completion/verification.',
           },
-        },
-      });
+        });
+
+        await tx.paymentEvent.create({
+          data: {
+            paymentId: payment.id,
+            fromStatus: null,
+            toStatus: initialPaymentStatus,
+            actorUserId: applicantAccountId,
+            metadataJson: {
+              applicationNumber,
+              provider: paymentMethod,
+              providerReference: providerRef,
+              amountEtb: requiredFeeEtb,
+            },
+          },
+        });
+      }
 
       await tx.applicationStatusHistory.create({
         data: {
@@ -1557,6 +1562,9 @@ export class EnrollmentWorkflowService {
     }
 
     if (action === 'APPROVE') {
+      // C-21 gate 1: the applicant may have paid the application fee before the decision (verified with Chapa or
+      // by Finance). Approval then forwards the application directly; the fee is never charged twice.
+      const feePaidBeforeDecision = app.financeStatus === 'Verified';
       const updated = await this.prisma.$transaction(async (tx) => {
         await tx.applicationDocument.updateMany({
           where: { applicationId: app.id },
@@ -1581,7 +1589,7 @@ export class EnrollmentWorkflowService {
           where: { id: app.id },
           data: {
             status: 'ApprovedByAdmissions',
-            financeStatus: 'Pending',
+            financeStatus: feePaidBeforeDecision ? 'Verified' : 'Pending',
             admissionNotes: body.notes || app.admissionNotes || null,
             rejectionReason: null,
             correctionReason: null,
@@ -1614,10 +1622,34 @@ export class EnrollmentWorkflowService {
             actorCode: caller.actorCode || ActorCode.ACT_05,
             ipAddress: caller.ipAddress,
             beforeState: { status: app.status },
-            afterState: { status: 'ApprovedByAdmissions', financeStatus: 'Pending' },
+            afterState: { status: 'ApprovedByAdmissions', financeStatus: feePaidBeforeDecision ? 'Verified' : 'Pending' },
           },
           tx,
         );
+        if (feePaidBeforeDecision) {
+          const forwarded = await tx.application.update({
+            where: { id: app.id },
+            data: { status: 'PaymentVerified', registrarStatus: 'ReadyForEnrollment' },
+            include: {
+              campaign: true,
+              subjectMarks: true,
+              applicationDocuments: { include: { documentFile: true } },
+              transferRecords: true,
+              statusHistory: { orderBy: { createdAt: 'asc' } },
+            },
+          });
+          await tx.applicationStatusHistory.create({
+            data: {
+              applicationId: app.id,
+              fromStatus: 'ApprovedByAdmissions',
+              toStatus: 'PaymentVerified',
+              actorUserId: caller.userId!,
+              reason: 'The application fee was paid and verified before the decision; forwarded to the Registrar.',
+            },
+          });
+          await issueRegistrationInvoiceTx(tx, app.id);
+          return forwarded;
+        }
         // REQ-ADM-04 / C-17: when the campaign charges no application fee there is nothing for Finance to verify
         // at this stage; the application goes on to registration and its registration fees are invoiced.
         if (nextApp.campaign?.applicationFeeRequired === false) {
@@ -1653,7 +1685,9 @@ export class EnrollmentWorkflowService {
             toEmail: updated.applicantEmail,
             studentName: updated.studentName || 'Applicant',
             applicationNumber: updated.applicationNumber,
-            status: 'Approved by Admissions — Waiting for Finance Verification',
+            status: feePaidBeforeDecision
+              ? 'Approved by Admissions — Application fee already paid; registration fees are next'
+              : 'Approved by Admissions — Waiting for Finance Verification',
             notes: body.notes,
           })
           .catch(() => undefined);

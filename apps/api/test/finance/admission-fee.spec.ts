@@ -148,17 +148,37 @@ describe('Application moves to PaymentVerified once', () => {
     const out = await markApplicationPaymentVerifiedTx(tx as any, audit as any, input);
     expect(out).toMatchObject({ applicationNumber: 'APP-1' });
     const upd = tx.application.updateMany.mock.calls[0][0];
-    expect(upd.where).toEqual({ id: 'app-1', status: { in: APPLICATION_PAYABLE_STATUSES } });
+    expect(upd.where).toEqual({ id: 'app-1', status: 'ApprovedByAdmissions', OR: [{ financeStatus: null }, { financeStatus: { not: 'Verified' } }] });
+    expect(APPLICATION_PAYABLE_STATUSES).toContain('ApprovedByAdmissions');
     expect(upd.data).toMatchObject({ status: 'PaymentVerified', financeStatus: 'Verified', registrarStatus: 'ReadyForEnrollment' });
     expect(upd.data.paymentInfoJson).toMatchObject({ receiptNumber: 'RCT-2026-000100', verifiedBy: 'Chapa' });
     expect(tx.applicationStatusHistory.create).toHaveBeenCalled();
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'ADMISSION_PAYMENT_VERIFIED' }), tx);
   });
 
-  it('does nothing for an application that is already verified or no longer payable', async () => {
-    for (const status of ['PaymentVerified', 'Submitted', 'Rejected', 'Enrolled']) {
+  it('paid before the decision: records the fee as verified and leaves the application with Admissions', async () => {
+    for (const status of ['Submitted', 'UnderReview', 'NeedsCorrection']) {
       const tx = {
-        application: { findUnique: vi.fn().mockResolvedValue({ id: 'app-1', status }), updateMany: vi.fn() },
+        application: {
+          findUnique: vi.fn().mockResolvedValue({ id: 'app-1', applicationNumber: 'APP-1', status, financeStatus: 'Pending', paymentInfoJson: {} }),
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+        applicationStatusHistory: { create: vi.fn() },
+      };
+      const out = await markApplicationPaymentVerifiedTx(tx as any, audit as any, input);
+      expect(out).toMatchObject({ applicationNumber: 'APP-1', preDecision: true });
+      const upd = tx.application.updateMany.mock.calls[0][0];
+      expect(upd.data.financeStatus).toBe('Verified');
+      expect(upd.data.status).toBeUndefined();
+      expect(upd.data.registrarStatus).toBeUndefined();
+      expect(tx.applicationStatusHistory.create.mock.calls[0][0].data).toMatchObject({ fromStatus: status, toStatus: status });
+    }
+  });
+
+  it('does nothing for an application that is already verified or no longer payable', async () => {
+    for (const [status, financeStatus] of [['PaymentVerified', 'Verified'], ['Submitted', 'Verified'], ['Rejected', 'Pending'], ['Enrolled', 'Verified'], ['Draft', 'Pending']]) {
+      const tx = {
+        application: { findUnique: vi.fn().mockResolvedValue({ id: 'app-1', status, financeStatus }), updateMany: vi.fn() },
         applicationStatusHistory: { create: vi.fn() },
       };
       expect(await markApplicationPaymentVerifiedTx(tx as any, audit as any, input)).toBeNull();

@@ -90,7 +90,8 @@ export async function applyPaymentOutcomesTx(
         verifiedBy: ctx.verifiedBy,
       });
       if (moved) {
-        const reg = await issueRegistrationInvoiceTx(tx, invoice.applicationId);
+        // Registration fees are invoiced once Admissions has approved (paid before the decision: on approval).
+        const reg = moved.preDecision ? null : await issueRegistrationInvoiceTx(tx, invoice.applicationId);
         outcomes.push({
           kind: 'APPLICATION_FEE_VERIFIED',
           applicationId: invoice.applicationId,

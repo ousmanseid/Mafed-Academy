@@ -28,6 +28,15 @@ type Tx = Prisma.TransactionClient;
 /** Application statuses in which the admission fee can be paid: approved by Admissions, not yet verified. */
 export const APPLICATION_PAYABLE_STATUSES = ['ApprovedByAdmissions', 'FinancePending', 'FinanceRejected'];
 
+/**
+ * Before the Admissions decision the application fee may already be paid (C-21 gate 1: the Application fee is
+ * paid before the decision). Paying records the fee as verified but leaves the application with Admissions.
+ */
+export const PRE_DECISION_FEE_STATUSES = ['Submitted', 'UnderReview', 'NeedsCorrection'];
+
+/** Every status in which the application fee can be paid: from submission until Finance has verified it. */
+export const APPLICATION_FEE_PAYABLE_STATUSES = [...PRE_DECISION_FEE_STATUSES, ...APPLICATION_PAYABLE_STATUSES];
+
 export interface FeeApplication {
   id: string;
   applicationNumber: string;
@@ -185,27 +194,34 @@ export interface AdmissionPaymentVerified {
 }
 
 /**
- * Moves the application to PaymentVerified and forwards it to the Registrar (the existing business rule
- * after Finance verification). Conditional: returns null when the application is no longer payable
- * (already verified, or withdrawn meanwhile), so two verifications can never both apply.
+ * Records the verified application fee. After the Admissions approval the application moves to PaymentVerified
+ * and is forwarded to the Registrar (the existing rule). Before the decision (C-21 gate 1) the fee is recorded as
+ * verified and the application stays with Admissions; approval then forwards it directly. Conditional: returns
+ * null when the fee is already verified or the application is no longer payable, so two verifications can never
+ * both apply.
  */
 export async function markApplicationPaymentVerifiedTx(tx: Tx, audit: AuditLogService, v: AdmissionPaymentVerified) {
   const app = await tx.application.findUnique({
     where: { id: v.applicationId },
-    select: { id: true, applicationNumber: true, status: true, paymentInfoJson: true },
+    select: { id: true, applicationNumber: true, status: true, financeStatus: true, paymentInfoJson: true },
   });
-  if (!app || !APPLICATION_PAYABLE_STATUSES.includes(app.status)) return null;
+  if (!app || !APPLICATION_FEE_PAYABLE_STATUSES.includes(app.status) || app.financeStatus === 'Verified') return null;
+  const preDecision = PRE_DECISION_FEE_STATUSES.includes(app.status);
   const info = (app.paymentInfoJson && typeof app.paymentInfoJson === 'object' ? app.paymentInfoJson : {}) as Record<string, unknown>;
   const now = new Date();
+  const toStatus = preDecision ? app.status : 'PaymentVerified';
   const moved = await tx.application.updateMany({
-    where: { id: app.id, status: { in: APPLICATION_PAYABLE_STATUSES } },
+    where: {
+      id: app.id,
+      status: app.status,
+      OR: [{ financeStatus: null }, { financeStatus: { not: 'Verified' } }],
+    },
     data: {
-      status: 'PaymentVerified',
+      ...(preDecision ? {} : { status: 'PaymentVerified', registrarStatus: 'ReadyForEnrollment' }),
       financeStatus: 'Verified',
       financeNotes: v.notes ?? null,
       financeVerifiedBy: v.actorUserId,
       financeVerifiedAt: now,
-      registrarStatus: 'ReadyForEnrollment',
       paymentInfoJson: {
         ...info,
         method: v.provider,
@@ -220,16 +236,19 @@ export async function markApplicationPaymentVerifiedTx(tx: Tx, audit: AuditLogSe
     },
   });
   if (moved.count !== 1) return null;
+  const paidHow =
+    v.verifiedBy === 'Chapa'
+      ? `Application fee paid online (Chapa TEST ${v.providerReference}) and verified with Chapa by the school's server.`
+      : `Payment verified (${v.provider}: ${v.providerReference}).`;
   await tx.applicationStatusHistory.create({
     data: {
       applicationId: app.id,
       fromStatus: app.status,
-      toStatus: 'PaymentVerified',
+      toStatus,
       actorUserId: v.actorUserId,
-      reason:
-        v.verifiedBy === 'Chapa'
-          ? `Application fee paid online (Chapa TEST ${v.providerReference}) and verified with Chapa by the school's server. Receipt ${v.receiptNumber} issued and forwarded to Registrar.`
-          : `Payment verified (${v.provider}: ${v.providerReference}). Receipt ${v.receiptNumber} issued and forwarded to Registrar.`,
+      reason: preDecision
+        ? `${paidHow} Receipt ${v.receiptNumber} issued. The application stays with the Admissions Office for its decision.`
+        : `${paidHow} Receipt ${v.receiptNumber} issued and forwarded to Registrar.`,
     },
   });
   await audit.log(
@@ -246,11 +265,12 @@ export async function markApplicationPaymentVerifiedTx(tx: Tx, audit: AuditLogSe
         amountEtb: v.amountEtb,
         provider: v.provider,
         verifiedBy: v.verifiedBy,
+        beforeDecision: preDecision,
       },
     },
     tx,
   );
-  return { applicationNumber: app.applicationNumber, fromStatus: app.status };
+  return { applicationNumber: app.applicationNumber, fromStatus: app.status, preDecision };
 }
 
 // ---------------------------------------------------------------------------------------------------
