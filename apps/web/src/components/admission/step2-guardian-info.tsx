@@ -55,7 +55,8 @@ export interface Step2GuardianData {
 export interface Step2GuardianInfoProps {
   initialData?: Partial<Step2GuardianData>;
   onNext: (data: Step2GuardianData) => void;
-  onBack: () => void;
+  /** Receives what the guardian has typed so far, so going back never loses it. */
+  onBack: (data?: Step2GuardianData) => void;
   /** The student's email from Step 1: the guardian's must differ. */
   studentEmail?: string;
 }
@@ -376,7 +377,7 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
             type="button"
             variant="outline"
             size="md"
-            onClick={onBack}
+            onClick={() => onBack(formData)}
             leftIcon={<ArrowLeft className="w-4 h-4 mr-1" />}
             className="px-5 py-2.5 rounded-xl border-slate-300 text-slate-700 hover:bg-white"
           >

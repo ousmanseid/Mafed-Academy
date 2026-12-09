@@ -51,7 +51,8 @@ export interface Step4DocumentUploadProps {
   initialData?: Partial<Step4Data>;
   targetGrade?: string;
   onNext: (data: Step4Data) => void;
-  onBack: () => void;
+  /** Receives the documents uploaded so far, so going back never loses them. */
+  onBack: (data?: Step4Data) => void;
 }
 
 export interface RequiredDocSlot {
@@ -353,18 +354,20 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             </div>
 
             <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
-              {/* Preview Button */}
-              <button
-                type="button"
-                onClick={() => {
-                  setPreviewDoc(uploaded);
-                  setPreviewZoom(1);
-                }}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Eye className="w-3.5 h-3.5 text-slate-500" />
-                Preview
-              </button>
+              {/* Preview Button (a file restored from a saved draft is kept on the server; re-select it to preview) */}
+              {uploaded.fileDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewDoc(uploaded);
+                    setPreviewZoom(1);
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5 text-slate-500" />
+                  Preview
+                </button>
+              )}
 
               {/* Replace Button */}
               <button
@@ -524,7 +527,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
             type="button"
             variant="outline"
             size="md"
-            onClick={onBack}
+            onClick={() => onBack({ documents: docs })}
             leftIcon={<ArrowLeft className="w-4 h-4 mr-1" />}
             className="px-5 py-2.5 rounded-xl border-slate-300 text-slate-700 hover:bg-white"
           >
@@ -625,7 +628,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
-                    src={previewDoc.fileDataUrl || '/uploads/' + previewDoc.fileName}
+                    src={previewDoc.fileDataUrl}
                     alt={previewDoc.fileName}
                     className="max-h-[500px] object-contain rounded-lg shadow-md border bg-white"
                   />
@@ -642,7 +645,7 @@ export const Step4DocumentUpload: React.FC<Step4DocumentUploadProps> = ({
                   className="origin-top"
                 >
                   <iframe
-                    src={previewDoc.fileDataUrl || '/uploads/' + previewDoc.fileName}
+                    src={previewDoc.fileDataUrl}
                     title={previewDoc.fileName}
                     className="w-full h-full rounded-lg border bg-white shadow-md"
                   />

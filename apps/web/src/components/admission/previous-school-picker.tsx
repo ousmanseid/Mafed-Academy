@@ -174,6 +174,12 @@ export function PreviousSchoolPicker({ level, value, onChange, required, errorMe
               >
                 My school is not listed
               </button>
+              <p className="px-3 py-1.5 text-[10px] text-slate-400 border-t border-slate-100">
+                School list includes data ©{' '}
+                <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline">
+                  OpenStreetMap contributors
+                </a>
+              </p>
             </div>
           )}
         </div>

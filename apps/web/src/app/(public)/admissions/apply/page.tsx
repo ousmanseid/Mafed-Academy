@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   Lock,
@@ -24,6 +24,7 @@ import { Step5ReviewSubmit, CompleteApplicationData } from '@/components/admissi
 import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
 import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
 import { useAdmissionStatus } from '@/lib/admissions';
+import { clearAdmissionDraft, loadAdmissionDraft, saveAdmissionDraft } from '@/lib/admission-draft';
 import { Button } from '@/components/ui/button';
 
 interface ActiveSubmittedApp {
@@ -155,6 +156,36 @@ export default function ApplyPage() {
     documents: [],
   });
 
+  // Saved draft (this tab only): restored before the wizard mounts, so a reload returns the applicant to the
+  // step they were on with everything they entered, instead of an empty Step 1.
+  const [draftReady, setDraftReady] = useState(false);
+  // Set once the admission status has loaded the first time; later status refreshes never unmount the wizard.
+  const admissionStatusKnown = useRef(false);
+  useEffect(() => {
+    const draft = loadAdmissionDraft<Step1Data, Step2GuardianData, Step3AcademicData, Step4Data>();
+    if (draft) {
+      setStep1Data((prev) => ({ ...prev, ...draft.step1 }));
+      setStep2Data((prev) => ({ ...prev, ...draft.step2 }));
+      setStep3Data((prev) => ({ ...prev, ...draft.step3 }));
+      setStep4Data((prev) => ({ ...prev, ...draft.step4 }));
+      setCurrentStep(draft.currentStep);
+    }
+    setDraftReady(true);
+  }, []);
+  useEffect(() => {
+    if (!draftReady || submittedApp) return;
+    saveAdmissionDraft({ currentStep, step1: step1Data, step2: step2Data, step3: step3Data, step4: step4Data });
+  }, [draftReady, submittedApp, currentStep, step1Data, step2Data, step3Data, step4Data]);
+
+  // Each step opens at the top of the wizard (not scrolled down beside the previous step's buttons).
+  const wizardTopRef = useRef<HTMLDivElement | null>(null);
+  const shownStepRef = useRef(currentStep);
+  useEffect(() => {
+    if (shownStepRef.current === currentStep) return;
+    shownStepRef.current = currentStep;
+    wizardTopRef.current?.scrollIntoView({ block: 'start' });
+  }, [currentStep]);
+
   // Step transition handlers
   const handleStep1Complete = (data: Step1Data) => {
     setStep1Data(data);
@@ -284,6 +315,7 @@ export default function ApplyPage() {
 
     // Save non-sensitive application pointer to prevent duplicate submissions in browser
     localStorage.setItem('mafed_submitted_application', JSON.stringify(submittedRecord));
+    clearAdmissionDraft();
     setSubmittedApp(submittedRecord);
     if (contactEmail) {
       setPayEmail(contactEmail);
@@ -407,8 +439,9 @@ export default function ApplyPage() {
                   )
                 ) {
                   localStorage.removeItem('mafed_submitted_application');
-                  setSubmittedApp(null);
-                  setCurrentStep(1);
+                  clearAdmissionDraft();
+                  // Start the next child's application from an empty form.
+                  window.location.assign('/admissions/apply');
                 }
               }}
               className="text-slate-500 hover:text-slate-800 underline text-xs cursor-pointer"
@@ -421,7 +454,20 @@ export default function ApplyPage() {
     );
   }
 
-  if (!isLoading && !isAdmissionOpen) {
+  // The wizard is rendered only once this page is interactive in the browser (admission status, existing
+  // application and saved draft all read client-side). A server-rendered form clicked before React attached its
+  // handlers would submit natively, reload the page and drop the applicant back on an empty Step 1.
+  if (!admissionStatusKnown.current && !isLoading) admissionStatusKnown.current = true;
+  if (!admissionStatusKnown.current || isLoadingExisting || !draftReady) {
+    return (
+      <div className="max-w-3xl mx-auto my-24 px-4 flex flex-col items-center gap-3 text-sm text-slate-500" role="status">
+        <RefreshCw className="w-6 h-6 animate-spin text-[#0B1843]" />
+        <span>Loading the admission application…</span>
+      </div>
+    );
+  }
+
+  if (!isAdmissionOpen) {
     return (
       <div className="max-w-3xl mx-auto my-16 px-4">
         <div className="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden text-center p-8 sm:p-12">
@@ -472,6 +518,7 @@ export default function ApplyPage() {
   }
 
   return (
+    <div ref={wizardTopRef} className="scroll-mt-20">
     <ApplicantWizard currentStep={currentStep} onStepChange={setCurrentStep}>
       {currentStep === 1 && (
         <Step1PersonalInfo initialData={step1Data} onNext={handleStep1Complete} />
@@ -480,7 +527,10 @@ export default function ApplyPage() {
         <Step2GuardianInfo
           initialData={step2Data}
           onNext={handleStep2Complete}
-          onBack={() => setCurrentStep(1)}
+          onBack={(data) => {
+            if (data) setStep2Data(data);
+            setCurrentStep(1);
+          }}
           studentEmail={step1Data.studentEmail}
         />
       )}
@@ -489,7 +539,10 @@ export default function ApplyPage() {
           initialData={step3Data}
           targetGrade={step1Data.targetGrade}
           onNext={handleStep3Complete}
-          onBack={() => setCurrentStep(2)}
+          onBack={(data) => {
+            if (data) setStep3Data(data);
+            setCurrentStep(2);
+          }}
         />
       )}
       {currentStep === 4 && (
@@ -497,7 +550,10 @@ export default function ApplyPage() {
           initialData={step4Data}
           targetGrade={step1Data.targetGrade}
           onNext={handleStep4Complete}
-          onBack={() => setCurrentStep(3)}
+          onBack={(data) => {
+            if (data) setStep4Data(data);
+            setCurrentStep(3);
+          }}
         />
       )}
       {currentStep === 5 && (
@@ -514,5 +570,6 @@ export default function ApplyPage() {
         />
       )}
     </ApplicantWizard>
+    </div>
   );
 }

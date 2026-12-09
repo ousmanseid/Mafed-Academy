@@ -30,6 +30,7 @@ import { Step1Data } from './step1-personal-info';
 import { Step2GuardianData } from './step2-guardian-info';
 import { Step3AcademicData } from './step3-academic-info';
 import { Step4Data, UploadedDoc } from './step4-document-upload';
+import { AdmissionFeeScheduleTable, type AdmissionFeeScheduleView } from './admission-fee-schedule-table';
 
 export interface CompleteApplicationData {
   step1: Step1Data;
@@ -82,6 +83,9 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   );
   const [feeSource, setFeeSource] = useState<string>('Published school tariff (not set yet by the Finance Office)');
   const [feeDueDate, setFeeDueDate] = useState<string | null>(null);
+  const [feeSchedule, setFeeSchedule] = useState<AdmissionFeeScheduleView | null>(null);
+  const [feeScheduleState, setFeeScheduleState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const targetGradeNumber = Number(String(formData.step1?.targetGrade || '').replace(/\D/g, '')) || null;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<{
     trackingCode: string;
@@ -95,30 +99,36 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   const [copied, setCopied] = useState(false);
 
   React.useEffect(() => {
-    if (applicationFeeEtb && applicationFeeEtb > 0) {
-      setLiveFeeEtb(applicationFeeEtb);
-      return;
-    }
+    // The fees published by Finance for this applicant's grade and admission year (GET /finance/application-fee).
     let active = true;
-    fetch('/api/v1/finance/application-fee')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((res) => {
-        if (!active || !res) return;
-        const amt = Number(res.amountEtb ?? res.data?.amountEtb);
-        if (Number.isFinite(amt) && amt > 0) {
-          setLiveFeeEtb(amt);
-          if (res.source || res.data?.source) {
-            setFeeSource(res.source || res.data?.source);
-          }
-          const due = res.dueDate ?? res.data?.dueDate;
-          if (typeof due === 'string' && due) setFeeDueDate(due.slice(0, 10));
-        }
+    setFeeScheduleState('loading');
+    const qs = targetGradeNumber ? `?gradeNumber=${targetGradeNumber}` : '';
+    fetch(`/api/v1/finance/application-fee${qs}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('unavailable'))))
+      .then((raw) => {
+        if (!active) return;
+        const res = raw?.data && !('fees' in raw) ? raw.data : raw;
+        setFeeSchedule({
+          academicYear: res?.academicYear ?? null,
+          grade: res?.grade ?? null,
+          tariff: res?.tariff ?? null,
+          fees: Array.isArray(res?.fees) ? res.fees : [],
+        });
+        setFeeScheduleState('ready');
+        const amt = Number(res?.amountEtb);
+        if (applicationFeeEtb && applicationFeeEtb > 0) setLiveFeeEtb(applicationFeeEtb);
+        else if (Number.isFinite(amt) && amt > 0) setLiveFeeEtb(amt);
+        else setLiveFeeEtb(0);
+        if (res?.source) setFeeSource(res.source);
+        if (typeof res?.dueDate === 'string' && res.dueDate) setFeeDueDate(res.dueDate.slice(0, 10));
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setFeeScheduleState('error');
+      });
     return () => {
       active = false;
     };
-  }, [applicationFeeEtb]);
+  }, [applicationFeeEtb, targetGradeNumber]);
 
   const allDocuments = formData.step4?.documents || (formData as any).step3?.documents || [];
 
@@ -617,6 +627,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 Fee: {liveFeeEtb > 0 ? `${liveFeeEtb.toLocaleString()} ETB` : 'set by Finance'}
               </span>
             </div>
+
+            <AdmissionFeeScheduleTable schedule={feeSchedule} state={feeScheduleState} />
 
             <p className="text-xs text-slate-500">
               Source: <strong className="text-slate-700">{feeSource}</strong>

@@ -1,3 +1,4 @@
+import { admissionFeeScheduleFor } from './admission-fee-schedule.js';
 import {
   Controller,
   Get,
@@ -76,26 +77,57 @@ export class FinanceController {
    */
   @Get('application-fee')
   @PublicRoute()
-  async getApplicationFee(@Query('gradeId') gradeId?: string, @Query('academicYearId') academicYearId?: string) {
+  async getApplicationFee(
+    @Query('gradeId') gradeId?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeNumber') gradeNumberRaw?: string,
+  ) {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const fee = this.prisma
-      ? await resolveApplicationFee(this.prisma, {
+    const gradeNumber = /^\d{1,2}$/.test(String(gradeNumberRaw ?? '').trim()) ? Number(gradeNumberRaw) : null;
+    // The published fees for this applicant: Application, registration-stage and after-enrollment lines, with the
+    // admission year, grade and tariff they come from. Empty `fees` when nothing is published (no default amounts).
+    const schedule = this.prisma
+      ? await admissionFeeScheduleFor(this.prisma, {
           academicYearId: academicYearId && uuid.test(academicYearId) ? academicYearId : null,
           gradeId: gradeId && uuid.test(gradeId) ? gradeId : null,
+          gradeNumber,
         })
       : null;
+    const fee = this.prisma
+      ? await resolveApplicationFee(this.prisma, {
+          academicYearId: schedule?.academicYear?.id ?? null,
+          gradeId: schedule?.grade?.id ?? null,
+        })
+      : null;
+    const details = {
+      academicYear: schedule?.academicYear ?? null,
+      grade: schedule?.grade ?? null,
+      tariff: schedule?.tariff ?? null,
+      fees: schedule?.fees ?? [],
+      totals: schedule?.totals ?? { application: 0, registration: 0, afterEnrollmentPerPeriod: 0 },
+    };
     if (!fee) {
-      return { configured: false, amountEtb: null, currency: 'ETB', gradeId: gradeId || null, feeItemId: null, dueDate: null, source: null };
+      return {
+        configured: false,
+        amountEtb: null,
+        currency: 'ETB',
+        gradeId: schedule?.grade?.id ?? (gradeId || null),
+        feeItemId: null,
+        dueDate: null,
+        source: null,
+        ...details,
+      };
     }
     return {
       configured: true,
       amountEtb: fee.amountEtb,
       currency: 'ETB',
-      gradeId: gradeId || null,
+      gradeId: schedule?.grade?.id ?? (gradeId || null),
       feeItemId: fee.feeItemId,
       feeVersionId: fee.feeVersionId,
       dueDate: fee.dueDate ? fee.dueDate.toISOString().slice(0, 10) : null,
       source: `Published tariff ${fee.feeVersionName} (v${fee.feeVersionNo}): Application fee`,
+      ...details,
     };
   }
 

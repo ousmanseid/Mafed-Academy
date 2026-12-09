@@ -48,6 +48,36 @@ function statusLabel(t: Tariff): string {
 
 const ONE_TIME = new Set(['Application', 'Registration', 'Enrollment']);
 
+/** What each fee category means for payers, shown where Finance picks the category. */
+export const CATEGORY_HELP: Record<string, string> = {
+  Application: 'Application fee: paid by applicants after submitting the application',
+  Registration: 'Registration fee: paid by admitted applicants before registration',
+  Enrollment: 'Enrollment fee: paid by admitted applicants before registration',
+  Tuition: 'Tuition: billed to enrolled students',
+  Educational: 'Educational fee: billed to enrolled students',
+  Reinforcement: 'Reinforcement (tutorial): billed to enrolled students',
+  Transport: 'Transport: billed to enrolled students',
+  Meal: 'Meal: billed to enrolled students',
+  Lab: 'Laboratory: billed to enrolled students',
+  Exam: 'Examination: billed to enrolled students',
+  Other: 'Other (describe it): billed to enrolled students',
+};
+
+const feeLineKey = (i: { category: string; description?: string | null; gradeId?: string | null }) =>
+  `${i.category.toLowerCase()}|${(i.description ?? '').trim().toLowerCase()}|${i.gradeId ?? ''}`;
+
+/**
+ * Fees of the published tariff that a draft or submitted tariff does not carry. Publishing that tariff replaces the
+ * published one for the year, so these fees would no longer be billed on new invoices.
+ */
+export function feesDroppedByReplacing<T extends { category: string; description?: string | null; gradeId?: string | null }>(
+  published: T[],
+  candidate: Array<{ category: string; description?: string | null; gradeId?: string | null }>,
+): T[] {
+  const kept = new Set(candidate.map(feeLineKey));
+  return published.filter((i) => !kept.has(feeLineKey(i)));
+}
+
 /**
  * School-wide fee tariffs (fee versions) for an academic year. A tariff is defined once for the whole school
  * (fee category, amount, grade scope, payment deadline); it is never created per student.
@@ -134,22 +164,42 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
 
   const propose = async (e: React.FormEvent) => {
     e.preventDefault();
+    let createdId: string | null = null;
     const done = await run(
       'propose',
-      () =>
-        billingPost('fee-versions/propose', {
+      async () => {
+        const created = await billingPost<{ id?: string }>('fee-versions/propose', {
           academicYearId: yearId,
           name: proposal.name.trim(),
           effectiveFrom: proposal.effectiveFrom || undefined,
           periodCount: Number(proposal.periodCount),
           copyFromFeeVersionId: proposal.copyFromFeeVersionId || undefined,
-        }),
-      'Draft tariff created. Add its fees, then submit it to the School Director for approval.',
+        });
+        createdId = created?.id ?? null;
+      },
+      'Draft tariff created. Add its fees below (category, amount, grade), then submit it to the School Director for publishing.',
     );
     if (done) {
       setShowPropose(false);
       setProposal({ name: '', effectiveFrom: '', periodCount: 10, copyFromFeeVersionId: '' });
+      // Open the fee form of the new draft at once: a tariff without fees cannot be submitted or billed.
+      if (createdId) setItemFor(createdId);
     }
+  };
+
+  /** A new tariff starts from the published one, so the year's existing fees stay billed after publishing. */
+  const openNewTariff = () => {
+    if (showPropose) {
+      setShowPropose(false);
+      return;
+    }
+    setProposal({
+      name: active ? `${active.name} (updated)`.slice(0, 120) : '',
+      effectiveFrom: '',
+      periodCount: active?.periodCount ?? 10,
+      copyFromFeeVersionId: active?.id ?? '',
+    });
+    setShowPropose(true);
   };
 
   const addItem = async (e: React.FormEvent, feeVersionId: string) => {
@@ -235,7 +285,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
           {mode === 'finance' && (
-            <Button size="sm" onClick={() => setShowPropose((v) => !v)} className="text-xs" disabled={!yearId}>
+            <Button size="sm" onClick={openNewTariff} className="text-xs" disabled={!yearId}>
               <Plus className="w-3.5 h-3.5 mr-1" /> New tariff
             </Button>
           )}
@@ -262,7 +312,12 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
 
       {mode === 'finance' && showPropose && (
         <Card className="p-5 border-slate-200 bg-white">
-          <h2 className="text-sm font-bold text-slate-900 mb-3">New tariff (draft) for {year?.name}</h2>
+          <h2 className="text-sm font-bold text-slate-900 mb-1">New tariff (draft) for {year?.name}</h2>
+          <p className="text-xs text-slate-500 mb-3" data-testid="tariff-scope-note">
+            A tariff holds <strong>all</strong> of the year&apos;s fees: application, registration, tuition and any other fee.
+            Publishing a new tariff replaces the published one, so to add a fee (for example a Registration fee) start from the
+            published tariff&apos;s fees, add the new fee, and submit it.
+          </p>
           <form onSubmit={propose} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
             <label className="flex flex-col gap-1">
               <span className="font-semibold text-slate-600">Name</span>
@@ -303,7 +358,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                 onChange={(e) => setProposal({ ...proposal, copyFromFeeVersionId: e.target.value })}
                 className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
               >
-                <option value="">Start empty</option>
+                <option value="">Start empty{active ? ' (the published fees would no longer be billed)' : ''}</option>
                 {tariffs.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name} (v{t.versionNo}, {t.feeItems.length} fees)
@@ -439,6 +494,19 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
             </div>
           </div>
 
+          {active && t.id !== active.id && ['Draft', 'Rejected', 'Proposed'].includes(t.status) && (() => {
+            const dropped = feesDroppedByReplacing(active.feeItems, t.feeItems);
+            if (dropped.length === 0) return null;
+            return (
+              <p className="mt-3 p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900" role="note" data-testid="tariff-dropped-fees">
+                Publishing <strong>{t.name}</strong> replaces the published tariff <strong>{active.name}</strong>. It does not
+                include: {dropped.map((i) => `${i.description?.trim() || i.category} ${Number(i.amountEtb).toLocaleString()} ETB`).join(', ')}.
+                Those fees would no longer be billed on new invoices.
+                {mode === 'finance' && t.editable ? ' Add them to this tariff first, or create the tariff again starting from the published fees.' : ''}
+              </p>
+            );
+          })()}
+
           {mode === 'director' && rejectFor === t.id && (
             <form
               className="flex flex-col md:flex-row gap-2 py-3 border-b border-slate-100 text-xs"
@@ -535,7 +603,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                 >
                   {(ref?.categories ?? []).map((c) => (
                     <option key={c} value={c}>
-                      {c}
+                      {CATEGORY_HELP[c] ?? c}
                     </option>
                   ))}
                 </select>

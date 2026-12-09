@@ -38,7 +38,8 @@ export interface Step3AcademicInfoProps {
   targetGrade?: string;
   initialData?: Partial<Step3AcademicData>;
   onNext: (data: Step3AcademicData) => void;
-  onBack: () => void;
+  /** Receives the current academic details, so going back never loses them. */
+  onBack: (data?: Step3AcademicData) => void;
 }
 
 export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
@@ -238,7 +239,7 @@ export const Step3AcademicInfo: React.FC<Step3AcademicInfoProps> = ({
         </div>
 
         <div className="flex items-center justify-between pt-4 border-t border-slate-100">
-          <Button type="button" variant="outline" onClick={onBack}>
+          <Button type="button" variant="outline" onClick={() => onBack(state)}>
             Back to Step 2
           </Button>
           <Button
