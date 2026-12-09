@@ -31,6 +31,8 @@ const POST_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
   [new RegExp(`^fee-versions/(${UUID})/reject$`), (m) => `/finance/fee-versions/${m[1]}/reject`],
   [/^fee-items$/, () => '/finance/fee-items'],
   [new RegExp(`^fee-items/(${UUID})/delete$`), (m) => `/finance/billing/fee-items/${m[1]}/delete`],
+  [new RegExp(`^fee-items/(${UUID})/update$`), (m) => `/finance/billing/fee-items/${m[1]}/update`],
+  [new RegExp(`^tariffs/(${UUID})/deactivate$`), (m) => `/finance/billing/tariffs/${m[1]}/deactivate`],
   [/^assign$/, () => '/finance/billing/assign'],
   [/^generate$/, () => '/finance/billing/generate'],
   [new RegExp(`^invoices/(${UUID})/cancel$`), (m) => `/finance/billing/invoices/${m[1]}/cancel`],

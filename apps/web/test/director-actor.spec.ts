@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // next/headers requires a Next.js request scope; unit tests have no cookie header.
@@ -9,7 +10,7 @@ import {
   INITIAL_LEADERSHIP_APPOINTMENTS,
   INITIAL_DIRECTOR_CIRCULARS,
 } from '../src/lib/director-data';
-import { DIRECTOR_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { DIRECTOR_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import { GET as getAppealsRoute, POST as postAppealRoute } from '../src/app/api/v1/director/appeals/route';
 import { GET as getAppointmentsRoute, POST as postAppointmentRoute } from '../src/app/api/v1/director/appointments/route';
 import { GET as getCircularsRoute, POST as postCircularRoute } from '../src/app/api/v1/director/circulars/route';
@@ -20,10 +21,12 @@ describe('ACT-03: School Director Actor Specification & Governance Integrity', (
   });
 
   it('defines the official 12 dedicated director navigation items', () => {
-    expect(DIRECTOR_NAV_ITEMS).toHaveLength(12);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(DIRECTOR_NAV_ITEMS).toHaveLength(10);
 
     const labels = DIRECTOR_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Executive Overview');
+    expect(labels).toContain('Dashboard');
     expect(labels).toContain('Executive Appeals');
     expect(labels).toContain('Leadership Appointments');
     expect(labels).toContain('Institutional Analytics');
@@ -31,8 +34,9 @@ describe('ACT-03: School Director Actor Specification & Governance Integrity', (
     expect(labels).toContain('Faculty Governance');
     expect(labels).toContain('Official Circulars');
     expect(labels).toContain('Strategic Inquiries');
-    expect(labels).toContain('Keleme Strategy');
-    expect(labels).toContain('Executive Profile');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_03]?.href).toBe('/director/keleme');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
     // Separation of duties: Finance proposes fee tariffs, the Director approves them.
     expect(labels).toContain('Fee Tariff Approvals');
     // Finance requests refunds; the Director approves or rejects them (BR-024, SC-06).

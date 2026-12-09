@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
+import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 
 export type NotificationCategory =
   | 'Academic'
@@ -22,10 +23,13 @@ export interface DispatchNotificationDto {
 }
 
 export interface DispatchedNotificationResult {
-  notificationId: string;
+  /** Null when the recipient's notification preferences withheld the notification. */
+  notificationId: string | null;
   recipientUserId: string;
   category: string;
   title: string;
+  /** True when the recipient switched this category off in-app (Part 4 notification preferences). */
+  suppressedByPreference?: boolean;
   deliveries: Array<{
     deliveryId: string;
     channel: string;
@@ -141,10 +145,33 @@ export class NotificationDispatcherService {
       await this.assertNotificationIsolation(dto.recipientUserId, dto.studentContextId);
     }
 
-    const channels: DeliveryChannel[] = dto.channels && dto.channels.length > 0 ? dto.channels : ['InApp'];
+    const requestedChannels: DeliveryChannel[] =
+      dto.channels && dto.channels.length > 0 ? dto.channels : ['InApp'];
+
+    // 2. Part 4: respect the recipient's notification preferences. The notification row is the in-app
+    // notification, so a recipient who switched the category off in-app gets no row at all; a recipient
+    // who switched email off gets no Email delivery. Security notifications are mandatory.
+    const [inAppAllowed, emailAllowed] = await Promise.all([
+      allowsNotification(this.prisma, dto.recipientUserId, dto.category, 'inApp'),
+      allowsNotification(this.prisma, dto.recipientUserId, dto.category, 'email'),
+    ]);
+    if (!inAppAllowed) {
+      this.logger.log(
+        `Withheld ${dto.category} notification for user ${dto.recipientUserId}: category switched off by the recipient.`,
+      );
+      return {
+        notificationId: null,
+        recipientUserId: dto.recipientUserId,
+        category: dto.category,
+        title: dto.title.trim(),
+        suppressedByPreference: true,
+        deliveries: [],
+      };
+    }
+    const channels = requestedChannels.filter((channel) => channel !== 'Email' || emailAllowed);
 
     return await this.prisma.$transaction(async (tx) => {
-      // 2. Create Notification record
+      // 3. Create Notification record
       const notification = await tx.notification.create({
         data: {
           recipientUserId: dto.recipientUserId,
@@ -155,7 +182,7 @@ export class NotificationDispatcherService {
         },
       });
 
-      // 3. Create delivery channels
+      // 4. Create delivery channels
       const deliveries = [];
       for (const channel of channels) {
         const delivery = await tx.notificationDelivery.create({
@@ -175,7 +202,7 @@ export class NotificationDispatcherService {
         });
       }
 
-      // 4. Audit log
+      // 5. Audit log
       await this.audit.log(
         {
           actorUserId: senderUserId || 'SYSTEM',

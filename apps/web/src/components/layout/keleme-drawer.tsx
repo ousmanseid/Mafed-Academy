@@ -9,7 +9,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, getActorDisplayName } from '@mafed/shared';
 import { useKelemeChat } from '../../lib/use-keleme-chat';
 import { KelemeConversationToolbar, KelemeMessageExtras } from '../keleme/keleme-chat-controls';
 
@@ -118,8 +118,8 @@ export const KelemeDrawer: React.FC<KelemeDrawerProps> = ({
               Grounded exclusively on approved documents &amp; authorized APIs. Zero DB write authority.
             </span>
           </div>
-          <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-100 text-amber-800 border border-amber-300">
-            {userRole}
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
+            {getActorDisplayName(userRole, String(userRole))}
           </span>
         </div>
 

@@ -14,7 +14,6 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
-  ShieldCheck,
   KeyRound,
   CheckCircle2,
 } from 'lucide-react';
@@ -138,7 +137,7 @@ export default function PortalLoginPage() {
 
       router.push(data.user.dashboardUrl || '/dashboard');
     } catch {
-      setErrorMessage('Unable to connect to authentication service. Please verify API connectivity.');
+      setErrorMessage('We could not reach the sign-in service. Please check your connection and try again.');
     } finally {
       setIsLoading(false);
     }
@@ -155,7 +154,7 @@ export default function PortalLoginPage() {
       />
       <div className="w-full max-w-md mb-4 flex justify-between items-center text-white/85 text-xs relative z-10">
         <Link href="/" className="hover:text-white font-semibold flex items-center gap-1.5">
-          <span>← Back to Public Portal</span>
+          <span>← Back to Home</span>
         </Link>
         <Link href="/admissions/status" className="hover:text-white font-semibold">
           Track Application →
@@ -175,16 +174,14 @@ export default function PortalLoginPage() {
           </div>
         </div>
 
-        <div className="text-center mb-6">
+        <div className="text-center mb-7">
           <h1 className="text-2xl sm:text-3xl font-black text-[#0B1843] tracking-tight font-heading">
             MAFED ACADEMY
           </h1>
-          <p className="text-xs font-semibold text-slate-500 uppercase tracking-widest mt-1">
-            School Management Information System
+          <div aria-hidden="true" className="mx-auto mt-2.5 h-[3px] w-12 rounded-full bg-gradient-to-r from-[#B07D4F] to-[#DFB478]" />
+          <p className="text-sm text-slate-500 mt-3">
+            Welcome back. Please sign in to continue.
           </p>
-          <div className="inline-flex items-center gap-1.5 mt-2.5 px-3 py-0.5 rounded-full bg-[#FBF3F5] text-[#540518] text-[11px] font-bold border border-[#EED3DA]">
-            <span>Sign In to Workspace</span>
-          </div>
         </div>
 
         {isActivated && (
@@ -203,16 +200,16 @@ export default function PortalLoginPage() {
           <div className="mb-5 p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
             <div className="font-bold flex items-center gap-1.5">
               <KeyRound className="w-4 h-4 text-amber-700" />
-              <span>Initial System Setup Required</span>
+              <span>First-Time Setup Needed</span>
             </div>
             <p className="leading-relaxed">
-              No primary Super Administrator exists in PostgreSQL yet. Complete one-time protected setup first.
+              No Super Administrator account has been created yet. Please complete the one-time setup before anyone signs in.
             </p>
             <Link
               href="/setup"
               className="inline-flex items-center gap-1 font-bold text-[#162A63] hover:underline"
             >
-              <span>Open One-Time Setup Console</span>
+              <span>Go to Setup</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -222,7 +219,7 @@ export default function PortalLoginPage() {
           <div className="mb-5 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-800 flex items-start gap-2.5 shadow-xs">
             <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
             <div>
-              <p className="font-bold text-red-900">Authentication Failed</p>
+              <p className="font-bold text-red-900">Sign-in failed</p>
               <p className="mt-0.5 leading-relaxed">{errorMessage}</p>
             </div>
           </div>
@@ -286,10 +283,9 @@ export default function PortalLoginPage() {
 
           {showRecoveryInfo && (
             <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-2.5 animate-in fade-in duration-200">
-              <p className="font-bold text-slate-900">Self-Service Password Recovery</p>
+              <p className="font-bold text-slate-900">Reset your password</p>
               <p className="leading-relaxed text-slate-600">
-                Enter your MAFED Academy username or registered email address to receive a one-time recovery link from{' '}
-                <span className="font-semibold text-[#0B1843]">mafedacademyteam@gmail.com</span>.
+                Enter your username or registered email address and we will email you a link to reset your password.
               </p>
               {recoveryMessage && (
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-medium">
@@ -382,16 +378,6 @@ export default function PortalLoginPage() {
             </button>
           </div>
         </form>
-
-        <div className="mt-8 pt-5 border-t border-slate-100 text-center space-y-1.5">
-          <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 bg-slate-50 px-3 py-1 rounded-full border border-slate-100">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-            <span>PostgreSQL Authenticated · HttpOnly Session Cookie</span>
-          </div>
-          <p className="text-[11px] text-slate-400">
-            MAFED Academy • Bole Bulbula, Addis Ababa, Ethiopia
-          </p>
-        </div>
       </div>
     </div>
   );

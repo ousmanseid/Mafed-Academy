@@ -4,8 +4,11 @@ import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
 import {
   ActorCode,
+  ETHIOPIAN_PHONE_FORMAT_MESSAGE,
   Errors,
   OutboxEventType,
+  ethiopianPhoneVariants,
+  normalizeEthiopianPhone,
   type ParentLinkStatusChangedPayload,
 } from '@mafed/shared';
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
@@ -35,6 +38,11 @@ export interface GuardianInputDto {
   academicAccess?: boolean;
   financialAccess?: boolean;
   notificationAccess?: boolean;
+  /**
+   * When true (default) the student's account becomes guardian-managed (accountManagementMode 'Guardian').
+   * Registration in Self mode still links the guardian's own account but leaves the student managing theirs.
+   */
+  guardianManagesStudentAccount?: boolean;
 }
 
 @Injectable()
@@ -188,7 +196,9 @@ export class GuardianManagementService {
     caller: { userId: string; actorCode: string },
   ) {
     const cleanEmail = String(input.email || '').trim().toLowerCase();
-    const cleanPhone = String(input.phone || '').trim();
+    // Stored in international form (+2519XXXXXXXX / +2517XXXXXXXX); existing rows may hold older spellings.
+    const cleanPhone = normalizeEthiopianPhone(input.phone) || '';
+    const phoneVariants = ethiopianPhoneVariants(cleanPhone);
     const relationshipType = this.normalizeRelationship(input.relationshipType);
     const { firstName, middleName, lastName, clean: cleanName } = this.splitFullName(input.fullName);
 
@@ -198,8 +208,8 @@ export class GuardianManagementService {
     if (!cleanEmail || !cleanEmail.includes('@')) {
       throw Errors.validation('Valid guardian email address is required for account activation.');
     }
-    if (!cleanPhone || cleanPhone.length < 7) {
-      throw Errors.validation('Guardian phone number is required.');
+    if (!cleanPhone) {
+      throw Errors.validation(`Guardian phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
     }
 
     const student = await this.prisma.student.findUnique({
@@ -237,7 +247,8 @@ export class GuardianManagementService {
           OR: [
             { person: { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } } },
             { person: { userAccount: { email: { equals: cleanEmail, mode: 'insensitive' } } } },
-            ...(cleanPhone.length >= 9 ? [{ person: { primaryPhone: cleanPhone } }] : []),
+            // Same number in any stored spelling (0911…, +251911…): one guardian, never a duplicate.
+            { person: { primaryPhone: { in: phoneVariants } } },
           ],
         },
         include: { person: { include: { userAccount: true } } },
@@ -287,6 +298,7 @@ export class GuardianManagementService {
               nationalId: input.nationalId?.trim() || null,
               address: input.address?.trim() || null,
               defaultRelationship: relationshipType,
+              idDocumentFileId: input.legalDocumentFileId || null,
             },
           });
 
@@ -346,6 +358,7 @@ export class GuardianManagementService {
             nationalId: input.nationalId?.trim() || null,
             address: input.address?.trim() || null,
             defaultRelationship: relationshipType,
+            idDocumentFileId: input.legalDocumentFileId || null,
           },
         });
 
@@ -384,6 +397,7 @@ export class GuardianManagementService {
       if (input.nationalId && !guardian.nationalId) gUpdates.nationalId = input.nationalId.trim();
       if (input.address && !guardian.address) gUpdates.address = input.address.trim();
       if (input.occupation && !guardian.occupation) gUpdates.occupation = input.occupation.trim();
+      if (input.legalDocumentFileId && !guardian.idDocumentFileId) gUpdates.idDocumentFileId = input.legalDocumentFileId;
       if (Object.keys(gUpdates).length > 0) {
         await this.prisma.guardian.update({ where: { id: guardian.id }, data: gUpdates });
       }
@@ -476,10 +490,12 @@ export class GuardianManagementService {
             },
           });
 
-      await tx.student.update({
-        where: { id: student.id },
-        data: { accountManagementMode: 'Guardian' },
-      });
+      if (input.guardianManagesStudentAccount !== false) {
+        await tx.student.update({
+          where: { id: student.id },
+          data: { accountManagementMode: 'Guardian' },
+        });
+      }
 
       const eventPayload: ParentLinkStatusChangedPayload = {
         aggregateId: savedLink.id,

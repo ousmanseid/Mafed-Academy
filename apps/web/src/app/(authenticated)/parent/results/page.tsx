@@ -69,7 +69,7 @@ export default function ParentResultsPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Award className="w-4 h-4 text-stitch-gold" />
-            <span>Certified Numerical Academic Transcripts · ACT-12</span>
+            <span>Certified Numerical Academic Transcripts</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Numerical Results for {activeWard.fullName}

@@ -1,19 +1,42 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { Bell, Calendar, MapPin, CheckCircle2, Clock } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
+import { Bell, Calendar, MapPin, CheckCircle2, Clock, ChevronDown, UserCircle, LogOut } from 'lucide-react';
 import { AuthenticatedUser } from './authenticated-layout';
 import { NotificationDrawer } from './notification-drawer';
 import { EthiopianCalendar } from '@mafed/shared';
+import { describeUserRole } from './authenticated-user-context';
 
 export function ConsoleHeader({
   user,
   unreadNotificationsCount = 0,
+  onLogout,
 }: {
   user: AuthenticatedUser;
   unreadNotificationsCount?: number;
+  onLogout?: () => void | Promise<void>;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const roleLabel = describeUserRole(user);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handlePointer = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handlePointer);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointer);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [menuOpen]);
   const [timeStr, setTimeStr] = useState('');
   const [ethDateStr, setEthDateStr] = useState('');
   const [gregDateStr, setGregDateStr] = useState('');
@@ -92,14 +115,59 @@ export function ConsoleHeader({
           )}
         </button>
 
-        <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
-          <div className="hidden sm:block text-right">
-            <div className="text-xs font-bold text-slate-900 leading-none">{user.name}</div>
-            <div className="text-[11px] font-mono text-slate-500 mt-0.5">{user.actorCode}</div>
-          </div>
-          <div className="w-8 h-8 rounded-full bg-stitch-primary text-white text-xs font-bold flex items-center justify-center">
-            {user.avatarInitials || user.name.substring(0, 2).toUpperCase()}
-          </div>
+        <div className="relative pl-2 border-l border-slate-200" ref={menuRef}>
+          <button
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-label="Account menu"
+            className="flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-50 transition-colors cursor-pointer"
+          >
+            <div className="hidden sm:block text-right">
+              <div className="text-xs font-bold text-slate-900 leading-none">{user.name}</div>
+              <div className="text-[11px] text-slate-500 mt-0.5">{roleLabel}</div>
+            </div>
+            <div className="w-8 h-8 rounded-full bg-stitch-primary text-white text-xs font-bold flex items-center justify-center">
+              {user.avatarInitials || user.name.substring(0, 2).toUpperCase()}
+            </div>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+          </button>
+
+          {menuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 mt-2 w-56 rounded-xl border border-slate-200 bg-white shadow-lg py-1.5 z-30"
+            >
+              <div className="px-3 py-2 border-b border-slate-100">
+                <div className="text-xs font-bold text-slate-900 truncate">{user.name}</div>
+                {user.email && <div className="text-[11px] text-slate-500 truncate">{user.email}</div>}
+              </div>
+              <Link
+                href="/profile"
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <UserCircle className="w-4 h-4 text-stitch-primary" />
+                <span>Profile</span>
+              </Link>
+              {onLogout && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void onLogout();
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 text-xs font-semibold text-red-600 hover:bg-red-50 cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Log Out</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

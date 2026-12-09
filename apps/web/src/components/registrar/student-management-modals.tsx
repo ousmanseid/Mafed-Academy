@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import {
   AcademicYearDto,
   GradeDto,
@@ -321,6 +323,10 @@ export function EditStudentModal({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (phone && !isValidEthiopianPhone(phone)) {
+      setErrorMsg(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      return;
+    }
     setBusy(true);
     setErrorMsg(null);
     try {
@@ -399,12 +405,7 @@ export function EditStudentModal({
           </div>
           <div>
             <label className="font-bold block mb-1">Phone</label>
-            <input
-              type="text"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="w-full p-2 rounded-lg border border-slate-300"
-            />
+            <PhoneInput size="sm" value={phone} onChange={setPhone} />
           </div>
           <div>
             <label className="font-bold block mb-1">Gender</label>

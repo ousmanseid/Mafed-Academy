@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   INITIAL_REGISTRAR_PROFILE,
@@ -8,7 +9,7 @@ import {
   INITIAL_MATRICULATION_APPLICANTS,
   INITIAL_ACADEMIC_REQUESTS,
 } from '../src/lib/registrar-data';
-import { REGISTRAR_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { REGISTRAR_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import { GET as getStudentsRoute, POST as postStudentActionRoute } from '../src/app/api/v1/registrar/students/route';
 import { POST as postVerifyGuardianRoute } from '../src/app/api/v1/registrar/guardians/verify/route';
 import { POST as postPublishMarksRoute } from '../src/app/api/v1/registrar/transcripts/publish/route';
@@ -18,11 +19,13 @@ describe('ACT-04: Registrar Actor Specification & Backend Proxy Integrity', () =
     vi.unstubAllGlobals();
   });
 
-  it('defines the official 11 dedicated registrar navigation items', () => {
-    expect(REGISTRAR_NAV_ITEMS).toHaveLength(11);
+  it('defines the official 10 dedicated registrar navigation items', () => {
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(REGISTRAR_NAV_ITEMS).toHaveLength(10);
 
     const labels = REGISTRAR_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Overview Console');
+    expect(labels).toContain('Dashboard');
     expect(labels).toContain('Student Roster');
     expect(labels).toContain('Section Allocations');
     expect(labels).toContain('Transcripts & Results');
@@ -31,8 +34,10 @@ describe('ACT-04: Registrar Actor Specification & Backend Proxy Integrity', () =
     expect(labels).toContain('Guardian Links');
     expect(labels).toContain('Matriculation Intake');
     expect(labels).toContain('Academic Requests');
-    expect(labels).toContain('Keleme Regulations');
-    expect(labels).toContain('Registrar Profile');
+    expect(labels).toContain('Previous Schools');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_04]?.href).toBe('/registrar/keleme');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
 
     REGISTRAR_NAV_ITEMS.forEach((item) => {
       expect(item.href).toMatch(/^\/registrar(\/|$)/);

@@ -4,26 +4,20 @@ import React from 'react';
 import Link from 'next/link';
 import {
   FileText,
-  TrendingUp,
   Award,
   DollarSign,
   Download,
   CheckCircle,
   Building,
   Shield,
-  FileCheck,
   ShieldAlert,
   Sparkles,
   User,
   ArrowRight,
-  ExternalLink,
-  Layers,
   Scale,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useBoardStore } from '@/lib/use-board-store';
 
 export default function SchoolBoardConsolePage() {
@@ -50,35 +44,17 @@ export default function SchoolBoardConsolePage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Building className="w-4 h-4" />
-            <span>Strategic Governance & Board Oversight · ACT-15</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            School Board Executive Review
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Quarterly institutional performance, fiduciary solvency, accreditation standing, and strategic indicators
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => exportBoardPack()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs self-start sm:self-auto"
-        >
-          <Download className="w-4 h-4 text-stitch-gold" />
-          <span>Export Board Pack (PDF)</span>
-        </button>
-      </div>
-
-      {/* Privilege Banner (UP-2) */}
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_15}
-        customNotice="Board Member Read-Only Authority: Strategic institutional oversight, fiduciary review, and regulatory standing. Modification of individual student, employee, or financial ledger records is strictly disabled (BR-030)."
+      <DashboardWelcome
+        actions={
+          <button
+            type="button"
+            onClick={() => exportBoardPack()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs self-start sm:self-auto"
+          >
+            <Download className="w-4 h-4 text-stitch-gold" />
+            <span>Export Board Pack (PDF)</span>
+          </button>
+        }
       />
 
       {feedbackNotice && (
@@ -160,7 +136,7 @@ export default function SchoolBoardConsolePage() {
       <Card className="p-6 bg-white border-stitch-border">
         <h3 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
           <Scale className="w-4 h-4 text-stitch-gold-700" />
-          <span>Board Governance Dockets & Strategic Sub-consoles (ACT-15)</span>
+          <span>Board Governance Dockets & Strategic Sub-consoles</span>
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
           {[
@@ -172,7 +148,7 @@ export default function SchoolBoardConsolePage() {
             { title: 'Capital Projects', href: '/board/strategic', desc: 'STEM Phase 2 & Solar Grid', icon: Building, badge: `${projects.length} Projects` },
             { title: 'Accreditation Standing', href: '/board/accreditation', desc: 'MoE accreditation certificate', icon: Shield, badge: accreditationStanding },
             { title: 'Keleme Board Copilot', href: '/board/keleme', desc: 'AI scenario & fiscal forecasts', icon: Sparkles, badge: 'MOD-16' },
-            { title: 'Trustee Dossier', href: '/board/profile', desc: 'Trustee profile & statutory declarations', icon: User, badge: 'Trustee' },
+            { title: 'Profile', href: '/profile', desc: 'Personal details, settings and security', icon: User, badge: 'Account' },
           ].map((m) => {
             const Icon = m.icon;
             return (

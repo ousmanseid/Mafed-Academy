@@ -4,7 +4,6 @@ import React from 'react';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import {
-  Shield,
   ShieldCheck,
   GraduationCap,
   Activity,
@@ -12,13 +11,13 @@ import {
   Users,
   Award,
   HeartHandshake,
-  ArrowLeft,
   ArrowRight,
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 
 export default function TeacherGradeOverviewPage() {
   const { overview, loading, error } = useGradeHeadStore();
@@ -27,33 +26,20 @@ export default function TeacherGradeOverviewPage() {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <Link href="/teacher" className="text-xs font-bold text-[#0B1843] hover:underline flex items-center gap-1">
-              <ArrowLeft className="w-3.5 h-3.5" /> Teacher Overview
-            </Link>
-            <span className="text-slate-300">|</span>
-            <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-0.5 rounded-md border border-[#D4DCF0]">
-              Integrated Head of Grade · ACT-10 / IC-11
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            {apt?.gradeName ? `${apt.gradeName} Cohort Governance` : 'Head of Grade Cohort Desk'}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            {apt ? `Appointment Active: ${apt.startDate} → ${apt.endDate} · ` : ''}
-            Tier 2 mark verification, pastoral discipline, academic probation, section balancing, and parent conferences.
-          </p>
-        </div>
-
-        <Link href="/teacher/grade/academics">
-          <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-            <GraduationCap className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-            Tier 2 Mark Approvals ({metrics?.pendingGradeMarkApprovals ?? 0})
-          </Button>
-        </Link>
-      </div>
+      <DashboardWelcome
+        meta={<>
+          <span className="font-semibold text-slate-700">{apt?.gradeName ? `${apt.gradeName} cohort` : 'Grade cohort'}</span>
+          {apt && <span className="text-xs">Appointment active: {apt.startDate} → {apt.endDate}</span>}
+        </>}
+        actions={
+          <Link href="/teacher/grade/academics">
+            <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
+              <GraduationCap className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+              Tier 2 Mark Approvals ({metrics?.pendingGradeMarkApprovals ?? 0})
+            </Button>
+          </Link>
+        }
+      />
 
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">

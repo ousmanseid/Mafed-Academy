@@ -9,6 +9,7 @@ import { DisciplinaryCaseService, type DisciplinarySeverity, type DisciplinarySt
 import { AttendanceAbsenceThresholdService } from '../attendance/attendance-absence-threshold.service.js';
 import { TeacherSubjectAssignmentService } from '../staff/teacher-subject-assignment.service.js';
 import { parseStringList } from '../staff/recruitment-helpers.js';
+import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 
 @Injectable()
 export class LeadershipOpsService {
@@ -2392,7 +2393,7 @@ export class LeadershipOpsService {
       },
     });
 
-    if (parentUser) {
+    if (parentUser && (await allowsNotification(this.prisma, parentUser.id, 'Announcement'))) {
       await this.prisma.notification.create({
         data: {
           recipientUserId: parentUser.id,

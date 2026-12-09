@@ -58,6 +58,8 @@ export interface BillableFeeItem {
   description?: string | null;
   amountEtb: Prisma.Decimal | number;
   isRecurringPeriodized: boolean;
+  /** Payment deadline set on the tariff (optional). */
+  dueDate?: Date | null;
 }
 
 export function feeItemLabel(item: { category: string; description?: string | null; isRecurringPeriodized: boolean }): string {
@@ -174,6 +176,8 @@ export interface ApplicationFee {
   periodCount: number;
   effectiveFrom: Date;
   gradeSpecific: boolean;
+  /** Payment deadline set on the tariff, if any. */
+  dueDate: Date | null;
 }
 
 /**
@@ -205,7 +209,50 @@ export async function resolveApplicationFee(
     periodCount: version.periodCount,
     effectiveFrom: version.effectiveFrom,
     gradeSpecific: !!item.gradeId,
+    dueDate: item.dueDate ?? null,
   };
+}
+
+const earliest = (dates: Array<Date | null | undefined>): Date | null => {
+  const valid = dates.filter((d): d is Date => !!d && !Number.isNaN(new Date(d).getTime())).map((d) => new Date(d));
+  return valid.length ? new Date(Math.min(...valid.map((d) => d.getTime()))) : null;
+};
+
+/** Same day of month `offset` months later, clamped to the month's last day (31 Jan + 1 = 28/29 Feb). */
+function addMonthsUtc(d: Date, offset: number): Date {
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth() + offset;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last)));
+}
+
+/**
+ * Due date of each invoice period.
+ * - Payment deadlines on the tariff win: a recurring fee's deadline is the first period's due date and later
+ *   periods fall due on the same day of the following months; a one-time fee's deadline is the due date of
+ *   the period that carries it (period 1), never later than the recurring schedule's first date.
+ * - Without deadlines: monthly fees fall due on the 5th of each month from the tariff start; a one-time-only
+ *   invoice is due on the 5th of the first month that is not already past.
+ */
+export function planDueDates(input: {
+  periods: number;
+  hasRecurring: boolean;
+  effectiveFrom: Date;
+  issuedAt: Date;
+  recurringDeadline?: Date | null;
+  oneTimeDeadline?: Date | null;
+}): Date[] {
+  const { periods, hasRecurring, effectiveFrom: start, issuedAt: today } = input;
+  if (!hasRecurring && input.oneTimeDeadline) return [utcDay(input.oneTimeDeadline)];
+  const base = hasRecurring || start > today ? start : today;
+  const dates = Array.from({ length: periods }, (_, idx) => {
+    if (hasRecurring && input.recurringDeadline) return addMonthsUtc(utcDay(input.recurringDeadline), idx);
+    const dueDate = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + idx, 5));
+    if (!hasRecurring && dueDate < today) dueDate.setUTCMonth(dueDate.getUTCMonth() + 1);
+    return dueDate;
+  });
+  if (hasRecurring && input.oneTimeDeadline && utcDay(input.oneTimeDeadline) < dates[0]!) dates[0] = utcDay(input.oneTimeDeadline);
+  return dates;
 }
 
 /**
@@ -255,16 +302,18 @@ export async function createInvoiceWithObligations(tx: Tx, input: CreateInvoiceI
     })),
   });
 
-  // Monthly fees fall due on the 5th of each month from the tariff start; a one-time-only invoice is due
-  // on the 5th of the first month that is not already past.
-  const start = new Date(input.feeVersion.effectiveFrom);
-  const today = input.issuedAt ?? new Date();
-  const base = monthly > 0 || start > today ? start : today;
+  const dueDates = planDueDates({
+    periods,
+    hasRecurring: monthly > 0,
+    effectiveFrom: new Date(input.feeVersion.effectiveFrom),
+    issuedAt: input.issuedAt ?? new Date(),
+    recurringDeadline: earliest(input.items.filter((i) => i.isRecurringPeriodized).map((i) => i.dueDate)),
+    oneTimeDeadline: earliest(input.items.filter((i) => !i.isRecurringPeriodized).map((i) => i.dueDate)),
+  });
   await tx.monthlyObligation.createMany({
     data: Array.from({ length: periods }, (_, idx) => {
       const period = idx + 1;
-      const dueDate = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + (period - 1), 5));
-      if (monthly === 0 && dueDate < today) dueDate.setUTCMonth(dueDate.getUTCMonth() + 1);
+      const dueDate = dueDates[idx]!;
       const amount = period === 1 ? round2(monthly + oneTime) : monthly;
       return {
         invoiceId: invoice.id,
@@ -360,44 +409,6 @@ export async function applyReduction(
       obligationId: input.obligationId ?? null,
       adjustmentType: input.kind,
       amountEtb: new Prisma.Decimal(amount.toFixed(2)),
-      reason: input.reason,
-      approvedByUserId: input.approvedByUserId,
-    },
-  });
-  await refreshInvoiceStatusTx(tx, invoice.id);
-  return adjustment;
-}
-
-/** Adds a charge (Debit) to the last open period of an invoice and records it. */
-export async function applyDebit(
-  tx: Tx,
-  input: { invoiceId: string; obligationId?: string | null; amountEtb: number; reason: string; approvedByUserId: string },
-) {
-  await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${input.invoiceId}::uuid FOR UPDATE`;
-  const invoice = await tx.invoice.findUnique({
-    where: { id: input.invoiceId },
-    select: { id: true, status: true, monthlyObligations: { select: { id: true, amountDue: true, amountAllocated: true }, orderBy: { periodNo: 'desc' }, take: 24 } },
-  });
-  if (!invoice) throw Errors.notFound(`Invoice ${input.invoiceId} not found.`);
-  if (invoice.status === 'Cancelled') throw Errors.conflict('A cancelled invoice cannot be adjusted.', 'INVOICE_CANCELLED');
-  const target = input.obligationId
-    ? invoice.monthlyObligations.find((o) => o.id === input.obligationId)
-    : invoice.monthlyObligations[0];
-  if (!target) throw Errors.validation('Monthly obligation does not belong to specified invoice.', undefined, 'OBLIGATION_MISMATCH');
-  const newDue = round2(Number(target.amountDue) + input.amountEtb);
-  await tx.monthlyObligation.update({
-    where: { id: target.id },
-    data: {
-      amountDue: new Prisma.Decimal(newDue.toFixed(2)),
-      status: Number(target.amountAllocated) >= newDue ? 'Paid' : Number(target.amountAllocated) > 0 ? 'PartiallyPaid' : 'Unpaid',
-    },
-  });
-  const adjustment = await tx.adjustment.create({
-    data: {
-      invoiceId: invoice.id,
-      obligationId: target.id,
-      adjustmentType: 'Debit',
-      amountEtb: new Prisma.Decimal(round2(input.amountEtb).toFixed(2)),
       reason: input.reason,
       approvedByUserId: input.approvedByUserId,
     },

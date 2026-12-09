@@ -32,7 +32,7 @@ describe('RegistrarEnrollmentService (UC-13, BR-002, BR-005, WF-03, IC-01, TC-01
     mockPrisma = {
       application: { findUnique: vi.fn() },
       student: { findUnique: vi.fn(), count: vi.fn().mockResolvedValue(0) },
-      grade: { findUnique: vi.fn().mockResolvedValue({ id: 'grade_9', name: 'Grade 9', requiresStream: false }) },
+      grade: { findUnique: vi.fn().mockResolvedValue({ id: 'grade_9', gradeNumber: 9, name: 'Grade 9', requiresStream: false }) },
       curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'sub_math', semester: 'Both', maxMarks: 100 }]) },
       subject: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (cb) => {

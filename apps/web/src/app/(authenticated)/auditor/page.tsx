@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  ShieldCheck,
   Search,
   CheckCircle,
   Lock,
@@ -13,6 +12,8 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
+import { getActorDisplayName } from '@mafed/shared';
 
 interface AuditorOverviewData {
   compliance: {
@@ -107,29 +108,19 @@ export default function AuditorDashboard() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-stitch-border pb-5">
-        <div>
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 mb-2">
-            <ShieldCheck className="w-3.5 h-3.5" /> ACT-16 · Read-Only Institutional Auditor
+      <DashboardWelcome
+        actions={
+          <span
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border ${c.immutableAuditTriggerActive
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+              : 'bg-rose-50 text-rose-700 border-rose-200'
+              }`}
+          >
+            <Lock className="w-3.5 h-3.5" />
+            {c.immutableAuditTriggerActive ? 'IC-14 Trigger Active (Append-Only)' : 'IC-14 Trigger Missing'}
           </span>
-          <h1 className="text-2xl font-bold text-slate-900 font-heading">
-            Compliance &amp; Append-Only Audit Inspection
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Live verification against PostgreSQL audit_log, receipts, guardian links, and published grades.
-          </p>
-        </div>
-
-        <span
-          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border ${c.immutableAuditTriggerActive
-            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-            : 'bg-rose-50 text-rose-700 border-rose-200'
-            }`}
-        >
-          <Lock className="w-3.5 h-3.5" />
-          {c.immutableAuditTriggerActive ? 'IC-14 Trigger Active (Append-Only)' : 'IC-14 Trigger Missing'}
-        </span>
-      </div>
+        }
+      />
 
       {/* Live Metric Cards (0 fake numbers) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -229,7 +220,7 @@ export default function AuditorDashboard() {
                     </span>
                     {entry.actorRole && (
                       <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">
-                        {entry.actorRole}
+                        {getActorDisplayName(entry.actorRole, entry.actorRole)}
                       </span>
                     )}
                   </div>

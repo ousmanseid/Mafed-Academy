@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { FeeItemService } from '../../src/finance/fee-item.service.js';
+import { FeeItemService, parseFeeDueDate } from '../../src/finance/fee-item.service.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
 import { AuditLogService } from '../../src/audit/audit-log.service.js';
 import { SmisDomainError } from '@mafed/shared';
@@ -30,6 +30,7 @@ describe('FeeItemService (MOD-10, BR-006, TC-041)', () => {
         findMany: vi.fn(),
         create: vi.fn(),
         delete: vi.fn(),
+        update: vi.fn(),
       },
       $transaction: vi.fn(async (cb) => cb(mockPrisma)),
     };
@@ -129,6 +130,66 @@ describe('FeeItemService (MOD-10, BR-006, TC-041)', () => {
       });
 
       await expect(service.deleteFeeItem('fi-1', userId)).rejects.toThrow(SmisDomainError);
+    });
+  });
+
+  describe('payment deadline and fee changes on a school-wide tariff', () => {
+    it('parses the payment deadline: absent, cleared or a valid YYYY-MM-DD date', () => {
+      expect(parseFeeDueDate(undefined)).toBeUndefined();
+      expect(parseFeeDueDate(null)).toBeNull();
+      expect(parseFeeDueDate('')).toBeNull();
+      expect(parseFeeDueDate('2026-10-05')!.toISOString().slice(0, 10)).toBe('2026-10-05');
+      expect(() => parseFeeDueDate('05/10/2026')).toThrow(SmisDomainError);
+    });
+
+    it('changes the amount and deadline of a fee on a draft tariff and audits the before/after values', async () => {
+      mockPrisma.feeItem.findUnique.mockResolvedValue({
+        id: 'fi-1',
+        feeVersionId: fvId,
+        category: 'Tuition',
+        description: null,
+        amountEtb: new Prisma.Decimal(2500),
+        dueDate: null,
+        feeVersion: { id: fvId, status: 'Draft' },
+      });
+      mockPrisma.feeItem.update.mockImplementation(async ({ data }: any) => ({
+        id: 'fi-1',
+        description: null,
+        amountEtb: data.amountEtb,
+        dueDate: data.dueDate,
+      }));
+
+      await service.updateFeeItem('fi-1', { amountEtb: 2750, dueDate: '2026-10-05' }, userId);
+
+      const data = mockPrisma.feeItem.update.mock.calls[0][0].data;
+      expect(Number(data.amountEtb)).toBe(2750);
+      expect(data.dueDate.toISOString().slice(0, 10)).toBe('2026-10-05');
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'FEE_ITEM_UPDATED',
+          details: expect.objectContaining({
+            feeVersionId: fvId,
+            amountEtb: 2750,
+            dueDate: '2026-10-05',
+            before: { amountEtb: 2500, description: null, dueDate: null },
+          }),
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('refuses to change a fee of a submitted or published tariff (history is never rewritten)', async () => {
+      for (const status of ['Proposed', 'Active', 'Approved', 'Deactivated']) {
+        mockPrisma.feeItem.findUnique.mockResolvedValue({
+          id: 'fi-1',
+          feeVersionId: fvId,
+          category: 'Tuition',
+          amountEtb: new Prisma.Decimal(2500),
+          feeVersion: { id: fvId, status },
+        });
+        await expect(service.updateFeeItem('fi-1', { amountEtb: 1 }, userId)).rejects.toMatchObject({ subCode: 'TARIFF_LOCKED' });
+      }
+      expect(mockPrisma.feeItem.update).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,8 +1,9 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // next/headers requires a Next.js request scope; unit tests have no cookie header.
 vi.mock('next/headers', () => ({ headers: () => ({ get: () => null }) }));
-import { IT_SUPPORT_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { IT_SUPPORT_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import {
   IT_SUPPORT_PROFILE,
   INITIAL_SUPPORT_TICKETS,
@@ -22,7 +23,9 @@ describe('ACT-14: IT Support Officer Specification & Operational Infrastructure'
   });
 
   it('defines the official 10 dedicated IT Support navigation items in IT_SUPPORT_NAV_ITEMS', () => {
-    expect(IT_SUPPORT_NAV_ITEMS).toHaveLength(10);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(IT_SUPPORT_NAV_ITEMS).toHaveLength(8);
 
     const expectedRoutes = [
       '/it-support',
@@ -33,12 +36,11 @@ describe('ACT-14: IT Support Officer Specification & Operational Infrastructure'
       '/it-support/hardware',
       '/it-support/software',
       '/it-support/telemetry',
-      '/it-support/keleme',
-      '/it-support/profile',
     ];
 
     const actualRoutes = IT_SUPPORT_NAV_ITEMS.map((item) => item.href);
     expect(actualRoutes).toEqual(expectedRoutes);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_14]?.href).toBe('/it-support/keleme');
 
     // Verify icons and badges
     IT_SUPPORT_NAV_ITEMS.forEach((item) => {

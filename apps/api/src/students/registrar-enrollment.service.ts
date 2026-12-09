@@ -4,12 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
 import { assertAdmissionFeesCleared, billEnrollmentFeesTx, linkAdmissionInvoicesTx } from '../finance/enrollment-billing.js';
-import {
-  ActorCode,
-  Errors,
-  OutboxEventType,
-  type StudentOfficiallyEnrolledPayload,
-} from '@mafed/shared';
+import { ActorCode, Errors, OutboxEventType, type StudentOfficiallyEnrolledPayload, ENROLLMENT_GRADE_POLICY_MESSAGE, isEnrollmentGradeNumber } from '@mafed/shared';
 
 export interface ConfirmEnrollmentParams {
   applicationId: string;
@@ -103,6 +98,9 @@ export class RegistrarEnrollmentService {
     const grade = await this.prisma.grade.findUnique({ where: { id: gradeId } });
     if (!grade) {
       throw Errors.notFound(`Grade ${gradeId} not found.`);
+    }
+    if (!isEnrollmentGradeNumber(grade.gradeNumber)) {
+      throw Errors.validation(`${grade.name} is not an enrollment grade. ${ENROLLMENT_GRADE_POLICY_MESSAGE}`);
     }
     const plannedCourses = await planCurriculumCourses(this.prisma, {
       academicYearId,

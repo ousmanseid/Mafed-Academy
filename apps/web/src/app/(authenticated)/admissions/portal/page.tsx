@@ -3,8 +3,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
-  GraduationCap,
-  CheckCircle,
   XCircle,
   Search,
   Filter,
@@ -23,8 +21,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { useAdmissionsStore } from '@/lib/use-admissions-store';
 import { DocumentViewer } from '@/components/documents/document-viewer';
@@ -275,50 +272,36 @@ export default function AdmissionOfficerConsolePage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <GraduationCap className="w-4 h-4 text-stitch-gold" />
-            <span>Admissions Docket · Actor ACT-05</span>
+      <DashboardWelcome
+        actions={
+          <div className="flex items-center gap-3 bg-white p-2.5 rounded-xl border border-stitch-border shadow-2xs">
+            <span className="text-xs font-semibold text-slate-700">Admissions Campaign:</span>
+            <button
+              type="button"
+              disabled={isTogglingCampaign}
+              onClick={() => void handleToggleGlobalCampaign()}
+              title={isAdmissionOpen ? 'Close the admissions campaign' : 'Open the admissions campaign'}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer disabled:opacity-60 ${
+                isAdmissionOpen
+                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  : 'bg-rose-600 text-white hover:bg-rose-700'
+              }`}
+            >
+              {isTogglingCampaign
+                ? 'Updating...'
+                : isAdmissionOpen
+                  ? 'Open'
+                  : 'Closed'}
+            </button>
+            <Link
+              href="/admissions/campaigns"
+              className="text-[11px] font-bold text-[#0B1843] hover:underline px-1.5"
+            >
+              Manage
+            </Link>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 font-heading">
-            Admission Office Console
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Authority: Document Verification, Candidate Review &amp; Admission Decisions
-          </p>
-        </div>
-
-        {/* Global Campaign Toggle */}
-        <div className="flex items-center gap-3 bg-white p-2.5 rounded-xl border border-stitch-border shadow-2xs">
-          <span className="text-xs font-semibold text-slate-700">Admissions Campaign:</span>
-          <button
-            type="button"
-            disabled={isTogglingCampaign}
-            onClick={() => void handleToggleGlobalCampaign()}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-2xs cursor-pointer disabled:opacity-60 ${
-              isAdmissionOpen
-                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                : 'bg-rose-600 text-white hover:bg-rose-700'
-            }`}
-          >
-            {isTogglingCampaign
-              ? 'Updating...'
-              : isAdmissionOpen
-                ? 'OPEN (Click to Turn OFF)'
-                : 'CLOSED (Click to Turn ON)'}
-          </button>
-          <Link
-            href="/admissions/campaigns"
-            className="text-[11px] font-bold text-[#0B1843] hover:underline px-1.5"
-          >
-            Manage
-          </Link>
-        </div>
-      </div>
-
-      <PrivilegeBanner actorCode={ActorCode.ACT_05} />
+        }
+      />
 
       {actionFeedback && (
         <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center justify-between shadow-2xs">

@@ -44,51 +44,60 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
   describe('Executive Leadership & Operations Consoles', () => {
     it('renders Super Admin Console with telemetry KPIs and audit log viewer', () => {
       const html = renderToStaticMarkup(React.createElement(SuperAdminConsolePage));
-      expect(html).toContain('Super Administrator Command Console');
-      expect(html).toContain('Master System Administration • ACT-01');
-      expect(html).toContain('Super Administrator Authority: Full administrative and actor lifecycle control.');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
+      expect(html).toContain('Create User');
+      expect(html).not.toContain('Create New Actor');
     });
 
     it('renders School Director Executive Console with appeals docket', () => {
       const html = renderToStaticMarkup(React.createElement(SchoolDirectorConsolePage));
-      expect(html).toContain('School Director Executive Console');
-      expect(html).toContain('Executive Leadership &amp; Institutional Oversight · ACT-03');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Executive Appeals &amp; Governance Docket');
     });
 
     it('renders Administrator Console with facility scheduling and announcements', () => {
       const html = renderToStaticMarkup(React.createElement(AdministratorConsolePage));
-      expect(html).toContain('Administrator Operations Console');
-      expect(html).toContain('General School Operations &amp; Facility Administration · ACT-02');
-      expect(html).toContain('Publish Noticeboard Announcement');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
+      expect(html).toContain('Active Institutional Announcements');
+      // The local-only announcement form was removed from the dashboard; publishing lives in /admin/announcements.
+      expect(html).not.toContain('Publish Noticeboard Announcement');
     });
 
     it('renders Registrar Official Docket with student roster and ID cards', () => {
       const html = renderToStaticMarkup(React.createElement(RegistrarConsolePage));
-      expect(html).toContain('Registrar Official Docket');
-      expect(html).toContain('Academic Records, Enrollment &amp; Student Credentials · ACT-04');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Official Student Registration Roster');
     });
 
     it('renders Admissions Officer Portal with applicant screening docket', () => {
       const html = renderToStaticMarkup(React.createElement(AdmissionOfficerConsolePage));
-      expect(html).toContain('Admission Office Console');
-      expect(html).toContain('Admissions Docket');
-      expect(html).toContain('ACT-05');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Applicant Name');
     });
 
     it('renders HR Officer Console with faculty directory and leave queue', () => {
       const html = renderToStaticMarkup(React.createElement(HrOfficerConsolePage));
-      expect(html).toContain('Human Resources Officer Console');
-      expect(html).toContain('Human Resources &amp; Faculty Lifecycle · ACT-06');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Faculty &amp; Staff Leave Requests');
     });
 
     it('renders Finance & Bursar Console with ETB payment vouchers', () => {
       const html = renderToStaticMarkup(React.createElement(FinanceOfficerConsolePage));
-      expect(html).toContain('Finance &amp; Bursar Console');
-      expect(html).toContain('Financial Operations, Invoicing &amp; ETB Ledger · ACT-07');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Reconciled ETB Payment Vouchers');
     });
   });
@@ -96,45 +105,51 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
   describe('Academic & Appointed Role Consoles', () => {
     it('renders Teacher Classroom Workspace with classroom sections & schedule', () => {
       const html = renderToStaticMarkup(React.createElement(TeacherPortalPage));
-      expect(html).toContain('Teacher Classroom Workspace · MOD-07 / ACT-08');
-      expect(html).toContain('Classroom Command Overview');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Active Class Assignments (BR-017)');
     });
 
     it('renders integrated Department Head Workspace with mark batch moderation', () => {
       const html = renderToStaticMarkup(React.createElement(DepartmentHeadConsolePage));
-      expect(html).toContain('Integrated Department Head · ACT-09 / IC-11');
-      expect(html).toContain('Department Head Oversight');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Moderation Docket');
     });
 
     it('renders integrated Head of Grade Workspace with pastoral care & cohort metrics', () => {
       const html = renderToStaticMarkup(React.createElement(HeadOfGradeConsolePage));
-      expect(html).toContain('Integrated Head of Grade · ACT-10 / IC-11');
-      expect(html).toContain('Head of Grade Cohort Desk');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Tier 2 Mark Approvals');
     });
 
     it('renders Student Learning Portal with report card and ID link', () => {
       const html = renderToStaticMarkup(React.createElement(StudentPortalPage));
       // SSR renders the empty authenticated state; no demo persona is embedded.
-      expect(html).toContain('Student Learning &amp; Records Workspace');
-      expect(html).toContain('ACT-11');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Student Self-Service Portals');
       expect(html).not.toContain('Kaleb');
     });
 
     it('renders Parent & Guardian Portal with verified child switcher', () => {
       const html = renderToStaticMarkup(React.createElement(ParentPortalPage));
-      expect(html).toContain('Family Learning &amp; Progress Dashboard');
-      expect(html).toContain('Parent &amp; Guardian Engagement Portal · ACT-12');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('Select Linked Child Dashboard');
     });
 
     it('renders IT Support Workspace with device telemetry and helpdesk queue', () => {
       const html = renderToStaticMarkup(React.createElement(ItSupportConsolePage));
-      expect(html).toContain('IT Support &amp; Operations Workspace');
-      expect(html).toContain('Campus Technical Infrastructure &amp; Helpdesk · ACT-14');
+      expect(html).toContain('Welcome back');
+      // Visible text never shows raw actor codes (attribute values such as <option value> may).
+      expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
       expect(html).toContain('IT Helpdesk &amp; Incident Queue');
     });
 
@@ -163,8 +178,12 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
 
       const loginHtml = renderToStaticMarkup(React.createElement(LoginPage));
       expect(loginHtml).toContain('MAFED ACADEMY');
-      expect(loginHtml).toContain('School Management Information System');
-      expect(loginHtml).toContain('PostgreSQL Authenticated');
+      expect(loginHtml).toContain('Forgot Password?');
+      expect(loginHtml).toContain('Show password');
+      expect(loginHtml).not.toContain('Sign In to Workspace');
+      expect(loginHtml).not.toContain('PostgreSQL');
+      expect(loginHtml).not.toContain('HttpOnly');
+      expect(loginHtml).not.toContain('Bole Bulbula');
       expect(loginHtml).not.toContain('Demonstration Role Switcher');
     });
   });

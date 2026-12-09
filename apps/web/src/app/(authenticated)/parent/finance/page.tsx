@@ -129,7 +129,7 @@ export default function ParentFinancePage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_12}
-        customNotice="Parent Financial Portal: Fees come from the tariff approved by the School Director. Online payments are Chapa TEST payments (no real money) and reduce the balance only after the school verifies them with Chapa. Bank deposits are recorded by the Finance Office."
+        customNotice="Parent Financial Portal: Fees come from the tariff approved by the School Director. Pay online with Chapa (TEST mode, no real money); a payment reduces the balance only after the school verifies it with Chapa. Cash paid at the Finance Office is recorded by Finance."
       />
 
       {activeWard.studentId && (
@@ -143,9 +143,6 @@ export default function ParentFinancePage() {
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
               {activeWard.totalInvoicedEtb.toLocaleString()} ETB
-            </span>
-            <span className="text-xs font-mono font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-              Academic 2017 E.C.
             </span>
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
@@ -189,7 +186,7 @@ export default function ParentFinancePage() {
             </span>
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2">
-            Due on 5th of each calendar month
+            Due dates are shown on each invoice above
           </div>
         </Card>
       </div>
@@ -259,7 +256,7 @@ export default function ParentFinancePage() {
                         <span>Verify</span>
                       </Link>
                     ) : (
-                      <span className="text-[11px] text-slate-400 font-mono">{p.slipFileName || 'In Review'}</span>
+                      <span className="text-[11px] text-slate-400">Awaiting verification</span>
                     )}
                   </td>
                 </tr>

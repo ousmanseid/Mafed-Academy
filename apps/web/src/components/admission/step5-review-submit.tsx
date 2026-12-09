@@ -21,7 +21,6 @@ import {
   Sparkles,
   CreditCard,
   Receipt,
-  Wallet,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
 import { Button } from '../ui/button';
@@ -37,14 +36,8 @@ export interface CompleteApplicationData {
   step2: Step2GuardianData;
   step3: Step3AcademicData;
   step4: Step4Data;
-  paymentMethod?: 'ONLINE' | 'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH';
-  paymentReference?: string;
-  bankSlipDoc?: {
-    documentFileId?: string;
-    fileName: string;
-    mimeType: string;
-    fileDataUrl?: string;
-  };
+  /** The application fee is paid online with Chapa after submitting; there is no other channel for applicants. */
+  paymentMethod: 'ONLINE';
   declarationAgreed: boolean;
   guardianSignature: string;
   idempotencyKey: string;
@@ -83,15 +76,12 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   const [signature, setSignature] = useState(
     formData.step2?.guardianFullName || formData.step1?.guardianFullName || ''
   );
-  const [paymentMethod, setPaymentMethod] = useState<'ONLINE' | 'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH'>('ONLINE');
-  const [paymentReference, setPaymentReference] = useState('');
   const [liveFeeEtb, setLiveFeeEtb] = useState<number>(
     // Shown from the approved tariff (GET /finance/application-fee); 0 until it loads or if not set.
     applicationFeeEtb ?? 0
   );
-  const [feeSource, setFeeSource] = useState<string>('Approved tariff (not set yet: Finance confirms the amount after Admissions approval)');
-  const [bankSlipDoc, setBankSlipDoc] = useState<CompleteApplicationData['bankSlipDoc']>();
-  const [isUploadingSlip, setIsUploadingSlip] = useState(false);
+  const [feeSource, setFeeSource] = useState<string>('Published school tariff (not set yet by the Finance Office)');
+  const [feeDueDate, setFeeDueDate] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<{
     trackingCode: string;
@@ -120,6 +110,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           if (res.source || res.data?.source) {
             setFeeSource(res.source || res.data?.source);
           }
+          const due = res.dueDate ?? res.data?.dueDate;
+          if (typeof due === 'string' && due) setFeeDueDate(due.slice(0, 10));
         }
       })
       .catch(() => undefined);
@@ -127,46 +119,6 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
       active = false;
     };
   }, [applicationFeeEtb]);
-
-  const handleBankSlipChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsUploadingSlip(true);
-    try {
-      const dataUrl = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-        reader.readAsDataURL(file);
-      });
-      let documentFileId: string | undefined;
-      try {
-        const upRes = await fetch('/api/v1/files/upload', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fileName: file.name,
-            fileDataUrl: dataUrl,
-            mimeType: file.type || 'application/pdf',
-            category: 'PAYMENT_SLIP',
-          }),
-        });
-        if (upRes.ok) {
-          const upJson = await upRes.json();
-          documentFileId = upJson.id || upJson.data?.id;
-        }
-      } catch {
-        // Fallback sends dataUrl with application payload
-      }
-      setBankSlipDoc({
-        documentFileId,
-        fileName: file.name,
-        mimeType: file.type || 'application/pdf',
-        fileDataUrl: dataUrl,
-      });
-    } finally {
-      setIsUploadingSlip(false);
-    }
-  };
 
   const allDocuments = formData.step4?.documents || (formData as any).step3?.documents || [];
 
@@ -212,10 +164,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         step2: formData.step2,
         step3: formData.step3,
         step4: formData.step4,
-        paymentMethod,
-        // Online (Chapa): paid on the confirmation page right after submitting, never a typed reference.
-        paymentReference: paymentMethod === 'ONLINE' ? undefined : paymentReference.trim() || undefined,
-        bankSlipDoc: paymentMethod === 'ONLINE' ? undefined : bankSlipDoc,
+        // Paid online with Chapa right after submitting; never a typed reference or an uploaded slip.
+        paymentMethod: 'ONLINE',
         declarationAgreed: agreed,
         guardianSignature: signature,
         idempotencyKey,
@@ -228,8 +178,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           portalUsername: result.portalUsername,
           applicantPasscode: result.applicantPasscode,
           feeAmountEtb: result.feeAmountEtb ?? liveFeeEtb,
-          paymentStatus:
-            paymentMethod === 'ONLINE' ? 'Awaiting online payment' : result.paymentStatus || 'Pending Finance Verification',
+          paymentStatus: 'Awaiting online payment',
         });
       } else {
         setSubmitError('Application submission failed. Please verify your connection and try again.');
@@ -313,8 +262,9 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               <span className="font-bold block">Application Submitted — Pending Document &amp; Finance Review</span>
               <span className="text-slate-600 leading-relaxed block">
                 Confirmation and tracking details were prepared for{' '}
-                <strong className="text-slate-900 font-semibold">{formData.step2?.guardianEmail}</strong>. Payment verification remains{' '}
-                <strong>{submissionResult.paymentStatus || 'Pending Finance Verification'}</strong> until Finance confirms settlement.
+                <strong className="text-slate-900 font-semibold">{formData.step2?.guardianEmail}</strong>. Application fee:{' '}
+                <strong>{submissionResult.paymentStatus || 'Awaiting online payment'}</strong>. Pay it online with Chapa from the
+                application status page; it is confirmed once the school verifies the payment with Chapa.
               </span>
               {submissionResult.portalUsername && (
                 <div className="mt-2 p-3 rounded-lg bg-white border border-emerald-200/80 text-xs space-y-1">
@@ -346,9 +296,9 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 02</span>
-                <span className="text-xs font-bold text-[#0B1843] block">Finance Verification</span>
+                <span className="text-xs font-bold text-[#0B1843] block">Online fee payment</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Finance Office generates your official tuition invoice with verified receipt tokens.
+                  Pay the application and registration fees online with Chapa; each payment is verified with Chapa and receipted.
                 </p>
               </div>
 
@@ -454,11 +404,6 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 <span className="font-bold text-slate-800 text-sm">
                   {formData.step1?.studentFullName || '—'}
                 </span>
-                {formData.step1?.studentFullNameAmharic && (
-                  <span className="text-[11px] text-slate-500 block">
-                    {formData.step1.studentFullNameAmharic}
-                  </span>
-                )}
               </div>
 
               <div>
@@ -529,9 +474,9 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">National / Kebele ID</span>
+                <span className="text-slate-400 block font-medium">Guardian ID Document</span>
                 <span className="font-semibold text-slate-800">
-                  {formData.step2?.guardianNationalId || formData.step1?.guardianNationalId || '—'}
+                  {formData.step2?.guardianIdDocument?.fileName || '—'}
                 </span>
               </div>
             </div>
@@ -674,90 +619,27 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             </div>
 
             <p className="text-xs text-slate-500">
-              Source: <strong className="text-slate-700">{feeSource}</strong>.{' '}
-              {paymentMethod === 'ONLINE' ? (
+              Source: <strong className="text-slate-700">{feeSource}</strong>
+              {feeDueDate ? (
                 <>
-                  Pay online with <strong>Chapa</strong> (card, Telebirr, CBE Birr and other wallets) right after you submit: the payment
-                  screen opens on the confirmation page. The payment is verified with Chapa automatically and your receipt is issued
-                  at once. You can also pay later from the application status page.
+                  {' '}
+                  · Payment deadline: <strong className="text-slate-700">{feeDueDate}</strong>
                 </>
-              ) : (
-                <>
-                  Enter your transaction reference or deposit slip code. The payment stays <strong>Pending</strong> until the Finance
-                  Office verifies it.
-                </>
-              )}
+              ) : null}
+              .
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                  Payment Channel / Method
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { value: 'ONLINE', label: 'Pay online (Chapa)', icon: '💳' },
-                    { value: 'CBE_BIRR', label: 'CBE Birr / Bank', icon: '🏦' },
-                    { value: 'TELEBIRR', label: 'Telebirr', icon: '📱' },
-                    { value: 'BANK_TRANSFER', label: 'Deposit Slip', icon: '📄' },
-                    { value: 'CASH', label: 'Finance Cashier', icon: '💵' },
-                  ].map((ch) => (
-                    <button
-                      key={ch.value}
-                      type="button"
-                      onClick={() => setPaymentMethod(ch.value as any)}
-                      className={`p-2.5 rounded-xl border text-left text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-                        paymentMethod === ch.value
-                          ? 'border-[#0B1843] bg-[#0B1843]/5 text-[#0B1843] ring-1 ring-[#0B1843]'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white'
-                      }`}
-                    >
-                      <span className="text-base">{ch.icon}</span>
-                      <span>{ch.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {paymentMethod === 'ONLINE' ? (
-                <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-900 space-y-1.5">
-                  <span className="font-bold block">Secure online payment</span>
-                  <span className="block leading-relaxed">
-                    No reference to type. After you submit, choose <strong>Pay with Chapa</strong> on the confirmation page. The amount
-                    is the application fee of the approved tariff{liveFeeEtb > 0 ? ` (${liveFeeEtb.toLocaleString()} ETB)` : ''}.
-                  </span>
-                </div>
-              ) : (
-              <div className="space-y-3">
-                <Input
-                  label="Transaction Reference / Deposit Slip Number"
-                  placeholder="e.g. CBE-TXN-982144 or TB-88219941"
-                  value={paymentReference}
-                  onChange={(e) => setPaymentReference(e.target.value)}
-                  leftIcon={<CreditCard className="w-4 h-4 text-slate-400" />}
-                  helperText="MAFED CBE Account: 1000289192411 • Telebirr Pay: 8812"
-                />
-                {(paymentMethod === 'BANK_TRANSFER' || paymentMethod === 'CBE_BIRR') && (
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      Upload Payment Receipt / Bank Deposit Slip (Optional)
-                    </label>
-                    <input
-                      type="file"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={handleBankSlipChange}
-                      disabled={isUploadingSlip}
-                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-slate-50 cursor-pointer"
-                    />
-                    {bankSlipDoc && (
-                      <span className="text-[11px] text-emerald-700 font-semibold block mt-1">
-                        Attached receipt: {bankSlipDoc.fileName}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-              )}
+            <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-900 space-y-1.5" data-testid="step5-online-payment">
+              <span className="font-bold flex items-center gap-1.5">
+                <CreditCard className="w-4 h-4" /> Pay online with Chapa
+              </span>
+              <span className="block leading-relaxed">
+                After you submit, choose <strong>Pay with Chapa</strong> on the next screen (card, telebirr, CBE Birr and other
+                wallets). The amount is the application fee of the published school tariff
+                {liveFeeEtb > 0 ? ` (${liveFeeEtb.toLocaleString()} ETB)` : ''}. The payment is confirmed only after the school
+                verifies it with Chapa, and your receipt is issued at once. You can also pay later from the application status page.
+                There is nothing to type or upload.
+              </span>
             </div>
           </div>
 

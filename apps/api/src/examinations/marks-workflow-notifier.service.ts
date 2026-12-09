@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ActorCode } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
+import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 
 /**
  * Routes each step of the marks approval chain (WF-06/WF-07) to the next responsible actor:
@@ -64,7 +65,7 @@ export class MarksWorkflowNotifierService {
   }
 
   private async createMany(recipients: string[], title: string, body: string) {
-    const unique = [...new Set(recipients.filter(Boolean))];
+    const unique = await filterRecipientsByPreference(this.prisma, recipients, 'Academic');
     if (unique.length === 0) return 0;
     await this.prisma.notification.createMany({
       data: unique.map((recipientUserId) => ({
@@ -177,9 +178,13 @@ export class MarksWorkflowNotifierService {
           if (parentUser) rows.push({ recipientUserId: parentUser, studentContextId: e.studentId });
         }
       }
-      if (rows.length) {
+      const allowedRecipients = new Set(
+        await filterRecipientsByPreference(this.prisma, rows.map((r) => r.recipientUserId), 'Academic'),
+      );
+      const deliverable = rows.filter((r) => allowedRecipients.has(r.recipientUserId));
+      if (deliverable.length) {
         await this.prisma.notification.createMany({
-          data: rows.map((r) => ({
+          data: deliverable.map((r) => ({
             ...r,
             category: 'Academic',
             title: 'New approved results available',

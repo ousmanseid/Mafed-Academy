@@ -29,7 +29,7 @@ describe('ReturningStudentService (WF-03, BR-003, TC-012)', () => {
     gate.returning = null;
     mockPrisma = {
       student: { findUnique: vi.fn() },
-      grade: { findUnique: vi.fn().mockResolvedValue({ id: 'grade_10', name: 'Grade 10', requiresStream: false }) },
+      grade: { findUnique: vi.fn().mockResolvedValue({ id: 'grade_10', gradeNumber: 10, name: 'Grade 10', requiresStream: false }) },
       curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'sub_math', semester: 'Both', maxMarks: 100 }]) },
       subject: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (cb) => {

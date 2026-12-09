@@ -99,7 +99,7 @@ export const SuperAdminKpiGrid: React.FC<SuperAdminKpiGridProps> = ({
     return (
       <Card className="p-6 bg-amber-50 border-amber-200 text-center">
         <Lock className="w-8 h-8 text-amber-600 mx-auto mb-2" />
-        <h4 className="text-sm font-bold text-amber-900">Unauthorized Access (ACT-01 Privilege Required)</h4>
+        <h4 className="text-sm font-bold text-amber-900">Unauthorized Access (Super Admin Privilege Required)</h4>
         <p className="text-xs text-amber-700 mt-1">
           Technical telemetry cards require Super Administrator authority credentials.
         </p>
@@ -160,7 +160,7 @@ export const SuperAdminKpiGrid: React.FC<SuperAdminKpiGridProps> = ({
         </div>
         <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-100 pt-2">
           <span>Staff & Leadership Roles</span>
-          <span className="font-semibold text-slate-700">ACT-01..16 Enforced</span>
+          <span className="font-semibold text-slate-700">Role permissions enforced</span>
         </div>
       </Card>
 

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle, Plus, RefreshCw, Trash2, Lock, AlertCircle, Send, XCircle, History } from 'lucide-react';
+import { CheckCircle, Plus, RefreshCw, Trash2, Lock, AlertCircle, Send, XCircle, History, Pencil, Ban, Copy } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ const STATUS_STYLE: Record<string, string> = {
   Approved: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   Superseded: 'bg-slate-100 text-slate-500 border-slate-200',
   Rejected: 'bg-rose-50 text-rose-800 border-rose-200',
+  Deactivated: 'bg-slate-100 text-slate-600 border-slate-300',
 };
 
 const HISTORY_LABEL: Record<string, string> = {
@@ -22,19 +23,25 @@ const HISTORY_LABEL: Record<string, string> = {
   FEE_VERSION_PROPOSED: 'Proposed',
   FEE_ITEM_CREATED: 'Fee added',
   FEE_ITEM_DELETED: 'Fee removed',
-  FEE_VERSION_SUBMITTED: 'Submitted for Director approval',
-  FEE_VERSION_APPROVED: 'Approved by the School Director',
+  FEE_ITEM_UPDATED: 'Fee changed',
+  FEE_VERSION_SUBMITTED: 'Submitted for publishing (Director approval)',
+  FEE_VERSION_APPROVED: 'Approved and published by the School Director',
   FEE_VERSION_REJECTED: 'Rejected by the School Director',
+  FEE_VERSION_DEACTIVATED: 'Deactivated',
 };
 
+const day = (v: string | null | undefined) => (v ? String(v).slice(0, 10) : '');
+
 function statusLabel(t: Tariff): string {
-  if (t.status === 'Draft') return 'Draft · not submitted';
-  if (t.status === 'Proposed') return 'Awaiting Director approval';
+  if (t.status === 'Draft') return 'Draft · not published';
+  if (t.status === 'Proposed') return 'Awaiting Director approval to publish';
   if (t.status === 'Rejected') return 'Rejected · revise and resubmit';
+  if (t.status === 'Deactivated') return 'Deactivated · no longer billed';
+  if (t.status === 'Superseded') return 'Replaced by a newer tariff';
   if (t.status === 'Active' || t.status === 'Approved') {
-    if (t.effectiveState === 'Scheduled') return 'Approved · takes effect later';
-    if (t.effectiveState === 'Ended') return 'Approved · replaced by a newer tariff';
-    return 'Approved · billable';
+    if (t.effectiveState === 'Scheduled') return `Published · takes effect ${day(t.effectiveFrom)}`;
+    if (t.effectiveState === 'Ended') return 'Published · replaced by a newer tariff';
+    return 'Published · billed to every eligible payer';
   }
   return t.status;
 }
@@ -42,11 +49,14 @@ function statusLabel(t: Tariff): string {
 const ONE_TIME = new Set(['Application', 'Registration', 'Enrollment']);
 
 /**
- * Fee tariffs (fee versions) for an academic year.
- * - mode "finance": create a draft tariff, add / remove its fees, submit it to the School Director; revise
- *   and resubmit a rejected one. A submitted tariff is locked until the Director decides.
- * - mode "director": approve or reject (with a reason) submitted tariffs (BR-023). The API refuses
- *   self-approval (SC-06). Every step is recorded with who did it (History).
+ * School-wide fee tariffs (fee versions) for an academic year. A tariff is defined once for the whole school
+ * (fee category, amount, grade scope, payment deadline); it is never created per student.
+ * - mode "finance": create a draft, add / change / remove its fees, submit it for publishing; revise a published
+ *   tariff as a new version (the new one replaces it when published); deactivate a published tariff.
+ * - mode "director": approve (publish) or reject (with a reason) submitted tariffs (BR-023); deactivate one.
+ *   The API refuses self-approval (SC-06). Every step is recorded with who did it (History).
+ * Publishing applies the tariff to every eligible applicant and student automatically. Invoices already issued
+ * keep the amounts they were issued with.
  */
 export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [ref, setRef] = useState<BillingReference | null>(null);
@@ -59,7 +69,11 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [showPropose, setShowPropose] = useState(false);
   const [proposal, setProposal] = useState({ name: '', effectiveFrom: '', periodCount: 10, copyFromFeeVersionId: '' });
   const [itemFor, setItemFor] = useState<string | null>(null);
-  const [item, setItem] = useState({ category: 'Tuition', description: '', gradeId: '', amountEtb: '', isRecurringPeriodized: true });
+  const [item, setItem] = useState({ category: 'Tuition', description: '', gradeId: '', amountEtb: '', dueDate: '', isRecurringPeriodized: true });
+  const [editFor, setEditFor] = useState<string | null>(null);
+  const [edit, setEdit] = useState({ amountEtb: '', description: '', dueDate: '' });
+  const [deactivateFor, setDeactivateFor] = useState<string | null>(null);
+  const [deactivateReason, setDeactivateReason] = useState('');
   const [rejectFor, setRejectFor] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [historyFor, setHistoryFor] = useState<string | null>(null);
@@ -149,11 +163,36 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
           description: item.description.trim() || undefined,
           gradeId: item.gradeId || undefined,
           amountEtb: Number(item.amountEtb),
+          dueDate: item.dueDate || undefined,
           isRecurringPeriodized: ONE_TIME.has(item.category) ? false : item.isRecurringPeriodized,
         }),
       'Fee added to the tariff.',
     );
-    if (done) setItem((s) => ({ ...s, description: '', amountEtb: '' }));
+    if (done) setItem((s) => ({ ...s, description: '', amountEtb: '', dueDate: '' }));
+  };
+
+  const saveEdit = async (e: React.FormEvent, feeItemId: string) => {
+    e.preventDefault();
+    const done = await run(
+      `edit-${feeItemId}`,
+      () =>
+        billingPost(`fee-items/${feeItemId}/update`, {
+          amountEtb: Number(edit.amountEtb),
+          description: edit.description.trim() || null,
+          dueDate: edit.dueDate || null,
+        }),
+      'Fee updated.',
+    );
+    if (done) setEditFor(null);
+  };
+
+  const revise = (t: Tariff) => {
+    setProposal({ name: `${t.name} (revised)`.slice(0, 120), effectiveFrom: '', periodCount: t.periodCount, copyFromFeeVersionId: t.id });
+    setShowPropose(true);
+    setMessage({
+      tone: 'ok',
+      text: `Revising ${t.name}: a new draft copies its fees. Change what you need and submit it; once published it replaces this tariff for new invoices.`,
+    });
   };
 
   const byStatus = useMemo(
@@ -184,10 +223,10 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
           <span className="text-xs text-slate-500">
             {active ? (
               <>
-                Billable tariff: <strong className="text-slate-800">{active.name}</strong> (v{active.versionNo})
+                Published tariff: <strong className="text-slate-800">{active.name}</strong> (v{active.versionNo})
               </>
             ) : (
-              <span className="text-amber-700">No approved tariff yet: invoices cannot be generated for this year.</span>
+              <span className="text-amber-700">No published tariff: applicants and students cannot be billed for this year.</span>
             )}
           </span>
         </div>
@@ -202,6 +241,13 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
           )}
         </div>
       </Card>
+
+      <p className="text-[11px] text-slate-500 leading-relaxed" data-testid="tariff-policy-note">
+        A tariff is defined once for the whole school: fee category, amount, grade and payment deadline. When the School
+        Director approves it, it is <strong>published</strong> and applies automatically to every eligible applicant and student,
+        who see it in their portals and pay it online with Chapa. To change an amount, revise the tariff as a new version;
+        invoices already issued keep the amounts they were issued with, and the change history is kept below each tariff.
+      </p>
 
       {message && (
         <div
@@ -296,8 +342,15 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                 {t.academicYear} · {t.periodCount} billing periods · from {String(t.effectiveFrom).slice(0, 10)}
                 {t.effectiveTo ? ` to ${String(t.effectiveTo).slice(0, 10)}` : ''} · created by {t.proposedBy ?? 'unknown'}
                 {t.submittedBy ? ` · submitted by ${t.submittedBy}` : ''}
-                {t.approvedBy ? ` · approved by ${t.approvedBy}` : ''} · {t.invoiceCount} invoice(s)
+                {t.approvedBy ? ` · published by ${t.approvedBy}` : ''} · {t.invoiceCount} invoice(s)
               </p>
+              {t.status === 'Deactivated' && (
+                <p className="text-xs text-slate-600 mt-1" role="note">
+                  Deactivated{t.deactivatedBy ? ` by ${t.deactivatedBy}` : ''}
+                  {t.deactivatedAt ? ` on ${day(t.deactivatedAt)}` : ''}: {t.deactivationReason ?? 'no reason recorded'}. Invoices
+                  already issued from it are unchanged.
+                </p>
+              )}
               {t.status === 'Rejected' && (
                 <p className="text-xs text-rose-700 mt-1" role="note">
                   Rejected{t.rejectedBy ? ` by ${t.rejectedBy}` : ''}
@@ -333,7 +386,25 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                     )
                   }
                 >
-                  <Send className="w-3.5 h-3.5 mr-1" /> {t.status === 'Rejected' ? 'Resubmit for approval' : 'Submit for approval'}
+                  <Send className="w-3.5 h-3.5 mr-1" /> {t.status === 'Rejected' ? 'Resubmit for publishing' : 'Submit for publishing'}
+                </Button>
+              )}
+              {mode === 'finance' && t.deactivatable && (
+                <Button variant="outline" size="sm" className="text-xs" onClick={() => revise(t)}>
+                  <Copy className="w-3.5 h-3.5 mr-1" /> Revise
+                </Button>
+              )}
+              {t.deactivatable && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs text-rose-700 border-rose-200"
+                  onClick={() => {
+                    setDeactivateFor(deactivateFor === t.id ? null : t.id);
+                    setDeactivateReason('');
+                  }}
+                >
+                  <Ban className="w-3.5 h-3.5 mr-1" /> Deactivate
                 </Button>
               )}
               {mode === 'director' && t.status === 'Proposed' && (
@@ -354,10 +425,14 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                     className="text-xs"
                     disabled={busy === `approve-${t.id}` || t.feeItems.length === 0}
                     onClick={() =>
-                      void run(`approve-${t.id}`, () => billingPost(`fee-versions/${t.id}/approve`, {}), `${t.name} approved. Finance can now bill it.`)
+                      void run(
+                        `approve-${t.id}`,
+                        () => billingPost(`fee-versions/${t.id}/approve`, {}),
+                        `${t.name} published. It now applies to every eligible applicant and student.`,
+                      )
                     }
                   >
-                    <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve tariff
+                    <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve &amp; publish
                   </Button>
                 </>
               )}
@@ -396,6 +471,40 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
             </form>
           )}
 
+          {deactivateFor === t.id && (
+            <form
+              className="flex flex-col md:flex-row gap-2 py-3 border-b border-slate-100 text-xs"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const ok = await run(
+                  `deactivate-${t.id}`,
+                  () => billingPost(`tariffs/${t.id}/deactivate`, { reason: deactivateReason.trim() }),
+                  `${t.name} deactivated. No new invoices use it; issued invoices are unchanged.`,
+                );
+                if (ok) setDeactivateFor(null);
+              }}
+            >
+              <label className="flex-1 flex flex-col gap-1">
+                <span className="font-semibold text-slate-600">
+                  Reason for deactivating (recorded). New applicants and students are no longer billed from this tariff.
+                </span>
+                <input
+                  required
+                  minLength={5}
+                  maxLength={500}
+                  value={deactivateReason}
+                  onChange={(e) => setDeactivateReason(e.target.value)}
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                />
+              </label>
+              <div className="flex items-end">
+                <Button type="submit" size="sm" variant="danger" disabled={busy === `deactivate-${t.id}` || deactivateReason.trim().length < 5}>
+                  Confirm deactivation
+                </Button>
+              </div>
+            </form>
+          )}
+
           {historyFor === t.id && (
             <ol className="py-3 border-b border-slate-100 text-[11px] text-slate-600 space-y-1" aria-label={`History of ${t.name}`}>
               {history.length === 0 && <li className="text-slate-400">Loading…</li>}
@@ -403,7 +512,11 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                 <li key={h.id}>
                   <span className="font-mono text-slate-400">{String(h.at).slice(0, 16).replace('T', ' ')}</span> ·{' '}
                   <strong className="text-slate-800">{HISTORY_LABEL[h.action] ?? h.action}</strong>
-                  {h.fee ? ` (${h.fee.category}${h.fee.description ? `: ${h.fee.description}` : ''}${h.fee.amountEtb != null ? `, ${ETB(Number(h.fee.amountEtb))}` : ''})` : ''}
+                  {h.fee
+                    ? ` (${h.fee.category}${h.fee.description ? `: ${h.fee.description}` : ''}${h.fee.amountEtb != null ? `, ${ETB(Number(h.fee.amountEtb))}` : ''}${
+                        h.fee.dueDate ? `, due ${h.fee.dueDate}` : ''
+                      })`
+                    : ''}
                   {h.by ? ` · by ${h.by}` : ''}
                   {h.reason ? ` · "${h.reason}"` : ''}
                 </li>
@@ -412,7 +525,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
           )}
 
           {mode === 'finance' && itemFor === t.id && (
-            <form onSubmit={(e) => void addItem(e, t.id)} className="grid grid-cols-1 md:grid-cols-6 gap-3 text-xs py-4 border-b border-slate-100">
+            <form onSubmit={(e) => void addItem(e, t.id)} className="grid grid-cols-1 md:grid-cols-7 gap-3 text-xs py-4 border-b border-slate-100">
               <label className="flex flex-col gap-1">
                 <span className="font-semibold text-slate-600">Category</span>
                 <select
@@ -466,6 +579,16 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                 />
               </label>
               <label className="flex flex-col gap-1">
+                <span className="font-semibold text-slate-600">Payment deadline</span>
+                <input
+                  type="date"
+                  value={item.dueDate}
+                  onChange={(e) => setItem({ ...item, dueDate: e.target.value })}
+                  className="px-2.5 py-1.5 border border-slate-200 rounded-lg"
+                />
+                <span className="text-[10px] text-slate-400">Optional; shown to payers</span>
+              </label>
+              <label className="flex flex-col gap-1">
                 <span className="font-semibold text-slate-600">Billing</span>
                 <select
                   value={ONE_TIME.has(item.category) || !item.isRecurringPeriodized ? 'once' : 'period'}
@@ -494,18 +617,67 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   <th className="py-2 px-3">Billing</th>
                   <th className="py-2 px-3 text-right">Amount</th>
                   <th className="py-2 px-3 text-right">Per year</th>
+                  <th className="py-2 px-3">Payment deadline</th>
                   {mode === 'finance' && t.editable && <th className="py-2 px-3" />}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {t.feeItems.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-5 text-center text-slate-400">
+                    <td colSpan={7} className="py-5 text-center text-slate-400">
                       No fees yet.{mode === 'finance' && t.editable ? ' Use "Add fee".' : ''}
                     </td>
                   </tr>
                 ) : (
-                  t.feeItems.map((i) => (
+                  t.feeItems.map((i) =>
+                    editFor === i.id ? (
+                      <tr key={i.id} className="bg-slate-50">
+                        <td colSpan={7} className="py-2 px-3">
+                          <form onSubmit={(e) => void saveEdit(e, i.id)} className="flex flex-wrap items-end gap-2 text-xs">
+                            <span className="font-semibold text-slate-800 self-center">
+                              {i.category} · {i.grade ?? 'All grades'}
+                            </span>
+                            <label className="flex flex-col gap-0.5">
+                              <span className="text-[10px] text-slate-500">Label</span>
+                              <input
+                                value={edit.description}
+                                maxLength={120}
+                                required={i.category === 'Other'}
+                                onChange={(e) => setEdit({ ...edit, description: e.target.value })}
+                                className="px-2 py-1 border border-slate-200 rounded-lg"
+                              />
+                            </label>
+                            <label className="flex flex-col gap-0.5">
+                              <span className="text-[10px] text-slate-500">Amount (ETB)</span>
+                              <input
+                                required
+                                type="number"
+                                min={0.01}
+                                step={0.01}
+                                value={edit.amountEtb}
+                                onChange={(e) => setEdit({ ...edit, amountEtb: e.target.value })}
+                                className="w-28 px-2 py-1 border border-slate-200 rounded-lg"
+                              />
+                            </label>
+                            <label className="flex flex-col gap-0.5">
+                              <span className="text-[10px] text-slate-500">Payment deadline</span>
+                              <input
+                                type="date"
+                                value={edit.dueDate}
+                                onChange={(e) => setEdit({ ...edit, dueDate: e.target.value })}
+                                className="px-2 py-1 border border-slate-200 rounded-lg"
+                              />
+                            </label>
+                            <Button type="submit" size="sm" disabled={busy === `edit-${i.id}`}>
+                              Save
+                            </Button>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => setEditFor(null)}>
+                              Cancel
+                            </Button>
+                          </form>
+                        </td>
+                      </tr>
+                    ) : (
                     <tr key={i.id}>
                       <td className="py-2 px-3 font-semibold text-slate-800">
                         {i.category}
@@ -518,8 +690,20 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                       <td className="py-2 px-3">{i.isRecurringPeriodized ? `Every period (${t.periodCount}×)` : 'Once'}</td>
                       <td className="py-2 px-3 text-right font-mono">{ETB(i.amountEtb)}</td>
                       <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">{ETB(i.annualAmountEtb)}</td>
+                      <td className="py-2 px-3">{i.dueDate ? day(i.dueDate) : <span className="text-slate-400">Not set</span>}</td>
                       {mode === 'finance' && t.editable && (
-                        <td className="py-2 px-3 text-right">
+                        <td className="py-2 px-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            aria-label={`Change ${i.label}`}
+                            className="text-slate-600 hover:text-slate-900 mr-2"
+                            onClick={() => {
+                              setEditFor(i.id);
+                              setEdit({ amountEtb: String(i.amountEtb), description: i.description ?? '', dueDate: day(i.dueDate) });
+                            }}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             aria-label={`Remove ${i.label}`}
@@ -532,7 +716,8 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                         </td>
                       )}
                     </tr>
-                  ))
+                    ),
+                  )
                 )}
               </tbody>
             </table>

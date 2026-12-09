@@ -20,6 +20,8 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import { extractApiError } from '@/lib/api-error';
 
 interface PublicVacancyDetail {
@@ -122,6 +124,10 @@ export default function PublicVacancyApplicationPage() {
     if (!vacancy) return;
     if (selectedFiles.length === 0) {
       setSubmitError('Please attach your CV and required supporting certificates (PDF/JPEG/PNG).');
+      return;
+    }
+    if (!isValidEthiopianPhone(phone)) {
+      setSubmitError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
 
@@ -358,7 +364,7 @@ export default function PublicVacancyApplicationPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Phone Number *</label>
-                    <Input value={phone} onChange={(e) => setPhone(e.target.value)} required placeholder="+251 9..." className="text-xs rounded-xl" />
+                    <PhoneInput size="sm" value={phone} onChange={setPhone} required />
                   </div>
                   <div>
                     <label className="block text-xs font-bold text-slate-700 mb-1">Gender</label>

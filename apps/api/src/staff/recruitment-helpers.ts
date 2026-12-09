@@ -24,7 +24,7 @@ export type RecruitmentStage = (typeof RECRUITMENT_STAGES)[number];
 
 export interface EmailDeliverySummary {
   sent: boolean;
-  status: 'SENT' | 'SMTP_NOT_CONFIGURED' | 'SEND_FAILED' | 'NOT_ATTEMPTED';
+  status: 'SENT' | 'SMTP_NOT_CONFIGURED' | 'SEND_FAILED' | 'SUPPRESSED_BY_PREFERENCE' | 'NOT_ATTEMPTED';
   messageId?: string;
   error?: string;
   missingConfig?: string[];

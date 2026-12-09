@@ -275,4 +275,72 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
       await expect(service.getActiveFeeVersion(academicYearId)).rejects.toThrow(SmisDomainError);
     });
   });
+
+  describe('deactivateFeeVersion', () => {
+    it('requires a reason', async () => {
+      await expect(service.deactivateFeeVersion('fv-1', directorUserId, 'no')).rejects.toThrow(SmisDomainError);
+      expect(mockPrisma.feeVersion.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('only a published tariff can be deactivated', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue({
+        id: 'fv-1',
+        status: 'Draft',
+        academicYearId,
+        versionNo: 1,
+        name: 'Draft',
+        effectiveFrom: new Date('2026-09-01T00:00:00Z'),
+      });
+      await expect(service.deactivateFeeVersion('fv-1', directorUserId, 'Wrong amounts entered')).rejects.toMatchObject({
+        subCode: 'TARIFF_NOT_PUBLISHED',
+      });
+    });
+
+    it('deactivates a published tariff with who, when and why, and audits it', async () => {
+      mockPrisma.feeVersion.findUnique.mockResolvedValue({
+        id: 'fv-1',
+        status: 'Active',
+        academicYearId,
+        versionNo: 2,
+        name: '2026/2027',
+        effectiveFrom: new Date('2020-09-01T00:00:00Z'),
+      });
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue({ id: 'fv-1', status: 'Deactivated' });
+
+      const out = await service.deactivateFeeVersion('fv-1', directorUserId, 'Board cancelled this tariff');
+
+      expect(out.status).toBe('Deactivated');
+      expect(mockPrisma.feeVersion.updateMany).toHaveBeenCalledWith({
+        where: { id: 'fv-1', status: 'Active' },
+        data: expect.objectContaining({
+          status: 'Deactivated',
+          deactivatedByUserId: directorUserId,
+          deactivationReason: 'Board cancelled this tariff',
+        }),
+      });
+      expect(mockAudit.log).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'FEE_VERSION_DEACTIVATED', entityId: 'fv-1', reason: 'Board cancelled this tariff' }),
+        expect.anything(),
+      );
+    });
+
+    it('withdrawing a scheduled replacement lets the tariff it would have replaced keep applying', async () => {
+      const future = new Date(Date.now() + 30 * 86_400_000);
+      future.setUTCHours(0, 0, 0, 0);
+      mockPrisma.feeVersion.findUnique.mockResolvedValue({
+        id: 'fv-2',
+        status: 'Approved',
+        academicYearId,
+        versionNo: 3,
+        name: 'Revised',
+        effectiveFrom: future,
+      });
+      mockPrisma.feeVersion.findMany.mockResolvedValue([{ id: 'fv-1' }]);
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue({ id: 'fv-2', status: 'Deactivated' });
+
+      await service.deactivateFeeVersion('fv-2', directorUserId, 'Replacement withdrawn by the board');
+
+      expect(mockPrisma.feeVersion.updateMany).toHaveBeenLastCalledWith({ where: { id: { in: ['fv-1'] } }, data: { effectiveTo: null } });
+    });
+  });
 });

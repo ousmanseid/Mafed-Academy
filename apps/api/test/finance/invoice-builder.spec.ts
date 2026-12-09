@@ -7,6 +7,7 @@ import {
   invoiceFigures,
   nextInvoiceNumber,
   nextReceiptNumber,
+  planDueDates,
 } from '../../src/finance/invoice-builder.js';
 
 const D = (n: number) => new Prisma.Decimal(n);
@@ -107,5 +108,51 @@ describe('invoice-builder (MOD-10 billing rules)', () => {
     await expect(
       applyReduction(tx, { invoiceId: 'inv-1', kind: 'Credit', amountEtb: 1601, reason: 'Too much', approvedByUserId: 'u1' }),
     ).rejects.toMatchObject({ subCode: 'REDUCTION_EXCEEDS_BALANCE' });
+  });
+
+  describe('planDueDates (tariff payment deadlines)', () => {
+    const d = (x: Date) => x.toISOString().slice(0, 10);
+    const effectiveFrom = new Date('2026-09-01T00:00:00Z');
+    const issuedAt = new Date('2026-09-10T00:00:00Z');
+
+    it('a one-time fee with a deadline is due on that deadline', () => {
+      const out = planDueDates({
+        periods: 1,
+        hasRecurring: false,
+        effectiveFrom,
+        issuedAt,
+        oneTimeDeadline: new Date('2026-09-20T00:00:00Z'),
+      });
+      expect(out.map(d)).toEqual(['2026-09-20']);
+    });
+
+    it('a recurring deadline sets period 1 and the same day of the following months', () => {
+      const out = planDueDates({
+        periods: 3,
+        hasRecurring: true,
+        effectiveFrom,
+        issuedAt,
+        recurringDeadline: new Date('2026-10-15T00:00:00Z'),
+      });
+      expect(out.map(d)).toEqual(['2026-10-15', '2026-11-15', '2026-12-15']);
+    });
+
+    it('an earlier one-time deadline replaces the first period date only', () => {
+      const out = planDueDates({
+        periods: 2,
+        hasRecurring: true,
+        effectiveFrom,
+        issuedAt,
+        recurringDeadline: new Date('2026-10-15T00:00:00Z'),
+        oneTimeDeadline: new Date('2026-09-25T00:00:00Z'),
+      });
+      expect(out.map(d)).toEqual(['2026-09-25', '2026-11-15']);
+    });
+
+    it('without deadlines keeps one due date per period', () => {
+      const out = planDueDates({ periods: 4, hasRecurring: true, effectiveFrom, issuedAt });
+      expect(out).toHaveLength(4);
+      for (let i = 1; i < out.length; i++) expect(out[i].getTime()).toBeGreaterThan(out[i - 1].getTime());
+    });
   });
 });

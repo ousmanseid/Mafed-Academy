@@ -12,6 +12,7 @@ import { SessionService } from '../auth/session.service.js';
 import { AccountService, AccountStatus } from '../auth/account.service.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { IamMailerService } from './iam-mailer.service.js';
+import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { LlmAdapterService } from '../keleme/llm-adapter.service.js';
 
 const execFileAsync = promisify(execFile);
@@ -362,10 +363,11 @@ export class IamService {
       throw Errors.validation(parsed.error.issues[0]?.message || 'Invalid actor creation payload.');
     }
 
-    const { fullName, email, phone, roleCode, department, title, sendInviteEmail } = parsed.data;
+    const { fullName, email, roleCode, department, title, sendInviteEmail } = parsed.data;
+    const phone = normalizePhoneOnWrite(parsed.data.phone);
     if (roleCode === ActorCode.ACT_01) {
       throw Errors.forbidden(
-        'Additional Super Administrator (ACT-01) accounts cannot be provisioned via this endpoint. Only one primary Super Administrator exists.',
+        'Additional Super Administrator accounts cannot be provisioned via this endpoint. Only one primary Super Administrator exists.',
         'UNIQUE_SUPER_ADMIN_ENFORCED',
       );
     }
@@ -560,7 +562,7 @@ export class IamService {
 
     if (body.roleCode === ActorCode.ACT_01 && currentRoleCode !== ActorCode.ACT_01) {
       throw Errors.forbidden(
-        'Cannot elevate an existing account to Super Administrator (ACT-01).',
+        'Cannot elevate an existing account to Super Administrator.',
         'UNIQUE_SUPER_ADMIN_ENFORCED',
       );
     }
@@ -599,6 +601,8 @@ export class IamService {
       nextRoleRecord = foundRole;
     }
 
+    const nextPhone = body.phone !== undefined ? normalizePhoneOnWrite(body.phone) : undefined;
+
     await this.prisma.$transaction(async (tx) => {
       if (body.fullName?.trim() || cleanEmail || body.phone !== undefined) {
         const parts = body.fullName?.trim() ? body.fullName.trim().split(/\s+/) : null;
@@ -612,7 +616,7 @@ export class IamService {
               }
               : {}),
             ...(cleanEmail ? { primaryEmail: cleanEmail } : {}),
-            ...(body.phone !== undefined ? { primaryPhone: body.phone.trim() } : {}),
+            ...(nextPhone !== undefined ? { primaryPhone: nextPhone } : {}),
           },
         });
       }
@@ -621,7 +625,7 @@ export class IamService {
         where: { id: userId },
         data: {
           ...(cleanEmail ? { email: cleanEmail } : {}),
-          ...(body.phone !== undefined ? { phone: body.phone.trim() || null } : {}),
+          ...(nextPhone !== undefined ? { phone: nextPhone || null } : {}),
           ...(body.department !== undefined ? { department: body.department.trim() || null } : {}),
           ...(body.status ? { status: body.status } : {}),
           ...(body.status === 'Active' ? { failedLoginCount: 0, lockedUntil: null } : {}),
@@ -947,7 +951,7 @@ export class IamService {
       const forbidden = permissionCodes.find((p) => SUPER_ADMIN_BLOCKED_PERMISSIONS.has(p));
       if (forbidden) {
         throw Errors.separationOfDuties(
-          `BR-030 prohibits assigning '${forbidden}' to Super Administrator (ACT-01).`,
+          `BR-030 prohibits assigning '${forbidden}' to Super Administrator.`,
           'SUPER_ADMIN_TECHNICAL_BOUNDARY_VIOLATION',
         );
       }

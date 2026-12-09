@@ -63,9 +63,9 @@ export function getHumanStatusLabel(rawStatus: string, financeStatus?: string): 
     case 'ApprovedByAdmissions':
     case 'Admission Approved':
     case 'FinancePending':
-      return 'Approved by Admission · Waiting for Finance Verification';
+      return 'Approved by Admission · Waiting for the online fee payment';
     case 'FinanceRejected':
-      return 'Finance Verification Rejected';
+      return 'Fee payment not accepted';
     case 'PaymentVerified':
     case 'Payment Verified':
       return 'Payment Verified · Sent to Registrar';
@@ -177,8 +177,8 @@ export function computeTrackerStages({
         ? 'Payment Verification Rejected'
         : isPaymentVerified || feePaidEarly
           ? 'Payment Verified'
-          : 'Waiting for Finance Verification',
-      description: `Application fee${paymentRequiredEtb > 0 ? ` (${paymentRequiredEtb.toLocaleString()} ETB)` : ''} is paid online with Chapa or verified by the Finance Office, which issues the official receipt.`,
+          : 'Waiting for the online fee payment',
+      description: `Application fee${paymentRequiredEtb > 0 ? ` (${paymentRequiredEtb.toLocaleString()} ETB)` : ''} is paid online with Chapa. It counts once the school has verified the payment with Chapa; the receipt is issued at once.`,
       status: isRejected
         ? 'Pending'
         : isFinanceRejected

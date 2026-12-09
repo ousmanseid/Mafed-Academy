@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // next/headers requires a Next.js request scope; unit tests have no cookie header.
@@ -12,7 +13,7 @@ import {
   INITIAL_ASSET_ISSUANCES,
   INITIAL_ADMIN_METRICS,
 } from '../src/lib/admin-data';
-import { ADMIN_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { ADMIN_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import { GET as getAnnouncementsRoute, POST as postAnnouncementRoute } from '../src/app/api/v1/admin/announcements/route';
 import { GET as getFacilitiesRoute, POST as postFacilityRoute } from '../src/app/api/v1/admin/facilities/route';
 import { GET as getCalendarRoute, POST as postCalendarRoute } from '../src/app/api/v1/admin/calendar/route';
@@ -23,10 +24,12 @@ describe('ACT-02: System & Operational Administrator Specification', () => {
   });
 
   it('defines the official 10 dedicated Administrator navigation items', () => {
-    expect(ADMIN_NAV_ITEMS).toHaveLength(10);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(ADMIN_NAV_ITEMS).toHaveLength(8);
 
     const labels = ADMIN_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Overview Console');
+    expect(labels).toContain('Dashboard');
     expect(labels).toContain('Academic Master Data');
     expect(labels).toContain('Academic Calendar & Terms');
     expect(labels).toContain('Master Timetable Matrix');
@@ -34,8 +37,9 @@ describe('ACT-02: System & Operational Administrator Specification', () => {
     expect(labels).toContain('Section Capacity & Rosters');
     expect(labels).toContain('Announcements & Notices');
     expect(labels).toContain('Asset & Equipment Issuance');
-    expect(labels).toContain('Keleme Operations Copilot');
-    expect(labels).toContain('Administrator Profile');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_02]?.href).toBe('/admin/keleme');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
 
     // All routes must point under /admin
     ADMIN_NAV_ITEMS.forEach((item) => {

@@ -127,6 +127,7 @@ export class FeeVersionService {
             description: item.description,
             amountEtb: item.amountEtb,
             isRecurringPeriodized: item.isRecurringPeriodized,
+            dueDate: item.dueDate,
           })),
         });
         copiedItems = source.feeItems.length;
@@ -331,6 +332,70 @@ export class FeeVersionService {
         tx,
       );
       this.logger.log(`Fee version ${feeVersionId} v${feeVersion.versionNo} rejected by Director ${rejectedByUserId}`);
+      return tx.feeVersion.findUniqueOrThrow({ where: { id: feeVersionId } });
+    });
+  }
+
+  /**
+   * Finance (or the Director) withdraws a published tariff: it stops applying to new invoices at once.
+   * Invoices already issued from it, and payments against them, are never changed (BR-024). A reason is
+   * required and recorded. If an earlier tariff was cut short only to make room for this one (a scheduled
+   * replacement), its end date is restored so the earlier fees keep applying.
+   */
+  async deactivateFeeVersion(feeVersionId: string, userId: string, reason: string) {
+    const why = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
+    if (why.length < 5) throw Errors.validation('Give a reason (at least 5 characters) for deactivating this tariff.');
+    const feeVersion = await this.prisma.feeVersion.findUnique({
+      where: { id: feeVersionId },
+      select: { id: true, status: true, academicYearId: true, versionNo: true, name: true, effectiveFrom: true },
+    });
+    if (!feeVersion) throw Errors.notFound(`Fee version ${feeVersionId} not found.`);
+    if (!['Active', 'Approved'].includes(feeVersion.status)) {
+      throw Errors.conflict(`Only a published tariff can be deactivated; this one is '${feeVersion.status}'.`, 'TARIFF_NOT_PUBLISHED');
+    }
+    const now = new Date();
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const dayBefore = new Date(new Date(feeVersion.effectiveFrom).getTime() - 86_400_000);
+    return await this.prisma.$transaction(async (tx) => {
+      const moved = await tx.feeVersion.updateMany({
+        where: { id: feeVersionId, status: feeVersion.status },
+        data: { status: 'Deactivated', deactivatedAt: now, deactivatedByUserId: userId, deactivationReason: why },
+      });
+      if (moved.count !== 1) throw Errors.conflict('This tariff changed while you were deactivating it. Refresh and try again.');
+      // A scheduled replacement withdrawn before it starts: the tariff it would have replaced keeps applying.
+      const restored = new Date(feeVersion.effectiveFrom) > today
+        ? await tx.feeVersion.findMany({
+            where: {
+              academicYearId: feeVersion.academicYearId,
+              status: { in: ['Active', 'Approved'] },
+              id: { not: feeVersionId },
+              effectiveTo: dayBefore,
+            },
+            select: { id: true },
+            take: 10,
+          })
+        : [];
+      if (restored.length) {
+        await tx.feeVersion.updateMany({ where: { id: { in: restored.map((r) => r.id) } }, data: { effectiveTo: null } });
+      }
+      await this.audit.log(
+        {
+          actorUserId: userId,
+          action: 'FEE_VERSION_DEACTIVATED',
+          entityType: 'FeeVersion',
+          entityId: feeVersionId,
+          reason: why,
+          details: {
+            academicYearId: feeVersion.academicYearId,
+            versionNo: feeVersion.versionNo,
+            fromStatus: feeVersion.status,
+            reason: why,
+            restoredFeeVersionIds: restored.map((r) => r.id),
+          },
+        },
+        tx,
+      );
+      this.logger.log(`Fee version ${feeVersionId} v${feeVersion.versionNo} deactivated by ${userId}`);
       return tx.feeVersion.findUniqueOrThrow({ where: { id: feeVersionId } });
     });
   }

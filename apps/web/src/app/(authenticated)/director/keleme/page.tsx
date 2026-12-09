@@ -36,7 +36,7 @@ export default function DirectorKelemePage() {
     <div className="space-y-8 max-w-6xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Keleme Executive Strategy · MOD-14 / ACT-03
+          Keleme Executive Strategy
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
           Keleme Executive Governance Assistant

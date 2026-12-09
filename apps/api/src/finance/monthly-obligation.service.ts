@@ -8,7 +8,6 @@ import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 import {
   ADMISSION_ONLY_CATEGORIES,
-  applyReduction,
   createInvoiceWithObligations,
   feeItemLabel,
   feeKey,
@@ -21,10 +20,11 @@ export interface GenerateEnrollmentInvoiceDto {
 
 export interface AssignFeesDto {
   studentEnrollmentId: string;
-  /** Fee items of the approved tariff to bill. Omitted: every applicable fee not yet billed. */
+  /**
+   * Internal callers only (the billing desk API never forwards it): restrict billing to these fee items of the
+   * published tariff. Omitted: every applicable fee not yet billed.
+   */
   feeItemIds?: string[];
-  /** Authorized discount (Credit) or exemption (Waiver) applied when the invoice is created. */
-  discount?: { kind: 'Discount' | 'Exemption'; amountEtb: number; reason: string };
 }
 
 /** Enrollment statuses that may receive invoices. */
@@ -121,8 +121,8 @@ export class MonthlyObligationService {
    *   school-wide; amounts are the tariff amounts. Application fees are never billed to enrolled students.
    * - A fee already billed to the enrollment on an invoice that is not cancelled is never billed again,
    *   also when a later tariff version re-creates the same fee (same category, label and grade).
-   * - Everything runs in one transaction under the invoicing lock. An optional discount or exemption is
-   *   recorded as an Adjustment in the same transaction.
+   * - Everything runs in one transaction under the invoicing lock. Discounts and exemptions are recorded
+   *   afterwards on the invoice as audited adjustments.
    */
   async billEnrollment(
     dto: AssignFeesDto,
@@ -230,31 +230,6 @@ export class MonthlyObligationService {
         },
         tx,
       );
-
-      if (dto.discount && Number(dto.discount.amountEtb) > 0) {
-        const kind = dto.discount.kind === 'Exemption' ? 'Waiver' : 'Credit';
-        const reason = String(dto.discount.reason ?? '').trim();
-        if (reason.length < 10) {
-          throw Errors.validation('Give a reason of at least 10 characters for the discount or exemption.');
-        }
-        const adj = await applyReduction(tx, {
-          invoiceId: invoice.id,
-          kind,
-          amountEtb: Number(dto.discount.amountEtb),
-          reason,
-          approvedByUserId: generatedByUserId,
-        });
-        await this.audit.log(
-          {
-            actorUserId: generatedByUserId,
-            action: 'LEDGER_ADJUSTMENT_CREATED',
-            entityType: 'adjustment',
-            entityId: adj.id,
-            details: { invoiceId: invoice.id, adjustmentType: kind, amountEtb: Number(adj.amountEtb), reason, atAssignment: true },
-          },
-          tx,
-        );
-      }
 
       const fresh = await tx.invoice.findUnique({
         where: { id: invoice.id },

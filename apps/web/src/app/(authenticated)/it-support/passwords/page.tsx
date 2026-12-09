@@ -56,7 +56,7 @@ export default function ItSupportPasswordsPage() {
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
       <div className="border-b border-slate-200 pb-5">
         <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-          Supervised Account Recovery · SC-05 / ACT-14
+          Supervised Account Recovery
         </span>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
           Account Recovery &amp; One-Time Reset Links

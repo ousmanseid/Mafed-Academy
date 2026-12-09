@@ -449,7 +449,7 @@ function useHrStoreState(enabled = true) {
                     tenureStartYear: prof.hireDate ? String(new Date(prof.hireDate).getFullYear()) : '',
                     department: prof.department || 'Human Resources',
                     authorityStatement:
-                      'Authoritative staff lifecycle, contracts, leaves, and pedagogical compliance governance (ACT-06).',
+                      'Authoritative staff lifecycle, contracts, leaves, and pedagogical compliance governance.',
                   });
                   loadedSlicesRef.current.add('profile');
                 }

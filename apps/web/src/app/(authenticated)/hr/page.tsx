@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { useHrStore } from '@/lib/use-hr-store';
 import {
   Users,
-  Briefcase,
   Calendar,
   Search,
   AlertTriangle,
@@ -15,8 +14,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 
 export default function HrOfficerConsolePage() {
   const {
@@ -65,35 +63,17 @@ export default function HrOfficerConsolePage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Briefcase className="w-4 h-4" />
-            <span>Human Resources &amp; Faculty Lifecycle · ACT-06</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Human Resources Officer Console
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Faculty contracts, credentials verification, leave requests processing, and staff directory management
-          </p>
-        </div>
-
-        <Button
-          variant="outline"
-          onClick={() => void refresh()}
-          className="text-xs font-bold rounded-xl gap-2 self-start sm:self-center"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Sync Records</span>
-        </Button>
-      </div>
-
-      {/* Privilege Banner (UP-2) */}
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_06}
-        customNotice="HR Officer Authority: Staff records, contracts, leave approvals, and pedagogical credentials. Student grades and institutional fee collections remain restricted."
+      <DashboardWelcome
+        actions={
+          <Button
+            variant="outline"
+            onClick={() => void refresh()}
+            className="text-xs font-bold rounded-xl gap-2 self-start sm:self-center"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Sync Records</span>
+          </Button>
+        }
       />
 
       {(error || actionError) && (

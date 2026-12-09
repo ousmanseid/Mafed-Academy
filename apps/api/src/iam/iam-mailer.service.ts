@@ -4,6 +4,7 @@ import * as crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { shouldSuppressEmailByPreference } from '../notification-preferences/notification-preference.policy.js';
 
 export const OFFICIAL_SCHOOL_EMAIL = 'mafedacademyteam@gmail.com';
 export const OFFICIAL_SCHOOL_NAME = 'Mafed Academy';
@@ -12,7 +13,8 @@ const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
 
 export interface EmailDispatchResult {
   sent: boolean;
-  status: 'SENT' | 'SMTP_NOT_CONFIGURED' | 'SEND_FAILED';
+  /** SUPPRESSED_BY_PREFERENCE: the recipient switched this email's notification category off. */
+  status: 'SENT' | 'SMTP_NOT_CONFIGURED' | 'SEND_FAILED' | 'SUPPRESSED_BY_PREFERENCE';
   messageId?: string;
   error?: string;
   senderEmail?: string;
@@ -258,7 +260,8 @@ export class IamMailerService {
       | 'EMAIL_FAILED'
       | 'EMAIL_SMTP_NOT_CONFIGURED'
       | 'EMAIL_RETRY_SENT'
-      | 'EMAIL_RETRY_FAILED';
+      | 'EMAIL_RETRY_FAILED'
+      | 'EMAIL_SUPPRESSED_BY_PREFERENCE';
     dispatchId: string;
     sendOptions: SendMailOptions;
     senderEmail: string;
@@ -354,6 +357,35 @@ export class IamMailerService {
         replyToEmail,
         subject: params.subject,
         bodyPreview,
+      };
+    }
+
+    // Part 4: optional-category emails (fee invoices/reminders, attendance alerts, results, teaching
+    // assignments) respect the recipient's notification preferences. Every other template, including
+    // activation, password recovery and credentials, always sends.
+    const preference = await shouldSuppressEmailByPreference(this.prisma, cleanRecipient, params.templateType);
+    if (preference.suppress) {
+      const reason = `Recipient turned off ${preference.category} email notifications.`;
+      this.logger.log(`Email withheld (${params.templateType}): ${reason}`);
+      const logId = await this.recordDeliveryAudit({
+        action: 'EMAIL_SUPPRESSED_BY_PREFERENCE',
+        dispatchId,
+        sendOptions: { ...params, to: cleanRecipient },
+        senderEmail,
+        replyToEmail,
+        fromName: effectiveFromName,
+        status: 'SUPPRESSED_BY_PREFERENCE',
+        error: reason,
+      });
+      return {
+        sent: false,
+        status: 'SUPPRESSED_BY_PREFERENCE',
+        error: reason,
+        senderEmail,
+        replyToEmail,
+        subject: params.subject,
+        bodyPreview,
+        logId,
       };
     }
 

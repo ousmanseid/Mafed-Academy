@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // next/headers requires a Next.js request scope; unit tests have no cookie header.
@@ -10,7 +11,7 @@ import {
   INITIAL_REFUND_ADJUSTMENTS,
   INITIAL_FINANCE_METRICS,
 } from '../src/lib/finance-data';
-import { FINANCE_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { FINANCE_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import { GET as getPaymentsRoute, POST as postPaymentVerifyRoute } from '../src/app/api/v1/finance/payments/verify/route';
 import { GET as getInvoicesRoute, POST as postInvoiceRoute } from '../src/app/api/v1/finance/invoices/route';
 import { GET as getRefundsRoute, POST as postRefundRoute } from '../src/app/api/v1/finance/refunds/route';
@@ -21,10 +22,12 @@ describe('ACT-07: Accountant / Finance Officer Specification & Fiduciary Ledger'
   });
 
   it('defines the official 10 dedicated Finance navigation items', () => {
-    expect(FINANCE_NAV_ITEMS).toHaveLength(10);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(FINANCE_NAV_ITEMS).toHaveLength(8);
 
     const labels = FINANCE_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Overview Console');
+    expect(labels).toContain('Dashboard');
     expect(labels).toContain('Fee Tariffs & Schedules');
     expect(labels).toContain('Student Invoices');
     expect(labels).toContain('Payment Verification');
@@ -32,8 +35,9 @@ describe('ACT-07: Accountant / Finance Officer Specification & Fiduciary Ledger'
     expect(labels).toContain('Refunds & Adjustments');
     expect(labels).toContain('Obligation Ledgers');
     expect(labels).toContain('Financial Reports');
-    expect(labels).toContain('Keleme Finance Advisor');
-    expect(labels).toContain('Accountant Profile');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_07]?.href).toBe('/finance/keleme');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
 
     // All routes must point under /finance
     FINANCE_NAV_ITEMS.forEach((item) => {

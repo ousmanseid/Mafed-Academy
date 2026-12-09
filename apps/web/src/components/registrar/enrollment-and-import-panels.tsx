@@ -26,6 +26,18 @@ import {
   RegistrarStudentRow,
   extractApiError,
 } from './types';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { ETHIOPIAN_PHONE_FORMAT_MESSAGE, isEnrollmentGradeNumber, isValidEthiopianPhone } from '@mafed/shared';
+
+/** Application relationship codes (FATHER, LEGAL_GUARDIAN, ...) as the Registrar's relationship options. */
+function relationshipOption(raw?: string | null): string {
+  const v = String(raw || '').trim().toUpperCase();
+  if (v === 'FATHER') return 'Father';
+  if (v === 'MOTHER') return 'Mother';
+  if (v.includes('LEGAL')) return 'LegalGuardian';
+  if (v === 'OTHER') return 'Other';
+  return 'Father';
+}
 
 interface HistoricalRecordBlock {
   academicYear: string;
@@ -91,13 +103,15 @@ export function EnrollmentRegistrationModal({
   applicant,
   existingStudents,
   years,
-  grades,
+  grades: allGrades,
   sections,
   streams,
   curricula,
   onClose,
   onSuccess,
 }: EnrollmentRegistrationModalProps) {
+  // High school only: students are registered into Grades 9–12.
+  const grades = allGrades.filter((g) => isEnrollmentGradeNumber(Number(g.gradeNumber)));
   const defaultYear = years.find((y) => y.isCurrent) || years[0];
   const matchedAppGrade = grades.find(
     (g) => g.id === applicant?.targetGradeId || g.name.toLowerCase() === (applicant?.gradeLevel || '').toLowerCase(),
@@ -113,8 +127,8 @@ export function EnrollmentRegistrationModal({
   const [directStudentType, setDirectStudentType] = useState<'NEW' | 'EXISTING'>('NEW');
   const [existingStudentId, setExistingStudentId] = useState('');
   const [fullName, setFullName] = useState(applicant?.studentName || '');
-  const [email, setEmail] = useState(applicant?.email || applicant?.parentContact?.guardianEmail || '');
-  const [phone, setPhone] = useState(applicant?.phone || applicant?.parentContact?.guardianPhone || '+2519');
+  const [email, setEmail] = useState(applicant?.email || '');
+  const [phone, setPhone] = useState(applicant?.phone || '');
   const [gender, setGender] = useState(applicant?.gender || 'Male');
   const [dateOfBirth, setDateOfBirth] = useState(applicant?.dateOfBirth || '2010-01-01');
   const [pathway, setPathway] = useState(applicant?.pathway || 'New');
@@ -157,8 +171,13 @@ export function EnrollmentRegistrationModal({
   const [selectedGuardianId, setSelectedGuardianId] = useState('');
   const [guardianFullName, setGuardianFullName] = useState(applicant?.parentContact?.guardianFullName || '');
   const [guardianEmail, setGuardianEmail] = useState(applicant?.parentContact?.guardianEmail || '');
-  const [guardianPhone, setGuardianPhone] = useState(applicant?.parentContact?.guardianPhone || '+2519');
-  const [guardianRelationship, setGuardianRelationship] = useState('Father');
+  const [guardianPhone, setGuardianPhone] = useState(applicant?.parentContact?.guardianPhone || '');
+  const [guardianRelationship, setGuardianRelationship] = useState(
+    relationshipOption(applicant?.parentContact?.guardianRelationship),
+  );
+  /** Guardian named on the public application (with uploaded ID document): linked automatically when none is entered. */
+  const applicationGuardian =
+    mode === 'APPLICANT' && applicant?.parentContact?.guardianEmail ? applicant.parentContact : null;
   const [guardianNationalId, setGuardianNationalId] = useState('');
   const [guardianAddress, setGuardianAddress] = useState('');
   const [guardianIsPrimary, setGuardianIsPrimary] = useState(true);
@@ -243,6 +262,10 @@ export function EnrollmentRegistrationModal({
       setErrorMsg('Student full name and email are required to dispatch portal login credentials.');
       return;
     }
+    if (mode === 'DIRECT' && directStudentType === 'NEW' && !isValidEthiopianPhone(phone)) {
+      setErrorMsg(`Student phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
+      return;
+    }
 
     if ((mode === 'APPLICANT' || directStudentType === 'NEW') && !accountManagementMode) {
       setErrorMsg(
@@ -280,10 +303,14 @@ export function EnrollmentRegistrationModal({
           setErrorMsg('Guardian email must be distinct from the student email.');
           return;
         }
+        if (!isValidEthiopianPhone(guardianPhone)) {
+          setErrorMsg(`Guardian phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
+          return;
+        }
         guardianPayload = {
           fullName: guardianFullName.trim(),
           email: guardianEmail.trim().toLowerCase(),
-          phone: guardianPhone.trim(),
+          phone: guardianPhone,
           relationshipType: guardianRelationship,
           nationalId: guardianNationalId.trim() || undefined,
           address: guardianAddress.trim() || undefined,
@@ -487,12 +514,7 @@ export function EnrollmentRegistrationModal({
                   </div>
                   <div>
                     <label className="font-bold block mb-1">Phone</label>
-                    <input
-                      type="text"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      className="w-full p-2 rounded-lg border border-slate-300 bg-white"
-                    />
+                    <PhoneInput size="sm" value={phone} onChange={setPhone} />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
@@ -806,7 +828,10 @@ export function EnrollmentRegistrationModal({
                 <div>
                   <span className="font-bold text-slate-900 block">1. Self</span>
                   <span className="text-[11px] text-slate-600">
-                    Student manages their own account with emailed credentials &amp; first-login password change. No guardian account automatically created.
+                    Student manages their own account with emailed credentials &amp; first-login password change.
+                    {applicationGuardian
+                      ? ' The guardian on the application still receives their own linked parent account invitation.'
+                      : ''}
                   </span>
                 </div>
               </label>
@@ -829,11 +854,21 @@ export function EnrollmentRegistrationModal({
                 <div>
                   <span className="font-bold text-slate-900 block">2. Guardian</span>
                   <span className="text-[11px] text-slate-600">
-                    Creates or reuses an independent Guardian account (ACT-12), links to this student, and sends guardian email activation.
+                    Creates or reuses an independent Guardian account, links to this student, and sends guardian email activation.
                   </span>
                 </div>
               </label>
             </div>
+
+            {applicationGuardian && (
+              <p className="text-[11px] text-slate-700 bg-white border border-slate-200 rounded-lg p-2.5">
+                Guardian on the application: <strong>{applicationGuardian.guardianFullName}</strong> ·{' '}
+                {applicationGuardian.guardianEmail} · {applicationGuardian.guardianPhone}
+                {applicationGuardian.guardianIdDocumentFileId ? ' · ID document uploaded' : ' · no ID document on file'}.
+                An existing guardian with the same email or phone is linked instead of creating a duplicate; the guardian
+                gets their own activation link to set a password.
+              </p>
+            )}
 
             {accountManagementMode === 'Guardian' && (
               <div className="p-3.5 rounded-xl bg-white border border-amber-300 space-y-3">
@@ -921,12 +956,11 @@ export function EnrollmentRegistrationModal({
                     </div>
                     <div>
                       <label className="font-bold block mb-1">Guardian Phone Number *</label>
-                      <input
-                        type="text"
+                      <PhoneInput
+                        size="sm"
                         required={accountManagementMode === 'Guardian'}
                         value={guardianPhone}
-                        onChange={(e) => setGuardianPhone(e.target.value)}
-                        className="w-full p-2 rounded-lg border border-slate-300"
+                        onChange={setGuardianPhone}
                       />
                     </div>
                     <div>
@@ -941,16 +975,6 @@ export function EnrollmentRegistrationModal({
                         <option value="LegalGuardian">Legal Guardian</option>
                         <option value="Other">Other</option>
                       </select>
-                    </div>
-                    <div>
-                      <label className="font-bold block mb-1">National ID (Where Required)</label>
-                      <input
-                        type="text"
-                        value={guardianNationalId}
-                        onChange={(e) => setGuardianNationalId(e.target.value)}
-                        placeholder="Kebele / National ID Number"
-                        className="w-full p-2 rounded-lg border border-slate-300"
-                      />
                     </div>
                     <div>
                       <label className="font-bold block mb-1">Address (Where Required)</label>

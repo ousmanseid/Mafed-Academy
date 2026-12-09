@@ -16,6 +16,8 @@ import { AdmissionDecisionService } from './admission-decision.service.js';
 import { SeatReservationService } from './seat-reservation.service.js';
 import { OfferAcceptanceService } from './offer-acceptance.service.js';
 import { AdmissionsController } from './admissions.controller.js';
+import { SchoolReferenceController } from './school-reference.controller.js';
+import { SchoolReferenceService } from './school-reference.service.js';
 
 @Module({
   imports: [
@@ -26,7 +28,7 @@ import { AdmissionsController } from './admissions.controller.js';
     StorageModule,
     forwardRef(() => PortalsModule),
   ],
-  controllers: [AdmissionsController],
+  controllers: [AdmissionsController, SchoolReferenceController],
   providers: [
     AdmissionCampaignService,
     SeatCapacityService,
@@ -38,6 +40,7 @@ import { AdmissionsController } from './admissions.controller.js';
     AdmissionDecisionService,
     SeatReservationService,
     OfferAcceptanceService,
+    SchoolReferenceService,
   ],
   exports: [
     AdmissionCampaignService,

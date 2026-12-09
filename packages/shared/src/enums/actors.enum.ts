@@ -145,3 +145,45 @@ export const ACTOR_REGISTRY: Record<ActorCode, ActorMetadata> = {
     requiresAppointment: false,
   },
 };
+
+/**
+ * User-facing role names. Internal actor codes (ACT-01..ACT-16) stay in code, URLs,
+ * APIs and audit storage; anything a person reads on screen uses these names instead.
+ */
+export const ACTOR_DISPLAY_NAMES: Record<ActorCode, string> = {
+  [ActorCode.ACT_01]: 'Super Admin',
+  [ActorCode.ACT_02]: 'Administrator',
+  [ActorCode.ACT_03]: 'Director',
+  [ActorCode.ACT_04]: 'Registrar',
+  [ActorCode.ACT_05]: 'Admission Officer',
+  [ActorCode.ACT_06]: 'Human Resource Officer',
+  [ActorCode.ACT_07]: 'Finance Officer',
+  [ActorCode.ACT_08]: 'Teacher',
+  [ActorCode.ACT_09]: 'Department Head',
+  [ActorCode.ACT_10]: 'Head of Grade',
+  [ActorCode.ACT_11]: 'Student',
+  [ActorCode.ACT_12]: 'Parent / Guardian',
+  [ActorCode.ACT_13]: 'Applicant',
+  [ActorCode.ACT_14]: 'IT Support Officer',
+  [ActorCode.ACT_15]: 'Board Member',
+  [ActorCode.ACT_16]: 'Auditor',
+};
+
+const ACTOR_CODE_TOKEN = /\bACT[-_ ]?(0[1-9]|1[0-6])\b/gi;
+
+/**
+ * Returns the readable role name for an actor code. Accepts 'ACT-07', 'ACT_07' or the enum value.
+ * Unknown values fall back to `fallback` (or the input itself when it is not an actor code).
+ */
+export function getActorDisplayName(code: ActorCode | string | null | undefined, fallback = 'User'): string {
+  if (!code) return fallback;
+  const normalized = String(code).trim().toUpperCase().replace(/[_ ]/, '-');
+  const match = /^ACT-(0[1-9]|1[0-6])$/.exec(normalized);
+  if (match) return ACTOR_DISPLAY_NAMES[`ACT-${match[1]}` as ActorCode];
+  return /^ACT[-_ ]?\d+$/i.test(String(code).trim()) ? fallback : String(code);
+}
+
+/** Replaces any actor code tokens inside free text (e.g. an API message) with readable role names. */
+export function replaceActorCodesInText(text: string): string {
+  return text.replace(ACTOR_CODE_TOKEN, (_m, num: string) => ACTOR_DISPLAY_NAMES[`ACT-${num}` as ActorCode]);
+}

@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   INITIAL_TEACHER_PROFILE,
@@ -9,7 +10,7 @@ import {
   INITIAL_LESSON_PLANS,
   INITIAL_TEACHER_METRICS,
 } from '../src/lib/teacher-data';
-import { TEACHER_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { TEACHER_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import { GET as getAttendanceRoute, POST as postAttendanceRoute } from '../src/app/api/v1/teacher/attendance/route';
 import { GET as getMarksRoute, POST as postMarksRoute } from '../src/app/api/v1/teacher/marks/route';
 import { GET as getAssignmentsRoute, POST as postAssignmentRoute } from '../src/app/api/v1/teacher/assignments/route';
@@ -25,10 +26,12 @@ describe('ACT-08: Teacher / Subject Faculty Specification & Classroom Governance
   });
 
   it('defines the official 10 dedicated Teacher navigation items', () => {
-    expect(TEACHER_NAV_ITEMS).toHaveLength(10);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(TEACHER_NAV_ITEMS).toHaveLength(8);
 
     const labels = TEACHER_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Overview Console');
+    expect(labels).toContain('Dashboard');
     expect(labels).toContain('Teaching Timetable');
     expect(labels).toContain('Period Attendance');
     expect(labels).toContain('Classroom Gradebook');
@@ -36,8 +39,9 @@ describe('ACT-08: Teacher / Subject Faculty Specification & Classroom Governance
     expect(labels).toContain('Submissions Grading');
     expect(labels).toContain('Lesson Plans & Syllabus');
     expect(labels).toContain('Student Pastoral Notes');
-    expect(labels).toContain('Keleme Lesson Planner');
-    expect(labels).toContain('Teacher Profile');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_08]?.href).toBe('/teacher/keleme');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
 
     // All routes must point under /teacher
     TEACHER_NAV_ITEMS.forEach((item) => {

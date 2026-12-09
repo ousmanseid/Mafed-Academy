@@ -35,6 +35,8 @@ interface ApplicantStage {
   canPayOnline: boolean;
   reason: string | null;
   openAttempt: { txRef: string; amountEtb: number; checkoutUrl: string | null } | null;
+  /** Payment deadline (YYYY-MM-DD) from the published tariff or the invoice, while unpaid. */
+  dueDate?: string | null;
 }
 
 interface ApplicantFeeSummary {
@@ -79,8 +81,8 @@ const PROVIDER_TEXT: Record<string, string> = { chapa: 'Chapa (TEST)', bank: 'Ba
 /**
  * Applicant pays the admission fees with Chapa (TEST mode): the application fee from submission (before or after the Admissions decision)
  * the application, then the registration fees once the application fee is verified. Amounts are what the
- * server computes from the approved tariff; this component never sends an amount. A payment counts only after
- * the school's server has verified it with Chapa (or the Finance Office has verified a bank payment).
+ * server computes from the published tariff; this component never sends an amount. A payment counts only after
+ * the school's server has verified it with Chapa (or the Finance Office has recorded money paid at its desk).
  *
  * `email` is the proof of ownership on the public status page; a signed-in applicant needs none.
  */
@@ -223,6 +225,19 @@ export function ApplicantFeePayment({ applicationNumber, email }: { applicationN
                 <dd className="text-right font-semibold text-slate-900">
                   {st.paid ? etb(st.invoice?.totalEtb) : st.configured ? etb(st.amountDueEtb) : 'Not set yet'}
                 </dd>
+                {!st.paid && st.dueDate && (
+                  <>
+                    <dt className="text-slate-500">Pay by</dt>
+                    <dd
+                      className={`text-right font-semibold ${
+                        st.dueDate < new Date().toISOString().slice(0, 10) ? 'text-rose-700' : 'text-slate-900'
+                      }`}
+                    >
+                      {st.dueDate}
+                      {st.dueDate < new Date().toISOString().slice(0, 10) ? ' (overdue)' : ''}
+                    </dd>
+                  </>
+                )}
                 {st.invoice && (
                   <>
                     <dt className="text-slate-500">Invoice</dt>

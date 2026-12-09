@@ -23,7 +23,15 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-type TariffItem = { id: string; category: string; description: string | null; gradeId: string | null; amountEtb: Prisma.Decimal; isRecurringPeriodized: boolean };
+type TariffItem = {
+  id: string;
+  category: string;
+  description: string | null;
+  gradeId: string | null;
+  amountEtb: Prisma.Decimal;
+  isRecurringPeriodized: boolean;
+  dueDate?: Date | null;
+};
 
 function enrollmentItems(items: TariffItem[], gradeId: string) {
   return items.filter(

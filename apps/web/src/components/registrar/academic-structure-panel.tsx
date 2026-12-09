@@ -12,6 +12,7 @@ import {
   Star,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { isEnrollmentGradeNumber } from '@mafed/shared';
 import { Button } from '@/components/ui/button';
 import {
   AcademicYearDto,
@@ -38,7 +39,7 @@ interface AcademicStructurePanelProps {
 
 export function AcademicStructurePanel({
   years,
-  grades,
+  grades: allGrades,
   sections,
   streams,
   departments,
@@ -58,8 +59,10 @@ export function AcademicStructurePanel({
   const [makeCurrentYear, setMakeCurrentYear] = useState(false);
 
   // Grade Form
-  const [gradeNumber, setGradeNumber] = useState(8);
-  const [gradeName, setGradeName] = useState('Grade 8');
+  // High school only: Grades 9–12 are the only enrollment grades (older grade rows are kept inactive for history).
+  const grades = allGrades.filter((g) => isEnrollmentGradeNumber(Number(g.gradeNumber)));
+  const [gradeNumber, setGradeNumber] = useState(9);
+  const [gradeName, setGradeName] = useState('Grade 9');
   const [requiresStream, setRequiresStream] = useState(false);
 
   // Section Form
@@ -313,13 +316,13 @@ export function AcademicStructurePanel({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Create Grade */}
             <Card className="p-5 bg-white border-slate-200 space-y-3 text-xs">
-              <h3 className="text-sm font-bold text-slate-900">Create Grade Level (Grades 1–12 incl. Grade 8)</h3>
+              <h3 className="text-sm font-bold text-slate-900">Create Grade Level (Grades 9–12 only)</h3>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="font-semibold text-slate-600 block mb-1">Grade Number (1–12)</label>
+                  <label className="font-semibold text-slate-600 block mb-1">Grade Number (9–12)</label>
                   <input
                     type="number"
-                    min={1}
+                    min={9}
                     max={12}
                     value={gradeNumber}
                     onChange={(e) => {

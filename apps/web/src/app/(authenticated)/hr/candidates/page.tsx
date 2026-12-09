@@ -25,6 +25,8 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 
 const LIFECYCLE_STATUSES = [
   'ALL',
@@ -203,6 +205,10 @@ function HrCandidatesContent() {
       setFormError('Please select a PDF, JPEG, or PNG CV file for security screening.');
       return;
     }
+    if (phone && !isValidEthiopianPhone(phone)) {
+      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      return;
+    }
     setSubmitting(true);
     setFormError(null);
     try {
@@ -304,7 +310,7 @@ function HrCandidatesContent() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Phone</label>
-                <Input value={phone} onChange={(e) => setPhone(e.target.value)} className="text-xs rounded-xl" />
+                <PhoneInput size="sm" value={phone} onChange={setPhone} />
               </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -690,7 +696,7 @@ function HrCandidatesContent() {
                       onClick={() =>
                         void runAction(
                           () => submitCandidateToDirector(activeApp.id, notesInput || undefined),
-                          'Submitted to School Director (ACT-03) for hiring approval.',
+                          'Submitted to School Director for hiring approval.',
                         )
                       }
                       className="bg-[#0B1843] text-white text-xs font-bold rounded-xl flex items-center gap-1.5"
@@ -987,7 +993,7 @@ function HrCandidatesContent() {
       <Card className="p-4 bg-gradient-to-r from-[#F2F4FA] to-amber-50/60 border border-emerald-200/80 rounded-2xl text-xs text-slate-800 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 font-bold text-[#0B1843]">
           <Award className="w-4 h-4 text-emerald-700 shrink-0" />
-          <span>BR-021 Enforced: School Director (ACT-03) approves final hiring recommendations before HR issues formal offers.</span>
+          <span>BR-021 Enforced: School Director approves final hiring recommendations before HR issues formal offers.</span>
         </div>
       </Card>
 

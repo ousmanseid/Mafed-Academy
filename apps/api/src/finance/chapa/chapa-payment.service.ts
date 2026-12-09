@@ -670,20 +670,33 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     const figures = invoice ? await invoiceOutstandingTx(this.prisma, invoice.id) : null;
     let expected: number | null = null;
     let lines: Array<{ description: string; amountEtb: number }> = [];
+    // Payment deadline: the invoice's first unpaid due date, or the deadline Finance set on the tariff fee.
+    let dueDate: Date | null = null;
     if (!invoice) {
       if (stage === 'application') {
         const fee = await applicationFeeFor(this.prisma, app);
         expected = fee?.amountEtb ?? null;
         if (fee) lines = [{ description: 'Application fee', amountEtb: fee.amountEtb }];
+        dueDate = fee?.dueDate ?? null;
       } else {
         const fees = await registrationFeeItemsFor(this.prisma, app);
         const items = fees?.items ?? [];
         expected = round2(items.reduce((sum, i) => sum + Number(i.amountEtb), 0));
         lines = items.map((i) => ({ description: i.description ? `${i.category} — ${i.description}` : `${i.category} fee`, amountEtb: round2(Number(i.amountEtb)) }));
+        const deadlines = items.map((i) => i.dueDate).filter((d): d is Date => !!d).map((d) => d.getTime());
+        dueDate = deadlines.length ? new Date(Math.min(...deadlines)) : null;
       }
     } else {
-      const items = await this.prisma.invoiceItem.findMany({ where: { invoiceId: invoice.id }, select: { description: true, amountEtb: true }, take: 20 });
+      const [items, nextDue] = await Promise.all([
+        this.prisma.invoiceItem.findMany({ where: { invoiceId: invoice.id }, select: { description: true, amountEtb: true }, take: 20 }),
+        this.prisma.monthlyObligation.findFirst({
+          where: { invoiceId: invoice.id, status: { in: ['Unpaid', 'PartiallyPaid'] } },
+          select: { dueDate: true },
+          orderBy: [{ dueDate: 'asc' }, { periodNo: 'asc' }],
+        }),
+      ]);
       lines = items.map((i) => ({ description: i.description, amountEtb: round2(Number(i.amountEtb)) }));
+      dueDate = nextDue?.dueDate ?? null;
     }
     const blocker = await this.applicantBlocker(app, stage);
     const amountDueEtb = figures ? figures.outstanding : expected;
@@ -726,6 +739,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
           }
         : null,
       canPayOnline: reason === null && this.client.status().configured,
+      dueDate: !paid && dueDate ? dueDate.toISOString().slice(0, 10) : null,
       reason,
       openAttempt: open ? { txRef: open.providerReference, amountEtb: round2(Number(open.amount)), checkoutUrl: open.checkoutUrl } : null,
     };

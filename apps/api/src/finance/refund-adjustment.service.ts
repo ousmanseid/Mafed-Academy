@@ -4,7 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
-import { applyDebit, applyReduction, refreshInvoiceStatusTx, round2 } from './invoice-builder.js';
+import { applyReduction, refreshInvoiceStatusTx, round2 } from './invoice-builder.js';
 
 export interface RequestRefundDto {
   paymentId: string;
@@ -21,7 +21,8 @@ export interface ReviewRefundDto {
 export interface CreateAdjustmentDto {
   invoiceId: string;
   obligationId?: string;
-  adjustmentType: 'Credit' | 'Debit' | 'Waiver';
+  /** Credit (discount) or Waiver (exemption). Debit is refused: every charge comes from the published tariff. */
+  adjustmentType: 'Credit' | 'Waiver' | 'Debit';
   amountEtb: number;
   reason: string;
 }
@@ -400,30 +401,30 @@ export class RefundAdjustmentService {
       throw Errors.validation('Mandatory adjustment justification reason must be at least 10 characters.');
     }
 
-    if (!['Credit', 'Debit', 'Waiver'].includes(dto.adjustmentType)) {
-      throw Errors.validation(`Invalid adjustment type '${dto.adjustmentType}'. Allowed: Credit, Debit, Waiver.`);
+    if (dto.adjustmentType === 'Debit') {
+      // An extra charge typed for one student would be a private tariff. Charges come only from the published
+      // school tariff (add the fee there and publish it); discounts and exemptions stay available here.
+      throw Errors.validation(
+        'Extra charges cannot be typed on an invoice. Add the fee to the school tariff and publish it; it is then billed to every eligible student.',
+        undefined,
+        'CHARGE_NOT_FROM_TARIFF',
+      );
+    }
+    if (!['Credit', 'Waiver'].includes(dto.adjustmentType)) {
+      throw Errors.validation(`Invalid adjustment type '${dto.adjustmentType}'. Allowed: Credit (discount), Waiver (exemption).`);
     }
 
     return await this.prisma.$transaction(async (tx) => {
-      // Credit (discount) and Waiver (exemption) lower the unpaid part of the invoice's obligations;
-      // Debit adds a charge. Both record an append-only Adjustment row and refresh the invoice status.
-      const adjustment =
-        dto.adjustmentType === 'Debit'
-          ? await applyDebit(tx, {
-              invoiceId: dto.invoiceId,
-              obligationId: dto.obligationId ?? null,
-              amountEtb: Number(dto.amountEtb),
-              reason: dto.reason.trim(),
-              approvedByUserId: approverUserId,
-            })
-          : await applyReduction(tx, {
-              invoiceId: dto.invoiceId,
-              obligationId: dto.obligationId ?? null,
-              kind: dto.adjustmentType as 'Credit' | 'Waiver',
-              amountEtb: Number(dto.amountEtb),
-              reason: dto.reason.trim(),
-              approvedByUserId: approverUserId,
-            });
+      // Credit (discount) and Waiver (exemption) lower the unpaid part of the invoice's obligations and record an
+      // append-only Adjustment row; the invoice status is refreshed.
+      const adjustment = await applyReduction(tx, {
+        invoiceId: dto.invoiceId,
+        obligationId: dto.obligationId ?? null,
+        kind: dto.adjustmentType as 'Credit' | 'Waiver',
+        amountEtb: Number(dto.amountEtb),
+        reason: dto.reason.trim(),
+        approvedByUserId: approverUserId,
+      });
       const invoice = { id: adjustment.invoiceId };
 
       await this.audit.log(

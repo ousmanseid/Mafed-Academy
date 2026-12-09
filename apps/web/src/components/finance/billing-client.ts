@@ -72,6 +72,8 @@ export interface TariffItem {
   isRecurringPeriodized: boolean;
   annualAmountEtb: number;
   admissionOnly: boolean;
+  /** Payment deadline (YYYY-MM-DD) shown to payers, or null. */
+  dueDate?: string | null;
 }
 
 export interface Tariff {
@@ -81,6 +83,12 @@ export interface Tariff {
   status: string;
   billable: boolean;
   editable: boolean;
+  /** Approved by the School Director: the school-wide tariff billed to every eligible payer. */
+  published?: boolean;
+  deactivatable?: boolean;
+  deactivatedAt?: string | null;
+  deactivatedBy?: string | null;
+  deactivationReason?: string | null;
   academicYearId: string;
   academicYear: string | null;
   periodCount: number;
@@ -108,7 +116,7 @@ export interface TariffHistoryEntry {
   at: string;
   by: string | null;
   reason: string | null;
-  fee: { category: string; description: string | null; amountEtb: number | null } | null;
+  fee: { category: string; description: string | null; amountEtb: number | null; dueDate?: string | null } | null;
 }
 
 export interface InvoiceRow {

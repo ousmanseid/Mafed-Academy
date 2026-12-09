@@ -1,8 +1,9 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // next/headers requires a Next.js request scope; unit tests have no cookie header.
 vi.mock('next/headers', () => ({ headers: () => ({ get: () => null }) }));
-import { BOARD_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { BOARD_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import {
   BOARD_MEMBER_PROFILE,
   INITIAL_FIDUCIARY_QUARTERS,
@@ -22,7 +23,9 @@ describe('ACT-15: School Board Member Specification & Governance Oversight', () 
   });
 
   it('defines the official 10 dedicated School Board navigation items in BOARD_NAV_ITEMS', () => {
-    expect(BOARD_NAV_ITEMS).toHaveLength(10);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(BOARD_NAV_ITEMS).toHaveLength(8);
 
     const expectedRoutes = [
       '/board',
@@ -33,12 +36,11 @@ describe('ACT-15: School Board Member Specification & Governance Oversight', () 
       '/board/expulsions',
       '/board/strategic',
       '/board/accreditation',
-      '/board/keleme',
-      '/board/profile',
     ];
 
     const actualRoutes = BOARD_NAV_ITEMS.map((item) => item.href);
     expect(actualRoutes).toEqual(expectedRoutes);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_15]?.href).toBe('/board/keleme');
 
     BOARD_NAV_ITEMS.forEach((item) => {
       expect(item.label).toBeDefined();

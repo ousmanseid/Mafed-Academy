@@ -92,7 +92,9 @@ export async function ensureApplicationInvoiceTx(tx: Tx, app: FeeApplication) {
   const invoice = await createInvoiceWithObligations(tx, {
     feeVersion: { id: fee.feeVersionId, periodCount: fee.periodCount, effectiveFrom: fee.effectiveFrom },
     applicationId: app.id,
-    items: [{ id: fee.feeItemId, category: 'Application', description: null, amountEtb: fee.amountEtb, isRecurringPeriodized: false }],
+    items: [
+      { id: fee.feeItemId, category: 'Application', description: null, amountEtb: fee.amountEtb, isRecurringPeriodized: false, dueDate: fee.dueDate },
+    ],
   });
   // Every screen shows the amount of the invoice from now on.
   const info = (app.paymentInfoJson && typeof app.paymentInfoJson === 'object' ? app.paymentInfoJson : {}) as Record<string, unknown>;
@@ -344,6 +346,7 @@ export async function ensureRegistrationInvoiceTx(tx: Tx, app: FeeApplication) {
       description: fi.description,
       amountEtb: fi.amountEtb,
       isRecurringPeriodized: false,
+      dueDate: fi.dueDate,
     })),
   });
   return {

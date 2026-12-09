@@ -1,10 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AuthenticatedLayout, AuthenticatedUser, CONSOLE_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { AuthenticatedLayout, AuthenticatedUser, CONSOLE_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
+import { DashboardWelcome } from '../src/components/layout/dashboard-welcome';
+import { AuthenticatedUserProvider } from '../src/components/layout/authenticated-user-context';
 import { BoundaryOfAuthorityCard, PrivilegeBanner, ACTOR_AUTHORITY_BOUNDARIES } from '../src/components/layout/boundary-of-authority-card';
 import { ConsoleHeader } from '../src/components/layout/console-header';
-import { CommandPalette } from '../src/components/layout/command-palette';
 import { NotificationDrawer } from '../src/components/layout/notification-drawer';
 import { ActorCode } from '@mafed/shared';
 
@@ -40,10 +41,52 @@ describe('C265 - Authenticated Console Shell Components (UP-1, UP-2)', () => {
     );
     expect(html).toContain('MAFED ACADEMY');
     expect(html).toContain('SMIS Enterprise');
-    expect(html).toContain('Authorized Workspace (ACT-01)');
+    // Role names come from the shared actor mapping; raw actor codes are never shown.
+    expect(html).toContain('Super Admin Workspace');
+    expect(html).not.toMatch(/ACT-\d{2}/);
     expect(html).toContain('Ousman Seid');
-    expect(html).toContain('Super Administrator');
+    expect(html).toContain('Super Admin');
     expect(html).toContain('Main Workspace Content');
+  });
+
+  it('has no Quick Command launcher and a single Profile entry pointing to /profile', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AuthenticatedLayout, { user: TEST_USER }, React.createElement('div', null, 'x'))
+    );
+    expect(html).not.toContain('Quick Command');
+    expect(html).not.toContain('Ctrl K');
+    expect(html).not.toContain('/change-password');
+    expect(html).not.toContain('/admin/super/profile');
+    expect(html.match(/href="\/profile"/g)?.length).toBe(1);
+    expect(html).toContain('>Profile<');
+  });
+
+  it('pins a branded Keleme entry that opens the actor Keleme chat only for actors with access', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AuthenticatedLayout, { user: TEST_USER }, React.createElement('div', null, 'x'))
+    );
+    expect(html).toContain('data-testid="keleme-nav-entry"');
+    expect(html).toContain('href="/admin/super/keleme"');
+    expect(html).toContain('Keleme AI Assistant');
+
+    const auditorHtml = renderToStaticMarkup(
+      React.createElement(
+        AuthenticatedLayout,
+        { user: { ...TEST_USER, actorCode: ActorCode.ACT_16 } },
+        React.createElement('div', null, 'x'),
+      )
+    );
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_16]).toBeUndefined();
+    expect(auditorHtml).not.toContain('keleme-nav-entry');
+  });
+
+  it('greets the signed-in user by first name from the session account', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(AuthenticatedUserProvider, { user: TEST_USER }, React.createElement(DashboardWelcome))
+    );
+    expect(html).toContain('Welcome back, Ousman');
+    expect(html).toContain('Super Admin');
+    expect(html).not.toContain('ACT-01');
   });
 
   it('renders BoundaryOfAuthorityCard with actor-specific boundary limits (UP-2)', () => {
@@ -99,10 +142,7 @@ describe('C265 - Authenticated Console Shell Components (UP-1, UP-2)', () => {
     expect(html).toContain('3');
   });
 
-  it('instantiates CommandPalette and NotificationDrawer modals', () => {
-    const palette = React.createElement(CommandPalette, { isOpen: true, onClose: () => {} });
-    expect(palette.props.isOpen).toBe(true);
-
+  it('instantiates the NotificationDrawer modal', () => {
     const drawer = React.createElement(NotificationDrawer, { isOpen: true, onClose: () => {} });
     expect(drawer.props.isOpen).toBe(true);
   });

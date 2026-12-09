@@ -23,9 +23,12 @@ describe('COMPLETE SYSTEM IMPLEMENTATION: Frontend Tracker & Backend Proxy E2E V
         onBack: () => undefined,
       }),
     );
-    expect(html).toContain('not');
-    expect(html).toContain('manually type Ministry or school examination marks');
+    // Part 17: the verification-policy sentence is no longer shown; marks are still never typed by applicants.
+    expect(html).not.toContain('manually type Ministry or school examination marks');
     expect(html).not.toContain('placeholder="Score"');
+    // Grade 9 applicants pick the primary / junior school where they completed Grade 8.
+    expect(html).toContain('Previous Primary / Junior School');
+    expect(html).toContain('Grade 8 (Ministry Examination Completed)');
   });
 
   it('2. Computes accurate progress tracker stages across all admission lifecycle milestones', () => {

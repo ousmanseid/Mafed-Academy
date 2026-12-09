@@ -22,6 +22,8 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 
 const TEACHER_STATUS_FILTERS = [
   { key: 'CONTRACT_ACCEPTED', label: 'Contract Accepted' },
@@ -150,6 +152,10 @@ export default function HrEmployeesPage() {
   const handleAddEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !email.trim() || !phone.trim() || !roleTitle.trim()) return;
+    if (!isValidEthiopianPhone(phone)) {
+      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      return;
+    }
 
     setSubmitting(true);
     setFormError(null);
@@ -185,6 +191,10 @@ export default function HrEmployeesPage() {
 
   const handleRegisterExistingTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isValidEthiopianPhone(tPhone)) {
+      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      return;
+    }
     setSubmitting(true);
     setFormError(null);
     setPolicyWarnings([]);
@@ -259,6 +269,10 @@ export default function HrEmployeesPage() {
 
   const handleSaveDossier = async () => {
     if (!dossier) return;
+    if (editPhone && !isValidEthiopianPhone(editPhone)) {
+      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      return;
+    }
     setSubmitting(true);
     setFormError(null);
     try {
@@ -377,7 +391,7 @@ export default function HrEmployeesPage() {
               <span>Register Existing Working Teacher (Direct Onboarding Without Application)</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Creates 1 Employee record, 1 Teacher (ACT-08) account with a unique username and one-time temporary password sent by email (mandatory first-login password change). Formal Department Head / Head of Grade roles create Draft appointments for Director confirmation (BR-021).
+              Creates 1 Employee record, 1 Teacher account with a unique username and one-time temporary password sent by email (mandatory first-login password change). Formal Department Head / Head of Grade roles create Draft appointments for Director confirmation (BR-021).
             </p>
           </div>
 
@@ -411,7 +425,7 @@ export default function HrEmployeesPage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Phone *</label>
-                <Input value={tPhone} onChange={(e) => setTPhone(e.target.value)} required placeholder="+251 9..." className="text-xs rounded-xl" />
+                <PhoneInput size="sm" value={tPhone} onChange={setTPhone} required />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Academic Department *</label>
@@ -475,11 +489,11 @@ export default function HrEmployeesPage() {
             <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
               <strong className="block text-slate-800">System Responsibilities &amp; Governance Policy</strong>
               <p className="text-[11px] text-slate-600">
-                Standard <strong>Teacher (ACT-08)</strong> access is granted automatically. Selecting formal leadership duties creates a <strong>Draft Appointment</strong> flagged for School Director confirmation rather than silently bypassing Director authority:
+                Standard <strong>Teacher</strong> access is granted automatically. Selecting formal leadership duties creates a <strong>Draft Appointment</strong> flagged for School Director confirmation rather than silently bypassing Director authority:
               </p>
               <div className="flex flex-wrap gap-4 pt-1">
                 <label className="flex items-center gap-2 font-semibold text-slate-700">
-                  <input type="checkbox" checked readOnly /> Teacher (ACT-08)
+                  <input type="checkbox" checked readOnly /> Teacher
                 </label>
                 <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
                   <input
@@ -487,7 +501,7 @@ export default function HrEmployeesPage() {
                     checked={tReqDeptHead}
                     onChange={(e) => setTReqDeptHead(e.target.checked)}
                   />
-                  Department Head Responsibility (ACT-09 · Draft for Director)
+                  Department Head Responsibility (Draft for Director)
                 </label>
                 <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
                   <input
@@ -495,7 +509,7 @@ export default function HrEmployeesPage() {
                     checked={tReqGradeHead}
                     onChange={(e) => setTReqGradeHead(e.target.checked)}
                   />
-                  Head of Grade Responsibility (ACT-10 · Draft for Director)
+                  Head of Grade Responsibility (Draft for Director)
                 </label>
               </div>
             </div>
@@ -547,7 +561,7 @@ export default function HrEmployeesPage() {
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Phone</label>
-                <Input value={phone} onChange={(e) => setPhone(e.target.value)} required className="rounded-xl text-xs" />
+                <PhoneInput size="sm" value={phone} onChange={setPhone} required />
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Campus</label>
@@ -623,7 +637,11 @@ export default function HrEmployeesPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end text-xs bg-slate-50 p-4 rounded-2xl border border-slate-100">
+          <div className="grid grid-cols-1 sm:grid-cols-6 gap-3 items-end text-xs bg-slate-50 p-4 rounded-2xl border border-slate-100">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Phone</label>
+              <PhoneInput size="sm" value={editPhone} onChange={setEditPhone} />
+            </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">Job Title</label>
               <Input value={editJobTitle} onChange={(e) => setEditJobTitle(e.target.value)} className="text-xs bg-white rounded-xl" />

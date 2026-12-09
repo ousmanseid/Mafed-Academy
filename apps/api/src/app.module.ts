@@ -25,6 +25,7 @@ import { PortalsModule } from './portals/portals.module.js';
 import { AcademicOperationsModule } from './academic-ops/academic-ops.module.js';
 import { DirectorOpsModule } from './director-ops/director-ops.module.js';
 import { ItSupportModule } from './it-support/it-support.module.js';
+import { NotificationPreferencesModule } from './notification-preferences/notification-preferences.module.js';
 import { SmisExceptionFilter } from './common/filters/smis-exception.filter.js';
 import { ZodValidationPipe } from './common/pipes/zod-validation.pipe.js';
 import { SecurityHeadersMiddleware } from './common/middleware/security-headers.middleware.js';
@@ -61,6 +62,7 @@ import { RequestMetricsMiddleware } from './observability/request-metrics.middle
     AcademicOperationsModule,
     DirectorOpsModule,
     ItSupportModule,
+    NotificationPreferencesModule,
   ],
   providers: [
     {

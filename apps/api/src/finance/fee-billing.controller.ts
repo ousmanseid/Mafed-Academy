@@ -37,6 +37,34 @@ export class FeeBillingController {
     return this.billing.tariffHistory(id);
   }
 
+  /** Finance or the Director withdraws a published tariff (reason required). Issued invoices are unchanged. */
+  @Post('tariffs/:id/deactivate')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  @HttpCode(HttpStatus.OK)
+  deactivateTariff(@Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: string }, @CurrentSession() session: SmisSession) {
+    return this.billing.deactivateTariff(id, String(body?.reason ?? ''), session.userId);
+  }
+
+  /** Amount, label or payment deadline of a fee on a Draft or Rejected tariff. */
+  @Post('fee-items/:id/update')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  @HttpCode(HttpStatus.OK)
+  updateFeeItem(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { amountEtb?: number; description?: string | null; dueDate?: string | null },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return this.billing.updateFeeItem(
+      id,
+      {
+        amountEtb: body?.amountEtb === undefined || body?.amountEtb === null ? undefined : Number(body.amountEtb),
+        description: body?.description === undefined ? undefined : body.description,
+        dueDate: body?.dueDate === undefined ? undefined : body.dueDate,
+      },
+      session.userId,
+    );
+  }
+
   @Post('fee-items/:id/delete')
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
   @HttpCode(HttpStatus.OK)
@@ -66,22 +94,15 @@ export class FeeBillingController {
     return this.billing.assignableFees(id);
   }
 
-  /** Assign fees of the approved tariff to one enrollment; creates the invoice. Amounts come from the tariff. */
+  /**
+   * Bills one enrollment for every fee of the published tariff that applies to its grade and is not billed yet.
+   * The tariff is school-wide: Finance cannot pick fees or type amounts per student. Authorized discounts and
+   * exemptions are recorded afterwards on the invoice (audited adjustments).
+   */
   @Post('assign')
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
-  async assign(@Body() body: AssignFeesDto, @CurrentSession() session: SmisSession) {
-    const dto: AssignFeesDto = {
-      studentEnrollmentId: String(body?.studentEnrollmentId ?? ''),
-      feeItemIds: Array.isArray(body?.feeItemIds) ? body.feeItemIds.filter((x) => typeof x === 'string' && UUID_RE.test(x)) : undefined,
-      discount:
-        body?.discount && Number(body.discount.amountEtb) > 0
-          ? {
-              kind: body.discount.kind === 'Exemption' ? 'Exemption' : 'Discount',
-              amountEtb: Number(body.discount.amountEtb),
-              reason: String(body.discount.reason ?? ''),
-            }
-          : undefined,
-    };
+  async assign(@Body() body: Pick<AssignFeesDto, 'studentEnrollmentId'>, @CurrentSession() session: SmisSession) {
+    const dto: AssignFeesDto = { studentEnrollmentId: String(body?.studentEnrollmentId ?? '') };
     const out = await this.billing.assign(dto, session.userId);
     return { created: out.created, invoiceId: out.invoice?.id, invoiceNumber: out.invoice?.invoiceNumber, billedFeeItemIds: out.billedFeeItemIds };
   }

@@ -23,9 +23,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
-import { useFinanceStore } from '@/lib/use-finance-store';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
@@ -86,7 +84,6 @@ interface LivePaymentRow {
 }
 
 export default function FinanceOfficerConsolePage() {
-  const { profile } = useFinanceStore();
 
   const [searchFilter, setSearchFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState('ALL');
@@ -318,46 +315,31 @@ export default function FinanceOfficerConsolePage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
-        <div>
+      <DashboardWelcome
+        meta={<Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs">
+            Fiscal Year 2026 / 2019 E.C.
+          </Badge>}
+        actions={
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Finance &amp; Bursar Console
-            </h1>
-            <Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs">
-              Fiscal Year 2026 / 2019 E.C.
-            </Badge>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void fetchWorkflowQueues(false)}
+              disabled={isLoadingWorkflow}
+              className="text-xs flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingWorkflow ? 'animate-spin' : ''}`} />
+              <span>Refresh Queues</span>
+            </Button>
+            <Link
+              href="/finance/tariffs"
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 shadow-sm transition-colors"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Fee Tariffs (BR-023)
+            </Link>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Financial Operations, Invoicing &amp; ETB Ledger · ACT-07 · Bursar Lead: {profile.fullName}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void fetchWorkflowQueues(false)}
-            disabled={isLoadingWorkflow}
-            className="text-xs flex items-center gap-1.5"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingWorkflow ? 'animate-spin' : ''}`} />
-            <span>Refresh Queues</span>
-          </Button>
-          <Link
-            href="/finance/tariffs"
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 shadow-sm transition-colors"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            Fee Tariffs (BR-023)
-          </Link>
-        </div>
-      </div>
-
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_07}
-        customNotice="Finance Officer Authority: Tuition collection, electronic/bank slip verification, and official receipt issuance. Cannot assign student IDs or enroll students into academic classes."
+        }
       />
 
       {feedback && (
@@ -381,14 +363,15 @@ export default function FinanceOfficerConsolePage() {
             <div className="flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-stitch-gold-700" />
               <h2 className="text-base font-bold text-slate-900 font-heading">
-                Step 3 — Admissions Payment Verification Queue
+                Step 3 — Admission fee status
               </h2>
               <Badge variant="neutral" className="bg-sky-50 text-sky-800 border-sky-300 text-xs">
-                {awaitingFinanceApps.length} Awaiting Verification
+                {awaitingFinanceApps.length} not paid yet
               </Badge>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Applications approved by Admissions awaiting payment proof verification before automatic forwarding to the Registrar.
+              Applicants pay the application fee online with Chapa; the server verifies each payment with Chapa and forwards the
+              application to the Registrar. Use &quot;Record desk payment&quot; only for money received in person at the Finance Office.
             </p>
           </div>
         </div>
@@ -406,7 +389,7 @@ export default function FinanceOfficerConsolePage() {
                   <th className="py-2.5 px-3">Applicant &amp; Contact</th>
                   <th className="py-2.5 px-3">Pathway &amp; Grade</th>
                   <th className="py-2.5 px-3">Required Fee</th>
-                  <th className="py-2.5 px-3">Payment Ref / Method</th>
+                  <th className="py-2.5 px-3">Latest payment ref / channel</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">Actions</th>
                 </tr>
@@ -432,7 +415,7 @@ export default function FinanceOfficerConsolePage() {
                     </td>
                     <td className="py-3 px-3">
                       <span className="font-mono text-slate-800 block">
-                        {app.paymentReference || 'Not Submitted'}
+                        {app.paymentReference || 'No payment yet'}
                       </span>
                       <span className="text-[10px] text-slate-400">{app.paymentMethod || 'N/A'}</span>
                     </td>
@@ -450,7 +433,7 @@ export default function FinanceOfficerConsolePage() {
                           ? 'Verified · At Registrar'
                           : app.status === 'FinanceRejected'
                           ? 'Payment Rejected'
-                          : 'Waiting Finance Verification'}
+                          : 'Awaiting online (Chapa) payment'}
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right">
@@ -467,7 +450,8 @@ export default function FinanceOfficerConsolePage() {
                             onClick={() => {
                               setSelectedAdmissionApp(app);
                               setIsRejecting(false);
-                              setPaymentRef(app.paymentReference || '');
+                              // Finance types its own desk receipt / statement reference; never a payer's online reference.
+                              setPaymentRef('');
                               if (app.paymentMethod) {
                                 const upper = app.paymentMethod.toUpperCase();
                                 if (upper.includes('TELEBIRR')) setPaymentMethod('TELEBIRR');
@@ -478,7 +462,7 @@ export default function FinanceOfficerConsolePage() {
                             }}
                             className="bg-[#0C1840] hover:bg-[#081233] text-white text-xs font-semibold px-3 py-1"
                           >
-                            Inspect &amp; Verify
+                            Record desk payment
                           </Button>
                         )}
                       </div>
@@ -574,7 +558,7 @@ export default function FinanceOfficerConsolePage() {
                   {selectedAdmissionApp.applicationNumber}
                 </span>
                 <h3 className="text-base font-bold text-slate-900 font-heading">
-                  Inspect &amp; Verify Admission Fee Payment
+                  Record an admission fee paid at the Finance desk
                 </h3>
               </div>
               <button
@@ -602,7 +586,7 @@ export default function FinanceOfficerConsolePage() {
               </div>
               {selectedAdmissionApp.paymentReference && (
                 <div className="pt-2 border-t border-slate-200 flex items-center justify-between font-mono">
-                  <span className="text-slate-600 font-sans">Applicant Submitted Ref:</span>
+                  <span className="text-slate-600 font-sans">Latest payment ref:</span>
                   <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
                     {selectedAdmissionApp.paymentReference} ({selectedAdmissionApp.paymentMethod || 'CBE_BIRR'})
                   </span>
@@ -659,7 +643,7 @@ export default function FinanceOfficerConsolePage() {
 
                 <div>
                   <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Verified Transaction / Deposit Slip Reference Number
+                    Finance Office receipt / bank statement reference (money received at the desk)
                   </label>
                   <input
                     type="text"

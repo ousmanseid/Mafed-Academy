@@ -4,7 +4,9 @@ import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ShieldCheck, Lock, KeyRound, Mail, User, Phone, AlertCircle, CheckCircle2, ArrowRight, Loader2 } from 'lucide-react';
+import { isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
+import { PhoneInput } from '@/components/ui/phone-input';
+import { ShieldCheck, Lock, KeyRound, Mail, User, AlertCircle, CheckCircle2, ArrowRight, Loader2 } from 'lucide-react';
 
 export default function InitialBootstrapSetupPage() {
   const router = useRouter();
@@ -55,6 +57,10 @@ export default function InitialBootstrapSetupPage() {
       setErrorMsg('Password confirmation does not match.');
       return;
     }
+    if (phone && !isValidEthiopianPhone(phone)) {
+      setErrorMsg(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -102,7 +108,7 @@ export default function InitialBootstrapSetupPage() {
             Provision Primary Super Administrator
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            This setup initializes the sole root ACT-01 administrator in PostgreSQL and permanently disables itself afterwards.
+            This setup initializes the primary Super Admin account and permanently disables itself afterwards.
           </p>
         </div>
 
@@ -210,16 +216,7 @@ export default function InitialBootstrapSetupPage() {
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">Phone</label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+251..."
-                    className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs"
-                  />
-                </div>
+                <PhoneInput size="sm" value={phone} onChange={setPhone} />
               </div>
             </div>
 

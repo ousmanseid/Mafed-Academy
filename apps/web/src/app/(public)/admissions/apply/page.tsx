@@ -118,7 +118,6 @@ export default function ApplyPage() {
   // Step 1: Student Information
   const [step1Data, setStep1Data] = useState<Step1Data>({
     studentFullName: '',
-    studentFullNameAmharic: '',
     gender: 'MALE',
     dateOfBirth: '',
     studentPhone: '',
@@ -133,7 +132,7 @@ export default function ApplyPage() {
     guardianRelationship: 'FATHER',
     guardianPhone: '',
     guardianEmail: '',
-    guardianNationalId: '',
+    guardianIdDocument: null,
     residentialAddress: '',
     emergencyContactName: '',
     emergencyContactPhone: '',
@@ -142,6 +141,8 @@ export default function ApplyPage() {
   // Step 3: Academic Information
   const [step3Data, setStep3Data] = useState<Step3AcademicData>({
     previousSchoolName: '',
+    previousSchoolReferenceId: null,
+    previousSchoolUnlisted: false,
     previousSchoolRegion: 'Addis Ababa',
     previousGradeCompleted: 'Grade 8',
     previousGradeAverage: '',
@@ -203,8 +204,8 @@ export default function ApplyPage() {
       payload.step1.targetGrade === 'GRADE_12';
 
     const targetGradeLabel = payload.step1.targetGrade.replace('GRADE_', 'Grade ');
-    const contactEmail =
-      payload.step1.studentEmail?.trim() || payload.step2.guardianEmail?.trim() || '';
+    // The student's own email (required): never replaced by the guardian's, who gets a separate account.
+    const contactEmail = payload.step1.studentEmail.trim().toLowerCase();
 
     const docsPayload: Array<Record<string, any>> = (payload.step4.documents || []).map((doc) => ({
       documentFileId: doc.documentFileId,
@@ -216,58 +217,47 @@ export default function ApplyPage() {
       uploadedAt: doc.uploadedAt || new Date().toISOString(),
     }));
 
-    if (payload.bankSlipDoc) {
-      docsPayload.push({
-        documentFileId: payload.bankSlipDoc.documentFileId,
-        docRequirementCode: 'PAYMENT_SLIP',
-        documentType: 'PAYMENT_SLIP',
-        fileName: payload.bankSlipDoc.fileName,
-        mimeType: payload.bankSlipDoc.mimeType,
-        fileDataUrl: payload.bankSlipDoc.documentFileId ? undefined : payload.bankSlipDoc.fileDataUrl,
-        uploadedAt: new Date().toISOString(),
-      });
-    }
-
     const res = await fetch('/api/v1/admissions/applications', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         pathway: isTransfer ? 'Transfer' : 'New',
         studentFullName: payload.step1.studentFullName,
-        studentFullNameAmharic: payload.step1.studentFullNameAmharic || undefined,
         gender: payload.step1.gender,
         dateOfBirth: payload.step1.dateOfBirth,
         birthCertificateNumber: payload.step1.birthCertificateNumber || undefined,
-        studentPhone: payload.step1.studentPhone || undefined,
-        studentEmail: payload.step1.studentEmail || undefined,
+        studentPhone: payload.step1.studentPhone,
+        studentEmail: contactEmail,
         email: contactEmail,
         residentialAddress: payload.step2.residentialAddress,
         guardianFullName: payload.step2.guardianFullName,
         guardianRelationship: payload.step2.guardianRelationship,
         guardianPhone: payload.step2.guardianPhone,
         guardianEmail: payload.step2.guardianEmail,
-        guardianNationalId: payload.step2.guardianNationalId,
+        guardianIdDocument: payload.step2.guardianIdDocument
+          ? {
+              documentFileId: payload.step2.guardianIdDocument.documentFileId,
+              fileDataUrl: payload.step2.guardianIdDocument.documentFileId
+                ? undefined
+                : payload.step2.guardianIdDocument.fileDataUrl,
+              fileName: payload.step2.guardianIdDocument.fileName,
+              mimeType: payload.step2.guardianIdDocument.mimeType,
+            }
+          : undefined,
+        emergencyContactName: payload.step2.emergencyContactName || undefined,
+        emergencyContactPhone: payload.step2.emergencyContactPhone || undefined,
         academicYear: payload.step1.academicYear || '2026/2027',
         targetGrade: targetGradeLabel,
         streamPreference: payload.step3.streamPreference || 'GENERAL',
         previousSchoolName: payload.step3.previousSchoolName,
+        previousSchoolReferenceId: payload.step3.previousSchoolReferenceId || undefined,
+        previousSchoolUnlisted: Boolean(payload.step3.previousSchoolUnlisted),
         previousSchoolRegion: payload.step3.previousSchoolRegion,
         lastGradeCompleted: payload.step3.previousGradeCompleted,
         transferReason: payload.step3.transferReason,
-        paymentMethod: payload.paymentMethod || 'CBE_BIRR',
-        paymentReference: payload.paymentReference || undefined,
-        bankSlipFile: payload.bankSlipDoc
-          ? {
-            documentFileId: payload.bankSlipDoc.documentFileId,
-            fileName: payload.bankSlipDoc.fileName,
-            mimeType: payload.bankSlipDoc.mimeType,
-            fileDataUrl: payload.bankSlipDoc.documentFileId ? undefined : payload.bankSlipDoc.fileDataUrl,
-          }
-          : undefined,
-        payment: {
-          method: payload.paymentMethod || 'CBE_BIRR',
-          providerReference: payload.paymentReference || undefined,
-        },
+        // The application fee is paid online with Chapa after submitting (no reference or slip is sent).
+        paymentMethod: 'online',
+        payment: { method: 'online' },
         declarationAgreed: payload.declarationAgreed,
         guardianSignature: payload.guardianSignature,
         idempotencyKey: payload.idempotencyKey,
@@ -491,6 +481,7 @@ export default function ApplyPage() {
           initialData={step2Data}
           onNext={handleStep2Complete}
           onBack={() => setCurrentStep(1)}
+          studentEmail={step1Data.studentEmail}
         />
       )}
       {currentStep === 3 && (

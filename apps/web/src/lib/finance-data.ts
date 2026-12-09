@@ -26,7 +26,7 @@ export interface FeeStructureItem {
   id: string;
   feeVersionCode: string; // e.g. FEE-2026-V1
   academicYear: string;
-  gradeLevel: string; // e.g. Secondary Grades 9-10, Secondary Grades 11-12 STEM, Primary 1-8
+  gradeLevel: string; // e.g. Grades 9-10, Grades 11-12 Natural Science (high school only: Grades 9-12)
   annualTuitionEtb: number;
   monthlyInstallmentEtb: number; // 10 periods per BR-026
   registrationFeeEtb: number;

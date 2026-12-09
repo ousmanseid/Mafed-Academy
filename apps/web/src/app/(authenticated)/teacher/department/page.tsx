@@ -10,13 +10,13 @@ import {
   FileSearch,
   Activity,
   Shield,
-  ArrowLeft,
   ArrowRight,
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 
 export default function TeacherDepartmentOverviewPage() {
   const { overview, loading, error } = useDeptHeadStore();
@@ -25,33 +25,20 @@ export default function TeacherDepartmentOverviewPage() {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <div className="flex items-center gap-2">
-            <Link href="/teacher" className="text-xs font-bold text-[#0B1843] hover:underline flex items-center gap-1">
-              <ArrowLeft className="w-3.5 h-3.5" /> Teacher Overview
-            </Link>
-            <span className="text-slate-300">|</span>
-            <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-0.5 rounded-md border border-[#D4DCF0]">
-              Integrated Department Head · ACT-09 / IC-11
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            {dept?.departmentName || 'Department Head Oversight'}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            {dept ? `Appointment Active: ${dept.startDate} → ${dept.endDate} · ` : ''}
-            Tier 1 mark moderation, syllabus oversight, lesson plan approvals, and faculty load balancing.
-          </p>
-        </div>
-
-        <Link href="/teacher/department/moderation">
-          <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-            <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-            Moderation Docket ({metrics?.pendingModerationCount ?? 0})
-          </Button>
-        </Link>
-      </div>
+      <DashboardWelcome
+        meta={<>
+          <span className="font-semibold text-slate-700">{dept?.departmentName || 'Department'}</span>
+          {dept && <span className="text-xs">Appointment active: {dept.startDate} → {dept.endDate}</span>}
+        </>}
+        actions={
+          <Link href="/teacher/department/moderation">
+            <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
+              <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+              Moderation Docket ({metrics?.pendingModerationCount ?? 0})
+            </Button>
+          </Link>
+        }
+      />
 
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">

@@ -134,7 +134,6 @@ export interface WardPaymentRecord {
   submittedAt: string;
   receiptNumber?: string;
   verifiedAt?: string;
-  slipFileName?: string;
 }
 
 export interface ParentRequestTicket {

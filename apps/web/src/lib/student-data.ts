@@ -156,10 +156,9 @@ export interface PaymentTransaction {
   transactionReference: string;
   periodLabel: string;
   amountEtb: number;
-  paymentMethod: 'Telebirr' | 'CBE Birr' | 'Bank Transfer (Slip)';
+  paymentMethod: string;
   status: 'Verified' | 'Pending Verification' | 'Rejected';
   submittedAt: string;
-  slipFileName?: string;
   receiptNumber?: string;
   receiptCode?: string;
   verifiedAt?: string;

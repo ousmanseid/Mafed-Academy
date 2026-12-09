@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Activity, ShieldAlert, Unlock, PowerOff, Loader2, RefreshCw } from 'lucide-react';
+import { getActorDisplayName } from '@mafed/shared';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
@@ -102,7 +103,7 @@ export default function SessionsAndLockoutsPage() {
                         {s.fullName} <span className="font-mono text-slate-500">(@{s.username})</span>
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        Role: <span className="font-mono">{s.actorCode}</span> · IP: {s.ipAddress || 'local'} · Last activity:{' '}
+                        Role: <span>{getActorDisplayName(s.actorCode, s.actorCode)}</span> · IP: {s.ipAddress || 'local'} · Last activity:{' '}
                         {new Date(s.lastActivityAt).toLocaleString()}
                       </div>
                     </div>

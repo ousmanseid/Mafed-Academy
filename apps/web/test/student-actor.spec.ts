@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect } from 'vitest';
 import {
   INITIAL_STUDENT_PROFILE,
@@ -12,15 +13,17 @@ import {
   INITIAL_STUDENT_NOTIFICATIONS,
   INITIAL_SERVICE_REQUESTS,
 } from '../src/lib/student-data';
-import { STUDENT_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { STUDENT_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 
 describe('ACT-11: Student Actor Specification & Data Integrity', () => {
   it('defines the official 12 dedicated student navigation items', () => {
-    expect(STUDENT_NAV_ITEMS).toHaveLength(12);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(STUDENT_NAV_ITEMS).toHaveLength(10);
 
     const labels = STUDENT_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
-    expect(labels).toContain('My Profile');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
     expect(labels).toContain('Timetable');
     expect(labels).toContain('Attendance');
     expect(labels).toContain('Assignments');
@@ -30,7 +33,8 @@ describe('ACT-11: Student Actor Specification & Data Integrity', () => {
     expect(labels).toContain('Announcements');
     expect(labels).toContain('Notifications');
     expect(labels).toContain('Requests & Complaints');
-    expect(labels).toContain('Keleme Help');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_11]?.href).toBe('/student/keleme');
 
     // All routes must point under /student
     STUDENT_NAV_ITEMS.forEach((item) => {

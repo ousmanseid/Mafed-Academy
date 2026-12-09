@@ -256,7 +256,11 @@ export interface ReadyApplicationRow {
     guardianFullName?: string;
     guardianPhone?: string;
     guardianEmail?: string;
+    guardianRelationship?: string;
+    guardianIdDocumentFileId?: string | null;
   };
+  previousSchoolReferenceId?: string | null;
+  previousSchoolUnlisted?: boolean;
   payments?: Array<{
     receiptNumber?: string | null;
     provider?: string;

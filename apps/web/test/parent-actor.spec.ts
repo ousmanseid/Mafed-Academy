@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // next/headers requires a Next.js request scope; unit tests have no cookie header.
@@ -13,7 +14,7 @@ import {
   INITIAL_PARENT_ANNOUNCEMENTS,
   INITIAL_PARENT_NOTIFICATIONS,
 } from '../src/lib/parent-data';
-import { PARENT_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { PARENT_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import { GET as getChildrenRoute } from '../src/app/api/v1/parents/children/route';
 import { POST as postLinkRequestRoute } from '../src/app/api/v1/parents/link-request/route';
 
@@ -23,10 +24,12 @@ describe('ACT-12: Parent / Guardian Actor Specification & Data Integrity', () =>
   });
 
   it('defines the official 10 dedicated parent navigation items', () => {
-    expect(PARENT_NAV_ITEMS).toHaveLength(10);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(PARENT_NAV_ITEMS).toHaveLength(8);
 
     const labels = PARENT_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Family Dashboard');
+    expect(labels).toContain('Dashboard');
     expect(labels).toContain('My Wards & Linking');
     expect(labels).toContain('Ward Attendance');
     expect(labels).toContain('Academic Reports');
@@ -34,8 +37,9 @@ describe('ACT-12: Parent / Guardian Actor Specification & Data Integrity', () =>
     expect(labels).toContain('School Circulars');
     expect(labels).toContain('Alerts & Messages');
     expect(labels).toContain('Requests & Inquiries');
-    expect(labels).toContain('Keleme Family Help');
-    expect(labels).toContain('Parent Profile');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_12]?.href).toBe('/parent/keleme');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
 
     // All routes must point under /parent
     PARENT_NAV_ITEMS.forEach((item) => {

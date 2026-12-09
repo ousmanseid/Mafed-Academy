@@ -270,5 +270,16 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
       ).rejects.toMatchObject({ subCode: 'REDUCTION_EXCEEDS_BALANCE' });
       expect(mockPrisma.adjustment.create).not.toHaveBeenCalled();
     });
+
+    it('refuses a free-typed extra charge on one invoice: charges come only from the published tariff', async () => {
+      await expect(
+        service.createAdjustment(
+          { invoiceId: 'inv-1', adjustmentType: 'Debit', amountEtb: 300, reason: 'Extra lab fee for this student only' },
+          'accountant-1',
+        ),
+      ).rejects.toMatchObject({ subCode: 'CHARGE_NOT_FROM_TARIFF' });
+      expect(mockPrisma.adjustment.create).not.toHaveBeenCalled();
+      expect(mockPrisma.monthlyObligation.update).not.toHaveBeenCalled();
+    });
   });
 });

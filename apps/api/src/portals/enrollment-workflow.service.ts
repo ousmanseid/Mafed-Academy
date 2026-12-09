@@ -2,7 +2,16 @@ import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
-import { ActorCode, Errors } from '@mafed/shared';
+import {
+  ActorCode,
+  ENROLLMENT_GRADE_POLICY_MESSAGE,
+  Errors,
+  ETHIOPIAN_PHONE_FORMAT_MESSAGE,
+  ethiopianPhoneVariants,
+  isEnrollmentGradeNumber,
+  isValidEmailFormat,
+  normalizeEthiopianPhone,
+} from '@mafed/shared';
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { AccountService } from '../auth/account.service.js';
@@ -41,6 +50,13 @@ import {
   returningClearance,
 } from '../finance/enrollment-billing.js';
 import { recordManualInvoicePaymentTx } from '../finance/manual-payment.js';
+import {
+  GUARDIAN_ID_DOCUMENT_CODE,
+  parseApplicantContact,
+  parseGuardianContact,
+  parseLastGradeCompleted,
+  parsePreviousSchool,
+} from './application-intake.js';
 
 const APPLICATION_NUMBER_LOCK_KEY = 'smis:application-number';
 
@@ -50,6 +66,13 @@ function generateTemporaryPassword(): string {
 }
 
 const ANONYMOUS_UPLOAD_USER_ID = '00000000-0000-0000-0000-000000000000';
+
+/** Rejects a grade that is not an enrollment grade (Mafed Academy enrolls Grades 9–12 only). */
+export function assertEnrollmentGrade(grade: { gradeNumber: number; name: string }): void {
+  if (!isEnrollmentGradeNumber(grade.gradeNumber)) {
+    throw Errors.validation(`${grade.name} is not an enrollment grade. ${ENROLLMENT_GRADE_POLICY_MESSAGE}`);
+  }
+}
 
 /**
  * Applicant proof for callers who do not own the application through their account
@@ -98,7 +121,8 @@ export class EnrollmentWorkflowService {
     return [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ').trim();
   }
 
-  private async ensureActiveCampaignAndYear(preferredYearId?: string) {
+  /** The academic year a registration / application belongs to: the requested one, else the current one. */
+  private async resolveAcademicYear(preferredYearId?: string) {
     let year = preferredYearId
       ? await this.prisma.academicYear.findUnique({ where: { id: preferredYearId } })
       : null;
@@ -122,11 +146,34 @@ export class EnrollmentWorkflowService {
       });
     }
 
+    return year;
+  }
+
+  /**
+   * Year and admission campaign for a new public application. The campaign must be open now: Active and inside
+   * its opening window, the same rule as the public admission status (GET /admissions/status). Intake is driven
+   * only by the Admissions Office's campaign, never by academic terms, so a mid-year intake (campaign opened while
+   * the year's terms are running) is accepted and the applicant is later registered into the current year.
+   *
+   * Registration paths use resolveAcademicYear only: registering paid applicants after admissions closed must not
+   * re-open admissions (it previously created a new Active campaign as a side effect).
+   */
+  private async ensureActiveCampaignAndYear(preferredYearId?: string) {
+    const year = await this.resolveAcademicYear(preferredYearId);
+    const now = new Date();
     let campaign = await this.prisma.admissionCampaign.findFirst({
-      where: { status: 'Active' },
+      where: { status: 'Active', opensAt: { lte: now }, closesAt: { gte: now } },
       orderBy: { createdAt: 'desc' },
     });
     if (!campaign) {
+      const campaignsEver = await this.prisma.admissionCampaign.count();
+      if (campaignsEver > 0) {
+        throw Errors.illegalState(
+          'Admissions are currently closed. Applications are accepted only while the Admissions Office has an admission campaign open.',
+          'ADMISSIONS_CLOSED',
+        );
+      }
+      // First run of a fresh installation (no campaign was ever created): open the year's institutional campaign.
       campaign = await this.prisma.admissionCampaign.create({
         data: {
           name: `${year.code} Institutional Admissions`,
@@ -144,11 +191,19 @@ export class EnrollmentWorkflowService {
   private async resolveGradeByLevel(gradeLevel: string, explicitGradeId?: string) {
     if (explicitGradeId) {
       const byId = await this.prisma.grade.findUnique({ where: { id: explicitGradeId } });
-      if (byId) return byId;
+      if (byId) {
+        assertEnrollmentGrade(byId);
+        return byId;
+      }
     }
     const numMatch = String(gradeLevel).match(/\d+/);
     const gradeNumber = numMatch ? Number(numMatch[0]) : 9;
-    let grade = await this.prisma.grade.findFirst({ where: { gradeNumber } });
+    // High school only: Grades 9–12 are the only grades a student applies to or is enrolled in.
+    if (!isEnrollmentGradeNumber(gradeNumber)) {
+      throw Errors.validation(`'${gradeLevel}' is not an enrollment grade. ${ENROLLMENT_GRADE_POLICY_MESSAGE}`);
+    }
+    let grade = await this.prisma.grade.findFirst({ where: { gradeNumber, isActive: true } });
+    if (!grade) grade = await this.prisma.grade.findFirst({ where: { gradeNumber } });
     if (!grade) {
       grade = await this.prisma.grade.create({
         data: {
@@ -446,6 +501,8 @@ export class EnrollmentWorkflowService {
         a.parent_contact_json AS "parentContactJson",
         a.payment_info_json AS "paymentInfoJson",
         a.previous_school AS "previousSchool",
+        a.previous_school_reference_id AS "previousSchoolReferenceId",
+        a.previous_school_unlisted AS "previousSchoolUnlisted",
         a.academic_average AS "academicAverage",
         a.admission_notes AS "admissionNotes",
         a.rejection_reason AS "rejectionReason",
@@ -628,7 +685,17 @@ export class EnrollmentWorkflowService {
       submittedAt: row.submittedAt || row.createdAt,
       updatedAt: row.updatedAt,
       personalInfo: personal,
-      parentContact: parent,
+      // Stored keys are name/email/phone; the guardian* aliases are what the Registrar forms read.
+      parentContact: {
+        ...parent,
+        guardianFullName: parent.guardianFullName || parent.name || '',
+        guardianEmail: parent.guardianEmail || parent.email || '',
+        guardianPhone: parent.guardianPhone || parent.phone || '',
+        guardianRelationship: parent.guardianRelationship || parent.relationship || '',
+        guardianIdDocumentFileId: parent.idDocumentFileId || null,
+      },
+      previousSchoolReferenceId: row.previousSchoolReferenceId ?? row.previous_school_reference_id ?? null,
+      previousSchoolUnlisted: Boolean(row.previousSchoolUnlisted ?? row.previous_school_unlisted ?? false),
       paymentInfo: {
         ...payment,
         requiredAmountEtb: requiredFeeEtb,
@@ -682,6 +749,45 @@ export class EnrollmentWorkflowService {
    * - Creates no applicant account or credentials during public submission
    * - Account activation is performed only after official Registrar enrollment
    */
+  /**
+   * The student's email becomes the student account's email at registration, so it must not already belong to
+   * another account (an enrolled student, a guardian or a staff member): one person, one account. The caller's
+   * own applicant account, and applicant-only (ACT-13) accounts, may reuse it.
+   */
+  private async assertApplicantEmailAvailable(email: string, callerUserId?: string) {
+    const [accounts, studentPerson] = await Promise.all([
+      this.prisma.userAccount.findMany({
+        where: { email: { equals: email, mode: 'insensitive' } },
+        select: { id: true, userRoles: { where: { revokedAt: null }, select: { role: { select: { code: true } } } } },
+        take: 5,
+      }),
+      this.prisma.person.findFirst({
+        where: { primaryEmail: { equals: email, mode: 'insensitive' }, student: { isNot: null } },
+        select: { id: true },
+      }),
+    ]);
+    if (studentPerson) {
+      throw Errors.conflict(
+        `The email '${email}' already belongs to an enrolled student. A returning student re-registers through the Registrar; a new student needs their own email address.`,
+        'APPLICANT_EMAIL_IN_USE',
+      );
+    }
+    const blocking = accounts.find(
+      (a) =>
+        a.id !== callerUserId &&
+        a.userRoles.some((r) => r.role.code !== ActorCode.ACT_13),
+    );
+    if (blocking) {
+      const isStudent = blocking.userRoles.some((r) => r.role.code === ActorCode.ACT_11);
+      throw Errors.conflict(
+        isStudent
+          ? `The email '${email}' already belongs to a student account. A returning student re-registers through the Registrar.`
+          : `The email '${email}' already belongs to another Mafed Academy account (for example a parent or staff member). Enter the student's own email address.`,
+        'APPLICANT_EMAIL_IN_USE',
+      );
+    }
+  }
+
   async submitApplication(
     body: Record<string, any>,
     caller: { userId?: string; ipAddress?: string; userAgent?: string },
@@ -689,26 +795,19 @@ export class EnrollmentWorkflowService {
     const studentName = String(
       body.studentName || body.studentFullName || body.applicantFullName || body.fullName || '',
     ).trim();
-    const applicantEmail = String(
-      body.email || body.studentEmail || body.applicantEmail || body.guardianEmail || '',
-    )
-      .trim()
-      .toLowerCase();
-    const applicantPhone = String(
-      body.phone || body.studentPhone || body.applicantPhone || body.guardianPhone || '',
-    ).trim();
     const gradeLevel = String(body.gradeLevel || body.targetGrade || 'Grade 9').trim();
     const pathwayRaw = String(body.pathway || 'New').trim().toUpperCase();
     const pathway = pathwayRaw === 'TRANSFER' ? 'Transfer' : 'New';
-    const previousSchool = String(body.previousSchool || body.previousSchoolName || '').trim();
     const residentialAddress = String(body.residentialAddress || body.address || '').trim();
 
     if (studentName.length < 3) {
       throw Errors.validation('Full student name (at least 3 characters) is required.');
     }
-    if (!applicantEmail || !applicantEmail.includes('@')) {
-      throw Errors.validation('Valid applicant or parent email address is required.');
-    }
+    // The student's own email and phone are required (the student account is created with them at
+    // registration); the guardian's contact is separate and never substitutes for the student's.
+    const { email: applicantEmail, phone: applicantPhone } = parseApplicantContact(body);
+    const guardianContact = parseGuardianContact(body, applicantEmail);
+    await this.assertApplicantEmailAvailable(applicantEmail, caller.userId);
 
     const rawMarks = Array.isArray(body.subjectMarks) ? body.subjectMarks : [];
     const validMarks = rawMarks
@@ -732,6 +831,29 @@ export class EnrollmentWorkflowService {
     // presents. The public form does not collect them, so they are not required here; any marks the
     // applicant does declare are kept with the application.
 
+    if (!isEnrollmentGradeNumber(targetGradeNumber)) {
+      throw Errors.validation(`'${gradeLevel}' is not an admission grade. ${ENROLLMENT_GRADE_POLICY_MESSAGE}`);
+    }
+    const lastGradeCompleted = parseLastGradeCompleted(body.lastGradeCompleted, targetGradeNumber);
+    const previousSchoolInput = parsePreviousSchool(body, targetGradeNumber);
+    let previousSchool = previousSchoolInput.name;
+    let previousSchoolReferenceId: string | null = null;
+    if (previousSchoolInput.referenceId) {
+      const ref = await this.prisma.schoolReference.findUnique({ where: { id: previousSchoolInput.referenceId } });
+      if (!ref || !ref.isActive) {
+        throw Errors.validation('The selected previous school is not on the school list. Choose it again or use "My school is not listed".');
+      }
+      if (ref.level !== previousSchoolInput.expectedLevel) {
+        throw Errors.validation(
+          targetGradeNumber === 9
+            ? 'Grade 9 applicants choose the primary (junior) school where they completed Grade 8.'
+            : `Grade ${targetGradeNumber} applicants choose the high school where they completed Grade ${lastGradeCompleted}.`,
+        );
+      }
+      previousSchool = ref.name;
+      previousSchoolReferenceId = ref.id;
+    }
+
     if (pathway === 'Transfer' && !previousSchool) {
       throw Errors.validation('Transfer applicants (Grade 10+) must provide their previous school name.');
     }
@@ -754,7 +876,12 @@ export class EnrollmentWorkflowService {
 
     const incomingDocs: any[] = [];
     if (Array.isArray(body.documents) && body.documents.length > 0) {
-      incomingDocs.push(...body.documents);
+      // Payment slips are not application documents: applicants pay online with Chapa.
+      incomingDocs.push(
+        ...body.documents.filter(
+          (d: any) => !/^(PAYMENT_SLIP|BANK_DEPOSIT_SLIP)$/i.test(String(d?.docRequirementCode || d?.documentType || '')),
+        ),
+      );
     } else if (body.fileDataUrl || body.documentFileId || body.documentName) {
       incomingDocs.push({
         documentFileId: body.documentFileId,
@@ -767,43 +894,52 @@ export class EnrollmentWorkflowService {
       });
     }
 
-    const uploaderId = caller.userId || ANONYMOUS_UPLOAD_USER_ID;
-    const savedDocs: Array<{ documentFileId: string; docRequirementCode: string; fileName: string }> = [];
-    for (const d of incomingDocs) {
-      savedDocs.push(await this.persistIncomingFile(d, uploaderId));
+    // The guardian ID document travels with the application documents (stored in private document storage).
+    const isGuardianIdDoc = (d: any) =>
+      String(d?.docRequirementCode || d?.documentType || '').toUpperCase() === GUARDIAN_ID_DOCUMENT_CODE;
+    if (guardianContact?.idDocument && !incomingDocs.some(isGuardianIdDoc)) {
+      incomingDocs.push(guardianContact.idDocument);
     }
-
-    if (savedDocs.length === 0) {
+    const academicDocs = incomingDocs.filter((d) => !isGuardianIdDoc(d));
+    if (academicDocs.length === 0) {
       throw Errors.validation(
         pathway === 'Transfer'
           ? 'Please upload your previous school transcript / transfer clearance document.'
           : 'Please upload your Grade 8 Ministry examination result document.',
       );
     }
-
-    let bankSlipFileId: string | undefined =
-      body.payment?.evidenceFileId || body.bankSlipFile?.documentFileId;
-    if (bankSlipFileId) {
-      // Same attach rule as the documents: only the caller's own (or a fresh anonymous) upload.
-      bankSlipFileId = (
-        await this.persistIncomingFile(
-          { documentFileId: bankSlipFileId, docRequirementCode: 'BANK_DEPOSIT_SLIP' },
-          uploaderId,
-        )
-      ).documentFileId;
+    // Grade 9 entrants qualify with the Grade 8 Ministry examination result.
+    if (
+      targetGradeNumber === 9 &&
+      !academicDocs.some((d) =>
+        /GRADE_8|MINISTRY|ACADEMIC_TRANSCRIPT/i.test(String(d?.docRequirementCode || d?.documentType || d?.type || 'MinistryExamResult')),
+      )
+    ) {
+      throw Errors.validation('Grade 9 applicants must upload the Grade 8 Ministry examination result.');
     }
-    if (!bankSlipFileId && (body.payment?.evidenceDataUrl || body.bankSlipFile?.fileDataUrl)) {
-      const savedSlip = await this.persistIncomingFile(
-        {
-          fileDataUrl: body.payment?.evidenceDataUrl || body.bankSlipFile?.fileDataUrl,
-          mimeType: body.payment?.evidenceMimeType || body.bankSlipFile?.mimeType,
-          fileName:
-            body.payment?.evidenceFileName || body.bankSlipFile?.fileName || 'Bank_Deposit_Slip.pdf',
-          docRequirementCode: 'BANK_DEPOSIT_SLIP',
-        },
-        uploaderId,
-      );
-      bankSlipFileId = savedSlip.documentFileId;
+
+    const uploaderId = caller.userId || ANONYMOUS_UPLOAD_USER_ID;
+    const savedDocs: Array<{ documentFileId: string; docRequirementCode: string; fileName: string }> = [];
+    for (const d of incomingDocs) {
+      savedDocs.push(await this.persistIncomingFile(d, uploaderId));
+    }
+    const guardianIdDocumentFileId =
+      savedDocs.find((d) => d.docRequirementCode.toUpperCase() === GUARDIAN_ID_DOCUMENT_CODE)?.documentFileId ?? null;
+
+    // Applicants pay the application fee online with Chapa after submitting (verified with Chapa by the server).
+    // Typed payment references and uploaded bank slips are no longer accepted from applicants: anything sent in
+    // body.payment / paymentReference / bankSlipFile is ignored and no manual "Pending" payment row is created.
+    const ignoredManualPayment = Boolean(
+      body.paymentReference ||
+        body.bankSlipFile ||
+        body.payment?.reference ||
+        body.payment?.transactionRef ||
+        body.payment?.providerReference ||
+        body.payment?.evidenceFileId ||
+        body.payment?.evidenceDataUrl,
+    );
+    if (ignoredManualPayment) {
+      this.logger.warn('Application submitted with a manual payment reference or slip; ignored (applicants pay online with Chapa).');
     }
 
     const parts = studentName.split(/\s+/);
@@ -811,20 +947,8 @@ export class EnrollmentWorkflowService {
     const middleName = parts.length >= 3 ? parts[1]! : '';
     const lastName = parts.length >= 3 ? parts.slice(2).join(' ') : parts[1] || 'Applicant';
 
-    const paymentObj = body.payment || {};
-    const paymentMethod = String(paymentObj.method || body.paymentMethod || 'telebirr').toLowerCase();
-    const submittedRef = String(
-      paymentObj.reference ||
-        paymentObj.transactionRef ||
-        paymentObj.providerReference ||
-        body.paymentReference ||
-        '',
-    ).trim();
-    let providerRef = submittedRef;
-    // 'online': the applicant pays with Chapa from the confirmation page right after submitting. No payment row is
-    // recorded now: the Chapa checkout creates its own, verified with Chapa by the school's server.
-    const paysOnline = paymentMethod === 'online' && !submittedRef;
-    const initialPaymentStatus = submittedRef ? 'Pending' : paysOnline ? 'AwaitingOnlinePayment' : 'Initiated';
+    const paymentMethod = 'online';
+    const initialPaymentStatus = 'AwaitingOnlinePayment';
 
     const insertApplication = () => this.prisma.$transaction(async (tx) => {
       // BR-001 numbers are sequential (count + 1). Computed outside a lock, simultaneous submissions got
@@ -833,7 +957,6 @@ export class EnrollmentWorkflowService {
       // on commit/rollback.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${APPLICATION_NUMBER_LOCK_KEY}, 0))`;
       applicationNumber = await this.generateApplicationNumber(tx);
-      if (!submittedRef) providerRef = `INIT-${applicationNumber}`;
       const person = await tx.person.create({
         data: {
           firstName,
@@ -881,27 +1004,30 @@ export class EnrollmentWorkflowService {
             dateOfBirth: body.dateOfBirth || '',
             address: residentialAddress,
             nationality: body.nationality || 'Ethiopian',
-            lastGradeCompleted: body.lastGradeCompleted || null,
+            lastGradeCompleted: `Grade ${lastGradeCompleted}`,
           },
-          parentContactJson: body.parentContact || {
-            name: body.parentName || body.guardianFullName || '',
-            phone: body.parentPhone || body.guardianPhone || '',
-            email: body.parentEmail || body.guardianEmail || '',
-            relationship: body.relationship || body.guardianRelationship || 'Guardian',
-            nationalId: body.guardianNationalId || body.parentNationalId || null,
-          },
+          // Validated guardian contact (normalized phone, lowercase email) and the uploaded ID document; the
+          // Registrar provisions / links the guardian's own account from it at registration.
+          parentContactJson: guardianContact
+            ? {
+                name: guardianContact.fullName,
+                phone: guardianContact.phone,
+                email: guardianContact.email,
+                relationship: guardianContact.relationship,
+                idDocumentFileId: guardianIdDocumentFileId,
+                emergencyContactName: String(body.emergencyContactName || '').trim() || null,
+                emergencyContactPhone: normalizeEthiopianPhone(body.emergencyContactPhone) ?? null,
+              }
+            : body.parentContact || Prisma.JsonNull,
           paymentInfoJson: {
             method: paymentMethod,
-            reference: submittedRef || null,
-            payerPhone: paymentObj.payerPhone || null,
-            bankName: paymentObj.bankName || null,
-            evidenceFileId: bankSlipFileId || null,
             requiredAmountEtb: requiredFeeEtb,
-            amountEtb: Number(paymentObj.amountEtb || requiredFeeEtb),
-            paidAt: paymentObj.paidAt || new Date().toISOString(),
+            amountEtb: requiredFeeEtb,
             status: initialPaymentStatus,
           },
           previousSchool: previousSchool || null,
+          previousSchoolReferenceId,
+          previousSchoolUnlisted: !previousSchoolReferenceId && previousSchoolInput.unlisted,
           academicAverage: null,
           financeStatus: 'Pending',
           registrarStatus: 'NotReady',
@@ -920,16 +1046,13 @@ export class EnrollmentWorkflowService {
         });
       }
 
-      const firstDoc = savedDocs[0];
+      const firstDoc = savedDocs.find((d) => d.docRequirementCode.toUpperCase() !== GUARDIAN_ID_DOCUMENT_CODE);
       if (pathway === 'Transfer' && firstDoc) {
-        const lastGradeNum = Number(
-          body.lastGradeCompleted || Math.max(8, (grade.gradeNumber || 10) - 1),
-        );
         await tx.transferRecord.create({
           data: {
             applicationId: app.id,
             previousSchoolName: (previousSchool || 'Previous School').slice(0, 200),
-            lastGradeCompleted: Number.isFinite(lastGradeNum) ? lastGradeNum : 9,
+            lastGradeCompleted,
             transcriptFileId: firstDoc.documentFileId,
             verificationStatus: 'Pending',
           },
@@ -945,38 +1068,6 @@ export class EnrollmentWorkflowService {
             maxMarks: new Prisma.Decimal(m.maxMarks.toFixed(2)),
             semester: m.semester.slice(0, 20),
           })),
-        });
-      }
-
-      if (!paysOnline) {
-        const payment = await tx.payment.create({
-          data: {
-            applicationId: app.id,
-            provider: paymentMethod,
-            providerReference: providerRef,
-            amount: new Prisma.Decimal(requiredFeeEtb.toFixed(2)),
-            currency: 'ETB',
-            status: initialPaymentStatus,
-            evidenceFileId: bankSlipFileId || null,
-            notes: submittedRef
-              ? `Applicant submitted payment reference '${submittedRef}' for verification.`
-              : 'Application fee payment initiated — awaiting completion/verification.',
-          },
-        });
-
-        await tx.paymentEvent.create({
-          data: {
-            paymentId: payment.id,
-            fromStatus: null,
-            toStatus: initialPaymentStatus,
-            actorUserId: applicantAccountId,
-            metadataJson: {
-              applicationNumber,
-              provider: paymentMethod,
-              providerReference: providerRef,
-              amountEtb: requiredFeeEtb,
-            },
-          },
         });
       }
 
@@ -1025,7 +1116,7 @@ export class EnrollmentWorkflowService {
     // Safety net: other code paths (AdmissionApplicationService) assign numbers without this lock; the
     // transaction rolls back completely and re-assigns the number when retried.
     const created = await retryOnUniqueCollision(insertApplication, {
-      fields: submittedRef ? ['applicationNumber'] : ['applicationNumber', 'providerReference'],
+      fields: ['applicationNumber'],
       regenerate: async () => undefined,
     });
 
@@ -2333,25 +2424,56 @@ export class EnrollmentWorkflowService {
   ): 'Self' | 'Guardian' {
     const mode: 'Self' | 'Guardian' =
       String(modeRaw || 'Self').trim().toLowerCase() === 'guardian' ? 'Guardian' : 'Self';
-    if (mode === 'Guardian') {
-      if (!guardianPayload || !guardianPayload.fullName || !guardianPayload.email || !guardianPayload.phone) {
-        throw Errors.validation(
-          'Guardian full name, email address, phone number, and relationship are required when Guardian mode is selected.',
-        );
-      }
-      const gEmail = String(guardianPayload.email).trim().toLowerCase();
-      if (!gEmail.includes('@')) {
+    if (mode === 'Guardian' && (!guardianPayload || !guardianPayload.fullName || !guardianPayload.email || !guardianPayload.phone)) {
+      throw Errors.validation(
+        'Guardian full name, email address, phone number, and relationship are required when Guardian mode is selected.',
+      );
+    }
+    // A guardian given in either mode gets their own account, so the contact must be valid in either mode.
+    if (guardianPayload && (guardianPayload.guardianId || guardianPayload.email || guardianPayload.phone)) {
+      const gEmail = String(guardianPayload.email || '').trim().toLowerCase();
+      if (!guardianPayload.guardianId && !isValidEmailFormat(gEmail)) {
         throw Errors.validation('Please provide a valid guardian email address.');
       }
-      if (studentEmail && gEmail === studentEmail.trim().toLowerCase()) {
+      if (studentEmail && gEmail && gEmail === studentEmail.trim().toLowerCase()) {
         throw Errors.validation(
           'Guardian email must differ from student email so the guardian receives an independent account.',
         );
+      }
+      if (!guardianPayload.guardianId && !normalizeEthiopianPhone(guardianPayload.phone)) {
+        throw Errors.validation(`Guardian phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
       }
     }
     return mode;
   }
 
+  /**
+   * Guardian captured on the public application (validated at submission): name, contact and the uploaded ID
+   * document. Used when the Registrar does not enter / pick a guardian at registration, so the guardian named on
+   * the application always gets their own linked account. Reads the legacy key spellings too.
+   */
+  guardianFromApplication(parentContactJson: unknown): GuardianInputDto | null {
+    const pc = (parentContactJson && typeof parentContactJson === 'object' ? parentContactJson : {}) as Record<string, any>;
+    const fullName = String(pc.name || pc.guardianFullName || pc.fullName || '').trim();
+    const email = String(pc.email || pc.guardianEmail || '').trim().toLowerCase();
+    const phone = normalizeEthiopianPhone(pc.phone || pc.guardianPhone);
+    if (!fullName || !isValidEmailFormat(email) || !phone) return null;
+    return {
+      fullName,
+      email,
+      phone,
+      relationshipType: String(pc.relationship || pc.guardianRelationship || 'LegalGuardian'),
+      legalDocumentFileId: pc.idDocumentFileId || pc.guardianIdDocumentFileId || undefined,
+      isPrimary: true,
+    };
+  }
+
+  /**
+   * Creates or links the guardian's own account for a newly registered student (both modes: in Self mode the
+   * student still manages their own account; in Guardian mode the guardian manages it). Runs after the
+   * registration transaction committed, so a guardian problem (e.g. the email belongs to a student) is reported
+   * in the result for the Registrar to fix on the Guardians page instead of failing a completed registration.
+   */
   private async handleGuardianProvisioning(
     studentId: string,
     studentCode: string,
@@ -2359,29 +2481,41 @@ export class EnrollmentWorkflowService {
     guardianPayload: any,
     caller: { userId: string; actorCode: string },
   ) {
-    if (mode !== 'Guardian' || !guardianPayload || !this.guardianMgmt) {
+    if (!guardianPayload || !this.guardianMgmt) {
       return null;
     }
-    return await this.guardianMgmt.provisionOrLinkGuardianForStudent(
-      {
-        guardianId: guardianPayload.guardianId,
-        studentId,
-        studentCode,
-        fullName: guardianPayload.fullName,
-        email: guardianPayload.email,
-        phone: guardianPayload.phone,
-        relationshipType: guardianPayload.relationshipType || 'LegalGuardian',
-        nationalId: guardianPayload.nationalId,
-        address: guardianPayload.address,
-        occupation: guardianPayload.occupation,
-        preferredChannel: guardianPayload.preferredChannel,
-        legalDocumentFileId: guardianPayload.legalDocumentFileId,
-        isPrimary: guardianPayload.isPrimary ?? true,
-        remarks: guardianPayload.remarks,
-        verifyImmediately: Boolean(guardianPayload.verifyImmediately),
-      },
-      caller,
-    );
+    try {
+      return await this.guardianMgmt.provisionOrLinkGuardianForStudent(
+        {
+          guardianId: guardianPayload.guardianId,
+          studentId,
+          studentCode,
+          fullName: guardianPayload.fullName,
+          email: guardianPayload.email,
+          phone: guardianPayload.phone,
+          relationshipType: guardianPayload.relationshipType || 'LegalGuardian',
+          nationalId: guardianPayload.nationalId,
+          address: guardianPayload.address,
+          occupation: guardianPayload.occupation,
+          preferredChannel: guardianPayload.preferredChannel,
+          legalDocumentFileId: guardianPayload.legalDocumentFileId,
+          isPrimary: guardianPayload.isPrimary ?? true,
+          remarks: guardianPayload.remarks,
+          verifyImmediately: Boolean(guardianPayload.verifyImmediately),
+          guardianManagesStudentAccount: mode === 'Guardian',
+        },
+        caller,
+      );
+    } catch (err: any) {
+      this.logger.warn(`Guardian provisioning for ${studentCode} failed: ${err?.message ?? err}`);
+      return {
+        success: false,
+        emailSent: false,
+        emailStatus: 'NOT_ATTEMPTED',
+        emailError: null,
+        error: String(err?.message || 'Guardian account could not be created or linked.'),
+      };
+    }
   }
 
   async listRegistrarQueue(filters?: {
@@ -2605,7 +2739,7 @@ export class EnrollmentWorkflowService {
 
       const { years, terms, grades, sections: sectionsRaw, streams, departments, subjects: subjectsRaw, curricula: curriculaRaw, sectionCounts } = catalog;
 
-      const currentYear = years.find((y) => y.isCurrent) ?? years[0] ?? (await this.ensureActiveCampaignAndYear()).year;
+      const currentYear = years.find((y) => y.isCurrent) ?? years[0] ?? (await this.resolveAcademicYear());
       const yearById = new Map(years.map((y) => [y.id, y]));
       const gradeById = new Map(grades.map((g) => [g.id, g]));
       const streamById = new Map(streams.map((st) => [st.id, st]));
@@ -2827,7 +2961,7 @@ export class EnrollmentWorkflowService {
       };
     }
 
-    const { year } = await this.ensureActiveCampaignAndYear();
+    const year = await this.resolveAcademicYear();
     const [readyApps, enrolledStudents, years, grades, sections, streams, subjects, curricula, sectionCounts, activeCards, recordCounts, courseRegs] =
       await runWithConcurrency([
         () => this.prisma.application.findMany({
@@ -3162,17 +3296,27 @@ export class EnrollmentWorkflowService {
     if (!resolvedEmail.includes('@')) {
       throw Errors.validation('A valid student email address is required before registration can be completed.');
     }
+    // The guardian named on the application (validated at submission, with the uploaded ID document) is used when
+    // the Registrar does not enter or pick one; a Registrar-entered guardian keeps the application's ID document.
+    const applicationGuardian = this.guardianFromApplication(app.parentContactJson);
+    const effectiveGuardian: GuardianInputDto | undefined = body.guardian
+      ? {
+          ...body.guardian,
+          legalDocumentFileId: body.guardian.legalDocumentFileId || applicationGuardian?.legalDocumentFileId,
+        }
+      : applicationGuardian ?? undefined;
     const accountManagementMode = this.validateGuardianModePayload(
       body.accountManagementMode,
-      body.guardian,
+      effectiveGuardian,
       resolvedEmail,
     );
 
-    const { year } = await this.ensureActiveCampaignAndYear(body.academicYearId);
+    const year = await this.resolveAcademicYear(body.academicYearId);
     const grade = body.gradeId
       ? await this.prisma.grade.findUnique({ where: { id: body.gradeId } })
       : await this.prisma.grade.findUnique({ where: { id: app.targetGradeId } });
     if (!grade) throw Errors.notFound('Target grade not found.');
+    assertEnrollmentGrade(grade);
 
     if (!body.sectionId) {
       throw Errors.validation('A section must be assigned before Registrar registration can be completed.');
@@ -3532,7 +3676,7 @@ export class EnrollmentWorkflowService {
       created.student.id,
       studentCode,
       accountManagementMode,
-      body.guardian,
+      effectiveGuardian,
       caller,
     );
 
@@ -3715,6 +3859,11 @@ export class EnrollmentWorkflowService {
     const gradeLevel = String(body.gradeLevel || '').trim();
     if (fullName.length < 3) throw Errors.validation('Student full name is required.');
     if (!email.includes('@')) throw Errors.validation('Valid student email is required.');
+    if (body.phone) {
+      const normalizedPhone = normalizeEthiopianPhone(body.phone);
+      if (!normalizedPhone) throw Errors.validation(`Student phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
+      body.phone = normalizedPhone;
+    }
     if (!gradeLevel) throw Errors.validation('Target grade is required.');
 
     const accountManagementMode = this.validateGuardianModePayload(
@@ -3731,7 +3880,7 @@ export class EnrollmentWorkflowService {
       throw Errors.conflict(`A student or user account already exists for email '${email}'.`);
     }
 
-    const { year } = await this.ensureActiveCampaignAndYear(body.academicYearId);
+    const year = await this.resolveAcademicYear(body.academicYearId);
     const grade = await this.resolveGradeByLevel(gradeLevel, body.gradeId);
     const stream = await this.resolveStreamByName(body.streamName, body.streamId);
 
@@ -4050,7 +4199,7 @@ export class EnrollmentWorkflowService {
     });
     if (!student) throw Errors.notFound('Existing student record not found.');
 
-    const { year } = await this.ensureActiveCampaignAndYear(body.academicYearId);
+    const year = await this.resolveAcademicYear(body.academicYearId);
     const grade = await this.resolveGradeByLevel(body.gradeLevel || 'Grade 9', body.gradeId);
     const stream = await this.resolveStreamByName(body.streamName, body.streamId);
 
@@ -5475,7 +5624,7 @@ export class EnrollmentWorkflowService {
     });
     if (!student) throw Errors.notFound('Student not found.');
 
-    const { year } = await this.ensureActiveCampaignAndYear();
+    const year = await this.resolveAcademicYear();
     const prevGrade = student.enrollments[0]
       ? await this.prisma.grade.findUnique({ where: { id: student.enrollments[0].gradeId } })
       : null;

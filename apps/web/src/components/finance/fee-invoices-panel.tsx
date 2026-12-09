@@ -240,6 +240,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                 <th className="py-2 pr-3 text-right">Original</th>
                 <th className="py-2 pr-3 text-right">Paid</th>
                 <th className="py-2 pr-3 text-right">Balance</th>
+                <th className="py-2 pr-3">Next due</th>
                 <th className="py-2 pr-3">Status</th>
                 <th className="py-2" />
               </tr>
@@ -248,11 +249,11 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
               {loading && !data &&
                 [0, 1, 2].map((k) => (
                   <tr key={k} className="border-b border-slate-50">
-                    <td colSpan={9} className="py-3"><div className="h-3 rounded bg-slate-100 animate-pulse" /></td>
+                    <td colSpan={10} className="py-3"><div className="h-3 rounded bg-slate-100 animate-pulse" /></td>
                   </tr>
                 ))}
               {!loading && invoices.length === 0 && !error && (
-                <tr><td colSpan={9} className="py-6 text-center text-slate-500">No fee invoices have been issued.</td></tr>
+                <tr><td colSpan={10} className="py-6 text-center text-slate-500">No fee invoices have been issued.</td></tr>
               )}
               {invoices.map((inv) => (
                 <tr key={inv.invoiceId} className="border-b border-slate-50 align-top">
@@ -278,6 +279,20 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   </td>
                   <td className="py-2.5 pr-3 text-right tabular-nums">{etb(inv.amountPaidEtb)}</td>
                   <td className="py-2.5 pr-3 text-right tabular-nums font-bold">{etb(inv.remainingEtb)}</td>
+                  <td className="py-2.5 pr-3 whitespace-nowrap">
+                    {(() => {
+                      const next = inv.remainingEtb > 0 ? inv.openPeriods?.[0] : undefined;
+                      if (!next) return '—';
+                      const overdue = next.dueDate < new Date().toISOString().slice(0, 10);
+                      return (
+                        <span className={overdue ? 'text-rose-700 font-semibold' : ''}>
+                          {next.dueDate}
+                          {overdue ? ' · overdue' : ''}
+                          <span className="block text-[10px] text-slate-500 font-normal">{etb(next.remainingEtb)}</span>
+                        </span>
+                      );
+                    })()}
+                  </td>
                   <td className="py-2.5 pr-3">
                     {statusBadge(inv.status)}
                     {inv.openAttempt && inv.remainingEtb > 0 && (

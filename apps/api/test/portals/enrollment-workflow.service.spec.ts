@@ -132,6 +132,7 @@ function createRegistrationHarness(options?: {
     grade: {
       findUnique: vi.fn().mockResolvedValue({
         id: 'grade-id',
+        gradeNumber: 9,
         name: 'Grade 9',
         requiresStream: false,
       }),

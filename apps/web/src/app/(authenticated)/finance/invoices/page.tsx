@@ -45,6 +45,7 @@ interface AssignableFees {
     amountEtb: number;
     annualAmountEtb: number;
     isRecurringPeriodized: boolean;
+    dueDate?: string | null;
     alreadyInvoiced: boolean;
     invoiceNumber: string | null;
   }>;
@@ -77,14 +78,16 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
-/** Fee assignment for one enrollment: fees and amounts come from the approved tariff only. */
+/**
+ * Catch-up billing for one enrolled student from the published school tariff. Finance cannot pick fees or type
+ * amounts here: the student is billed every fee of the published tariff that applies to their grade and is not
+ * billed yet, at the tariff amounts. Discounts and exemptions are recorded afterwards on the invoice.
+ */
 function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) => void }) {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<EnrollmentRow[]>([]);
   const [searching, setSearching] = useState(false);
   const [fees, setFees] = useState<AssignableFees | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
-  const [discount, setDiscount] = useState({ kind: 'None', amountEtb: '', reason: '' });
   const [msg, setMsg] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
 
@@ -107,32 +110,22 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
 
   const open = async (id: string) => {
     setMsg(null);
-    setPicked(new Set());
-    setDiscount({ kind: 'None', amountEtb: '', reason: '' });
     try {
-      const f = await billingGet<AssignableFees>(`enrollments/${id}/fees`);
-      setFees(f);
-      setPicked(new Set(f.fees.filter((x) => !x.alreadyInvoiced).map((x) => x.feeItemId)));
+      setFees(await billingGet<AssignableFees>(`enrollments/${id}/fees`));
     } catch (e: any) {
       setMsg({ tone: 'error', text: e.message });
     }
   };
 
-  const selectedTotal = fees ? fees.fees.filter((f) => picked.has(f.feeItemId)).reduce((s, f) => s + f.annualAmountEtb, 0) : 0;
+  const unbilled = fees ? fees.fees.filter((f) => !f.alreadyInvoiced) : [];
+  const unbilledTotal = unbilled.reduce((s, f) => s + f.annualAmountEtb, 0);
 
   const assign = async () => {
     if (!fees) return;
     setBusy(true);
     setMsg(null);
     try {
-      const out = await billingPost<{ invoiceNumber: string }>('assign', {
-        studentEnrollmentId: fees.studentEnrollmentId,
-        feeItemIds: [...picked],
-        discount:
-          discount.kind !== 'None' && Number(discount.amountEtb) > 0
-            ? { kind: discount.kind, amountEtb: Number(discount.amountEtb), reason: discount.reason }
-            : undefined,
-      });
+      const out = await billingPost<{ invoiceNumber: string }>('assign', { studentEnrollmentId: fees.studentEnrollmentId });
       onDone(`Invoice ${out.invoiceNumber} issued to ${fees.studentName} (${fees.studentCode}).`);
       await open(fees.studentEnrollmentId);
       await search();
@@ -147,8 +140,13 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
     <Card className="p-5 border-slate-200 bg-white space-y-4">
       <div className="flex items-center gap-2">
         <FilePlus2 className="w-4 h-4 text-slate-700" />
-        <h2 className="text-base font-bold text-slate-900">Assign fees to a student</h2>
+        <h2 className="text-base font-bold text-slate-900">Bill one student from the published tariff</h2>
       </div>
+      <p className="text-[11px] text-slate-500">
+        Students are billed automatically when a tariff is published and when they enroll. Use this only to catch up one
+        student (for example after a late enrollment): every fee of the published tariff for their grade that is not billed yet
+        is invoiced at the tariff amount.
+      </p>
       <Notice msg={msg} onClose={() => setMsg(null)} />
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <div>
@@ -205,7 +203,7 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
         <div>
           {!fees ? (
             <p className="text-xs text-slate-400 p-4 border border-dashed border-slate-200 rounded-lg">
-              Select a student to see the fees of the approved tariff for their grade.
+              Select a student to see the fees of the published tariff for their grade.
             </p>
           ) : (
             <div className="space-y-3">
@@ -219,28 +217,20 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
               </div>
               {!fees.feeVersion ? (
                 <p className="text-xs text-amber-700">
-                  No approved tariff for this academic year. <Link href="/finance/tariffs" className="underline">Propose one</Link>.
+                  No published tariff for this academic year. <Link href="/finance/tariffs" className="underline">Create and submit one</Link>.
                 </p>
               ) : (
                 <>
                   <ul className="border border-slate-100 rounded-lg divide-y divide-slate-100">
                     {fees.fees.map((f) => (
                       <li key={f.feeItemId} className="px-3 py-2 flex items-center justify-between text-xs">
-                        <label className="flex items-center gap-2">
-                          <input
-                            type="checkbox"
-                            disabled={f.alreadyInvoiced}
-                            checked={picked.has(f.feeItemId)}
-                            onChange={(e) => {
-                              const next = new Set(picked);
-                              if (e.target.checked) next.add(f.feeItemId);
-                              else next.delete(f.feeItemId);
-                              setPicked(next);
-                            }}
-                          />
+                        <span className="flex flex-col">
                           <span className={f.alreadyInvoiced ? 'text-slate-400' : 'text-slate-800 font-semibold'}>{f.label}</span>
-                          {f.alreadyInvoiced && <span className="text-[10px] text-slate-400">already on {f.invoiceNumber}</span>}
-                        </label>
+                          <span className="text-[10px] text-slate-400">
+                            {f.alreadyInvoiced ? `already billed on ${f.invoiceNumber}` : 'to bill'}
+                            {f.dueDate ? ` · due ${String(f.dueDate).slice(0, 10)}` : ''}
+                          </span>
+                        </span>
                         <span className="font-mono text-slate-700">
                           {ETB(f.annualAmountEtb)}
                           {f.isRecurringPeriodized && (
@@ -252,52 +242,18 @@ function AssignFees({ yearId, onDone }: { yearId: string; onDone: (msg: string) 
                       </li>
                     ))}
                   </ul>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <select
-                      aria-label="Discount or exemption"
-                      value={discount.kind}
-                      onChange={(e) => setDiscount({ ...discount, kind: e.target.value })}
-                      className="px-2 py-1.5 border border-slate-200 rounded-lg"
-                    >
-                      <option value="None">No discount</option>
-                      <option value="Discount">Authorized discount</option>
-                      <option value="Exemption">Exemption (waiver)</option>
-                    </select>
-                    {discount.kind !== 'None' && (
-                      <>
-                        <input
-                          type="number"
-                          min={0.01}
-                          step={0.01}
-                          placeholder="Amount ETB"
-                          aria-label="Discount amount in ETB"
-                          value={discount.amountEtb}
-                          onChange={(e) => setDiscount({ ...discount, amountEtb: e.target.value })}
-                          className="px-2 py-1.5 border border-slate-200 rounded-lg"
-                        />
-                        <input
-                          placeholder="Reason / approval reference"
-                          aria-label="Discount reason"
-                          value={discount.reason}
-                          onChange={(e) => setDiscount({ ...discount, reason: e.target.value })}
-                          className="px-2 py-1.5 border border-slate-200 rounded-lg"
-                        />
-                      </>
-                    )}
-                  </div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs text-slate-600">
-                      Invoice total <strong className="font-mono text-slate-900">{ETB(selectedTotal)}</strong>
-                      {discount.kind !== 'None' && Number(discount.amountEtb) > 0 && (
-                        <> · after {discount.kind.toLowerCase()} <strong className="font-mono">{ETB(selectedTotal - Number(discount.amountEtb))}</strong></>
-                      )}
+                      To bill now <strong className="font-mono text-slate-900">{ETB(unbilledTotal)}</strong>
+                      {unbilled.length === 0 && <span className="ml-1 text-slate-400">(everything is already billed)</span>}
                     </span>
-                    <Button size="sm" onClick={() => void assign()} disabled={busy || picked.size === 0 || !fees.billable}>
-                      Issue invoice
+                    <Button size="sm" onClick={() => void assign()} disabled={busy || unbilled.length === 0 || !fees.billable}>
+                      Bill from published tariff
                     </Button>
                   </div>
                   <p className="text-[10px] text-slate-400">
-                    The server recomputes every amount from the approved tariff; a fee already invoiced to this student is never billed twice.
+                    Amounts come only from the published tariff and are computed by the server; a fee already invoiced to this student is
+                    never billed twice. Authorized discounts and exemptions are recorded on the invoice afterwards (audited).
                   </p>
                 </>
               )}
@@ -524,11 +480,13 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
                     );
                   }}
                 >
-                  <p className="font-bold text-slate-700">Discount, exemption or charge</p>
+                  <p className="font-bold text-slate-700">Authorized discount or exemption</p>
+                  <p className="text-[10px] text-slate-500">
+                    Lowers what this payer still owes (audited). Extra charges are never typed here: add the fee to the school tariff and publish it.
+                  </p>
                   <select value={adj.type} onChange={(e) => setAdj({ ...adj, type: e.target.value })} className="w-full px-2 py-1.5 border border-slate-200 rounded-lg" aria-label="Adjustment type">
                     <option value="Credit">Discount</option>
                     <option value="Waiver">Exemption (waiver)</option>
-                    <option value="Debit">Additional charge</option>
                   </select>
                   <input required type="number" min={0.01} step={0.01} placeholder="Amount ETB" aria-label="Adjustment amount" value={adj.amountEtb} onChange={(e) => setAdj({ ...adj, amountEtb: e.target.value })} className="w-full px-2 py-1.5 border border-slate-200 rounded-lg" />
                   <input required minLength={10} placeholder="Reason (at least 10 characters)" aria-label="Adjustment reason" value={adj.reason} onChange={(e) => setAdj({ ...adj, reason: e.target.value })} className="w-full px-2 py-1.5 border border-slate-200 rounded-lg" />
@@ -604,7 +562,7 @@ export default function StudentInvoicesPage() {
   const bulk = async () => {
     const yearName = ref?.academicYears.find((y) => y.id === yearId)?.name;
     const gradeName = ref?.grades.find((g) => g.id === gradeId)?.name ?? 'all grades';
-    if (!window.confirm(`Invoice every pending or active student of ${yearName} (${gradeName}) for the approved fees they have not been billed yet?`)) return;
+    if (!window.confirm(`Apply the published tariff to every pending or active student of ${yearName} (${gradeName}): bill the fees they have not been billed yet?`)) return;
     setBulkBusy(true);
     setMsg(null);
     try {
@@ -639,7 +597,9 @@ export default function StudentInvoicesPage() {
               UC-30 · IC-12
             </Badge>
           </div>
-          <p className="text-sm text-slate-500 mt-1">Assign approved fees to students, issue invoices and follow their balances.</p>
+          <p className="text-sm text-slate-500 mt-1">
+            Invoices billed from the published school tariff to applicants and students, and their balances.
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <select aria-label="Academic year" value={yearId} onChange={(e) => setYearId(e.target.value)} className="text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg">
@@ -661,7 +621,7 @@ export default function StudentInvoicesPage() {
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </Button>
           <Button size="sm" className="text-xs" onClick={() => void bulk()} disabled={bulkBusy || !yearId}>
-            <Layers className="w-3.5 h-3.5 mr-1" /> Bill all students
+            <Layers className="w-3.5 h-3.5 mr-1" /> Apply tariff to all students
           </Button>
         </div>
       </div>

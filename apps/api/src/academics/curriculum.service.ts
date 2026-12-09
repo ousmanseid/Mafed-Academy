@@ -2,7 +2,14 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
-import { ActorCode, Errors } from '@mafed/shared';
+import {
+  ActorCode,
+  ENROLLMENT_GRADE_POLICY_MESSAGE,
+  Errors,
+  MAX_ENROLLMENT_GRADE,
+  MIN_ENROLLMENT_GRADE,
+  isEnrollmentGradeNumber,
+} from '@mafed/shared';
 import { expandCurriculumSemester } from './course-enrollment.js';
 
 export interface CreateSubjectDto {
@@ -60,7 +67,11 @@ export class CurriculumService {
 
   async listGrades(includeInactive = false) {
     return await this.prisma.grade.findMany({
-      where: includeInactive ? undefined : { isActive: true },
+      // Only Grades 9–12 are enrollment grades. Older grade rows kept for history are inactive and are
+      // listed only when inactive grades are requested.
+      where: includeInactive
+        ? undefined
+        : { isActive: true, gradeNumber: { gte: MIN_ENROLLMENT_GRADE, lte: MAX_ENROLLMENT_GRADE } },
       include: {
         streamGrades: { include: { stream: true } },
         _count: { select: { sections: true, curricula: true } },
@@ -70,8 +81,8 @@ export class CurriculumService {
   }
 
   async createGrade(dto: CreateGradeDto, actorUserId: string) {
-    if (!Number.isInteger(dto.gradeNumber) || dto.gradeNumber < 1 || dto.gradeNumber > 12) {
-      throw Errors.validation('Grade number must be an integer between 1 and 12.');
+    if (!isEnrollmentGradeNumber(dto.gradeNumber)) {
+      throw Errors.validation(`${ENROLLMENT_GRADE_POLICY_MESSAGE} Grade number must be 9, 10, 11 or 12.`);
     }
     const existing = await this.prisma.grade.findFirst({
       where: { gradeNumber: dto.gradeNumber },
@@ -126,6 +137,9 @@ export class CurriculumService {
     const existing = await this.prisma.grade.findUnique({ where: { id } });
     if (!existing) {
       throw Errors.notFound(`Grade ${id} not found.`);
+    }
+    if (dto.isActive === true && !isEnrollmentGradeNumber(existing.gradeNumber)) {
+      throw Errors.validation(`${existing.name} cannot be activated. ${ENROLLMENT_GRADE_POLICY_MESSAGE}`);
     }
 
     const updated = await this.prisma.grade.update({
@@ -200,6 +214,9 @@ export class CurriculumService {
     const grade = await this.prisma.grade.findUnique({ where: { id: dto.gradeId } });
     if (!grade) {
       throw Errors.notFound(`Grade ${dto.gradeId} not found.`);
+    }
+    if (!grade.isActive || !isEnrollmentGradeNumber(grade.gradeNumber)) {
+      throw Errors.validation(`Sections can be created only for active Grades 9–12. ${ENROLLMENT_GRADE_POLICY_MESSAGE}`);
     }
 
     if (grade.requiresStream && !dto.streamId) {

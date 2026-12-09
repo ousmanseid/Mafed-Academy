@@ -243,7 +243,7 @@ function useAdminStoreState(enabled = true) {
                   phone: u.phone || prev.profile.phone,
                   officeLocation: 'Bole Bulbula, Addis Ababa, Ethiopia',
                   department: u.department || 'Administration',
-                  authorityStatement: 'Institutional Operations & Facilities Administration (ACT-02)',
+                  authorityStatement: 'Institutional Operations & Facilities Administration',
                 },
               }));
             }),

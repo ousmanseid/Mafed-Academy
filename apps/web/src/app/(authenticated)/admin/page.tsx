@@ -3,25 +3,17 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import {
-  Settings,
   Calendar,
   Building,
   BellRing,
-  PlusCircle,
   CheckCircle,
   Clock,
   Layers,
-  MapPin,
   Megaphone,
-  Sparkles,
-  User,
   ArrowRight,
-  Shield,
-  FileText,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useAdminStore } from '@/lib/use-admin-store';
 
 export default function AdministratorConsolePage() {
@@ -29,58 +21,12 @@ export default function AdministratorConsolePage() {
     facilities,
     announcements,
     metrics,
-    profile,
     terms,
-    publishAnnouncement,
   } = useAdminStore();
-
-  const [newTitle, setNewTitle] = useState('');
-  const [newContent, setNewContent] = useState('');
-  const [newAudience, setNewAudience] = useState<'ALL' | 'STUDENTS' | 'PARENTS' | 'FACULTY_STAFF'>('ALL');
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const handleCreateAnnouncement = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newTitle.trim()) return;
-
-    publishAnnouncement({
-      title: newTitle,
-      content: newContent || newTitle,
-      audience: newAudience,
-      priority: 'ROUTINE',
-      publishedBy: profile.fullName || 'Publisher not identified',
-      pinned: false,
-      status: 'PUBLISHED',
-    });
-
-    setFeedback('This action is not connected to a live service. No announcement was published.');
-    setNewTitle('');
-    setNewContent('');
-  };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Settings className="w-4 h-4" />
-            <span>General School Operations & Facility Administration · ACT-02</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Administrator Operations Console
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Academic calendar configuration, campus facility scheduling, and institutional communications
-          </p>
-        </div>
-      </div>
-
-      {/* Privilege Banner (UP-2) */}
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_02}
-        customNotice="Administrator Mode: General operations, calendar, and facility management. Grade modifications and fiscal ledger entries remain strictly restricted to assigned academic and finance officers."
-      />
+      <DashboardWelcome />
 
       {/* Quick Navigation Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -191,75 +137,10 @@ export default function AdministratorConsolePage() {
         </Card>
       </div>
 
-      {feedback && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{feedback}</span>
-          <button onClick={() => setFeedback(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Broadcast Announcement Publisher (MOD-13) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <Card className="p-6 bg-white border-stitch-border lg:col-span-1">
-          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-1">
-            <PlusCircle className="w-4 h-4 text-stitch-gold-700" />
-            Publish Noticeboard Announcement
-          </h3>
-          <p className="text-xs text-slate-500 mb-4">
-            Broadcast official notices to students, parents, and academic staff
-          </p>
-
-          <form onSubmit={handleCreateAnnouncement} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Notice Headline *</label>
-              <input
-                type="text"
-                required
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                placeholder="e.g. Schedule for Grade 12 National Mock Exams..."
-                className="w-full p-2.5 rounded-lg border border-slate-200 text-xs focus:ring-1 focus:ring-stitch-primary focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Target Audience *</label>
-              <select
-                value={newAudience}
-                onChange={(e) => setNewAudience(e.target.value as any)}
-                className="w-full p-2.5 rounded-lg border border-slate-200 text-xs text-slate-700 bg-white focus:outline-none"
-              >
-                <option value="ALL">All School Community (Public)</option>
-                <option value="STUDENTS">Students & Section Groups</option>
-                <option value="PARENTS">Parents & Guardians</option>
-                <option value="FACULTY_STAFF">Faculty & Teaching Staff</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Notice Body / Message</label>
-              <textarea
-                rows={3}
-                value={newContent}
-                onChange={(e) => setNewContent(e.target.value)}
-                placeholder="Detailed announcements, instructions, and dates..."
-                className="w-full p-2.5 rounded-lg border border-slate-200 text-xs focus:ring-1 focus:ring-stitch-primary focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full py-2.5 px-4 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs"
-            >
-              Publish Announcement (MOD-13)
-            </button>
-          </form>
-        </Card>
-
+      {/* Institutional Announcements (managed in /admin/announcements) */}
+      <div>
         {/* Existing Announcements Feed */}
-        <Card className="p-6 bg-white border-stitch-border lg:col-span-2">
+        <Card className="p-6 bg-white border-stitch-border">
           <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-100">
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">

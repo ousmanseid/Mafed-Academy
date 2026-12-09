@@ -120,6 +120,12 @@ export default function RegistrarAdmissionsPage() {
           <Button variant="outline" onClick={() => setExcelModalOpen(true)} className="text-xs font-bold">
             <FileSpreadsheet className="w-4 h-4 mr-1 text-emerald-700" /> Excel Import
           </Button>
+          <Link
+            href="/registrar/schools"
+            className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50"
+          >
+            Previous School List
+          </Link>
           <Button variant="outline" size="sm" onClick={() => void loadQueue(false, true)} className="text-xs">
             <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
           </Button>

@@ -16,6 +16,7 @@ import { PasswordService } from './password.service.js';
 import { SessionService, type SmisSession } from './session.service.js';
 import { MfaService } from './mfa.service.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
+import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { RateLimiterGuard, AuthRateLimit } from '../common/guards/rate-limiter.guard.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -522,7 +523,8 @@ export class AuthController {
       throw Errors.validation(parsed.error.issues[0]?.message || 'Invalid bootstrap input.');
     }
 
-    const { fullName, username, email, phone, password, bootstrapToken } = parsed.data;
+    const { fullName, username, email, password, bootstrapToken } = parsed.data;
+    const phone = normalizePhoneOnWrite(parsed.data.phone);
     if (!safeTokenEquals(bootstrapToken, expectedToken)) {
       await this.audit.log({
         entityType: 'SystemBootstrap',
@@ -565,7 +567,7 @@ export class AuthController {
           middleName: '',
           lastName,
           gender: 'UNSPECIFIED',
-          primaryPhone: phone?.trim() || '',
+          primaryPhone: phone,
           primaryEmail: cleanEmail,
         },
       });
@@ -575,7 +577,7 @@ export class AuthController {
           personId: person.id,
           username: cleanUsername,
           email: cleanEmail,
-          phone: phone?.trim() || null,
+          phone: phone || null,
           passwordHash,
           status: 'Active',
           mustChangePassword: false,

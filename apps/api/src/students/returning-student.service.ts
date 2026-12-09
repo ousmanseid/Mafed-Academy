@@ -3,7 +3,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
 import { assertReturningCleared, linkReturningInvoicesTx } from '../finance/enrollment-billing.js';
-import { ActorCode, Errors } from '@mafed/shared';
+import { ActorCode, Errors, ENROLLMENT_GRADE_POLICY_MESSAGE, isEnrollmentGradeNumber } from '@mafed/shared';
 
 export interface ReEnrollStudentParams {
   studentId: string;
@@ -79,6 +79,9 @@ export class ReturningStudentService {
     const targetGrade = await this.prisma.grade.findUnique({ where: { id: targetGradeId } });
     if (!targetGrade) {
       throw Errors.notFound(`Grade ${targetGradeId} not found.`);
+    }
+    if (!isEnrollmentGradeNumber(targetGrade.gradeNumber)) {
+      throw Errors.validation(`${targetGrade.name} is not an enrollment grade. ${ENROLLMENT_GRADE_POLICY_MESSAGE}`);
     }
     const plannedCourses = await planCurriculumCourses(this.prisma, {
       academicYearId: targetAcademicYearId,

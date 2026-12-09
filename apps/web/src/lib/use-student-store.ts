@@ -408,38 +408,6 @@ function useStudentStoreState(enabled = true) {
     [profile.fullName, setRequests, setNotifications]
   );
 
-  // 5. Submit Bank Transfer Deposit Slip
-  const submitPaymentSlip = useCallback(
-    (periodLabel: string, amountEtb: number, transactionRef: string, slipFileName: string) => {
-      const newPayment: PaymentTransaction = {
-        id: `pay-${Date.now()}`,
-        transactionReference: transactionRef,
-        periodLabel,
-        amountEtb,
-        paymentMethod: 'Bank Transfer (Slip)',
-        status: 'Pending Verification',
-        submittedAt: new Date().toISOString(),
-        slipFileName,
-      };
-
-      setPayments((prev) => [newPayment, ...prev]);
-
-      setNotifications((prev) => [
-        {
-          id: `notif-${Date.now()}`,
-          title: 'Payment Slip Uploaded',
-          message: `Deposit slip for ${amountEtb.toLocaleString()} ETB (${periodLabel}) submitted. Awaiting finance verification.`,
-          category: 'FINANCE',
-          timestamp: 'Just now',
-          isRead: false,
-          actionUrl: '/student/finance',
-        },
-        ...prev,
-      ]);
-    },
-    [setPayments, setNotifications]
-  );
-
   // 6. Create Service Request Ticket
   const createServiceRequest = useCallback(
     (category: ServiceRequestItem['category'], priority: ServiceRequestItem['priority'], subject: string, description: string) => {
@@ -594,7 +562,6 @@ function useStudentStoreState(enabled = true) {
     submitAbsenceExplanation,
     submitAssignment,
     submitResultCorrectionRequest,
-    submitPaymentSlip,
     createServiceRequest,
     addRequestComment,
     markNotificationAsRead,

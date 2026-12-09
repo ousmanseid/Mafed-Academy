@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // next/headers requires a Next.js request scope; unit tests have no cookie header.
@@ -11,7 +12,7 @@ import {
   INITIAL_CREDENTIAL_AUDITS,
   INITIAL_HR_METRICS,
 } from '../src/lib/hr-data';
-import { HR_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { HR_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import { GET as getEmployeesRoute, POST as postEmployeeRoute } from '../src/app/api/v1/hr/employees/route';
 import { GET as getLeavesRoute, POST as postLeaveRoute } from '../src/app/api/v1/hr/leaves/route';
 import { GET as getCandidatesRoute, POST as postCandidateRoute } from '../src/app/api/v1/hr/candidates/route';
@@ -25,10 +26,12 @@ describe('ACT-06: Human Resources Officer Specification & Faculty Governance', (
   });
 
   it('defines the official 10 dedicated HR navigation items', () => {
-    expect(HR_NAV_ITEMS).toHaveLength(10);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(HR_NAV_ITEMS).toHaveLength(8);
 
     const labels = HR_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Overview Console');
+    expect(labels).toContain('Dashboard');
     expect(labels).toContain('Employee Directory');
     expect(labels).toContain('Job Vacancies');
     expect(labels).toContain('Candidate Pipeline');
@@ -36,8 +39,9 @@ describe('ACT-06: Human Resources Officer Specification & Faculty Governance', (
     expect(labels).toContain('Leave Administration');
     expect(labels).toContain('Pedagogical Credentials');
     expect(labels).toContain('Director Hiring Docket');
-    expect(labels).toContain('Keleme HR Advisor');
-    expect(labels).toContain('HR Officer Profile');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_06]?.href).toBe('/hr/keleme');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
 
     // All routes must point under /hr
     HR_NAV_ITEMS.forEach((item) => {

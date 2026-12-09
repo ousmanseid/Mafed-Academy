@@ -25,6 +25,39 @@ export interface CreateFeeItemDto {
   description?: string;
   amountEtb: number;
   isRecurringPeriodized?: boolean;
+  /** Payment deadline (YYYY-MM-DD) shown to payers. Optional. */
+  dueDate?: string | null;
+}
+
+export interface UpdateFeeItemDto {
+  amountEtb?: number;
+  description?: string | null;
+  /** YYYY-MM-DD, or null to remove the deadline. */
+  dueDate?: string | null;
+}
+
+/** Parses an optional payment deadline. undefined = not given, null = cleared. */
+export function parseFeeDueDate(value: unknown): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const text = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) throw Errors.validation('The payment deadline must be a date (YYYY-MM-DD).');
+  const d = new Date(`${text}T00:00:00.000Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== text) {
+    throw Errors.validation('The payment deadline is not a valid date.');
+  }
+  return d;
+}
+
+function validAmount(value: unknown): number {
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
+    throw Errors.validation('Fee amount must be greater than zero ETB.');
+  }
+  if (Math.round(amount * 100) !== amount * 100) {
+    throw Errors.validation('Fee amount can have at most two decimal places.');
+  }
+  return amount;
 }
 
 /**
@@ -64,13 +97,8 @@ export class FeeItemService {
    * Create a fee item for a proposed fee version (BR-006, TC-041)
    */
   async createFeeItem(dto: CreateFeeItemDto, userId: string) {
-    const amount = Number(dto.amountEtb);
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 10_000_000) {
-      throw Errors.validation('Fee amount must be greater than zero ETB.');
-    }
-    if (Math.round(amount * 100) !== amount * 100) {
-      throw Errors.validation('Fee amount can have at most two decimal places.');
-    }
+    const amount = validAmount(dto.amountEtb);
+    const dueDate = parseFeeDueDate(dto.dueDate) ?? null;
     const description = typeof dto.description === 'string' ? dto.description.trim().slice(0, 120) : '';
     if (dto.category === 'Other' && !description) {
       throw Errors.validation('Describe the fee (for example "Uniform") when the category is Other.');
@@ -113,6 +141,7 @@ export class FeeItemService {
           category: dto.category,
           description: description || null,
           amountEtb: new Prisma.Decimal(amount.toFixed(2)),
+          dueDate,
           // Application and registration fees are paid once; recurring is only a default for the rest.
           isRecurringPeriodized:
             dto.category === 'Application' || dto.category === 'Registration' || dto.category === 'Enrollment'
@@ -134,6 +163,7 @@ export class FeeItemService {
             description: description || null,
             amountEtb: amount,
             isRecurringPeriodized: feeItem.isRecurringPeriodized,
+            dueDate: dueDate ? dueDate.toISOString().slice(0, 10) : null,
           },
         },
         tx,
@@ -141,6 +171,58 @@ export class FeeItemService {
 
       this.logger.log(`Created fee item ${feeItem.id}: ${dto.category} ${dto.amountEtb} ETB`);
       return feeItem;
+    });
+  }
+
+  /**
+   * Changes the amount, label or payment deadline of a fee on a Draft or Rejected tariff. A published tariff is
+   * never edited (PR-04): Finance revises it as a new version. Recorded with before and after values.
+   */
+  async updateFeeItem(feeItemId: string, dto: UpdateFeeItemDto, userId: string) {
+    const feeItem = await this.prisma.feeItem.findUnique({ where: { id: feeItemId }, include: { feeVersion: true } });
+    if (!feeItem) throw Errors.notFound(`Fee item ${feeItemId} not found.`);
+    if (!['Draft', 'Rejected'].includes(feeItem.feeVersion.status)) {
+      throw Errors.conflict(
+        `A ${feeItem.feeVersion.status} tariff cannot be edited. Create a revised version, then submit it for approval.`,
+        'TARIFF_LOCKED',
+      );
+    }
+    const data: Prisma.FeeItemUpdateInput = {};
+    if (dto.amountEtb !== undefined && dto.amountEtb !== null) {
+      data.amountEtb = new Prisma.Decimal(validAmount(dto.amountEtb).toFixed(2));
+    }
+    if (dto.description !== undefined) {
+      const description = typeof dto.description === 'string' ? dto.description.trim().slice(0, 120) : '';
+      if (feeItem.category === 'Other' && !description) {
+        throw Errors.validation('Describe the fee (for example "Uniform") when the category is Other.');
+      }
+      data.description = description || null;
+    }
+    const dueDate = parseFeeDueDate(dto.dueDate);
+    if (dueDate !== undefined) data.dueDate = dueDate;
+    if (Object.keys(data).length === 0) throw Errors.validation('Nothing to change.');
+
+    const day = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+    return await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.feeItem.update({ where: { id: feeItemId }, data });
+      await this.audit.log(
+        {
+          actorUserId: userId,
+          action: 'FEE_ITEM_UPDATED',
+          entityType: 'FeeItem',
+          entityId: feeItemId,
+          details: {
+            feeVersionId: feeItem.feeVersionId,
+            category: feeItem.category,
+            description: updated.description,
+            amountEtb: Number(updated.amountEtb),
+            dueDate: day(updated.dueDate),
+            before: { amountEtb: Number(feeItem.amountEtb), description: feeItem.description, dueDate: day(feeItem.dueDate) },
+          },
+        },
+        tx,
+      );
+      return updated;
     });
   }
 

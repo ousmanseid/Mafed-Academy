@@ -117,7 +117,7 @@ export class FeeBillingService {
     const lastStep = (id: string, action: string) => steps.find((st) => st.targetId === id && st.action === action);
     const userIds = [
       ...new Set([
-        ...versions.flatMap((v) => [v.proposedByUserId, v.approvedByUserId].filter(Boolean) as string[]),
+        ...versions.flatMap((v) => [v.proposedByUserId, v.approvedByUserId, v.deactivatedByUserId].filter(Boolean) as string[]),
         ...(steps.map((st) => st.actorUserId).filter(Boolean) as string[]),
       ]),
     ];
@@ -153,6 +153,12 @@ export class FeeBillingService {
       billable,
       effectiveState,
       editable: ['Draft', 'Rejected'].includes(v.status),
+      /** Published = approved by the School Director; billed to every eligible applicant and student. */
+      published: isApproved,
+      deactivatable: isApproved,
+      deactivatedAt: v.deactivatedAt,
+      deactivatedBy: v.deactivatedByUserId ? userName.get(v.deactivatedByUserId) ?? null : null,
+      deactivationReason: v.deactivationReason,
       academicYearId: v.academicYearId,
       academicYear: yearById.get(v.academicYearId)?.name ?? null,
       periodCount: v.periodCount,
@@ -180,6 +186,7 @@ export class FeeBillingService {
         isRecurringPeriodized: i.isRecurringPeriodized,
         annualAmountEtb: round2(Number(i.amountEtb) * (i.isRecurringPeriodized ? v.periodCount : 1)),
         admissionOnly: ADMISSION_ONLY_CATEGORIES.has(i.category.toLowerCase()),
+        dueDate: i.dueDate ? i.dueDate.toISOString().slice(0, 10) : null,
       })),
       };
     });
@@ -217,7 +224,10 @@ export class FeeBillingService {
         at: r.createdAt,
         by: r.actorUserId ? name.get(r.actorUserId) ?? null : null,
         reason: r.reason,
-        fee: typeof d.category === 'string' ? { category: d.category, description: d.description ?? null, amountEtb: d.amountEtb ?? null } : null,
+        fee:
+          typeof d.category === 'string'
+            ? { category: d.category, description: d.description ?? null, amountEtb: d.amountEtb ?? null, dueDate: d.dueDate ?? null }
+            : null,
       };
     });
   }
@@ -349,6 +359,7 @@ export class FeeBillingService {
           amountEtb: round2(Number(i.amountEtb)),
           isRecurringPeriodized: i.isRecurringPeriodized,
           annualAmountEtb: round2(Number(i.amountEtb) * (i.isRecurringPeriodized ? version!.periodCount : 1)),
+          dueDate: i.dueDate ? i.dueDate.toISOString().slice(0, 10) : null,
           alreadyInvoiced: invoiceNumber !== null,
           invoiceNumber,
         };
@@ -892,6 +903,12 @@ export class FeeBillingService {
   bulk = (dto: { academicYearId: string; gradeId?: string }, userId: string) => this.obligations.billAcademicYear(dto, userId);
 
   deleteFeeItem = (feeItemId: string, userId: string) => this.feeItems.deleteFeeItem(feeItemId, userId);
+
+  updateFeeItem = (feeItemId: string, dto: Parameters<FeeItemService['updateFeeItem']>[1], userId: string) =>
+    this.feeItems.updateFeeItem(feeItemId, dto, userId);
+
+  deactivateTariff = (feeVersionId: string, reason: string, userId: string) =>
+    this.feeVersions.deactivateFeeVersion(feeVersionId, userId, reason);
 
   activeTariff = (academicYearId: string) => this.feeVersions.getActiveFeeVersion(academicYearId);
 }

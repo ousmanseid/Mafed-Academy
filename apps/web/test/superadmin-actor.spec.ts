@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   INITIAL_SUPERADMIN_PROFILE,
@@ -8,7 +9,7 @@ import {
   INITIAL_ACCOUNT_LOCKOUTS,
   INITIAL_SERVICE_TELEMETRY,
 } from '../src/lib/superadmin-data';
-import { SUPER_ADMIN_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { SUPER_ADMIN_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import { GET as getAuditRoute } from '../src/app/api/v1/superadmin/audit/route';
 import { GET as getBackupsRoute, POST as postBackupRoute } from '../src/app/api/v1/superadmin/backups/route';
 import { GET as getLockoutsRoute } from '../src/app/api/v1/superadmin/lockouts/route';
@@ -19,10 +20,12 @@ describe('ACT-01: Super Administrator Specification & Security Governance', () =
     vi.unstubAllGlobals();
   });
   it('defines the official 10 dedicated Super Administrator navigation items', () => {
-    expect(SUPER_ADMIN_NAV_ITEMS).toHaveLength(10);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(SUPER_ADMIN_NAV_ITEMS).toHaveLength(8);
 
     const labels = SUPER_ADMIN_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Overview Console');
+    expect(labels).toContain('Dashboard');
     expect(labels).toContain('Audit Trail & Forensic Logs');
     expect(labels).toContain('RBAC Roles & Permissions');
     expect(labels).toContain('Security & Cryptographic Keys');
@@ -30,8 +33,9 @@ describe('ACT-01: Super Administrator Specification & Security Governance', () =
     expect(labels).toContain('Infrastructure Telemetry');
     expect(labels).toContain('Lockouts & Session Controls');
     expect(labels).toContain('API Integrations & Webhooks');
-    expect(labels).toContain('Keleme Security Copilot');
-    expect(labels).toContain('Super Admin Profile');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_01]?.href).toBe('/admin/super/keleme');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
 
     // All routes must point under /admin/super
     SUPER_ADMIN_NAV_ITEMS.forEach((item) => {
