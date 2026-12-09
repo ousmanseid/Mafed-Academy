@@ -12,19 +12,20 @@ import { Errors } from '@mafed/shared';
 /** Advisory-lock key reserved for invoice creation ("INV" in ASCII + 1). */
 const INVOICE_LOCK_KEY = 4_804_169_001;
 
-/** Fee categories that are billed to applicants at admission, never on an enrolled student's invoice. */
 /**
  * Fee stages (BR-006, C-21):
- * - Application: paid by the applicant once Admissions approves (gate 1), on the application-fee invoice.
+ * - Application: paid by the applicant (gate 1), on the application-fee invoice. Never billed to a student.
  * - Registration and Enrollment: paid by the admitted applicant before the Registrar registers them (gate 2),
- *   on the registration invoice of the application. Enrollment is also billed each new academic year.
+ *   on the registration invoice of the application. They are also yearly fees of the school year: every enrolled
+ *   student of the year (continuing, returning, directly registered) is billed them from the published tariff.
+ *   A newly admitted student is not billed them twice: the admission invoices are linked to the new enrollment
+ *   before the year's fees are billed, and a fee already invoiced to the enrollment is never billed again.
  * - Everything else (tuition/educational, reinforcement, ...): billed to the student's enrollment.
- * Application and Registration are one-time admission fees and are never billed to an enrollment invoice,
- * so returning students are never charged them again.
  */
 export const APPLICATION_FEE_CATEGORY = 'application';
 export const ADMISSION_REGISTRATION_CATEGORIES: ReadonlySet<string> = new Set(['registration', 'enrollment']);
-export const ADMISSION_ONLY_CATEGORIES: ReadonlySet<string> = new Set(['application', 'registration']);
+/** Fee categories that only applicants pay, never billed on an enrolled student's invoice. */
+export const ADMISSION_ONLY_CATEGORIES: ReadonlySet<string> = new Set(['application']);
 
 /** Same fee across tariff versions: category, label and grade. */
 export const feeKey = (i: { category: string; description?: string | null; gradeId?: string | null }) =>

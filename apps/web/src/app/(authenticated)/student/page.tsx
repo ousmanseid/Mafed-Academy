@@ -41,6 +41,7 @@ export default function StudentDashboardPage() {
     attendanceRate,
     outstandingBalanceEtb,
     totalPaidEtb,
+    feeTotalsLoaded,
     pendingAssignmentsCount,
     nextAssignmentDue,
     latestPublishedResult,
@@ -201,23 +202,25 @@ export default function StudentDashboardPage() {
         {/* Tuition Fee Balance */}
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tuition Balance</span>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Fee Balance</span>
             <DollarSign className="w-4 h-4 text-slate-700" />
           </div>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {outstandingBalanceEtb > 0 ? `${outstandingBalanceEtb.toLocaleString()} ETB` : '0 ETB'}
+              {!feeTotalsLoaded ? '…' : outstandingBalanceEtb > 0 ? `${outstandingBalanceEtb.toLocaleString()} ETB` : '0 ETB'}
             </span>
-            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-              outstandingBalanceEtb === 0
-                ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                : 'text-amber-700 bg-amber-50 border-amber-200'
-            }`}>
-              {outstandingBalanceEtb === 0 ? 'Fully Cleared' : 'Installment Due'}
-            </span>
+            {feeTotalsLoaded && (
+              <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                outstandingBalanceEtb === 0
+                  ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                  : 'text-amber-700 bg-amber-50 border-amber-200'
+              }`}>
+                {outstandingBalanceEtb === 0 ? 'No balance due' : 'Payment due'}
+              </span>
+            )}
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Paid: {totalPaidEtb.toLocaleString()} ETB</span>
+            <span>{feeTotalsLoaded ? `Paid: ${totalPaidEtb.toLocaleString()} ETB` : 'Loading fees…'}</span>
             <Link href="/student/finance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
               <span>Ledger & Slips</span>
               <ArrowRight className="w-3 h-3" />

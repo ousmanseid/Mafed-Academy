@@ -75,6 +75,7 @@
     "examinations/mark-entry.service.ts": 2,
     "examinations/marks-audit-adjustment.service.ts": 1,
     "examinations/marks-lock.service.ts": 3,
+    "finance/monthly-obligation.service.ts": 2,
     "finance/payment-allocation.service.ts": 1,
     "iam/iam.service.ts": 1,
     "keleme/knowledge-chunker.service.ts": 1,

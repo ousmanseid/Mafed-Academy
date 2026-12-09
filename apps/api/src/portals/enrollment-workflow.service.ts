@@ -4132,6 +4132,11 @@ export class EnrollmentWorkflowService {
       },
     });
 
+    // The student is billed for the year's approved fees (tuition and every other non-admission fee) like any
+    // other newly enrolled student. A billing problem never undoes the registration; the fee distribution sweep
+    // retries it.
+    const yearBilling = await this.billNewEnrollment(created.enrollment.id, caller);
+
     this.realtime?.publish({ domain: 'registrar', action: 'STUDENT_DIRECT_REGISTERED', targetStudentId: created.student.id });
     this.realtime?.publish({ domain: 'students', action: 'STUDENT_DIRECT_REGISTERED', targetStudentId: created.student.id });
     this.realtime?.publish({ domain: 'director', action: 'ENROLLMENT_UPDATED' });
@@ -4144,6 +4149,7 @@ export class EnrollmentWorkflowService {
       emailSent: mailResult.sent,
       emailError: mailResult.error || null,
       guardianResult,
+      yearBilling,
       student: {
         id: created.student.id,
         studentCode,
@@ -4334,6 +4340,9 @@ export class EnrollmentWorkflowService {
       return createdEnr;
     });
 
+    // Year fees of the approved tariff for the new year (retried by the fee distribution sweep on failure).
+    const yearBilling = await this.billNewEnrollment(enrollment.id, caller);
+
     if (Array.isArray(body.historicalRecords) && this.academicRecords) {
       for (const hr of body.historicalRecords) {
         if (!hr.subjects?.length) continue;
@@ -4371,6 +4380,7 @@ export class EnrollmentWorkflowService {
       emailSent: false,
       emailError: null,
       guardianResult,
+      yearBilling,
       student: {
         id: student.id,
         studentCode: student.studentCode,
@@ -4919,8 +4929,14 @@ export class EnrollmentWorkflowService {
               ${
                 enrollmentIds.length
                   ? Prisma.sql`(
-                      SELECT json_agg(json_build_object('id', inv.id, 'invoiceNumber', inv.invoice_number, 'totalAmountEtb', inv.total_amount_etb::double precision, 'status', inv.status, 'issuedAt', inv.issued_at) ORDER BY inv.issued_at DESC)
-                      FROM (SELECT id, invoice_number, total_amount_etb, status, issued_at FROM invoice WHERE student_enrollment_id = ANY(${enrollmentIds}::uuid[]) ORDER BY issued_at DESC LIMIT 25) inv
+                      SELECT json_agg(json_build_object('id', inv.id, 'invoiceNumber', inv.invoice_number, 'totalAmountEtb', inv.total_amount_etb::double precision, 'status', inv.status, 'issuedAt', inv.issued_at, 'obligationCount', ob.n, 'amountPaidEtb', ob.paid, 'remainingEtb', ob.remaining) ORDER BY inv.issued_at DESC)
+                      FROM (SELECT id, invoice_number, total_amount_etb, status, issued_at FROM invoice WHERE student_enrollment_id = ANY(${enrollmentIds}::uuid[]) AND status <> 'Cancelled' ORDER BY issued_at DESC LIMIT 25) inv
+                      LEFT JOIN LATERAL (
+                        SELECT count(*)::int AS n,
+                               COALESCE(sum(mo.amount_allocated), 0)::double precision AS paid,
+                               COALESCE(sum(GREATEST(0, mo.amount_due - mo.amount_allocated)) FILTER (WHERE mo.status <> 'Adjusted'), 0)::double precision AS remaining
+                        FROM monthly_obligation mo WHERE mo.invoice_id = inv.id
+                      ) ob ON true
                     )`
                   : Prisma.sql`'[]'::json`
               },
@@ -5148,11 +5164,23 @@ export class EnrollmentWorkflowService {
             : Promise.resolve([]),
         () =>
           enrollmentIds.length
-            ? this.prisma.invoice.findMany({
-                where: { studentEnrollmentId: { in: enrollmentIds } },
-                orderBy: { issuedAt: 'desc' },
-                take: 25,
-              })
+            ? this.prisma.invoice
+                .findMany({
+                  where: { studentEnrollmentId: { in: enrollmentIds }, status: { not: 'Cancelled' } },
+                  include: { monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } } },
+                  orderBy: { issuedAt: 'desc' },
+                  take: 25,
+                })
+                .then((rows) =>
+                  rows.map((inv) => ({
+                    ...inv,
+                    obligationCount: inv.monthlyObligations.length,
+                    amountPaidEtb: inv.monthlyObligations.reduce((t, o) => t + Number(o.amountAllocated), 0),
+                    remainingEtb: inv.monthlyObligations
+                      .filter((o) => o.status !== 'Adjusted')
+                      .reduce((t, o) => t + Math.max(0, Number(o.amountDue) - Number(o.amountAllocated)), 0),
+                  })),
+                ) as Promise<any[]>
             : Promise.resolve([]),
         () =>
           this.prisma.payment.findMany({
@@ -5494,6 +5522,13 @@ export class EnrollmentWorkflowService {
             totalAmountEtb: Number(inv.totalAmountEtb),
             status: inv.status,
             issuedAt: inv.issuedAt,
+            // Paid and outstanding from the invoice's period obligations (same figures as the fees page).
+            ...(Number(inv.obligationCount) > 0
+              ? {
+                  amountPaidEtb: Math.round(Number(inv.amountPaidEtb) * 100) / 100,
+                  remainingEtb: Math.round(Number(inv.remainingEtb) * 100) / 100,
+                }
+              : {}),
           })),
           payments: payments.map((p: any) => ({
             id: p.id,

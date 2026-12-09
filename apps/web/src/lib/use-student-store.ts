@@ -103,6 +103,7 @@ function useStudentStoreState(enabled = true) {
   const [currentAcademicYear, setCurrentAcademicYear] = useState<any | null>(null);
   const [digitalIdCard, setDigitalIdCard] = useState<any | null>(null);
   const [mustChangePassword, setMustChangePassword] = useState(false);
+  const [feeTotals, setFeeTotals] = useState<{ outstandingEtb: number; paidEtb: number } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
 
@@ -170,12 +171,16 @@ function useStudentStoreState(enabled = true) {
                 const total = Number(o?.totalAmountEtb ?? 0);
                 const status = String(o?.status || 'Outstanding');
                 const paid = status === 'Paid';
+                // Paid / outstanding come from the invoice's period obligations when the API sends them, so the
+                // balance matches the fees page (partial payments and exemptions included).
+                const remaining = typeof o?.remainingEtb === 'number' ? o.remainingEtb : null;
+                const allocated = typeof o?.amountPaidEtb === 'number' ? o.amountPaidEtb : paid ? total : 0;
                 return {
                   periodNo: idx + 1,
                   periodLabel: o?.invoiceNumber || `Invoice ${idx + 1}`,
                   dueDate: o?.dueDate || o?.issuedAt || '',
-                  amountDueEtb: total,
-                  amountAllocatedEtb: paid ? total : Number(o?.amountPaidEtb ?? 0),
+                  amountDueEtb: remaining !== null ? Math.round((allocated + remaining) * 100) / 100 : total,
+                  amountAllocatedEtb: allocated,
                   status: (['Paid', 'Unpaid', 'PartiallyPaid', 'Upcoming', 'PendingVerification', 'Outstanding'].includes(status)
                     ? status
                     : paid ? 'Paid' : 'Outstanding') as MonthlyFeeObligation['status'],
@@ -191,13 +196,30 @@ function useStudentStoreState(enabled = true) {
         })
         .catch(() => {});
 
+    // Fee totals come from the same API as the Fees & Payments page (every invoice of the student, paid and
+    // outstanding computed by the server), so the dashboard balance always matches that page.
+    const fetchFeeTotals = () =>
+      fetch('/api/v1/finance/chapa/invoices', { credentials: 'include', cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((body) => {
+          if (!active || !body) return;
+          const payload = body && typeof body === 'object' && 'data' in body && !('invoices' in body) ? body.data : body;
+          const invoices = Array.isArray(payload?.invoices) ? payload.invoices : null;
+          if (!invoices) return;
+          const sum = (pick: (i: any) => number) => Math.round(invoices.reduce((t: number, i: any) => t + (Number(pick(i)) || 0), 0) * 100) / 100;
+          setFeeTotals({ outstandingEtb: sum((i) => i.remainingEtb), paidEtb: sum((i) => i.amountPaidEtb) });
+        })
+        .catch(() => {});
+
     fetchMyStudentProfile().finally(() => {
       if (active) setIsLoading(false);
     });
+    void fetchFeeTotals();
 
     const syncInterval = window.setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         void fetchMyStudentProfile();
+        void fetchFeeTotals();
       }
     }, 60000);
     return () => {
@@ -515,8 +537,8 @@ function useStudentStoreState(enabled = true) {
   const nextAssignmentDue = pendingAssignments.sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())[0];
 
   const totalInvoicedEtb = feeObligations.reduce((sum, o) => sum + o.amountDueEtb, 0);
-  const totalPaidEtb = feeObligations.reduce((sum, o) => sum + o.amountAllocatedEtb, 0);
-  const outstandingBalanceEtb = totalInvoicedEtb - totalPaidEtb;
+  const totalPaidEtb = feeTotals?.paidEtb ?? feeObligations.reduce((sum, o) => sum + o.amountAllocatedEtb, 0);
+  const outstandingBalanceEtb = feeTotals?.outstandingEtb ?? totalInvoicedEtb - feeObligations.reduce((sum, o) => sum + o.amountAllocatedEtb, 0);
 
   const latestPublishedResult = results[0];
   const latestHistoryGroup = academicHistory[0];
@@ -575,6 +597,7 @@ function useStudentStoreState(enabled = true) {
     outstandingBalanceEtb,
     totalPaidEtb,
     totalInvoicedEtb,
+    feeTotalsLoaded: feeTotals !== null,
     latestPublishedResult,
     overallAveragePct,
     unreadNotificationsCount,

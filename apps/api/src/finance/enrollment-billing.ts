@@ -75,6 +75,24 @@ export async function billEnrollmentFeesTx(tx: Tx, studentEnrollmentId: string, 
 }
 
 /**
+ * Bills an enrollment that has just been committed (its own transaction, after the enrollment exists), for
+ * the enrollment paths that do not bill inside their own flow (reactivation, Excel import). Never throws:
+ * a billing problem never undoes the enrollment, and the fee distribution sweep retries it.
+ */
+export async function billEnrollmentAfterCommit(
+  db: { $transaction: <T>(fn: (tx: Tx) => Promise<T>, options?: { timeout?: number }) => Promise<T> },
+  studentEnrollmentId: string,
+  onError?: (message: string) => void,
+) {
+  try {
+    return await db.$transaction((tx) => billEnrollmentFeesTx(tx, studentEnrollmentId), { timeout: 30000 });
+  } catch (err: any) {
+    onError?.(String(err?.message ?? err).slice(0, 200));
+    return null;
+  }
+}
+
+/**
  * After registration, the applicant's admission invoices (application fee, registration fees) and their
  * payments belong to the new student: linked to the enrollment so the student and guardian see them, and so
  * the Enrollment fee paid at admission is not billed again for that year.

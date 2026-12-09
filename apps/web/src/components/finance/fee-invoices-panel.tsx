@@ -24,7 +24,7 @@ export interface PayableInvoice {
   remainingEtb: number;
   status: string;
   issuedAt: string;
-  lines?: Array<{ description: string; amountEtb: number }>;
+  lines?: Array<{ description: string; amountEtb: number; category?: string | null; dueDate?: string | null }>;
   /** Unpaid periods in settlement order; the payer may pay the first N of them. */
   openPeriods?: Array<{ periodNo: number; label: string; dueDate: string; remainingEtb: number }>;
   openAttempt: { txRef: string; status: string; createdAt: string; amountEtb?: number } | null;
@@ -236,7 +236,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                 <th className="py-2 pr-3">Student</th>
                 <th className="py-2 pr-3">Invoice</th>
                 <th className="py-2 pr-3">Academic year</th>
-                <th className="py-2 pr-3">Description</th>
+                <th className="py-2 pr-3">Fees</th>
                 <th className="py-2 pr-3 text-right">Original</th>
                 <th className="py-2 pr-3 text-right">Paid</th>
                 <th className="py-2 pr-3 text-right">Balance</th>
@@ -253,7 +253,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   </tr>
                 ))}
               {!loading && invoices.length === 0 && !error && (
-                <tr><td colSpan={10} className="py-6 text-center text-slate-500">No fee invoices have been issued.</td></tr>
+                <tr><td colSpan={10} className="py-6 text-center text-slate-500">No fees have been billed yet. Fees appear here as soon as the School Director approves them.</td></tr>
               )}
               {invoices.map((inv) => (
                 <tr key={inv.invoiceId} className="border-b border-slate-50 align-top">
@@ -263,8 +263,22 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   </td>
                   <td className="py-2.5 pr-3 font-mono text-[11px]">{inv.invoiceNumber}</td>
                   <td className="py-2.5 pr-3">{inv.academicYear ?? '—'}</td>
-                  <td className="py-2.5 pr-3 max-w-[220px]">
-                    {inv.description}
+                  <td className="py-2.5 pr-3 max-w-[260px]">
+                    {(inv.lines ?? []).length > 0 ? (
+                      <ul className="space-y-1" data-testid="invoice-fee-lines">
+                        {(inv.lines ?? []).map((l, i) => (
+                          <li key={i}>
+                            <span className="font-semibold text-slate-800">{l.description}</span>
+                            <span className="text-slate-500">
+                              {l.category && l.category !== l.description ? ` · ${l.category}` : ''} · {etb(l.amountEtb)}
+                              {l.dueDate ? ` · due ${l.dueDate}` : ''}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      inv.description
+                    )}
                     {inv.purpose && (
                       <span className="ml-1 inline-block rounded border border-indigo-200 bg-indigo-50 px-1.5 text-[10px] font-semibold text-indigo-800">
                         {inv.purpose}

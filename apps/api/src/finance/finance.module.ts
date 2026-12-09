@@ -7,6 +7,7 @@ import { EventsModule } from '../events/events.module.js';
 import { FeeVersionService } from './fee-version.service.js';
 import { FeeItemService } from './fee-item.service.js';
 import { MonthlyObligationService } from './monthly-obligation.service.js';
+import { FeeDistributionService } from './fee-distribution.service.js';
 import { PaymentInitiationService } from './payment-initiation.service.js';
 import { TelebirrAdapter } from './telebirr.adapter.js';
 import { CbeBirrAdapter } from './cbe-birr.adapter.js';
@@ -46,8 +47,10 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
     ChapaClient,
     ChapaPaymentService,
     FeeBillingService,
+    FeeDistributionService,
   ],
   exports: [
+    FeeDistributionService,
     FeeVersionService,
     FeeItemService,
     MonthlyObligationService,

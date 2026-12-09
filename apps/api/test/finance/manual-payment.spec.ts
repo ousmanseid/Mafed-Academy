@@ -129,7 +129,7 @@ describe('admission fee stages', () => {
     expect(REGISTRATION_FEE_PAYABLE_STATUSES).toEqual(['PaymentVerified']);
   });
 
-  it('application and registration fees are admission-only: never billed to an enrollment or a returning student', () => {
-    expect([...ADMISSION_ONLY_CATEGORIES].sort()).toEqual(['application', 'registration']);
+  it('only the application fee is admission-only; registration is also a yearly fee of every enrolled student', () => {
+    expect([...ADMISSION_ONLY_CATEGORIES].sort()).toEqual(['application']);
   });
 });

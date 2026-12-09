@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { billingGet, billingPost, ETB, type BillingReference, type Tariff, type TariffHistoryEntry } from './billing-client';
+import { PostFeeCard } from './post-fee-card';
 
 const STATUS_STYLE: Record<string, string> = {
   Proposed: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -51,8 +52,8 @@ const ONE_TIME = new Set(['Application', 'Registration', 'Enrollment']);
 /** What each fee category means for payers, shown where Finance picks the category. */
 export const CATEGORY_HELP: Record<string, string> = {
   Application: 'Application fee: paid by applicants after submitting the application',
-  Registration: 'Registration fee: paid by admitted applicants before registration',
-  Enrollment: 'Enrollment fee: paid by admitted applicants before registration',
+  Registration: 'Registration fee: yearly, billed to every enrolled student; admitted applicants pay it before registration',
+  Enrollment: 'Enrollment fee: yearly, billed to every enrolled student; admitted applicants pay it before registration',
   Tuition: 'Tuition: billed to enrolled students',
   Educational: 'Educational fee: billed to enrolled students',
   Reinforcement: 'Reinforcement (tutorial): billed to enrolled students',
@@ -236,6 +237,30 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     if (done) setEditFor(null);
   };
 
+  /** Director: publish a submitted tariff and report how many students were billed from it. */
+  const approve = async (t: Tariff) => {
+    let result: { distribution?: { status?: string; invoicesCreated?: number; alreadyInvoiced?: number; enrollments?: number; failed?: number; reason?: string } } = {};
+    const ok = await run(
+      `approve-${t.id}`,
+      async () => {
+        result = await billingPost(`fee-versions/${t.id}/approve`, {});
+      },
+      `${t.name} published.`,
+    );
+    if (!ok) return;
+    const d = result.distribution;
+    const text =
+      d?.status === 'done'
+        ? `${t.name} published. ${d.invoicesCreated ?? 0} student invoice(s) issued now; ${d.alreadyInvoiced ?? 0} student(s) already had these fees` +
+          `${d.failed ? `; ${d.failed} could not be billed yet and are retried automatically` : ''}. Applicants see the admission fees at once.`
+        : d?.status === 'scheduled'
+          ? `${t.name} published. It takes effect on ${day(t.effectiveFrom)}; students are billed automatically from that date.`
+          : d?.status === 'running'
+            ? `${t.name} published. Students are being billed in the background; their invoices appear in their portals within minutes.`
+            : `${t.name} published. Billing students did not finish (${d?.reason ?? 'unknown reason'}); it is retried automatically every few minutes.`;
+    setMessage({ tone: d?.status === 'retrying' ? 'error' : 'ok', text });
+  };
+
   const revise = (t: Tariff) => {
     setProposal({ name: `${t.name} (revised)`.slice(0, 120), effectiveFrom: '', periodCount: t.periodCount, copyFromFeeVersionId: t.id });
     setShowPropose(true);
@@ -246,8 +271,12 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   };
 
   const byStatus = useMemo(
-    () => [...tariffs].sort((a, b) => (a.billable === b.billable ? b.versionNo - a.versionNo : a.billable ? -1 : 1)),
-    [tariffs],
+    () => {
+      // Director: submissions awaiting a decision first; then the published tariff; then the rest, newest first.
+      const rank = (t: Tariff) => (mode === 'director' && t.status === 'Proposed' ? 0 : t.billable ? 1 : 2);
+      return [...tariffs].sort((a, b) => rank(a) - rank(b) || b.versionNo - a.versionNo);
+    },
+    [tariffs, mode],
   );
 
   return (
@@ -308,6 +337,30 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         >
           {message.text}
         </div>
+      )}
+
+      {mode === 'finance' && (
+        <PostFeeCard
+          reference={ref}
+          academicYearId={yearId}
+          yearName={year?.name}
+          categoryHelp={CATEGORY_HELP}
+          blockedReason={(() => {
+            const waiting = tariffs.find((t) => t.status === 'Proposed');
+            return waiting
+              ? `${waiting.name} (v${waiting.versionNo}) is waiting for the School Director's decision. Post the next fee after it is approved or rejected.`
+              : null;
+          })()}
+          onPosted={async (out, label) => {
+            setMessage({
+              tone: 'ok',
+              text: `${label} was sent to the School Director for approval as ${out.feeVersion?.name ?? 'a tariff revision'} (v${out.feeVersion?.versionNo ?? '?'})${
+                out.basedOn ? `, with every fee already published` : ''
+              }. Students and applicants see it once the Director approves it.`,
+            });
+            await load();
+          }}
+        />
       )}
 
       {mode === 'finance' && showPropose && (
@@ -479,13 +532,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                     size="sm"
                     className="text-xs"
                     disabled={busy === `approve-${t.id}` || t.feeItems.length === 0}
-                    onClick={() =>
-                      void run(
-                        `approve-${t.id}`,
-                        () => billingPost(`fee-versions/${t.id}/approve`, {}),
-                        `${t.name} published. It now applies to every eligible applicant and student.`,
-                      )
-                    }
+                    onClick={() => void approve(t)}
                   >
                     <CheckCircle className="w-3.5 h-3.5 mr-1" /> Approve &amp; publish
                   </Button>

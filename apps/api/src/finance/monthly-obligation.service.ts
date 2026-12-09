@@ -212,7 +212,7 @@ export class MonthlyObligationService {
 
       await this.audit.log(
         {
-          actorUserId: generatedByUserId,
+          actorUserId: generatedByUserId || undefined,
           action: 'ENROLLMENT_INVOICE_GENERATED',
           entityType: 'Invoice',
           entityId: invoice.id,
@@ -250,44 +250,123 @@ export class MonthlyObligationService {
   }
 
   /**
-   * Bills every pending or active enrollment of an academic year (optionally one grade) for the fees not
-   * yet invoiced to it. Each enrollment is billed in its own transaction; failures are reported, not hidden.
+   * Fee distribution: bills every pending or active enrollment of an academic year (optionally one grade) for
+   * the fees of the tariff in force that are not invoiced to it yet. One tariff serves every student: the
+   * fees that apply to an enrollment are the school-wide ones plus those of its grade (application and
+   * registration fees are admission fees, never billed here).
+   *
+   * - Enrollments are read in pages of 200; per page one query finds what is already billed, so students who
+   *   have every fee are skipped without opening a transaction. Each enrollment that needs billing is billed
+   *   in its own transaction under the invoicing lock (safe to re-run; never a duplicate invoice line).
+   * - respectCancelled (the automatic sweep): a fee on an invoice Finance cancelled is not billed again
+   *   automatically; Finance re-bills it from the billing desk when it should be.
+   * - Failures are reported per enrollment, never hidden.
    */
-  async billAcademicYear(dto: { academicYearId: string; gradeId?: string }, userId: string) {
+  async billAcademicYear(
+    dto: { academicYearId: string; gradeId?: string },
+    userId: string | null,
+    opts: { respectCancelled?: boolean; auditWhenIdle?: boolean } = {},
+  ) {
     if (!dto?.academicYearId) throw Errors.validation('academicYearId is required.');
-    await this.feeVersionService.getActiveFeeVersion(dto.academicYearId);
-    const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: {
-        academicYearId: dto.academicYearId,
-        ...(dto.gradeId ? { gradeId: dto.gradeId } : {}),
-        status: { in: BILLABLE_ENROLLMENT_STATUSES },
-      },
-      select: { id: true },
-      orderBy: { enrolledAt: 'asc' },
-      take: 5000,
-    });
+    const version = await this.feeVersionService.getActiveFeeVersion(dto.academicYearId);
+    const billable = version.feeItems.filter(
+      (i) => !ADMISSION_ONLY_CATEGORIES.has(String(i.category).toLowerCase()) && Number(i.amountEtb) > 0,
+    );
     const summary = {
-      enrollments: enrollments.length,
+      feeVersionId: version.id,
+      feeVersionName: version.name,
+      enrollments: 0,
       invoicesCreated: 0,
       alreadyInvoiced: 0,
+      noApplicableFees: 0,
       failed: [] as Array<{ studentEnrollmentId: string; reason: string }>,
     };
-    for (const e of enrollments) {
-      try {
-        const out = await this.billEnrollment({ studentEnrollmentId: e.id }, userId, { strict: false, notify: false });
-        if (out.created) summary.invoicesCreated++;
-        else summary.alreadyInvoiced++;
-      } catch (err: any) {
-        summary.failed.push({ studentEnrollmentId: e.id, reason: String(err?.message ?? err).slice(0, 200) });
+    const PAGE = 200;
+    let cursor: string | null = null;
+    for (;;) {
+      const page: Array<{ id: string; gradeId: string }> = await this.prisma.studentEnrollment.findMany({
+        where: {
+          academicYearId: dto.academicYearId,
+          ...(dto.gradeId ? { gradeId: dto.gradeId } : {}),
+          status: { in: BILLABLE_ENROLLMENT_STATUSES },
+        },
+        select: { id: true, gradeId: true },
+        orderBy: { id: 'asc' },
+        take: PAGE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      if (page.length === 0) break;
+      cursor = page[page.length - 1]!.id;
+      summary.enrollments += page.length;
+
+      const billed = await this.prisma.invoiceItem.findMany({
+        where: {
+          invoice: {
+            studentEnrollmentId: { in: page.map((e) => e.id) },
+            ...(opts.respectCancelled ? {} : { status: { not: 'Cancelled' } }),
+          },
+        },
+        select: {
+          feeItemId: true,
+          invoice: { select: { studentEnrollmentId: true } },
+          feeItem: { select: { category: true, description: true, gradeId: true } },
+        },
+        take: PAGE * 100,
+      });
+      const byEnrollment = new Map<string, { ids: Set<string>; keys: Set<string> }>();
+      for (const b of billed) {
+        const id = b.invoice.studentEnrollmentId;
+        if (!id) continue;
+        const entry = byEnrollment.get(id) ?? { ids: new Set<string>(), keys: new Set<string>() };
+        entry.ids.add(b.feeItemId);
+        entry.keys.add(feeKey(b.feeItem));
+        byEnrollment.set(id, entry);
       }
+
+      for (const e of page) {
+        const forGrade = billable.filter((i) => !i.gradeId || i.gradeId === e.gradeId);
+        if (forGrade.length === 0) {
+          summary.noApplicableFees++;
+          continue;
+        }
+        const had = byEnrollment.get(e.id);
+        const due = forGrade.filter((i) => !had || (!had.ids.has(i.id) && !had.keys.has(feeKey(i))));
+        if (due.length === 0) {
+          summary.alreadyInvoiced++;
+          continue;
+        }
+        try {
+          const out = await this.billEnrollment(
+            { studentEnrollmentId: e.id, feeItemIds: due.map((i) => i.id) },
+            userId ?? '',
+            { strict: false, notify: false },
+          );
+          if (out.created) summary.invoicesCreated++;
+          else summary.alreadyInvoiced++;
+        } catch (err: any) {
+          summary.failed.push({ studentEnrollmentId: e.id, reason: String(err?.message ?? err).slice(0, 200) });
+        }
+      }
+      if (page.length < PAGE) break;
     }
-    await this.audit.log({
-      actorUserId: userId,
-      action: 'BULK_INVOICES_GENERATED',
-      entityType: 'AcademicYear',
-      entityId: dto.academicYearId,
-      details: { gradeId: dto.gradeId ?? null, enrollments: summary.enrollments, invoicesCreated: summary.invoicesCreated, alreadyInvoiced: summary.alreadyInvoiced, failed: summary.failed.length },
-    });
+    if (opts.auditWhenIdle !== false || summary.invoicesCreated > 0 || summary.failed.length > 0) {
+      await this.audit.log({
+        actorUserId: userId ?? undefined,
+        action: 'BULK_INVOICES_GENERATED',
+        entityType: 'AcademicYear',
+        entityId: dto.academicYearId,
+        details: {
+          gradeId: dto.gradeId ?? null,
+          feeVersionId: version.id,
+          trigger: userId ? 'user' : 'sweep',
+          enrollments: summary.enrollments,
+          invoicesCreated: summary.invoicesCreated,
+          alreadyInvoiced: summary.alreadyInvoiced,
+          noApplicableFees: summary.noApplicableFees,
+          failed: summary.failed.length,
+        },
+      });
+    }
     return summary;
   }
 

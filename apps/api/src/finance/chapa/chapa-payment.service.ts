@@ -97,7 +97,8 @@ export interface PayableInvoice {
   remainingEtb: number;
   status: string;
   issuedAt: string;
-  lines: Array<{ description: string; amountEtb: number }>;
+  /** Each fee on the invoice: name, category and payment deadline from the published tariff. */
+  lines: Array<{ description: string; amountEtb: number; category: string | null; dueDate: string | null }>;
   /** Unpaid periods in the order they are settled; a payer may pay the first N of them. */
   openPeriods: Array<{ periodNo: number; label: string; dueDate: string; remainingEtb: number }>;
   openAttempt: { txRef: string; status: string; createdAt: string; amountEtb: number } | null;
@@ -234,7 +235,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       returningCaseId: true,
       returningCase: { select: { studentId: true, caseCode: true } },
       feeVersion: { select: { academicYearId: true, name: true } },
-      invoiceItems: { select: { description: true, amountEtb: true }, take: 20 },
+      invoiceItems: { select: { description: true, amountEtb: true, feeItem: { select: { category: true, dueDate: true } } }, take: 20 },
       monthlyObligations: {
         select: { id: true, amountDue: true, amountAllocated: true, status: true, dueDate: true, periodNo: true, periodLabel: true },
       },
@@ -319,7 +320,12 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         remainingEtb: remaining,
         status,
         issuedAt: inv.issuedAt.toISOString(),
-        lines: inv.invoiceItems.map((i) => ({ description: i.description, amountEtb: round2(Number(i.amountEtb)) })),
+        lines: inv.invoiceItems.map((i) => ({
+          description: i.description,
+          amountEtb: round2(Number(i.amountEtb)),
+          category: i.feeItem?.category ?? null,
+          dueDate: i.feeItem?.dueDate ? i.feeItem.dueDate.toISOString().slice(0, 10) : null,
+        })),
         openPeriods: this.openPeriods(inv).map((o) => ({ ...o, dueDate: o.dueDate.toISOString().slice(0, 10) })),
         openAttempt: open
           ? { txRef: open.providerReference ?? '', status: open.status, createdAt: open.createdAt.toISOString(), amountEtb: round2(Number(open.amount)) }

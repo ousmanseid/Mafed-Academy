@@ -29,6 +29,7 @@ import {
   MonthlyObligationService,
   type GenerateObligationsDto,
 } from './monthly-obligation.service.js';
+import { FeeDistributionService } from './fee-distribution.service.js';
 import {
   PaymentInitiationService,
   type InitiatePaymentDto,
@@ -68,6 +69,7 @@ export class FinanceController {
     private readonly refundAdjustmentService: RefundAdjustmentService,
     @Optional() private readonly prisma?: PrismaService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly feeDistribution?: FeeDistributionService,
   ) {}
 
   /**
@@ -189,29 +191,45 @@ export class FinanceController {
 
   /**
    * School Director approval publishes the tariff: from now on it is the school-wide price list. Applicants are
-   * charged from it at checkout; every pending or active enrollment of the year is billed for the fees it does
-   * not have yet (in the background). Invoices already issued keep their amounts.
+   * charged from it at checkout, and every pending or active enrollment of the year is billed for the fees it
+   * does not have yet. The response reports that distribution when it finishes within a few seconds (large
+   * schools: it continues in the background and the distribution sweep completes anything interrupted).
+   * Invoices already issued keep their amounts.
    */
   @Post('fee-versions/:id/approve')
   @RequireActor(ActorCode.ACT_03)
   async approveFeeVersion(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession) {
     const out = await this.feeVersionService.approveFeeVersion(id, session.userId);
     this.realtime?.publish({ domain: 'finance', action: 'TARIFF_APPROVED', actorCode: session.actorCode } as any);
-    void this.applyPublishedTariff(out, session?.userId);
-    return out;
+    const distribution = this.applyPublishedTariff(out, session?.userId);
+    const timeout = new Promise<'running'>((resolve) => {
+      const t = setTimeout(() => resolve('running'), 8000);
+      t.unref?.();
+    });
+    const result = await Promise.race([distribution, timeout]);
+    return { ...out, distribution: result === 'running' ? { status: 'running' } : result };
   }
 
   /** Bills the year's enrollments from a tariff that has just been published, when it is the one in force. */
   private async applyPublishedTariff(version: { id?: string; academicYearId?: string } | null | undefined, userId?: string) {
-    if (!this.prisma || !version?.id || !version.academicYearId || !userId) return;
+    if (!this.prisma || !version?.id || !version.academicYearId || !userId) return { status: 'skipped' as const };
     try {
       const effective = await loadEffectiveFeeVersion(this.prisma, version.academicYearId);
-      if (effective?.id !== version.id) return;
+      if (effective?.id !== version.id) {
+        // Published with a later start date: billed by the distribution sweep once it takes effect.
+        return { status: 'scheduled' as const };
+      }
+      if (this.feeDistribution) {
+        const summary = await this.feeDistribution.distributeYear(version.academicYearId, userId, { force: true });
+        return { status: 'done' as const, ...summary };
+      }
       const summary = await this.monthlyObligationService.billAcademicYear({ academicYearId: version.academicYearId }, userId);
       this.realtime?.publish({ domain: 'finance', action: 'TARIFF_APPLIED', invoicesCreated: summary.invoicesCreated } as any);
+      return { status: 'done' as const, ...summary, failed: summary.failed.length };
     } catch (err: any) {
-      // Finance can re-run "Apply to all students" from the billing desk; nothing is lost.
+      // The distribution sweep retries; Finance can also run "Apply to all students" from the billing desk.
       this.logger.warn(`Published tariff ${version.id} not applied to enrollments yet: ${err?.message ?? err}`);
+      return { status: 'retrying' as const, reason: String(err?.message ?? err).slice(0, 200) };
     }
   }
 

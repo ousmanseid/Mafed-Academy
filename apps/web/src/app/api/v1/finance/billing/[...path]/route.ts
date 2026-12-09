@@ -25,6 +25,7 @@ const GET_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
 ];
 
 const POST_ROUTES: Array<[RegExp, (m: RegExpMatchArray) => string]> = [
+  [/^fees$/, () => '/finance/billing/fees'],
   [/^fee-versions\/propose$/, () => '/finance/fee-versions/propose'],
   [new RegExp(`^fee-versions/(${UUID})/submit$`), (m) => `/finance/fee-versions/${m[1]}/submit`],
   [new RegExp(`^fee-versions/(${UUID})/approve$`), (m) => `/finance/fee-versions/${m[1]}/approve`],

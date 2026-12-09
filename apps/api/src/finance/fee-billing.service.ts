@@ -11,6 +11,7 @@ import {
   BILLABLE_FEE_VERSION_STATUSES,
   derivedInvoiceStatus,
   feeItemLabel,
+  feeKey,
   invoiceFigures,
   loadEffectiveFeeVersion,
   pickEffectiveFeeVersion,
@@ -59,6 +60,90 @@ export class FeeBillingService {
     private readonly feeItems: FeeItemService,
     private readonly obligations: MonthlyObligationService,
   ) {}
+
+  /**
+   * Finance posts one fee (for example "Registration fee 800 ETB, all grades") for the School Director's
+   * approval. A tariff holds all of the year's fees and publishing one replaces the one in force, so the fee
+   * is added to a new revision that starts with every fee already published; that revision is submitted at
+   * once. When the Director approves it, the fee is billed to every eligible enrollment (and shown to
+   * applicants for admission fees). Nothing is billed before that approval.
+   */
+  async postFee(
+    dto: {
+      academicYearId?: string;
+      category: string;
+      description?: string;
+      gradeId?: string;
+      amountEtb: number;
+      dueDate?: string | null;
+      isRecurringPeriodized?: boolean;
+    },
+    userId: string,
+  ) {
+    const yearId =
+      dto.academicYearId ||
+      (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id;
+    if (!yearId) throw Errors.validation('Choose the academic year of the fee: no current academic year is set.');
+    const pending = await this.prisma.feeVersion.findFirst({
+      where: { academicYearId: yearId, status: 'Proposed' },
+      select: { name: true, versionNo: true },
+    });
+    if (pending) {
+      throw Errors.conflict(
+        `"${pending.name}" (v${pending.versionNo}) is waiting for the School Director's decision. Post this fee once it is approved or rejected, so neither change replaces the other.`,
+        'TARIFF_AWAITING_APPROVAL',
+      );
+    }
+    const published = await loadEffectiveFeeVersion(this.prisma, yearId);
+    const year = await this.prisma.academicYear.findUnique({ where: { id: yearId }, select: { name: true } });
+    if (!year) throw Errors.notFound('Academic year not found.');
+    if (published) {
+      const key = feeKey({ category: dto.category, description: dto.description?.trim() || null, gradeId: dto.gradeId || null });
+      const same = published.feeItems.find((i) => feeKey(i) === key);
+      if (same) {
+        throw Errors.conflict(
+          `This fee is already published (${feeItemLabel(same)}, ${Number(same.amountEtb).toLocaleString('en-US')} ETB). To change its amount, revise the published tariff.`,
+          'FEE_ALREADY_PUBLISHED',
+        );
+      }
+    }
+
+    const draft = await this.feeVersions.proposeFeeVersion(
+      {
+        academicYearId: yearId,
+        name: published?.name ?? `School fees ${year.name}`,
+        effectiveFrom: published?.effectiveFrom ?? (undefined as unknown as string),
+        periodCount: published?.periodCount ?? 10,
+        copyFromFeeVersionId: published?.id,
+      },
+      userId,
+    );
+    try {
+      const item = await this.feeItems.createFeeItem(
+        {
+          feeVersionId: draft.id,
+          category: dto.category as any,
+          description: dto.description,
+          gradeId: dto.gradeId || undefined,
+          amountEtb: Number(dto.amountEtb),
+          dueDate: dto.dueDate ?? undefined,
+          isRecurringPeriodized: dto.isRecurringPeriodized,
+        },
+        userId,
+      );
+      const submitted = await this.feeVersions.submitFeeVersion(draft.id, userId);
+      return {
+        feeVersion: submitted,
+        feeItem: item,
+        basedOn: published ? { id: published.id, name: published.name, versionNo: published.versionNo } : null,
+      };
+    } catch (err) {
+      // The fee was refused (invalid amount, grade, ...): remove the revision created for it.
+      await this.prisma.feeItem.deleteMany({ where: { feeVersionId: draft.id } });
+      await this.prisma.feeVersion.deleteMany({ where: { id: draft.id, status: 'Draft' } });
+      throw err;
+    }
+  }
 
   /** Academic years and grades for the billing forms. */
   async reference() {

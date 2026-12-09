@@ -37,6 +37,40 @@ export class FeeBillingController {
     return this.billing.tariffHistory(id);
   }
 
+  /**
+   * Finance posts one fee for the School Director's approval (added to a revision of the published tariff
+   * and submitted). It is billed and shown to students and applicants only after the Director approves it.
+   */
+  @Post('fees')
+  @RequireActor(ActorCode.ACT_07)
+  @HttpCode(HttpStatus.OK)
+  postFee(
+    @Body()
+    body: {
+      academicYearId?: string;
+      category?: string;
+      description?: string;
+      gradeId?: string;
+      amountEtb?: number;
+      dueDate?: string | null;
+      isRecurringPeriodized?: boolean;
+    },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return this.billing.postFee(
+      {
+        academicYearId: optUuid(body?.academicYearId),
+        category: String(body?.category ?? ''),
+        description: typeof body?.description === 'string' ? body.description : undefined,
+        gradeId: optUuid(body?.gradeId),
+        amountEtb: Number(body?.amountEtb),
+        dueDate: typeof body?.dueDate === 'string' && body.dueDate ? body.dueDate : null,
+        isRecurringPeriodized: body?.isRecurringPeriodized === true,
+      },
+      session.userId,
+    );
+  }
+
   /** Finance or the Director withdraws a published tariff (reason required). Issued invoices are unchanged. */
   @Post('tariffs/:id/deactivate')
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
