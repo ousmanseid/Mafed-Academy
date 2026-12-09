@@ -15,6 +15,12 @@ import { OutboxService } from '../../src/events/outbox.service.js';
 import { SystemConfigService } from '../../src/config/system-config.service.js';
 import { OutboxEventType, SmisDomainError } from '@mafed/shared';
 
+// Registration fees quoted at offer acceptance come from the approved tariff (Registration + Enrollment items).
+vi.mock('../../src/finance/admission-fee.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/finance/admission-fee.js')>()),
+  registrationFeeItemsFor: vi.fn(async () => ({ items: [{ amountEtb: 650 }, { amountEtb: 150 }] })),
+}));
+
 describe('Admissions Integration Suite (WF-01, WF-02, TC-005..TC-010, UAT-01)', () => {
   let prisma: PrismaService;
   let audit: AuditLogService;
@@ -275,11 +281,12 @@ describe('Admissions Integration Suite (WF-01, WF-02, TC-005..TC-010, UAT-01)', 
       applicationId: 'app_1',
       status: 'OfferIssued',
       expiresAt: new Date(Date.now() + 86400000),
+      application: { id: 'app_1', campaignId: 'camp_1', targetGradeId: 'grade_9' },
     } as never);
 
     const acceptance = await acceptanceService.acceptOffer('off_1', 'applicant_1');
     expect(acceptance.success).toBe(true);
-    expect(acceptance.registrationFeeAmount).toBe(500);
+    expect(acceptance.registrationFeeAmount).toBe(800);
   });
 
   it('WF-02 Transfer clearance gate blocks acceptance if previous school clearance is rejected (BR-010, TC-008)', async () => {

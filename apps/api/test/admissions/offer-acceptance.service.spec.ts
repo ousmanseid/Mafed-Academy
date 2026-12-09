@@ -6,6 +6,12 @@ import { SeatCapacityService } from '../../src/admissions/seat-capacity.service.
 import { SystemConfigService } from '../../src/config/system-config.service.js';
 import { SmisDomainError } from '@mafed/shared';
 
+// The registration fees come from the approved tariff (Registration + Enrollment items), never a default amount.
+const tariff = vi.hoisted(() => ({ items: [] as Array<{ amountEtb: number }> | null }));
+vi.mock('../../src/finance/admission-fee.js', () => ({
+  registrationFeeItemsFor: vi.fn(async () => (tariff.items ? { items: tariff.items } : null)),
+}));
+
 describe('OfferAcceptanceService (UC-10, UC-11, BR-009, WF-01)', () => {
   let service: OfferAcceptanceService;
   let mockPrisma: PrismaService;
@@ -41,6 +47,16 @@ describe('OfferAcceptanceService (UC-10, UC-11, BR-009, WF-01)', () => {
     service = new OfferAcceptanceService(mockPrisma, mockAudit, mockCapacity, mockConfig);
   });
 
+  it('quotes 0 when no approved tariff charges registration fees (no invented amount)', async () => {
+    tariff.items = null;
+    vi.spyOn(mockPrisma.offer, 'findUnique').mockResolvedValue({
+      id: 'off_none', applicationId: 'app_2', status: 'OfferIssued', expiresAt: new Date(Date.now() + 86400000),
+      application: { id: 'app_2', campaignId: null, targetGradeId: null },
+    } as never);
+    const result = await service.acceptOffer('off_none', 'user_1');
+    expect(result.registrationFeeAmount).toBe(0);
+  });
+
   it('rejects acceptance if offer is not found', async () => {
     vi.spyOn(mockPrisma.offer, 'findUnique').mockResolvedValue(null);
 
@@ -70,16 +86,19 @@ describe('OfferAcceptanceService (UC-10, UC-11, BR-009, WF-01)', () => {
   });
 
   it('accepts offer successfully and returns registration fee obligation amount (BR-009, UC-11)', async () => {
+    tariff.items = [{ amountEtb: 300 }, { amountEtb: 450.5 }];
     vi.spyOn(mockPrisma.offer, 'findUnique').mockResolvedValue({
       id: 'off_valid',
       applicationId: 'app_1',
       status: 'OfferIssued',
       expiresAt: new Date(Date.now() + 86400000),
+      application: { id: 'app_1', campaignId: 'camp_1', targetGradeId: 'grade_9' },
     } as never);
 
     const result = await service.acceptOffer('off_valid', 'user_1');
     expect(result.success).toBe(true);
-    expect(result.registrationFeeAmount).toBe(500);
+    expect(result.registrationFeeAmount).toBe(750.5);
+    expect(mockConfig.getNumber).not.toHaveBeenCalled();
     expect(mockAudit.log).toHaveBeenCalledWith(
       expect.objectContaining({
         entityType: 'Offer',

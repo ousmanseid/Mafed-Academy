@@ -1755,18 +1755,20 @@ export class GuardianManagementService {
             : Promise.resolve(null),
           canViewFinance
             ? Promise.all([
-                enrIds.length
-                  ? this.prisma.invoice.findMany({
-                      where: { studentEnrollmentId: { in: enrIds }, status: { not: 'Cancelled' } },
-                      include: {
-                        monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
-                        // Older invoices have no period obligations: their verified payments are what was paid.
-                        payments: { where: { status: { in: ['Verified', 'Allocated', 'Receipted'] } }, select: { amount: true }, take: 50 },
-                      },
-                      take: 100,
-                      orderBy: { issuedAt: 'desc' },
-                    })
-                  : Promise.resolve([]),
+                this.prisma.invoice.findMany({
+                  // Enrollment invoices, and a returning student's re-enrollment invoice before the Registrar links it.
+                  where: {
+                    status: { not: 'Cancelled' },
+                    OR: [{ studentEnrollmentId: { in: enrIds } }, { studentEnrollmentId: null, returningCase: { studentId: st.id } }],
+                  },
+                  include: {
+                    monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
+                    // Older invoices have no period obligations: their verified payments are what was paid.
+                    payments: { where: { status: { in: ['Verified', 'Allocated', 'Receipted'] } }, select: { amount: true }, take: 50 },
+                  },
+                  take: 100,
+                  orderBy: { issuedAt: 'desc' },
+                }),
                 this.prisma.payment.findMany({
                   where: { studentId: st.id },
                   take: 100,
@@ -2135,8 +2137,11 @@ export class GuardianManagementService {
                                                  WHERE pay.invoice_id = inv.id AND pay.status IN ('Verified', 'Allocated', 'Receipted')), 0), 0)
                             END)::double precision AS "outstandingEtb"
                       FROM invoice inv
-                      JOIN student_enrollment se ON se.id = inv.student_enrollment_id
-                     WHERE se.student_id = s.id AND inv.status <> 'Cancelled'
+                      LEFT JOIN student_enrollment se ON se.id = inv.student_enrollment_id
+                      LEFT JOIN returning_reenrollment_case rc ON rc.id = inv.returning_case_id
+                     -- Enrollment invoices, and a returning student's re-enrollment invoice before the Registrar links it.
+                     WHERE (se.student_id = s.id OR (inv.student_enrollment_id IS NULL AND rc.student_id = s.id))
+                       AND inv.status <> 'Cancelled'
                      ORDER BY inv.issued_at DESC
                      LIMIT 100
                   ) inv_row

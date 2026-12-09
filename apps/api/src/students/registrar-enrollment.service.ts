@@ -3,6 +3,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
+import { assertAdmissionFeesCleared, billEnrollmentFeesTx, linkAdmissionInvoicesTx } from '../finance/enrollment-billing.js';
 import {
   ActorCode,
   Errors,
@@ -25,6 +26,8 @@ export interface ConfirmEnrollmentParams {
  *
  * Rules:
  * - Application must be in 'OfferAccepted' status (BR-002, WF-03)
+ * - Finance gates 1 and 2 (C-21): application fee verified and registration fees paid or waived; the
+ *   admission invoices are linked to the new enrollment and the year fees billed from the approved tariff
  * - Assigns permanent non-reusable student ID format: MAFED/YYYY/SEQ (IC-01)
  * - Atomic creation of Student, StudentEnrollment, and state transition to 'Enrolled'
  * - Emits EV-03 (student.officially_enrolled)
@@ -49,8 +52,8 @@ export class RegistrarEnrollmentService {
 
     const application = await this.prisma.application.findUnique({
       where: { id: applicationId },
+      // Application has no applicantPerson relation (only applicantPersonId): including it failed every call.
       include: {
-        applicantPerson: true,
         offers: {
           where: { status: 'OfferAccepted' },
           include: { seatReservation: true },
@@ -69,6 +72,9 @@ export class RegistrarEnrollmentService {
         'INVALID_ENROLLMENT_STATE',
       );
     }
+
+    // Finance gates 1 and 2 (C-21), the same rule as the Registrar desk: no student without paid admission fees.
+    await assertAdmissionFeesCleared(this.prisma, application);
 
     // Check if student already enrolled for this person (IC-01)
     const existingStudent = await this.prisma.student.findUnique({
@@ -107,7 +113,7 @@ export class RegistrarEnrollmentService {
       sectionId: sectionId || null,
     });
 
-    return await this.prisma.$transaction(async (tx) => {
+    const created = await this.prisma.$transaction(async (tx) => {
       // 1. Create Student Master Record (IC-01)
       const student = await tx.student.create({
         data: {
@@ -141,6 +147,9 @@ export class RegistrarEnrollmentService {
         registeredByUserId: enrolledByUserId,
         courses: plannedCourses,
       });
+
+      // 2c. The admission invoices and payments now belong to the student (never billed again).
+      await linkAdmissionInvoicesTx(tx, applicationId, enrollment.id, student.id);
 
       // 3. Update Application status to Enrolled
       await tx.application.update({
@@ -207,5 +216,16 @@ export class RegistrarEnrollmentService {
       this.logger.log(`Student officially enrolled: ${studentCode} (${student.id})`);
       return { student, enrollment };
     });
+
+    // Year fees from the approved tariff (tuition and other non-admission fees). Separate transaction: a
+    // billing problem never undoes the registration; Finance can bill from the billing desk.
+    let yearBilling: Awaited<ReturnType<typeof billEnrollmentFeesTx>> | { error: string } | null = null;
+    try {
+      yearBilling = await this.prisma.$transaction((tx) => billEnrollmentFeesTx(tx, created.enrollment.id));
+    } catch (e) {
+      this.logger.warn(`Year billing for ${created.student.studentCode} deferred: ${(e as Error).message}`);
+      yearBilling = { error: 'Year fees were not billed automatically; bill them from the Finance billing desk.' };
+    }
+    return { ...created, yearBilling };
   }
 }

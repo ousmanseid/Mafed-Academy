@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
+import { assertReturningCleared, linkReturningInvoicesTx } from '../finance/enrollment-billing.js';
 import { ActorCode, Errors } from '@mafed/shared';
 
 export interface ReEnrollStudentParams {
@@ -72,6 +73,9 @@ export class ReturningStudentService {
       );
     }
 
+    // WF-03: Finance clears the returning student (re-enrollment invoice from the approved tariff) first.
+    const retCase = await assertReturningCleared(this.prisma, student.id, targetAcademicYearId);
+
     const targetGrade = await this.prisma.grade.findUnique({ where: { id: targetGradeId } });
     if (!targetGrade) {
       throw Errors.notFound(`Grade ${targetGradeId} not found.`);
@@ -105,6 +109,10 @@ export class ReturningStudentService {
           status: 'Active',
         },
       });
+
+      // 2a. The re-enrollment invoice belongs to the new enrollment; the case is complete.
+      await linkReturningInvoicesTx(tx, retCase.id, newEnrollment.id);
+      await tx.returningCase.update({ where: { id: retCase.id }, data: { registrarStatus: 'Confirmed', status: 'Enrolled' } });
 
       // 2b. Curriculum course enrollment for the new academic year (history untouched)
       await registerEnrollmentCourses(tx, {

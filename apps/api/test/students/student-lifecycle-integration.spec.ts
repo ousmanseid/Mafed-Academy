@@ -10,6 +10,22 @@ import { AuditLogService } from '../../src/audit/audit-log.service.js';
 import { OutboxService } from '../../src/events/outbox.service.js';
 import { ActorCode, OutboxEventType, SmisDomainError } from '@mafed/shared';
 
+// Finance gates (C-21, WF-03) are unit-tested in test/finance/enrollment-gates.spec.ts; here they are stubbed so
+// these specs can check both outcomes: refused while unpaid, enrolled once Finance has cleared the fees.
+const gate = vi.hoisted(() => ({ admission: null as Error | null, returning: null as Error | null }));
+vi.mock('../../src/finance/enrollment-billing.js', () => ({
+  assertAdmissionFeesCleared: vi.fn(async () => {
+    if (gate.admission) throw gate.admission;
+  }),
+  assertReturningCleared: vi.fn(async () => {
+    if (gate.returning) throw gate.returning;
+    return { id: 'case_1', caseCode: 'RET-2026-0001', financeCleared: true };
+  }),
+  linkAdmissionInvoicesTx: vi.fn(async () => undefined),
+  linkReturningInvoicesTx: vi.fn(async () => undefined),
+  billEnrollmentFeesTx: vi.fn(async () => ({ invoiced: false })),
+}));
+
 describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07, TC-011..TC-015)', () => {
   let prisma: PrismaService;
   let audit: AuditLogService;
@@ -57,6 +73,7 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
       $transaction: vi.fn(async (cb) => {
         const tx = {
           $queryRaw: vi.fn().mockResolvedValue([]),
+          returningCase: { update: vi.fn() },
           studentCourseRegistration: {
             createMany: vi.fn().mockResolvedValue({ count: 2 }),
             updateMany: vi.fn().mockResolvedValue({ count: 0 }),

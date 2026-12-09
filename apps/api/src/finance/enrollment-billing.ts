@@ -1,4 +1,6 @@
 import { Prisma } from '@prisma/client';
+import { Errors } from '@mafed/shared';
+import { registrationFeeStatus } from './admission-fee.js';
 import {
   ADMISSION_ONLY_CATEGORIES,
   createInvoiceWithObligations,
@@ -177,4 +179,62 @@ export async function linkReturningInvoicesTx(tx: Tx, returningCaseId: string, s
     data: { studentEnrollmentId },
   });
   return linked.count;
+}
+
+/** Application finance statuses that satisfy finance gate 1 (C-21): verified, or no fee charged. */
+export const APPLICATION_FEE_CLEARED_STATUSES = ['Verified', 'NotRequired'];
+
+/**
+ * Finance gates 1 and 2 (C-21) for every path that turns an applicant into a student: the application fee is
+ * verified (or not charged) and the registration fees of the approved tariff are paid or waived. Throws 409.
+ */
+export async function assertAdmissionFeesCleared(
+  db: Parameters<typeof registrationFeeStatus>[0],
+  app: { id: string; campaignId: string | null; targetGradeId: string | null; financeStatus: string | null },
+) {
+  if (!APPLICATION_FEE_CLEARED_STATUSES.includes(app.financeStatus ?? '')) {
+    throw Errors.illegalState(
+      'The application fee is not verified. The applicant pays it online or Finance verifies the bank payment first.',
+      'APPLICATION_FEE_UNPAID',
+    );
+  }
+  const fees = await registrationFeeStatus(db, app);
+  if (!fees.cleared) {
+    throw Errors.illegalState(
+      `Registration fees are not paid: ${fees.outstandingEtb.toFixed(2)} ETB outstanding${fees.invoiceNumber ? ` on ${fees.invoiceNumber}` : ''}. ` +
+        'Register the applicant from the Registrar desk once Finance shows them paid or waived.',
+      'REGISTRATION_FEES_UNPAID',
+    );
+  }
+  return fees;
+}
+
+/**
+ * Finance clearance (WF-03) for every path that re-enrolls a returning student: a returning case for that
+ * academic year whose re-enrollment invoice is cleared. Returns the case, so its invoice can be linked.
+ */
+export async function assertReturningCleared(
+  db: Pick<Tx, 'returningCase' | 'invoice'>,
+  studentId: string,
+  academicYearId: string,
+) {
+  const retCase = await db.returningCase.findFirst({
+    where: { studentId, academicYearId, status: { not: 'Enrolled' } },
+    select: { id: true, caseCode: true, financeCleared: true },
+    orderBy: { createdAt: 'desc' },
+  });
+  if (!retCase) {
+    throw Errors.illegalState(
+      'Open a returning case for this student and academic year first: Finance bills and clears re-enrollment there.',
+      'RETURNING_CASE_REQUIRED',
+    );
+  }
+  const clearance = await returningClearance(db, retCase.id);
+  if (!retCase.financeCleared && !clearance.cleared) {
+    throw Errors.illegalState(
+      `Finance clearance is required before re-enrollment (${retCase.caseCode}: ${clearance.requiredNowEtb.toFixed(2)} ETB due now).`,
+      'FINANCE_CLEARANCE_REQUIRED',
+    );
+  }
+  return retCase;
 }

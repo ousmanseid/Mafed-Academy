@@ -5,6 +5,22 @@ import { AuditLogService } from '../../src/audit/audit-log.service.js';
 import { OutboxService } from '../../src/events/outbox.service.js';
 import { OutboxEventType, SmisDomainError } from '@mafed/shared';
 
+// Finance gates (C-21, WF-03) are unit-tested in test/finance/enrollment-gates.spec.ts; here they are stubbed so
+// these specs can check both outcomes: refused while unpaid, enrolled once Finance has cleared the fees.
+const gate = vi.hoisted(() => ({ admission: null as Error | null, returning: null as Error | null }));
+vi.mock('../../src/finance/enrollment-billing.js', () => ({
+  assertAdmissionFeesCleared: vi.fn(async () => {
+    if (gate.admission) throw gate.admission;
+  }),
+  assertReturningCleared: vi.fn(async () => {
+    if (gate.returning) throw gate.returning;
+    return { id: 'case_1', caseCode: 'RET-2026-0001', financeCleared: true };
+  }),
+  linkAdmissionInvoicesTx: vi.fn(async () => undefined),
+  linkReturningInvoicesTx: vi.fn(async () => undefined),
+  billEnrollmentFeesTx: vi.fn(async () => ({ invoiced: false })),
+}));
+
 describe('RegistrarEnrollmentService (UC-13, BR-002, BR-005, WF-03, IC-01, TC-011)', () => {
   let service: RegistrarEnrollmentService;
   let mockPrisma: PrismaService;
@@ -12,6 +28,7 @@ describe('RegistrarEnrollmentService (UC-13, BR-002, BR-005, WF-03, IC-01, TC-01
   let mockOutbox: OutboxService;
 
   beforeEach(() => {
+    gate.admission = null;
     mockPrisma = {
       application: { findUnique: vi.fn() },
       student: { findUnique: vi.fn(), count: vi.fn().mockResolvedValue(0) },
@@ -97,6 +114,17 @@ describe('RegistrarEnrollmentService (UC-13, BR-002, BR-005, WF-03, IC-01, TC-01
         enrolledByUserId: 'registrar_1',
       }),
     ).rejects.toThrow(SmisDomainError);
+  });
+
+  it('refuses enrollment while the admission fees are unpaid (finance gates, C-21)', async () => {
+    gate.admission = Object.assign(new Error('Registration fees are not paid'), { subCode: 'REGISTRATION_FEES_UNPAID' });
+    vi.spyOn(mockPrisma.application, 'findUnique').mockResolvedValue({
+      id: 'app_1', status: 'OfferAccepted', applicantPersonId: 'person_fresh', pathway: 'New', offers: [],
+    } as never);
+    await expect(
+      service.confirmEnrollment({ applicationId: 'app_1', academicYearId: 'year_2026', gradeId: 'grade_9', enrolledByUserId: 'registrar_1' }),
+    ).rejects.toMatchObject({ subCode: 'REGISTRATION_FEES_UNPAID' });
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('officially enrolls applicant: creates Student, StudentEnrollment, and emits EV-03 (TC-011)', async () => {
