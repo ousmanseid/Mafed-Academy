@@ -68,6 +68,11 @@ export class PaymentAllocationService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
+      // Serialise allocations of one payment (a webhook and the payer's status page can settle it at the same
+      // moment): the second waits here, then sees the first one's allocations in the IC-08 check below.
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await tx.$queryRaw`SELECT id FROM payment WHERE id = ${paymentId}::uuid FOR UPDATE`;
+      }
       // 1. Fetch and verify payment record
       const payment = await tx.payment.findUnique({
         where: { id: paymentId },

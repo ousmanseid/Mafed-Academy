@@ -242,7 +242,25 @@ export class ReceiptService {
       };
     });
 
+    // The receipt email goes out in the background: the payer's confirmation must not wait for the
+    // recipient lookups and the mail server. Failures are logged; the receipt itself is already stored.
     if (this.mailer && issued.studentId && typeof (this.prisma as any).student?.findUnique === 'function') {
+      void this.emailReceipt(issued);
+    }
+
+    const { studentId: _omitStudentId, ...publicResult } = issued;
+    return publicResult;
+  }
+
+  private async emailReceipt(issued: {
+    receiptNumber: string;
+    issuedToName: string;
+    amountEtb: number;
+    studentId: string | null;
+    coveredPeriods: Array<{ periodLabel: string }>;
+  }): Promise<void> {
+    if (!this.mailer || !issued.studentId) return;
+    {
       try {
         const student = await this.prisma.student.findUnique({
           where: { id: issued.studentId },
@@ -280,9 +298,6 @@ export class ReceiptService {
         this.logger.warn(`Non-blocking receipt email failure for ${issued.receiptNumber}: ${err?.message || err}`);
       }
     }
-
-    const { studentId: _omitStudentId, ...publicResult } = issued;
-    return publicResult;
   }
 
   /**

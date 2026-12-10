@@ -416,7 +416,8 @@ export class FinanceController {
     const verifierIds = [
       ...new Set(payments.map((p) => p.verifiedByUserId).filter((x): x is string => Boolean(x))),
     ];
-    const [verifiers, quarantined] = await Promise.all([
+    // Verifiers, quarantine records, applications and students are independent: one parallel round.
+    const [verifiers, quarantined, applications, students] = await Promise.all([
       verifierIds.length > 0 && typeof (this.prisma as any).userAccount?.findMany === 'function'
         ? this.prisma.userAccount.findMany({
             where: { id: { in: verifierIds } },
@@ -432,12 +433,6 @@ export class FinanceController {
             take: 500,
           })
         : Promise.resolve([]),
-    ]);
-    const verifierName = new Map(
-      (verifiers as any[]).map((u) => [u.id, [u.person?.firstName, u.person?.lastName].filter(Boolean).join(' ') || u.username]),
-    );
-
-    const [applications, students] = await Promise.all([
       applicationIds.length > 0 && typeof (this.prisma as any).application?.findMany === 'function'
         ? this.prisma.application.findMany({
             where: { id: { in: applicationIds } },
@@ -466,6 +461,9 @@ export class FinanceController {
           })
         : Promise.resolve([]),
     ]);
+    const verifierName = new Map(
+      (verifiers as any[]).map((u) => [u.id, [u.person?.firstName, u.person?.lastName].filter(Boolean).join(' ') || u.username]),
+    );
 
     const appMap = new Map<string, any>(applications.map((a: any) => [a.id, a]));
     const studentMap = new Map<string, any>(students.map((s: any) => [s.id, s]));

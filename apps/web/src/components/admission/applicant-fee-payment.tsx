@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle, CreditCard, Loader2, Printer, RefreshCw } from 'lucide-react';
+import { chapaStatusPage, goToChapaCheckout, startChapaCheckout } from '@/lib/chapa-checkout';
 
 interface ApplicantPaymentRow {
   txRef: string;
@@ -133,34 +134,19 @@ export function ApplicantFeePayment({
   }, [load]);
 
   const pay = async (stage: 'application' | 'registration') => {
+    if (busy) return;
     setBusy(stage);
     setError(null);
     try {
-      const res = await fetch(`${base}/checkout`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...headers() },
-        credentials: 'include',
-        body: JSON.stringify({ stage }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(body?.error?.message || body?.message || 'Could not start the payment.');
-      const out = unwrap<{ txRef: string; checkoutUrl: string; returnsToSite: boolean }>(body);
+      const out = await startChapaCheckout(`${base}/checkout`, { stage }, headers());
       try {
         if (email?.trim()) sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, email.trim());
       } catch {
         // Private mode: the return page asks for the email again.
       }
-      if (out.returnsToSite) {
-        window.location.assign(out.checkoutUrl);
-      } else {
-        // No HTTPS return URL (local development): Chapa cannot send the payer back, so open it in a new tab.
-        window.open(out.checkoutUrl, '_blank', 'noopener');
-        window.location.assign(
-          `/payments/chapa/return?ref=${encodeURIComponent(out.txRef)}&application=${encodeURIComponent(applicationNumber)}`,
-        );
-      }
+      goToChapaCheckout(out, chapaStatusPage(out.txRef, applicationNumber));
     } catch (e: any) {
-      setError(e.message);
+      setError(e?.message || 'Could not start the payment.');
       setBusy(null);
     }
   };

@@ -22,16 +22,37 @@ import {
   registrationFeeItemsFor,
 } from '../admission-fee.js';
 import { applyPaymentOutcomesTx, type PaymentOutcome } from '../payment-outcomes.js';
+import { loadInvoiceSnapshots } from './invoice-snapshot.js';
 
 export const CHAPA_PROVIDER = 'chapa';
 /** A checkout link is reused (instead of opening a second, double-chargeable transaction) for this long. */
 const CHECKOUT_REUSE_MS = 30 * 60 * 1000;
 /** How long a concurrent request waits for an attempt that is still being opened at Chapa. */
 const CHECKOUT_START_WAIT_MS = 20_000;
+/** Longest a new checkout waits for Chapa to report on the invoice's older, expired attempts. */
+const STALE_CHECK_BUDGET_MS = 6_000;
 /** An attempt Chapa still does not know after this long is closed as Timeout (it can still be verified later). */
 const ATTEMPT_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 const OPEN_STATUSES = ['Initiated', 'Pending', 'Timeout'];
+
+interface AttemptRow {
+  id: string;
+  status: string;
+  amount: string;
+  currency: string;
+  payment_method: string | null;
+  student_id: string | null;
+  payer_user_id: string | null;
+  application_id: string | null;
+  created_at: Date;
+  invoice_number: string | null;
+  application_number: string | null;
+  receipt_id: string | null;
+  receipt_number: string | null;
+  receipt_issued_at: Date | null;
+  issued_to_name: string | null;
+}
 const SETTLED_STATUSES = ['Verified', 'Allocated', 'Receipted'];
 const FINANCE_STAFF: ReadonlySet<string> = new Set([ActorCode.ACT_07, ActorCode.ACT_01, ActorCode.ACT_03, ActorCode.ACT_02]);
 
@@ -126,6 +147,9 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ChapaPaymentService.name);
   private sweepTimer: NodeJS.Timeout | null = null;
   private sweeping = false;
+  /** Status-page checks with Chapa in progress, per attempt: simultaneous polls (several tabs) share one call. */
+  private readonly returnChecks = new Map<string, Promise<{ status: string } | null>>();
+  private readonly settling = new Map<string, Promise<void>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -224,31 +248,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       .sort((x, y) => x.dueDate.getTime() - y.dueDate.getTime() || x.periodNo - y.periodNo);
   }
 
-  private invoiceSelect() {
-    return {
-      id: true,
-      invoiceNumber: true,
-      totalAmountEtb: true,
-      status: true,
-      issuedAt: true,
-      studentEnrollmentId: true,
-      returningCaseId: true,
-      returningCase: { select: { studentId: true, caseCode: true } },
-      feeVersion: { select: { academicYearId: true, name: true } },
-      invoiceItems: { select: { description: true, amountEtb: true, feeItem: { select: { category: true, dueDate: true } } }, take: 20 },
-      monthlyObligations: {
-        select: { id: true, amountDue: true, amountAllocated: true, status: true, dueDate: true, periodNo: true, periodLabel: true },
-      },
-      adjustments: { select: { adjustmentType: true, amountEtb: true }, take: 50 },
-      payments: {
-        where: { provider: CHAPA_PROVIDER },
-        select: { amount: true, status: true, providerReference: true, createdAt: true, checkoutUrl: true },
-        orderBy: { createdAt: 'desc' as const },
-        take: 20,
-      },
-    } satisfies Prisma.InvoiceSelect;
-  }
-
   async listInvoicesForStudents(studentIds: string[]): Promise<PayableInvoice[]> {
     if (studentIds.length === 0) return [];
     const enrollments = await this.prisma.studentEnrollment.findMany({
@@ -258,19 +257,13 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     });
     const enrollmentById = new Map(enrollments.map((e) => [e.id, e]));
     const [invoices, students, years] = await Promise.all([
-      this.prisma.invoice.findMany({
-        // Enrollment invoices, plus re-enrollment invoices of returning students issued before the new
-        // enrollment exists (linked to it once the Registrar confirms).
-        where: {
-          status: { not: 'Cancelled' },
-          OR: [
-            { studentEnrollmentId: { in: enrollments.map((e) => e.id) } },
-            { studentEnrollmentId: null, returningCase: { studentId: { in: studentIds } } },
-          ],
-        },
-        select: this.invoiceSelect(),
-        orderBy: { issuedAt: 'desc' },
-        take: 200,
+      // Enrollment invoices, plus re-enrollment invoices of returning students issued before the new
+      // enrollment exists (linked to it once the Registrar confirms). One query (see invoice-snapshot.ts).
+      loadInvoiceSnapshots(this.prisma, CHAPA_PROVIDER, {
+        enrollmentIds: enrollments.map((e) => e.id),
+        returningStudentIds: studentIds,
+        excludeCancelled: true,
+        limit: 200,
       }),
       this.prisma.student.findMany({
         where: { id: { in: studentIds } },
@@ -390,24 +383,16 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     if (periods !== undefined && (!Number.isInteger(periods) || periods < 1 || periods > 12)) {
       throw Errors.validation('periods must be a whole number between 1 and 12.', undefined, 'INVALID_PERIODS');
     }
-    const allowed = await this.resolvePayableStudentIds(session);
-    const invoice = await this.prisma.invoice.findUnique({
-      where: { id: invoiceId },
-      select: { id: true, studentEnrollmentId: true, returningCase: { select: { studentId: true } } },
-    });
-    // The invoice's student: its enrollment's, or the returning case's before the new enrollment exists.
-    const enrollment = invoice?.studentEnrollmentId
-      ? await this.prisma.studentEnrollment.findUnique({ where: { id: invoice.studentEnrollmentId }, select: { studentId: true } })
-      : invoice?.returningCase
-        ? { studentId: invoice.returningCase.studentId }
-        : null;
-    if (!invoice || !enrollment || !allowed.includes(enrollment.studentId)) throw Errors.notFound('Invoice not found.');
     if (!this.client.status().configured) throw Errors.featureDisabled('chapa_payments');
-    const method = await this.resolveMethod(preferredMethod);
-    const student = await this.prisma.student.findUnique({
-      where: { id: enrollment.studentId },
-      select: { person: { select: { firstName: true, lastName: true, primaryPhone: true, primaryEmail: true } } },
-    });
+    // Who may pay, whose invoice it is and the payer details, looked up together (independent reads).
+    const [allowed, owner, method] = await Promise.all([
+      this.resolvePayableStudentIds(session),
+      this.invoiceOwner(invoiceId),
+      this.resolveMethod(preferredMethod),
+    ]);
+    if (!owner || !allowed.includes(owner.studentId)) throw Errors.notFound('Invoice not found.');
+    const enrollment = { studentId: owner.studentId };
+    const student = { person: owner.person };
     return this.openCheckout({
       invoiceId,
       payerUserId: session.userId,
@@ -416,14 +401,33 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       periods,
       method,
       payer: {
-        email: session.email ?? student?.person.primaryEmail ?? null,
-        firstName: student?.person.firstName ?? null,
-        lastName: student?.person.lastName ?? null,
-        phone: student?.person.primaryPhone ?? session.phone ?? null,
+        email: session.email ?? student.person?.primaryEmail ?? null,
+        firstName: student.person?.firstName ?? null,
+        lastName: student.person?.lastName ?? null,
+        phone: student.person?.primaryPhone ?? session.phone ?? null,
       },
       title: 'MAFED Academy Fees',
       actorCode: session.actorCode,
     });
+  }
+
+  /** The student an invoice belongs to (its enrollment's, or the returning case's before the new enrollment exists) and their contact details, in one query. */
+  private async invoiceOwner(invoiceId: string): Promise<{
+    studentId: string;
+    person: { firstName: string | null; lastName: string | null; primaryPhone: string | null; primaryEmail: string | null } | null;
+  } | null> {
+    if (!/^[0-9a-f-]{36}$/i.test(invoiceId)) return null;
+    const rows = await this.prisma.$queryRaw<Array<{ student_id: string; first_name: string | null; last_name: string | null; primary_phone: string | null; primary_email: string | null }>>`
+      SELECT s.id AS student_id, p.first_name, p.last_name, p.primary_phone, p.primary_email
+      FROM invoice i
+      LEFT JOIN student_enrollment se ON se.id = i.student_enrollment_id
+      LEFT JOIN returning_reenrollment_case rc ON rc.id = i.returning_case_id
+      JOIN student s ON s.id = COALESCE(se.student_id, CASE WHEN i.student_enrollment_id IS NULL THEN rc.student_id END)
+      LEFT JOIN person p ON p.id = s.person_id
+      WHERE i.id = ${invoiceId}::uuid`;
+    const r = rows[0];
+    if (!r) return null;
+    return { studentId: r.student_id, person: { firstName: r.first_name, lastName: r.last_name, primaryPhone: r.primary_phone, primaryEmail: r.primary_email } };
   }
 
   private async resolveMethod(preferredMethod?: string): Promise<string | null> {
@@ -469,22 +473,26 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       select: { providerReference: true, createdAt: true },
       take: 10,
     });
-    for (const s of stale) {
-      if (s.providerReference && Date.now() - s.createdAt.getTime() >= CHECKOUT_REUSE_MS) {
-        await this.reconcile(s.providerReference, 'checkout').catch(() => undefined);
-      }
+    // Checked with Chapa together and for a bounded time: a slow gateway must not hold the payer's checkout.
+    // Anything not settled in time is still caught by the row-locked checks below and by the sweep.
+    const expired = stale.filter((s) => s.providerReference && Date.now() - s.createdAt.getTime() >= CHECKOUT_REUSE_MS);
+    if (expired.length > 0) {
+      await Promise.race([
+        Promise.allSettled(expired.map((s) => this.reconcile(s.providerReference!, 'checkout'))),
+        new Promise((r) => setTimeout(r, STALE_CHECK_BUDGET_MS)),
+      ]);
     }
 
     const prepared = await this.prisma.$transaction(async (tx) => {
       // Serialise concurrent checkouts for the same invoice.
       await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${invoiceId}::uuid FOR UPDATE`;
-      const fresh = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { ...this.invoiceSelect(), status: true } });
+      // The whole invoice (items, periods, adjustments, payments) in one statement while the row is locked.
+      const [fresh] = await loadInvoiceSnapshots(tx, CHAPA_PROVIDER, { invoiceIds: [invoiceId] });
       if (!fresh || fresh.status === 'Cancelled') throw Errors.notFound('Invoice not found.');
       // The registration fee is for new applicants (paid on the application); an enrolled student is never
       // asked to pay it.
-      const target = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { applicationId: true } });
       if (
-        !target?.applicationId &&
+        !fresh.applicationId &&
         fresh.invoiceItems.length > 0 &&
         fresh.invoiceItems.every((i) => ADMISSION_ONLY_CATEGORIES.has(String(i.feeItem?.category ?? '').toLowerCase()))
       ) {
@@ -598,7 +606,14 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
           },
         }),
       ]);
-      this.realtime?.publish({ domain: 'finance', action: 'CHAPA_CHECKOUT_STARTED', actorCode: req.actorCode } as any);
+      // Only the payer's own screens (and Finance) need to refresh, not every signed-in student and guardian.
+      this.realtime?.publish({
+        domain: 'finance',
+        action: 'CHAPA_CHECKOUT_STARTED',
+        actorCode: req.actorCode,
+        targetStudentId: req.studentId ?? undefined,
+        targetApplicationId: req.applicationId ?? undefined,
+      } as any);
       return { txRef: prepared.txRef, checkoutUrl, amountEtb: prepared.amountEtb, reused: false };
     } catch (err: any) {
       await this.prisma.$transaction([
@@ -680,8 +695,11 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   private async applicantStage(
     app: ApplicantApplication,
     stage: ApplicantStage,
-    payments: Array<{ status: string; amount: Prisma.Decimal; createdAt: Date; checkoutUrl: string | null; providerReference: string | null; invoiceId: string | null }>,
+    paymentsP: Promise<Array<{ status: string; amount: Prisma.Decimal; createdAt: Date; checkoutUrl: string | null; providerReference: string | null; invoiceId: string | null }>>,
   ) {
+    // Independent of the invoice: started now, awaited below.
+    const blockerP = this.applicantBlocker(app, stage);
+    blockerP.catch(() => undefined);
     const invoice = stage === 'application' ? await findApplicationInvoice(this.prisma, app.id) : await findRegistrationInvoice(this.prisma, app.id);
     const figures = invoice ? await invoiceOutstandingTx(this.prisma, invoice.id) : null;
     let expected: number | null = null;
@@ -719,7 +737,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       lines = items.map((i) => ({ description: i.description, amountEtb: round2(Number(i.amountEtb)) }));
       dueDate = nextDue?.dueDate ?? null;
     }
-    const blocker = await this.applicantBlocker(app, stage);
+    const [blocker, payments] = await Promise.all([blockerP, paymentsP]);
     const amountDueEtb = figures ? figures.outstanding : expected;
     const open = payments.find(
       (p) =>
@@ -768,7 +786,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
 
   /** What the applicant owes at each admission stage and the state of their payments. */
   async applicantSummary(app: ApplicantApplication) {
-    const payments = await this.prisma.payment.findMany({
+    // The payment list and both fee stages are independent reads: they run together.
+    const paymentsP = Promise.resolve(this.prisma.payment.findMany({
       where: { applicationId: app.id },
       select: {
         providerReference: true,
@@ -784,10 +803,13 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       },
       orderBy: { createdAt: 'desc' },
       take: 30,
-    });
-    const chapa = payments.filter((p) => p.provider === CHAPA_PROVIDER);
-    const application = await this.applicantStage(app, 'application', chapa);
-    const registration = await this.applicantStage(app, 'registration', chapa);
+    }));
+    const chapaP = paymentsP.then((all) => all.filter((p) => p.provider === CHAPA_PROVIDER));
+    const [payments, application, registration] = await Promise.all([
+      paymentsP,
+      this.applicantStage(app, 'application', chapaP),
+      this.applicantStage(app, 'registration', chapaP),
+    ]);
     // The stage to pay next: the application fee first, then the registration fees.
     const current = application.required && !application.paid ? application : registration;
     return {
@@ -870,13 +892,9 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
 
   /** Status of one of the application's attempts; re-verifies with Chapa while it is still open. */
   async getApplicationAttempt(app: ApplicantApplication, txRef: string): Promise<ChapaAttemptView> {
-    const payment = await this.prisma.payment.findFirst({
-      where: { provider: CHAPA_PROVIDER, providerReference: txRef, applicationId: app.id },
-      select: { id: true },
-    });
-    if (!payment) throw Errors.notFound('Payment not found.');
-    await this.reconcile(txRef, 'return').catch((err) => this.logger.warn(`Return-page verification deferred for ${txRef}: ${err?.message ?? err}`));
-    return this.view(txRef);
+    const row = await this.attemptRow(txRef);
+    if (!row || row.application_id !== app.id) throw Errors.notFound('Payment not found.');
+    return this.checkedView(txRef, row);
   }
 
   // ------------------------------------------------------------------
@@ -885,33 +903,63 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
 
   /** Status of one attempt for its payer; re-verifies with Chapa while it is still open. */
   async getAttemptForSession(session: SmisSession, txRef: string): Promise<ChapaAttemptView> {
-    const payment = await this.prisma.payment.findFirst({
-      where: { provider: CHAPA_PROVIDER, providerReference: txRef },
-      select: { id: true, studentId: true, payerUserId: true },
-    });
-    if (!payment) throw Errors.notFound('Payment not found.');
+    const row = await this.attemptRow(txRef);
+    if (!row) throw Errors.notFound('Payment not found.');
     if (!FINANCE_STAFF.has(session.actorCode)) {
-      const allowed = payment.payerUserId === session.userId
-        || (payment.studentId ? (await this.resolvePayableStudentIds(session).catch(() => [] as string[])).includes(payment.studentId) : false);
+      const allowed = row.payer_user_id === session.userId
+        || (row.student_id ? (await this.resolvePayableStudentIds(session).catch(() => [] as string[])).includes(row.student_id) : false);
       if (!allowed) throw Errors.notFound('Payment not found.');
     }
-    await this.reconcile(txRef, 'return').catch((err) => this.logger.warn(`Return-page verification deferred for ${txRef}: ${err?.message ?? err}`));
-    return this.view(txRef);
+    return this.checkedView(txRef, row);
   }
 
-  private async view(txRef: string): Promise<ChapaAttemptView> {
-    const p = await this.prisma.payment.findFirst({
-      where: { provider: CHAPA_PROVIDER, providerReference: txRef },
-      select: {
-        id: true, status: true, amount: true, currency: true, paymentMethod: true,
-        invoice: { select: { invoiceNumber: true, applicationId: true } },
-        receipt: { select: { id: true, receiptNumber: true, issuedAt: true, issuedToName: true } },
-      },
+  /**
+   * The payer's status check (the return page polls it). A payment that is verified and receipted is final:
+   * it is answered from the one row read. Anything else is checked with Chapa (at most every few seconds per
+   * attempt) and settled, then read again.
+   */
+  private async checkedView(txRef: string, row: AttemptRow): Promise<ChapaAttemptView> {
+    if (SETTLED_STATUSES.includes(row.status) && row.receipt_id) return this.toView(txRef, row);
+    const r = await this.reconcile(txRef, 'return', row).catch((err) => {
+      this.logger.warn(`Return-page verification deferred for ${txRef}: ${err?.message ?? err}`);
+      return null;
     });
-    if (!p) throw Errors.notFound('Payment not found.');
-    const application = p.invoice?.applicationId
-      ? await this.prisma.application.findUnique({ where: { id: p.invoice.applicationId }, select: { applicationNumber: true } })
-      : null;
+    // Nothing changed (still waiting for Chapa, or checked a moment ago): the row already read is current.
+    if (r && r.status === row.status && !SETTLED_STATUSES.includes(row.status)) return this.toView(txRef, row);
+    const fresh = await this.attemptRow(txRef);
+    if (!fresh) throw Errors.notFound('Payment not found.');
+    return this.toView(txRef, fresh);
+  }
+
+  /** Everything the status view needs (payment, invoice, application, receipt) in one query. */
+  private async attemptRow(txRef: string): Promise<AttemptRow | null> {
+    if (!txRef || txRef.length > 120) return null;
+    const rows = await this.prisma.$queryRaw<AttemptRow[]>`
+      SELECT p.id, p.status, p.amount::text AS amount, p.currency, p.payment_method, p.student_id, p.payer_user_id,
+             p.application_id, p.created_at, i.invoice_number, a.application_number,
+             r.id AS receipt_id, r.receipt_number, r.issued_at AS receipt_issued_at, r.issued_to_name
+      FROM payment p
+      LEFT JOIN invoice i ON i.id = p.invoice_id
+      LEFT JOIN application a ON a.id = i.application_id
+      LEFT JOIN receipt r ON r.payment_id = p.id
+      WHERE p.provider = ${CHAPA_PROVIDER} AND p.provider_reference = ${txRef}
+      LIMIT 1`;
+    return rows[0] ?? null;
+  }
+
+  private toView(txRef: string, row: AttemptRow): ChapaAttemptView {
+    const p = {
+      id: row.id,
+      status: row.status,
+      amount: Number(row.amount),
+      currency: row.currency.trim(),
+      paymentMethod: row.payment_method,
+      invoice: row.invoice_number ? { invoiceNumber: row.invoice_number } : null,
+      receipt: row.receipt_id
+        ? { id: row.receipt_id, receiptNumber: row.receipt_number!, issuedAt: row.receipt_issued_at, issuedToName: row.issued_to_name }
+        : null,
+    };
+    const application = row.application_number ? { applicationNumber: row.application_number } : null;
     const verified = SETTLED_STATUSES.includes(p.status);
     const message = verified
       ? 'Payment verified with Chapa and recorded.'
@@ -931,7 +979,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       paymentMethod: p.paymentMethod,
       receiptId: p.receipt?.id ?? null,
       receiptNumber: p.receipt?.receiptNumber ?? null,
-      receiptIssuedAt: p.receipt?.issuedAt?.toISOString() ?? null,
+      receiptIssuedAt: p.receipt?.issuedAt ? new Date(p.receipt.issuedAt).toISOString() : null,
       issuedToName: p.receipt?.issuedToName ?? null,
       applicationNumber: application?.applicationNumber ?? null,
       message,
@@ -942,18 +990,41 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
    * Independently verifies one attempt with Chapa and records the outcome. Idempotent: safe to
    * call from the webhook, the callback, the return page and the sweep, in any order or repeatedly.
    */
-  async reconcile(txRef: string, trigger: string): Promise<{ status: string } | null> {
-    const payment = await this.prisma.payment.findFirst({
-      where: { provider: CHAPA_PROVIDER, providerReference: txRef },
-      select: { id: true, status: true, amount: true, currency: true, createdAt: true },
-    });
+  async reconcile(txRef: string, trigger: string, known?: AttemptRow): Promise<{ status: string } | null> {
+    const payment = known
+      ? { id: known.id, status: known.status, amount: known.amount, currency: known.currency, createdAt: new Date(known.created_at), receipt: known.receipt_id ? { id: known.receipt_id } : null }
+      : await this.prisma.payment.findFirst({
+          where: { provider: CHAPA_PROVIDER, providerReference: txRef },
+          select: { id: true, status: true, amount: true, currency: true, createdAt: true, receipt: { select: { id: true } } },
+        });
     if (!payment) return null;
     if (SETTLED_STATUSES.includes(payment.status)) {
+      // Already verified and receipted: nothing left to do on a status check (the payer's page polls this).
+      // A settlement interrupted after the receipt is finished by the background sweep.
+      if (payment.receipt) return { status: payment.status };
       await this.settle(payment.id);
       return { status: payment.status };
     }
     if (!OPEN_STATUSES.includes(payment.status)) return { status: payment.status };
 
+    // The payer's page polls (and may be open in several tabs): simultaneous checks of one attempt share a
+    // single Chapa call. Every check that starts after it has finished asks Chapa again, so a change is seen.
+    if (trigger === 'return') {
+      const running = this.returnChecks.get(txRef);
+      if (running) return running;
+      const check = this.verifyOpen(txRef, trigger, payment).finally(() => this.returnChecks.delete(txRef));
+      this.returnChecks.set(txRef, check);
+      return check;
+    }
+    return this.verifyOpen(txRef, trigger, payment);
+  }
+
+  /** Asks Chapa about an open attempt and records the outcome. */
+  private async verifyOpen(
+    txRef: string,
+    trigger: string,
+    payment: { id: string; status: string; amount: unknown; createdAt: Date },
+  ): Promise<{ status: string }> {
     const v = await this.client.verify(txRef);
 
     if (v.found && v.status === 'success') {
@@ -1066,18 +1137,44 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
    * After verification: allocate to the invoice's open months (FIFO), refresh the invoice status,
    * and issue the receipt. Each step is retry-safe; the sweep finishes anything interrupted.
    */
-  async settle(paymentId: string): Promise<void> {
-    const p = await this.prisma.payment.findUnique({
-      where: { id: paymentId },
-      select: {
-        id: true, status: true, amount: true, invoiceId: true, studentId: true, applicationId: true,
-        receipt: { select: { id: true } },
-        paymentAllocations: { select: { amount: true } },
-      },
-    });
-    if (!p || !SETTLED_STATUSES.includes(p.status)) return;
+  /** One settlement per payment at a time in this process (webhook, callback and status page may overlap). */
+  settle(paymentId: string): Promise<void> {
+    const running = this.settling.get(paymentId);
+    if (running) return running;
+    const run = this.settleOnce(paymentId).finally(() => this.settling.delete(paymentId));
+    this.settling.set(paymentId, run);
+    return run;
+  }
 
-    if (p.invoiceId && p.paymentAllocations.length === 0 && p.status !== 'Receipted') {
+  private async settleOnce(paymentId: string): Promise<void> {
+    // The payment, whether it is allocated or receipted, and what kind of invoice it pays: one query.
+    const rows = await this.prisma.$queryRaw<Array<{
+      id: string; status: string; amount: string; invoice_id: string | null; student_id: string | null; application_id: string | null;
+      receipt_id: string | null; allocations: number; invoice_application_id: string | null; invoice_returning_case_id: string | null;
+    }>>`
+      SELECT p.id, p.status, p.amount::text AS amount, p.invoice_id, p.student_id, p.application_id,
+             r.id AS receipt_id,
+             (SELECT count(*)::int FROM payment_allocation pa WHERE pa.payment_id = p.id) AS allocations,
+             i.application_id AS invoice_application_id, i.returning_case_id AS invoice_returning_case_id
+      FROM payment p
+      LEFT JOIN receipt r ON r.payment_id = p.id
+      LEFT JOIN invoice i ON i.id = p.invoice_id
+      WHERE p.id = ${paymentId}::uuid`;
+    const row = rows[0];
+    if (!row || !SETTLED_STATUSES.includes(row.status)) return;
+    const p = {
+      id: row.id,
+      status: row.status,
+      amount: row.amount,
+      invoiceId: row.invoice_id,
+      studentId: row.student_id,
+      applicationId: row.application_id,
+      receipt: row.receipt_id ? { id: row.receipt_id } : null,
+    };
+    // Admission and re-enrollment invoices move a workflow on; ordinary school fees have nothing to update.
+    const hasWorkflow = Boolean(row.invoice_application_id || row.invoice_returning_case_id);
+
+    if (p.invoiceId && row.allocations === 0 && p.status !== 'Receipted') {
       try {
         const obligations = await this.prisma.monthlyObligation.findMany({
           where: { invoiceId: p.invoiceId, status: { in: ['Unpaid', 'PartiallyPaid'] } },
@@ -1115,7 +1212,9 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    await this.completeOutcomes(p.id).catch((err) => this.logger.warn(`Workflow update for Chapa payment ${p.id} deferred: ${err?.message ?? err}`));
+    if (hasWorkflow) {
+      await this.completeOutcomes(p.id).catch((err) => this.logger.warn(`Workflow update for Chapa payment ${p.id} deferred: ${err?.message ?? err}`));
+    }
 
     this.realtime?.publish({ domain: 'finance', action: 'PAYMENT_VERIFIED', targetStudentId: p.studentId ?? undefined } as any);
   }
@@ -1150,16 +1249,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async refreshInvoiceStatus(invoiceId: string) {
-    const inv = await this.prisma.invoice.findUnique({
-      where: { id: invoiceId },
-      select: {
-        status: true,
-        totalAmountEtb: true,
-        monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
-        adjustments: { select: { adjustmentType: true, amountEtb: true }, take: 50 },
-        payments: { select: { amount: true, status: true }, take: 50 },
-      },
-    });
+    // One query (see invoice-snapshot.ts). Payments of every provider count here, as before.
+    const [inv] = await loadInvoiceSnapshots(this.prisma, null, { invoiceIds: [invoiceId], paymentLimit: 50 });
     if (!inv || inv.status === 'Cancelled') return;
     const { paid, remaining, discount } = this.computeBalance(inv);
     const next = derivedInvoiceStatus(inv.status, { paid, outstanding: remaining, reductions: discount });

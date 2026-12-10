@@ -281,7 +281,15 @@ export async function retireApplicantFeeInvoicesOfStudents(
       status: { in: ['Issued', 'Overdue'] },
       applicationId: null,
       OR: [{ studentEnrollmentId: { not: null } }, { returningCaseId: { not: null } }],
-      invoiceItems: { some: { feeItem: { category: { in: ['Registration', 'Application', 'registration', 'application'] } } } },
+      // Only invoices the checks below would actually cancel, so the periodic sweep does not re-lock and
+      // re-read the same ineligible invoices every time: registration/application lines only, nothing
+      // allocated, no payment received or still open.
+      AND: [
+        { invoiceItems: { some: { feeItem: { category: { in: ['Registration', 'Application', 'registration', 'application'] } } } } },
+        { invoiceItems: { none: { feeItem: { category: { notIn: ['Registration', 'Application', 'registration', 'application'] } } } } },
+        { monthlyObligations: { none: { amountAllocated: { gt: 0 } } } },
+        { payments: { none: { status: { in: ['Verified', 'Allocated', 'Receipted', 'Initiated', 'Pending'] } } } },
+      ],
     },
     select: { id: true },
     take: 500,
