@@ -4,6 +4,8 @@ import { RealtimeService } from '../events/realtime.service.js';
 import { MonthlyObligationService } from './monthly-obligation.service.js';
 import { BILLABLE_ENROLLMENT_STATUSES } from './monthly-obligation.service.js';
 import { loadEffectiveFeeVersion } from './invoice-builder.js';
+import { retireApplicantFeeInvoicesOfStudents } from './enrollment-billing.js';
+import { AuditLogService } from '../audit/audit-log.service.js';
 
 const DEFAULT_SWEEP_MS = 5 * 60_000;
 /** Even when nothing seems to have changed, every enrollment is re-checked this often. */
@@ -43,6 +45,7 @@ export class FeeDistributionService implements OnModuleInit, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly obligations: MonthlyObligationService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly audit?: AuditLogService,
   ) {}
 
   onModuleInit() {
@@ -74,6 +77,12 @@ export class FeeDistributionService implements OnModuleInit, OnModuleDestroy {
     this.running = true;
     const out: DistributionSummary[] = [];
     try {
+      // Registration is a new-applicant fee: retire unpaid registration-only invoices of enrolled students.
+      const retired = await retireApplicantFeeInvoicesOfStudents(this.prisma as any, this.audit).catch((err) => {
+        this.logger.warn(`Registration invoice clean-up failed: ${err?.message ?? err}`);
+        return [] as string[];
+      });
+      if (retired.length) this.logger.log(`Cancelled ${retired.length} registration-fee invoice(s) of enrolled students: ${retired.join(', ')}`);
       for (const year of await this.openYears()) {
         out.push(await this.distributeYear(year.id, null, { force: false }));
       }

@@ -154,6 +154,16 @@ const EMPTY_WARD: GuardianWardItem = {
   },
 };
 
+/** An admission application naming this guardian, not yet a registered student. */
+export interface GuardianPendingApplication {
+  applicationNumber: string;
+  studentName: string | null;
+  gradeLevel: string | null;
+  status: string;
+  submittedAt: string | null;
+  updatedAt: string;
+}
+
 function useParentStoreState(enabled = true) {
   const [isLoading, setIsLoading] = useState(true);
   const [profile, setProfile] = useState<GuardianPortalProfile>(EMPTY_PROFILE);
@@ -163,6 +173,7 @@ function useParentStoreState(enabled = true) {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [readIds, setReadIds] = useState<Set<string>>(new Set());
+  const [pendingApplications, setPendingApplications] = useState<GuardianPendingApplication[]>([]);
 
   const loadPortal = useCallback(async (silent = false) => {
     if (!silent) setIsLoading(true);
@@ -194,6 +205,7 @@ function useParentStoreState(enabled = true) {
         verifiedAt: g.activatedAt || '',
       });
 
+      setPendingApplications(Array.isArray(json.pendingApplications) ? json.pendingApplications : []);
       const rawWards: any[] = Array.isArray(json.wards) ? json.wards : [];
       const mappedWards: GuardianWardItem[] = rawWards.map((w) => ({
         linkId: w.linkId,
@@ -509,6 +521,7 @@ function useParentStoreState(enabled = true) {
     isLoading,
     profile,
     wards,
+    pendingApplications,
     selectedChildCode,
     activeWard,
     activeAttendance,

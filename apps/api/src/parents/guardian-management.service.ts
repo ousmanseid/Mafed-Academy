@@ -108,7 +108,7 @@ export class GuardianManagementService {
     client: PrismaService | Prisma.TransactionClient,
     userId: string,
     roleId: string,
-    assignedByUserId?: string,
+    assignedByUserId?: string | null,
   ): Promise<void> {
     const existing = await client.userRole.findFirst({
       where: { userId, roleId },
@@ -191,44 +191,26 @@ export class GuardianManagementService {
     };
   }
 
-  async provisionOrLinkGuardianForStudent(
-    input: GuardianInputDto & { studentId: string; studentCode?: string },
-    caller: { userId: string; actorCode: string },
+  /**
+   * Finds the guardian by email or phone (any stored spelling) or creates them, and makes sure they have their own
+   * user account (PendingActivation until they set a password) with the Guardian role. Never creates a second
+   * guardian or account for the same person. Refuses an email that belongs to an enrolled student.
+   */
+  private async resolveGuardianAccount(
+    input: GuardianInputDto,
+    caller: { userId: string | null; actorCode: string },
+    ctx: {
+      cleanEmail: string;
+      cleanPhone: string;
+      phoneVariants: string[];
+      relationshipType: string;
+      firstName: string;
+      middleName: string;
+      lastName: string;
+      cleanName: string;
+    },
   ) {
-    const cleanEmail = String(input.email || '').trim().toLowerCase();
-    // Stored in international form (+2519XXXXXXXX / +2517XXXXXXXX); existing rows may hold older spellings.
-    const cleanPhone = normalizeEthiopianPhone(input.phone) || '';
-    const phoneVariants = ethiopianPhoneVariants(cleanPhone);
-    const relationshipType = this.normalizeRelationship(input.relationshipType);
-    const { firstName, middleName, lastName, clean: cleanName } = this.splitFullName(input.fullName);
-
-    if (!cleanName || cleanName.length < 2) {
-      throw Errors.validation('Guardian full name is required.');
-    }
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      throw Errors.validation('Valid guardian email address is required for account activation.');
-    }
-    if (!cleanPhone) {
-      throw Errors.validation(`Guardian phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
-    }
-
-    const student = await this.prisma.student.findUnique({
-      where: { id: input.studentId },
-      include: { person: true },
-    });
-    if (!student) {
-      throw Errors.notFound('Target student record not found.');
-    }
-
-    if (
-      student.person.primaryEmail &&
-      student.person.primaryEmail.trim().toLowerCase() === cleanEmail
-    ) {
-      throw Errors.validation(
-        `Guardian email '${cleanEmail}' cannot match the student's own email. Guardians must have an independent account.`,
-      );
-    }
-
+    const { cleanEmail, cleanPhone, phoneVariants, relationshipType, firstName, middleName, lastName, cleanName } = ctx;
     const guardianRole = await this.prisma.role.findUnique({ where: { code: ActorCode.ACT_12 } });
     if (!guardianRole) {
       throw Errors.notFound('Guardian role ACT-12 is not configured in the database.');
@@ -426,6 +408,57 @@ export class GuardianManagementService {
     if (!guardian || !userAccount) {
       throw Errors.internal('Failed to initialize guardian account.');
     }
+    return { guardian, userAccount, reusedExistingGuardian };
+  }
+
+  async provisionOrLinkGuardianForStudent(
+    input: GuardianInputDto & { studentId: string; studentCode?: string },
+    caller: { userId: string; actorCode: string },
+  ) {
+    const cleanEmail = String(input.email || '').trim().toLowerCase();
+    // Stored in international form (+2519XXXXXXXX / +2517XXXXXXXX); existing rows may hold older spellings.
+    const cleanPhone = normalizeEthiopianPhone(input.phone) || '';
+    const phoneVariants = ethiopianPhoneVariants(cleanPhone);
+    const relationshipType = this.normalizeRelationship(input.relationshipType);
+    const { firstName, middleName, lastName, clean: cleanName } = this.splitFullName(input.fullName);
+
+    if (!cleanName || cleanName.length < 2) {
+      throw Errors.validation('Guardian full name is required.');
+    }
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw Errors.validation('Valid guardian email address is required for account activation.');
+    }
+    if (!cleanPhone) {
+      throw Errors.validation(`Guardian phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
+    }
+
+    const student = await this.prisma.student.findUnique({
+      where: { id: input.studentId },
+      include: { person: true },
+    });
+    if (!student) {
+      throw Errors.notFound('Target student record not found.');
+    }
+
+    if (
+      student.person.primaryEmail &&
+      student.person.primaryEmail.trim().toLowerCase() === cleanEmail
+    ) {
+      throw Errors.validation(
+        `Guardian email '${cleanEmail}' cannot match the student's own email. Guardians must have an independent account.`,
+      );
+    }
+
+    const { guardian, userAccount, reusedExistingGuardian } = await this.resolveGuardianAccount(input, caller, {
+      cleanEmail,
+      cleanPhone,
+      phoneVariants,
+      relationshipType,
+      firstName,
+      middleName,
+      lastName,
+      cleanName,
+    });
 
     const existingLink = await this.prisma.parentStudentLink.findUnique({
       where: {
@@ -551,7 +584,37 @@ export class GuardianManagementService {
       toEmail: cleanEmail,
     };
 
-    if (userAccount.status === 'PendingActivation' || userAccount.status === 'Invited') {
+    const liveInvite =
+      userAccount.status === 'PendingActivation' || userAccount.status === 'Invited'
+        ? await this.prisma.activationToken.findFirst({
+            where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null, expiresAt: { gt: new Date() } },
+            select: { id: true },
+          })
+        : null;
+
+    if (liveInvite) {
+      // Invited when the application was submitted and the link still works: keep that link (no second,
+      // confusing invitation) and tell the guardian the student is now registered.
+      const guardianEmail = (userAccount.email || cleanEmail).trim();
+      const sentRes = await this.mailer.sendGuardianNotice({
+        toEmail: guardianEmail,
+        fullName: this.formatPersonName(guardian.person) || cleanName,
+        subject: `Student ${student.studentCode} registered at Mafed Academy`,
+        title: 'Student Registered',
+        paragraphs: [
+          `The student you applied for is now registered at Mafed Academy (student ID ${student.studentCode}) and is linked to your Parent Portal account as ${relationshipType}.`,
+          'To sign in, first activate your account with the invitation link we emailed you earlier and choose your own password. If you cannot find it, the applicant can ask for a new invitation on the application status page.',
+        ],
+        templateType: 'GUARDIAN_STUDENT_REGISTERED_NOTICE',
+        dedupeKey: `grd_reg_${guardian.id}_${student.id}`,
+      });
+      emailDispatch = { sent: sentRes.sent, status: sentRes.status, error: sentRes.error || null, toEmail: guardianEmail };
+    } else if (userAccount.status === 'PendingActivation' || userAccount.status === 'Invited') {
+      // No working link left (expired or used up): send a fresh invitation; only the newest link works.
+      await this.prisma.activationToken.updateMany({
+        where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
       const sentRes = await this.dispatchGuardianActivationInvite({
         guardianId: guardian.id,
         userId: userAccount.id,
@@ -570,16 +633,19 @@ export class GuardianManagementService {
     } else if (userAccount.status === 'Active' && (userAccount.email || cleanEmail)) {
       const guardianEmail = (userAccount.email || cleanEmail).trim();
       const guardianName = this.formatPersonName(guardian.person) || cleanName;
-      const sentRes = await this.mailer.sendMail({
-        to: guardianEmail,
-        subject: `Mafed Academy — Student Guardian Link Added (${student.studentCode})`,
-        text: [
-          `Hello ${guardianName},`,
-          '',
-          `You have been linked as a ${relationshipType} for student ${student.studentCode} on the Mafed Academy Parent Portal.`,
-          `Link status: ${nextStatus}. Sign in to your Parent Portal with username ${userAccount.username}.`,
-        ].join('\n'),
-        html: `<p>Hello <strong>${guardianName}</strong>,</p><p>You have been linked as a <strong>${relationshipType}</strong> for student <code>${student.studentCode}</code> on the Mafed Academy Parent Portal (Status: <strong>${nextStatus}</strong>).</p>`,
+      const sentRes = await this.mailer.sendGuardianNotice({
+        toEmail: guardianEmail,
+        fullName: guardianName,
+        subject: `Student ${student.studentCode} linked to your Parent Portal`,
+        title: 'Student Linked to Your Account',
+        paragraphs: [
+          `You have been linked as ${relationshipType} of student ${student.studentCode} on the Mafed Academy Parent Portal (link status: ${nextStatus}).`,
+          nextStatus === 'Verified'
+            ? 'Sign in with your existing account to see the student\'s courses, results, attendance and fees.'
+            : 'The Registrar verifies the link; the student\'s academic and fee details appear once it is verified. Sign in with your existing account.',
+        ],
+        actionLabel: 'Sign in',
+        actionPath: '/login',
         templateType: 'GUARDIAN_STUDENT_LINK_NOTICE',
         dedupeKey: `grd_link_${guardian.id}_${student.id}_${nextStatus}`,
       });
@@ -611,6 +677,155 @@ export class GuardianManagementService {
       emailStatus: emailDispatch.status,
       emailError: emailDispatch.error || null,
     };
+  }
+
+  /**
+   * The guardian named on a submitted admission application gets their own account before any student record
+   * exists: the guardian is found (by email or phone) or created with a PendingActivation account and the
+   * Guardian role, the application keeps the guardian, and an activation invitation (time-limited, single-use
+   * link; the guardian sets their own password) is emailed. An already active guardian gets a notice instead of
+   * a second account. `resend` issues a fresh link and invalidates the earlier ones. Email failures are recorded
+   * (audit) and reported; the Registrar or the applicant can resend.
+   */
+  async inviteGuardianForApplication(params: {
+    applicationId: string;
+    guardian: GuardianInputDto;
+    actorCode?: string;
+    actorUserId?: string | null;
+    resend?: boolean;
+  }): Promise<{
+    guardianId: string;
+    accountStatus: string;
+    reusedExistingGuardian: boolean;
+    emailSent: boolean;
+    emailStatus: string;
+    emailError: string | null;
+  }> {
+    const app = await this.prisma.application.findUnique({
+      where: { id: params.applicationId },
+      select: { id: true, applicationNumber: true, studentName: true, gradeLevel: true, applicantEmail: true, guardianId: true, status: true },
+    });
+    if (!app) throw Errors.notFound('Application not found.');
+    if (app.status === 'Draft' || app.status === 'Withdrawn') {
+      throw Errors.illegalState('The guardian is invited once the application is submitted.', 'APPLICATION_NOT_SUBMITTED');
+    }
+    const input = params.guardian;
+    const cleanEmail = String(input.email || '').trim().toLowerCase();
+    const cleanPhone = normalizeEthiopianPhone(input.phone) || '';
+    const { firstName, middleName, lastName, clean: cleanName } = this.splitFullName(input.fullName);
+    if (!cleanName || cleanName.length < 2) throw Errors.validation('Guardian full name is required.');
+    if (!cleanEmail || !cleanEmail.includes('@')) throw Errors.validation('Valid guardian email address is required for account activation.');
+    if (!cleanPhone) throw Errors.validation(`Guardian phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
+    if (app.applicantEmail && app.applicantEmail.trim().toLowerCase() === cleanEmail) {
+      throw Errors.validation('Guardian email must be different from the student email.');
+    }
+    const actorCode = params.actorCode ?? 'ACT-13';
+    const { guardian, userAccount, reusedExistingGuardian } = await this.resolveGuardianAccount(
+      { ...input, guardianId: app.guardianId ?? input.guardianId },
+      { userId: params.actorUserId ?? null, actorCode },
+      {
+        cleanEmail,
+        cleanPhone,
+        phoneVariants: ethiopianPhoneVariants(cleanPhone),
+        relationshipType: this.normalizeRelationship(input.relationshipType),
+        firstName,
+        middleName,
+        lastName,
+        cleanName,
+      },
+    );
+    if (app.guardianId !== guardian.id) {
+      await this.prisma.application.update({ where: { id: app.id }, data: { guardianId: guardian.id } });
+    }
+
+    const guardianName = this.formatPersonName(guardian.person) || cleanName;
+    const toEmail = (userAccount.email || cleanEmail).trim();
+    let emailSent = false;
+    let emailStatus = 'NOT_ATTEMPTED';
+    let emailError: string | null = null;
+
+    if (userAccount.status === 'PendingActivation' || userAccount.status === 'Invited') {
+      const now = new Date();
+      const live = await this.prisma.activationToken.findFirst({
+        where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null, expiresAt: { gt: now } },
+        select: { id: true },
+      });
+      if (live && !params.resend) {
+        emailStatus = 'INVITATION_ALREADY_SENT';
+      } else {
+        if (live) {
+          // A fresh link replaces the earlier ones (only the newest invitation works).
+          await this.prisma.activationToken.updateMany({
+            where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null },
+            data: { consumedAt: now },
+          });
+        }
+        const sent = await this.dispatchGuardianActivationInvite({
+          guardianId: guardian.id,
+          userId: userAccount.id,
+          username: userAccount.username,
+          toEmail,
+          fullName: guardianName,
+          actorUserId: params.actorUserId ?? '',
+          actorCode,
+        });
+        emailSent = sent.sent;
+        emailStatus = sent.status;
+        emailError = sent.error || null;
+      }
+    } else if (userAccount.status === 'Active') {
+      const sent = await this.mailer.sendGuardianNotice({
+        toEmail,
+        fullName: guardianName,
+        subject: `Admission application ${app.applicationNumber} received`,
+        title: 'Admission Application Received',
+        paragraphs: [
+          `The admission application ${app.applicationNumber} for ${app.studentName ?? 'your child'} (${app.gradeLevel ?? 'admission'}) has been submitted, with you as the guardian.`,
+          'The Admissions Office will review it. Once the student is registered, they appear in your Parent Portal under the same account; no new account is needed.',
+        ],
+        actionLabel: 'Open the Parent Portal',
+        actionPath: '/login',
+        templateType: 'GUARDIAN_APPLICATION_NOTICE',
+        dedupeKey: `grd_app_${guardian.id}_${app.applicationNumber}`,
+      });
+      emailSent = sent.sent;
+      emailStatus = sent.status;
+      emailError = sent.error || null;
+    } else {
+      emailStatus = `ACCOUNT_${String(userAccount.status).toUpperCase()}`;
+    }
+
+    // In-app note on the guardian's account (read once they sign in).
+    await this.prisma.notification
+      .create({
+        data: {
+          recipientUserId: userAccount.id,
+          category: 'Announcement',
+          title: `Admission application ${app.applicationNumber} submitted`,
+          body: `${app.studentName ?? 'Your child'} applied for ${app.gradeLevel ?? 'admission'}. The Admissions Office will review the application; you will see the student here once they are registered.`,
+        },
+      })
+      .catch(() => undefined);
+
+    await this.audit.log({
+      entityType: 'Application',
+      entityId: app.id,
+      eventCategory: 'Auth',
+      action: params.resend ? 'GUARDIAN_INVITATION_RESENT' : 'GUARDIAN_INVITED_FROM_APPLICATION',
+      actorUserId: params.actorUserId ?? undefined,
+      actorCode,
+      afterState: {
+        applicationNumber: app.applicationNumber,
+        guardianId: guardian.id,
+        accountStatus: userAccount.status,
+        reusedExistingGuardian,
+        toEmail,
+        emailSent,
+        emailStatus,
+        emailError,
+      },
+    });
+    return { guardianId: guardian.id, accountStatus: userAccount.status, reusedExistingGuardian, emailSent, emailStatus, emailError };
   }
 
   async createStandaloneGuardian(
@@ -1614,6 +1829,26 @@ export class GuardianManagementService {
       allLinks: mapPage(allPage),
       guardians: mappedGuardians,
     };
+  }
+
+  /** The guardian's own admission applications still on the way to registration (never other guardians'). */
+  async listGuardianApplications(personId: string) {
+    const guardian = await this.prisma.guardian.findUnique({ where: { personId }, select: { id: true } });
+    if (!guardian) return [];
+    const apps = await this.prisma.application.findMany({
+      where: { guardianId: guardian.id, status: { notIn: ['Draft', 'Withdrawn', 'Enrolled'] }, enrolledStudentId: null },
+      select: { applicationNumber: true, studentName: true, gradeLevel: true, status: true, submittedAt: true, updatedAt: true },
+      orderBy: { submittedAt: 'desc' },
+      take: 20,
+    });
+    return apps.map((a) => ({
+      applicationNumber: a.applicationNumber,
+      studentName: a.studentName,
+      gradeLevel: a.gradeLevel,
+      status: a.status,
+      submittedAt: a.submittedAt?.toISOString() ?? null,
+      updatedAt: a.updatedAt.toISOString(),
+    }));
   }
 
   async getGuardianPortalPayload(session: SmisSession, requestedStudentId?: string) {

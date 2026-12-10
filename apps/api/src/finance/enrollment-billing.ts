@@ -264,3 +264,64 @@ export async function assertReturningCleared(
   }
   return retCase;
 }
+
+/**
+ * The registration (and application) fee is for new applicants only. Invoices issued to enrolled students under
+ * the earlier yearly-registration rule that hold nothing but such fees, with no money received and no online
+ * payment open, are cancelled (kept, never deleted) with an audit record; anything with money on it stays for
+ * Finance to handle with a refund or an adjustment. Idempotent; returns the invoice numbers it cancelled.
+ */
+export async function retireApplicantFeeInvoicesOfStudents(
+  prisma: Pick<Prisma.TransactionClient, 'invoice'> & { $transaction: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T> },
+  audit: { log: (entry: any, tx?: Tx) => Promise<void> } | undefined,
+  actorUserId: string | null = null,
+): Promise<string[]> {
+  const candidates = await prisma.invoice.findMany({
+    where: {
+      status: { in: ['Issued', 'Overdue'] },
+      applicationId: null,
+      OR: [{ studentEnrollmentId: { not: null } }, { returningCaseId: { not: null } }],
+      invoiceItems: { some: { feeItem: { category: { in: ['Registration', 'Application', 'registration', 'application'] } } } },
+    },
+    select: { id: true },
+    take: 500,
+  });
+  const cancelled: string[] = [];
+  for (const { id } of candidates) {
+    const done = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${id}::uuid FOR UPDATE`;
+      const inv = await tx.invoice.findUnique({
+        where: { id },
+        select: {
+          invoiceNumber: true,
+          status: true,
+          invoiceItems: { select: { feeItem: { select: { category: true } } } },
+          monthlyObligations: { select: { amountAllocated: true } },
+          payments: { select: { status: true } },
+        },
+      });
+      if (!inv || !['Issued', 'Overdue'].includes(inv.status)) return null;
+      if (!inv.invoiceItems.every((i) => ADMISSION_ONLY_CATEGORIES.has(String(i.feeItem?.category ?? '').toLowerCase()))) return null;
+      if (inv.monthlyObligations.some((o) => Number(o.amountAllocated) > 0)) return null;
+      if (inv.payments.some((p) => ['Verified', 'Allocated', 'Receipted', 'Initiated', 'Pending'].includes(p.status))) return null;
+      await tx.invoice.update({ where: { id }, data: { status: 'Cancelled' } });
+      await audit?.log(
+        {
+          actorUserId: actorUserId ?? undefined,
+          action: 'INVOICE_CANCELLED',
+          entityType: 'Invoice',
+          entityId: id,
+          details: {
+            invoiceNumber: inv.invoiceNumber,
+            reason: 'The registration fee applies to new applicants only; enrolled students are not charged it.',
+            automatic: actorUserId === null,
+          },
+        },
+        tx,
+      );
+      return inv.invoiceNumber;
+    });
+    if (done) cancelled.push(done);
+  }
+  return cancelled;
+}

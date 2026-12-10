@@ -1883,6 +1883,45 @@ export class IamMailerService {
     });
   }
 
+  /**
+   * Branded notice to a parent / guardian (application received, student registered, admission decision).
+   * Carries no password or activation token.
+   */
+  async sendGuardianNotice(params: {
+    toEmail: string;
+    fullName: string;
+    subject: string;
+    title: string;
+    paragraphs: string[];
+    actionLabel?: string;
+    actionPath?: string;
+    templateType: string;
+    dedupeKey: string;
+  }): Promise<EmailDispatchResult> {
+    const { webBaseUrl } = this.getSmtpConfig();
+    const actionUrl = params.actionPath ? `${webBaseUrl.replace(/\/$/, '')}${params.actionPath}` : null;
+    const text = [`Dear ${params.fullName},`, '', ...params.paragraphs.flatMap((p) => [p, '']), actionUrl ? `${params.actionLabel ?? 'Open'}: ${actionUrl}` : '']
+      .join('\n')
+      .trim();
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
+      ${params.paragraphs.map((p) => `<p>${this.escapeHtml(p)}</p>`).join('\n')}
+      ${
+        actionUrl
+          ? `<p style="margin:22px 0;"><a href="${this.escapeHtml(actionUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">${this.escapeHtml(params.actionLabel ?? 'Open')}</a></p>`
+          : ''
+      }
+    `;
+    return this.sendMail({
+      to: params.toEmail,
+      subject: `${OFFICIAL_SCHOOL_NAME} — ${params.subject}`,
+      text,
+      html: this.wrapSchoolHtml({ sectionLabel: 'Parent & Guardian Portal', title: params.title, bodyHtml }),
+      templateType: params.templateType,
+      dedupeKey: params.dedupeKey,
+    });
+  }
+
   async sendAccountActivatedConfirmation(params: {
     toEmail: string;
     fullName: string;

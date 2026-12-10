@@ -185,15 +185,17 @@ export class AccountController {
       afterState: { status: 'Active' },
     });
 
-    // Teacher onboarding: confirm activation to the registered address (never includes a password).
     const activatedUser = tokenRecord?.user as any;
-    if (this.mailer && user.actorCode === ActorCode.ACT_08 && activatedUser?.email) {
+    // Teachers and parents / guardians: confirm activation to the registered address (never includes a password).
+    const confirmRole =
+      user.actorCode === ActorCode.ACT_08 ? 'Teacher' : user.actorCode === ActorCode.ACT_12 ? 'Parent / Guardian' : null;
+    if (this.mailer && confirmRole && activatedUser?.email) {
       void this.mailer
         .sendAccountActivatedConfirmation({
           toEmail: activatedUser.email,
           fullName: activatedUser.username,
           username: activatedUser.username,
-          roleTitle: 'Teacher',
+          roleTitle: confirmRole,
         })
         .catch(() => undefined);
     }

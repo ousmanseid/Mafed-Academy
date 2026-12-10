@@ -9,7 +9,7 @@ import { PaymentAllocationService } from '../payment-allocation.service.js';
 import { ReceiptService } from '../receipt.service.js';
 import * as crypto from 'crypto';
 import { ChapaClient, generateMerchantReference, type ChapaVerification } from './chapa.client.js';
-import { derivedInvoiceStatus, invoiceFigures } from '../invoice-builder.js';
+import { ADMISSION_ONLY_CATEGORIES, derivedInvoiceStatus, invoiceFigures } from '../invoice-builder.js';
 import {
   APPLICATION_FEE_PAYABLE_STATUSES,
   applicationFeeFor,
@@ -480,6 +480,16 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${invoiceId}::uuid FOR UPDATE`;
       const fresh = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { ...this.invoiceSelect(), status: true } });
       if (!fresh || fresh.status === 'Cancelled') throw Errors.notFound('Invoice not found.');
+      // The registration fee is for new applicants (paid on the application); an enrolled student is never
+      // asked to pay it.
+      const target = await tx.invoice.findUnique({ where: { id: invoiceId }, select: { applicationId: true } });
+      if (
+        !target?.applicationId &&
+        fresh.invoiceItems.length > 0 &&
+        fresh.invoiceItems.every((i) => ADMISSION_ONLY_CATEGORIES.has(String(i.feeItem?.category ?? '').toLowerCase()))
+      ) {
+        throw Errors.conflict('The registration fee is for new applicants only; it is not charged to enrolled students.', 'REGISTRATION_FEE_NOT_FOR_STUDENTS');
+      }
       const { remaining: outstanding } = this.computeBalance(fresh);
       if (outstanding <= 0) throw Errors.conflict('This invoice has no outstanding balance.', 'INVOICE_ALREADY_PAID');
       // The amount is computed here from the invoice: the whole outstanding balance, or the first N unpaid

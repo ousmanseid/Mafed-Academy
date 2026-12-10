@@ -25,6 +25,7 @@ export default function ParentPortalPage() {
   const {
     isLoading,
     wards,
+    pendingApplications,
     activeWard,
     activeAttendance,
     activeResults,
@@ -107,6 +108,27 @@ export default function ParentPortalPage() {
           </div>
         }
       />
+
+      {/* Admission applications naming this guardian, before the student is registered */}
+      {pendingApplications.length > 0 && (
+        <Card className="p-5 bg-white border-stitch-border" data-testid="guardian-pending-applications">
+          <h3 className="text-sm font-bold text-slate-900">Admission applications</h3>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            The student appears below with courses, results, attendance and fees once the Registrar registers them and verifies your link.
+          </p>
+          <ul className="mt-3 divide-y divide-slate-100 text-xs">
+            {pendingApplications.map((a) => (
+              <li key={a.applicationNumber} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong className="text-slate-900">{a.studentName || 'Applicant'}</strong> · {a.gradeLevel || '—'} ·{' '}
+                  <span className="font-mono">{a.applicationNumber}</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">{applicationStatusLabel(a.status)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {/* Verified Child Selector */}
       <Card className="p-5 bg-white border-stitch-border">
@@ -482,4 +504,20 @@ export default function ParentPortalPage() {
       )}
     </div>
   );
+}
+
+/** Plain words for an application status shown to a guardian. */
+function applicationStatusLabel(status: string): string {
+  const map: Record<string, string> = {
+    Submitted: 'Submitted, awaiting review',
+    UnderReview: 'Under review',
+    NeedsCorrection: 'Correction requested',
+    ApprovedByAdmissions: 'Approved, awaiting registration',
+    FinancePending: 'Approved, enrollment fees due',
+    PaymentVerified: 'Approved, awaiting registration',
+    RegistrationProcessing: 'Registration in progress',
+    Rejected: 'Not accepted',
+    FinanceRejected: 'Payment problem',
+  };
+  return map[status] ?? status;
 }

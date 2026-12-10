@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, Loader2, Lock, Send, ShieldAlert } from 'lucide-react';
 import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY, REGISTRATION_FEE_POLICY } from './applicant-fee-payment';
+import type { GuardianInvitationResult } from './guardian-invitation-panel';
 
 /**
  * Last step of the application: the application is saved on the server (status Draft) with its documents. The
@@ -21,7 +22,7 @@ export function RegistrationFeeSubmit({
   applicationNumber: string;
   email: string;
   onEmailConfirmed: (email: string) => void;
-  onSubmitted: (status: string) => void;
+  onSubmitted: (status: string, guardianInvitation?: GuardianInvitationResult | null) => void;
   onDiscarded: () => void;
 }) {
   const [emailInput, setEmailInput] = useState('');
@@ -46,7 +47,7 @@ export function RegistrationFeeSubmit({
         throw new Error(body?.error?.message || body?.message || 'The application could not be submitted.');
       }
       const out = body?.data && !body.applicationNumber ? body.data : body;
-      onSubmitted(out?.status || 'Submitted');
+      onSubmitted(out?.status || 'Submitted', out?.guardianInvitation ?? null);
     } catch (e: any) {
       setError(e.message);
     } finally {

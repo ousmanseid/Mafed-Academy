@@ -543,6 +543,7 @@ model Guardian {
 
   person             Person              @relation(fields: [personId], references: [id], onDelete: Restrict)
   parentStudentLinks ParentStudentLink[]
+  applications       Application[]
 
   @@map("guardian")
 }
@@ -701,6 +702,8 @@ model Application {
   financeVerifiedAt         DateTime? @map("finance_verified_at") @db.Timestamptz
   financeNotes              String?   @map("finance_notes") @db.Text
   applicantUserId           String?   @map("applicant_user_id") @db.Uuid
+  /// Guardian invited from this application at submission; linked to the student at registration.
+  guardianId                String?   @map("guardian_id") @db.Uuid
   registrarStatus           String?   @default("NotReady") @map("registrar_status") @db.VarChar(40)
   enrolledStudentId         String?   @map("enrolled_student_id") @db.Uuid
   submittedAt               DateTime? @map("submitted_at") @db.Timestamptz
@@ -708,6 +711,7 @@ model Application {
   updatedAt                 DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   campaign                AdmissionCampaign          @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  guardian                Guardian?                  @relation(fields: [guardianId], references: [id], onDelete: SetNull)
   previousSchoolReference SchoolReference?           @relation(fields: [previousSchoolReferenceId], references: [id], onDelete: SetNull)
   seatReservations        SeatReservation[]
   applicationDocuments    ApplicationDocument[]
@@ -724,6 +728,7 @@ model Application {
   @@index([registrarStatus, updatedAt])
   @@index([createdAt])
   @@index([applicantUserId])
+  @@index([guardianId])
   @@index([submittedByUserId])
   @@index([targetGradeId, status])
   @@index([previousSchoolUnlisted, createdAt])

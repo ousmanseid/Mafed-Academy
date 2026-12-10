@@ -216,6 +216,21 @@ export class AdmissionsController {
     });
   }
 
+  /** The applicant asks for the guardian's account invitation again (sent only to the guardian email on file). */
+  @Post('applications/:applicationNumber/guardian-invitation')
+  @PublicRoute()
+  async resendGuardianInvitation(
+    @Param('applicationNumber') applicationNumber: string,
+    @Headers('x-applicant-email') email?: string,
+    @CurrentSession() session?: SmisSession,
+  ) {
+    if (!this.workflowService) throw Errors.illegalState('Application submission is not available.', 'WORKFLOW_UNAVAILABLE');
+    return await this.workflowService.resendApplicationGuardianInvitation(applicationNumber, {
+      email,
+      userId: session?.actorCode === ActorCode.ACT_13 ? session.userId : undefined,
+    });
+  }
+
   /**
    * Verify uploaded applicant document (UC-06, BR-031, UAT-01)
    */

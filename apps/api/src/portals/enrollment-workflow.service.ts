@@ -1165,6 +1165,7 @@ export class EnrollmentWorkflowService {
       };
     }
     this.announceSubmittedApplication(created.id, { applicantEmail, studentName, applicationNumber, gradeLevel: grade.name, admissionCycle });
+    void this.inviteApplicationGuardian(created.id, created.parentContactJson);
     return {
       success: true,
       applicationNumber,
@@ -1226,6 +1227,7 @@ export class EnrollmentWorkflowService {
         studentName: true,
         gradeLevel: true,
         admissionCycle: true,
+        parentContactJson: true,
         campaign: { select: { applicationFeeRequired: true } },
       },
     });
@@ -1286,6 +1288,7 @@ export class EnrollmentWorkflowService {
       return true;
     });
     if (result) await this.notifyAdmissionOfficers(app.applicationNumber, app.studentName ?? '', app.gradeLevel ?? '');
+    const guardianInvitation = result ? await this.inviteApplicationGuardian(app.id, app.parentContactJson) : null;
     if (result) {
       this.announceSubmittedApplication(app.id, {
         applicantEmail: app.applicantEmail ?? '',
@@ -1296,7 +1299,138 @@ export class EnrollmentWorkflowService {
       });
     }
     const after = await this.prisma.application.findUnique({ where: { id: app.id }, select: { status: true } });
-    return { success: true, applicationNumber: app.applicationNumber, status: after?.status ?? 'Submitted', alreadySubmitted: !result };
+    return {
+      success: true,
+      applicationNumber: app.applicationNumber,
+      status: after?.status ?? 'Submitted',
+      alreadySubmitted: !result,
+      guardianInvitation,
+    };
+  }
+
+  /**
+   * Gives the guardian named on a submitted application their own account and emails the activation
+   * invitation (GuardianManagementService.inviteGuardianForApplication). Never fails the submission: a problem
+   * is logged and audited, and the invitation can be resent.
+   */
+  private async inviteApplicationGuardian(applicationId: string, parentContactJson: unknown, resend = false) {
+    const guardian = this.guardianFromApplication(parentContactJson);
+    if (!guardian || !this.guardianMgmt) return null;
+    try {
+      const out = await this.guardianMgmt.inviteGuardianForApplication({ applicationId, guardian, resend });
+      return { invited: true, accountStatus: out.accountStatus, emailSent: out.emailSent, emailStatus: out.emailStatus, reusedExistingGuardian: out.reusedExistingGuardian };
+    } catch (err: any) {
+      this.logger.warn(`Guardian invitation for application ${applicationId} failed: ${err?.message ?? err}`);
+      await this.audit
+        .log({
+          entityType: 'Application',
+          entityId: applicationId,
+          eventCategory: 'Auth',
+          action: 'GUARDIAN_INVITATION_FAILED',
+          actorCode: 'ACT-13',
+          afterState: { error: String(err?.message ?? err).slice(0, 300) },
+        })
+        .catch(() => undefined);
+      return { invited: false, emailSent: false, emailStatus: 'FAILED', error: String(err?.message ?? 'The guardian could not be invited.') };
+    }
+  }
+
+  /** Admission decision to the guardian invited from the application: in-app note and a branded email. */
+  private async notifyApplicationGuardian(
+    app: { guardianId?: string | null; applicationNumber: string; studentName?: string | null; gradeLevel?: string | null },
+    decision: 'approved' | 'rejected',
+  ) {
+    try {
+      if (!app.guardianId) return;
+      const g = await this.prisma.guardian.findUnique({
+        where: { id: app.guardianId },
+        select: { person: { select: { firstName: true, lastName: true, userAccount: { select: { id: true, email: true, status: true } } } } },
+      });
+      const acct = g?.person?.userAccount;
+      if (!acct) return;
+      const student = app.studentName || 'your child';
+      const lines =
+        decision === 'approved'
+          ? [
+              `The admission application ${app.applicationNumber} for ${student} (${app.gradeLevel ?? 'admission'}) has been approved by the Admissions Office.`,
+              'The Registrar completes the registration next. The student then appears in your Parent Portal.',
+            ]
+          : [
+              `The admission application ${app.applicationNumber} for ${student} was not accepted by the Admissions Office.`,
+              'The applicant has been emailed the details. The registration fee is non-refundable.',
+            ];
+      await this.prisma.notification.create({
+        data: {
+          recipientUserId: acct.id,
+          category: 'Announcement',
+          title: `Application ${app.applicationNumber} ${decision}`,
+          body: lines.join(' '),
+        },
+      });
+      if (acct.email && acct.status === 'Active') {
+        await this.mailer.sendGuardianNotice({
+          toEmail: acct.email,
+          fullName: [g?.person?.firstName, g?.person?.lastName].filter(Boolean).join(' ') || 'Parent / Guardian',
+          subject: `Admission application ${app.applicationNumber} ${decision}`,
+          title: decision === 'approved' ? 'Admission Approved' : 'Admission Decision',
+          paragraphs: lines,
+          actionLabel: 'Open the Parent Portal',
+          actionPath: '/login',
+          templateType: 'GUARDIAN_ADMISSION_DECISION',
+          dedupeKey: `grd_decision_${app.applicationNumber}_${decision}`,
+        });
+      }
+    } catch (err: any) {
+      this.logger.warn(`Guardian decision notice for ${app.applicationNumber} failed: ${err?.message ?? err}`);
+    }
+  }
+
+  /**
+   * The applicant (application number + email) asks for the guardian's invitation again, e.g. the email did not
+   * arrive or the link expired. Goes only to the guardian email stored on the application; at most once every
+   * 10 minutes; a guardian whose account is already active is told to sign in instead.
+   */
+  async resendApplicationGuardianInvitation(applicationNumber: string, caller: { email?: string | null; userId?: string }) {
+    const app = await this.prisma.application.findUnique({
+      where: { applicationNumber: String(applicationNumber || '').trim().toUpperCase() },
+      select: { id: true, applicationNumber: true, status: true, applicantEmail: true, applicantUserId: true, parentContactJson: true, guardianId: true },
+    });
+    const email = String(caller.email || '').trim().toLowerCase();
+    const owns =
+      !!app &&
+      ((!!caller.userId && app.applicantUserId === caller.userId) ||
+        (!!email && String(app.applicantEmail || '').trim().toLowerCase() === email));
+    if (!app || !owns) throw Errors.notFound('No application with this number and email.');
+    if (app.status === 'Draft' || app.status === 'Withdrawn') {
+      throw Errors.illegalState('Submit the application first; the guardian is invited when it is submitted.', 'APPLICATION_NOT_SUBMITTED');
+    }
+    if (!this.guardianFromApplication(app.parentContactJson)) {
+      throw Errors.validation('This application has no guardian details.', undefined, 'NO_GUARDIAN_ON_APPLICATION');
+    }
+    if (app.guardianId) {
+      const g = await this.prisma.guardian.findUnique({
+        where: { id: app.guardianId },
+        select: { person: { select: { userAccount: { select: { id: true, status: true } } } } },
+      });
+      const acct = g?.person?.userAccount;
+      if (acct?.status === 'Active') {
+        return { success: true, applicationNumber: app.applicationNumber, emailSent: false, emailStatus: 'ALREADY_ACTIVE', message: 'The guardian account is already active. The guardian can sign in, or use "Forgot password".' };
+      }
+      if (acct) {
+        const recent = await this.prisma.activationToken.findFirst({
+          where: { userId: acct.id, purpose: 'Activation', createdAt: { gt: new Date(Date.now() - 10 * 60 * 1000) } },
+          select: { id: true },
+        });
+        if (recent) {
+          throw Errors.conflict('An invitation was sent less than 10 minutes ago. Ask the guardian to check their inbox and spam folder.', 'INVITATION_RECENTLY_SENT');
+        }
+      }
+    }
+    const out = await this.inviteApplicationGuardian(app.id, app.parentContactJson, true);
+    if (!out || out.invited === false) {
+      throw Errors.illegalState((out as any)?.error || 'The guardian invitation could not be sent.', 'GUARDIAN_INVITATION_FAILED');
+    }
+    return { success: true, applicationNumber: app.applicationNumber, emailSent: out.emailSent, emailStatus: out.emailStatus };
   }
 
   /** In-app notification to every active Admission Officer: a new paid application waits for review. */
@@ -2015,6 +2149,7 @@ export class EnrollmentWorkflowService {
 
       this.realtime?.publish({ domain: 'admissions', action: 'APPLICATION_APPROVED', targetApplicationId: app.id });
       this.realtime?.publish({ domain: 'finance', action: 'APPLICATION_FORWARDED_TO_FINANCE', targetApplicationId: app.id });
+      void this.notifyApplicationGuardian(updated, 'approved');
       return { success: true, data: this.mapApplicationRow(updated) };
     }
 
@@ -2198,6 +2333,7 @@ export class EnrollmentWorkflowService {
       }
 
       this.realtime?.publish({ domain: 'admissions', action: 'APPLICATION_REJECTED', targetApplicationId: app.id });
+      void this.notifyApplicationGuardian(updated, 'rejected');
       return { success: true, data: this.mapApplicationRow(updated) };
     }
 
@@ -3527,7 +3663,11 @@ export class EnrollmentWorkflowService {
     }
     // The guardian named on the application (validated at submission, with the uploaded ID document) is used when
     // the Registrar does not enter or pick one; a Registrar-entered guardian keeps the application's ID document.
-    const applicationGuardian = this.guardianFromApplication(app.parentContactJson);
+    const applicationGuardianContact = this.guardianFromApplication(app.parentContactJson);
+    // The guardian invited when the application was submitted is the one linked (same account, no duplicate).
+    const applicationGuardian = applicationGuardianContact
+      ? { ...applicationGuardianContact, guardianId: (app as { guardianId?: string | null }).guardianId ?? undefined }
+      : null;
     const effectiveGuardian: GuardianInputDto | undefined = body.guardian
       ? {
           ...body.guardian,

@@ -24,6 +24,7 @@ import { Step5ReviewSubmit, CompleteApplicationData } from '@/components/admissi
 import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
 import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
 import { RegistrationFeeSubmit } from '@/components/admission/registration-fee-submit';
+import { GuardianInvitationPanel, type GuardianInvitationResult } from '@/components/admission/guardian-invitation-panel';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { clearAdmissionDraft, loadAdmissionDraft, saveAdmissionDraft } from '@/lib/admission-draft';
 import { Button } from '@/components/ui/button';
@@ -36,6 +37,7 @@ interface ActiveSubmittedApp {
   submittedAt: string;
   status: string;
   financeStatus?: string;
+  guardianInvitation?: GuardianInvitationResult | null;
   admissionNotes?: string;
   correctionRequestedNotes?: string;
   paymentVerifiedAt?: string;
@@ -390,7 +392,7 @@ export default function ApplyPage() {
           applicationNumber={submittedApp.applicationNumber}
           email={payEmail}
           onEmailConfirmed={(v) => setPayEmail(v)}
-          onSubmitted={(status) => update({ status, submittedAt: new Date().toISOString() })}
+          onSubmitted={(status, guardianInvitation) => update({ status, guardianInvitation, submittedAt: new Date().toISOString() })}
           onDiscarded={() => {
             localStorage.removeItem('mafed_submitted_application');
             clearAdmissionDraft();
@@ -459,6 +461,11 @@ export default function ApplyPage() {
           officialStudentId={submittedApp.officialStudentId}
           accountUsername={submittedApp.accountUsername}
         />
+
+        {/* The guardian's own Parent Portal account: invitation sent when the application was submitted. */}
+        {submittedApp.status !== 'Draft' && (
+          <GuardianInvitationPanel applicationNumber={submittedApp.applicationNumber} email={payEmail} initial={submittedApp.guardianInvitation} />
+        )}
 
         {/* Admission fees: the registration fee (already paid before submission) and the enrollment fees after approval. */}
         {payEmail ? (

@@ -47,12 +47,13 @@ function harness(options: { existingGuardian?: any; existingLink?: any; personWi
     userAccount: { findUnique: vi.fn().mockResolvedValue(null), create: vi.fn() },
     userRole: { findFirst: vi.fn().mockResolvedValue({ id: 'ur', revokedAt: null }), create: vi.fn(), update: vi.fn() },
     parentStudentLink: { findUnique: vi.fn().mockResolvedValue(options.existingLink ?? null) },
-    activationToken: { create: vi.fn() },
+    activationToken: { create: vi.fn(), updateMany: vi.fn().mockResolvedValue({ count: 0 }), findFirst: vi.fn().mockResolvedValue(null) },
     $transaction: vi.fn(async (cb: any) => cb(tx)),
   };
   const mailer = {
     sendActivationInvite: vi.fn().mockResolvedValue({ sent: true, status: 'SENT' }),
     sendMail: vi.fn().mockResolvedValue({ sent: true, status: 'SENT' }),
+    sendGuardianNotice: vi.fn().mockResolvedValue({ sent: true, status: 'SENT' }),
   };
   const accountService = {
     generateSecureToken: vi.fn().mockReturnValue({ rawToken: 'raw', tokenHash: 'hash', expiresAt: new Date(Date.now() + 1000) }),
@@ -115,7 +116,8 @@ describe('guardian provisioning from admission', () => {
     expect(prisma.guardian.update).toHaveBeenCalledWith({ where: { id: 'guardian-1' }, data: { idDocumentFileId: 'id-doc-1' } });
     // Already-active guardian: a link notice, no new invitation.
     expect(mailer.sendActivationInvite).not.toHaveBeenCalled();
-    expect(mailer.sendMail).toHaveBeenCalled();
+    // An already active guardian gets the branded "student linked" notice, not a second account or invitation.
+    expect(mailer.sendGuardianNotice).toHaveBeenCalled();
   });
 
   it('creates a new guardian with a normalized phone and sends their own activation invitation (no password)', async () => {
