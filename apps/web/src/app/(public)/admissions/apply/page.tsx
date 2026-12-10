@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   Lock,
@@ -22,7 +22,11 @@ import { Step3AcademicInfo, Step3AcademicData } from '@/components/admission/ste
 import { Step4DocumentUpload, Step4Data } from '@/components/admission/step4-document-upload';
 import { Step5ReviewSubmit, CompleteApplicationData } from '@/components/admission/step5-review-submit';
 import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
+import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
+import { RegistrationFeeSubmit } from '@/components/admission/registration-fee-submit';
+import { GuardianInvitationPanel, type GuardianInvitationResult } from '@/components/admission/guardian-invitation-panel';
 import { useAdmissionStatus } from '@/lib/admissions';
+import { clearAdmissionDraft, loadAdmissionDraft, saveAdmissionDraft } from '@/lib/admission-draft';
 import { Button } from '@/components/ui/button';
 
 interface ActiveSubmittedApp {
@@ -32,6 +36,8 @@ interface ActiveSubmittedApp {
   pathway?: string;
   submittedAt: string;
   status: string;
+  financeStatus?: string;
+  guardianInvitation?: GuardianInvitationResult | null;
   admissionNotes?: string;
   correctionRequestedNotes?: string;
   paymentVerifiedAt?: string;
@@ -43,6 +49,16 @@ interface ActiveSubmittedApp {
 export default function ApplyPage() {
   const { isOpen: isAdmissionOpen, isLoading } = useAdmissionStatus();
   const [currentStep, setCurrentStep] = useState(1);
+  // The applicant's email proves ownership for paying online. Kept for this browser tab only (sessionStorage),
+  // never in the long-lived localStorage pointer.
+  const [payEmail, setPayEmail] = useState('');
+  useEffect(() => {
+    try {
+      setPayEmail(sessionStorage.getItem(APPLICANT_PAY_EMAIL_KEY) || '');
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
   const [submittedApp, setSubmittedApp] = useState<ActiveSubmittedApp | null>(null);
   const [isLoadingExisting, setIsLoadingExisting] = useState(true);
 
@@ -50,13 +66,34 @@ export default function ApplyPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
+      // Coming back to continue a saved application (link from the payment return or status page).
+      const resume = new URLSearchParams(window.location.search).get('resume')?.trim().toUpperCase();
+      if (resume && /^APP-\d{4}-\d+$/.test(resume)) {
+        const current = JSON.parse(localStorage.getItem('mafed_submitted_application') || 'null');
+        if (current?.applicationNumber !== resume) {
+          localStorage.setItem(
+            'mafed_submitted_application',
+            JSON.stringify({ applicationNumber: resume, studentFullName: '', targetGrade: '', submittedAt: '', status: 'Draft' }),
+          );
+        }
+      }
       const savedStr = localStorage.getItem('mafed_submitted_application');
       if (savedStr) {
         const parsed = JSON.parse(savedStr);
         if (parsed?.applicationNumber) {
           setSubmittedApp(parsed);
           // Fetch live backend status via public ?code= lookup
-          fetch(`/api/v1/admissions/applications?code=${encodeURIComponent(parsed.applicationNumber)}`)
+          // The public lookup needs the application's email (kept for this tab only, see payEmail).
+          let proofEmail = '';
+          try {
+            proofEmail = sessionStorage.getItem(APPLICANT_PAY_EMAIL_KEY) || '';
+          } catch {
+            /* storage unavailable */
+          }
+          fetch(`/api/v1/admissions/applications?code=${encodeURIComponent(parsed.applicationNumber)}`, {
+            cache: 'no-store',
+            headers: proofEmail ? { 'x-applicant-email': proofEmail } : undefined,
+          })
             .then((r) => (r.ok ? r.json() : null))
             .then((res) => {
               const liveApp = Array.isArray(res?.data)
@@ -70,6 +107,7 @@ export default function ApplyPage() {
                   pathway: liveApp.pathway || parsed.pathway || 'New',
                   submittedAt: liveApp.submittedAt || parsed.submittedAt,
                   status: liveApp.status || parsed.status,
+                  financeStatus: liveApp.financeStatus,
                   admissionNotes: liveApp.admissionNotes,
                   correctionRequestedNotes: liveApp.correctionRequestedNotes,
                   paymentVerifiedAt: liveApp.paymentVerifiedAt,
@@ -95,7 +133,6 @@ export default function ApplyPage() {
   // Step 1: Student Information
   const [step1Data, setStep1Data] = useState<Step1Data>({
     studentFullName: '',
-    studentFullNameAmharic: '',
     gender: 'MALE',
     dateOfBirth: '',
     studentPhone: '',
@@ -110,7 +147,7 @@ export default function ApplyPage() {
     guardianRelationship: 'FATHER',
     guardianPhone: '',
     guardianEmail: '',
-    guardianNationalId: '',
+    guardianIdDocument: null,
     residentialAddress: '',
     emergencyContactName: '',
     emergencyContactPhone: '',
@@ -119,6 +156,8 @@ export default function ApplyPage() {
   // Step 3: Academic Information
   const [step3Data, setStep3Data] = useState<Step3AcademicData>({
     previousSchoolName: '',
+    previousSchoolReferenceId: null,
+    previousSchoolUnlisted: false,
     previousSchoolRegion: 'Addis Ababa',
     previousGradeCompleted: 'Grade 8',
     previousGradeAverage: '',
@@ -130,6 +169,36 @@ export default function ApplyPage() {
   const [step4Data, setStep4Data] = useState<Step4Data>({
     documents: [],
   });
+
+  // Saved draft (this tab only): restored before the wizard mounts, so a reload returns the applicant to the
+  // step they were on with everything they entered, instead of an empty Step 1.
+  const [draftReady, setDraftReady] = useState(false);
+  // Set once the admission status has loaded the first time; later status refreshes never unmount the wizard.
+  const admissionStatusKnown = useRef(false);
+  useEffect(() => {
+    const draft = loadAdmissionDraft<Step1Data, Step2GuardianData, Step3AcademicData, Step4Data>();
+    if (draft) {
+      setStep1Data((prev) => ({ ...prev, ...draft.step1 }));
+      setStep2Data((prev) => ({ ...prev, ...draft.step2 }));
+      setStep3Data((prev) => ({ ...prev, ...draft.step3 }));
+      setStep4Data((prev) => ({ ...prev, ...draft.step4 }));
+      setCurrentStep(draft.currentStep);
+    }
+    setDraftReady(true);
+  }, []);
+  useEffect(() => {
+    if (!draftReady || submittedApp) return;
+    saveAdmissionDraft({ currentStep, step1: step1Data, step2: step2Data, step3: step3Data, step4: step4Data });
+  }, [draftReady, submittedApp, currentStep, step1Data, step2Data, step3Data, step4Data]);
+
+  // Each step opens at the top of the wizard (not scrolled down beside the previous step's buttons).
+  const wizardTopRef = useRef<HTMLDivElement | null>(null);
+  const shownStepRef = useRef(currentStep);
+  useEffect(() => {
+    if (shownStepRef.current === currentStep) return;
+    shownStepRef.current = currentStep;
+    wizardTopRef.current?.scrollIntoView({ block: 'start' });
+  }, [currentStep]);
 
   // Step transition handlers
   const handleStep1Complete = (data: Step1Data) => {
@@ -180,8 +249,8 @@ export default function ApplyPage() {
       payload.step1.targetGrade === 'GRADE_12';
 
     const targetGradeLabel = payload.step1.targetGrade.replace('GRADE_', 'Grade ');
-    const contactEmail =
-      payload.step1.studentEmail?.trim() || payload.step2.guardianEmail?.trim() || '';
+    // The student's own email (required): never replaced by the guardian's, who gets a separate account.
+    const contactEmail = payload.step1.studentEmail.trim().toLowerCase();
 
     const docsPayload: Array<Record<string, any>> = (payload.step4.documents || []).map((doc) => ({
       documentFileId: doc.documentFileId,
@@ -193,58 +262,47 @@ export default function ApplyPage() {
       uploadedAt: doc.uploadedAt || new Date().toISOString(),
     }));
 
-    if (payload.bankSlipDoc) {
-      docsPayload.push({
-        documentFileId: payload.bankSlipDoc.documentFileId,
-        docRequirementCode: 'PAYMENT_SLIP',
-        documentType: 'PAYMENT_SLIP',
-        fileName: payload.bankSlipDoc.fileName,
-        mimeType: payload.bankSlipDoc.mimeType,
-        fileDataUrl: payload.bankSlipDoc.documentFileId ? undefined : payload.bankSlipDoc.fileDataUrl,
-        uploadedAt: new Date().toISOString(),
-      });
-    }
-
     const res = await fetch('/api/v1/admissions/applications', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         pathway: isTransfer ? 'Transfer' : 'New',
         studentFullName: payload.step1.studentFullName,
-        studentFullNameAmharic: payload.step1.studentFullNameAmharic || undefined,
         gender: payload.step1.gender,
         dateOfBirth: payload.step1.dateOfBirth,
         birthCertificateNumber: payload.step1.birthCertificateNumber || undefined,
-        studentPhone: payload.step1.studentPhone || undefined,
-        studentEmail: payload.step1.studentEmail || undefined,
+        studentPhone: payload.step1.studentPhone,
+        studentEmail: contactEmail,
         email: contactEmail,
         residentialAddress: payload.step2.residentialAddress,
         guardianFullName: payload.step2.guardianFullName,
         guardianRelationship: payload.step2.guardianRelationship,
         guardianPhone: payload.step2.guardianPhone,
         guardianEmail: payload.step2.guardianEmail,
-        guardianNationalId: payload.step2.guardianNationalId,
+        guardianIdDocument: payload.step2.guardianIdDocument
+          ? {
+              documentFileId: payload.step2.guardianIdDocument.documentFileId,
+              fileDataUrl: payload.step2.guardianIdDocument.documentFileId
+                ? undefined
+                : payload.step2.guardianIdDocument.fileDataUrl,
+              fileName: payload.step2.guardianIdDocument.fileName,
+              mimeType: payload.step2.guardianIdDocument.mimeType,
+            }
+          : undefined,
+        emergencyContactName: payload.step2.emergencyContactName || undefined,
+        emergencyContactPhone: payload.step2.emergencyContactPhone || undefined,
         academicYear: payload.step1.academicYear || '2026/2027',
         targetGrade: targetGradeLabel,
         streamPreference: payload.step3.streamPreference || 'GENERAL',
         previousSchoolName: payload.step3.previousSchoolName,
+        previousSchoolReferenceId: payload.step3.previousSchoolReferenceId || undefined,
+        previousSchoolUnlisted: Boolean(payload.step3.previousSchoolUnlisted),
         previousSchoolRegion: payload.step3.previousSchoolRegion,
         lastGradeCompleted: payload.step3.previousGradeCompleted,
         transferReason: payload.step3.transferReason,
-        paymentMethod: payload.paymentMethod || 'CBE_BIRR',
-        paymentReference: payload.paymentReference || undefined,
-        bankSlipFile: payload.bankSlipDoc
-          ? {
-            documentFileId: payload.bankSlipDoc.documentFileId,
-            fileName: payload.bankSlipDoc.fileName,
-            mimeType: payload.bankSlipDoc.mimeType,
-            fileDataUrl: payload.bankSlipDoc.documentFileId ? undefined : payload.bankSlipDoc.fileDataUrl,
-          }
-          : undefined,
-        payment: {
-          method: payload.paymentMethod || 'CBE_BIRR',
-          providerReference: payload.paymentReference || undefined,
-        },
+        // The application fee is paid online with Chapa after submitting (no reference or slip is sent).
+        paymentMethod: 'online',
+        payment: { method: 'online' },
         declarationAgreed: payload.declarationAgreed,
         guardianSignature: payload.guardianSignature,
         idempotencyKey: payload.idempotencyKey,
@@ -253,8 +311,36 @@ export default function ApplyPage() {
     });
 
     const data = await res.json();
+    const rememberEmail = () => {
+      if (!contactEmail) return;
+      setPayEmail(contactEmail);
+      try {
+        sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, contactEmail);
+      } catch {
+        /* storage unavailable */
+      }
+    };
     if (!res.ok || data.success === false) {
-      throw new Error(data.error?.message || data.error || data.message || 'Failed to submit application');
+      const message: string = data.error?.message || data.error || data.message || 'Failed to save the application';
+      // This email already has a saved application waiting for the registration fee: continue it (never a second
+      // application or a second fee).
+      const existing = typeof message === 'string' ? message.match(/\bAPP-\d{4}-\d+\b/) : null;
+      if (existing && /already saved/i.test(message)) {
+        const resumed: ActiveSubmittedApp = {
+          applicationNumber: existing[0],
+          studentFullName: payload.step1.studentFullName,
+          targetGrade: targetGradeLabel,
+          pathway: isTransfer ? 'Transfer' : 'New',
+          submittedAt: new Date().toISOString(),
+          status: 'Draft',
+        };
+        localStorage.setItem('mafed_submitted_application', JSON.stringify(resumed));
+        clearAdmissionDraft();
+        rememberEmail();
+        setSubmittedApp(resumed);
+        return { success: true, trackingCode: existing[0] };
+      }
+      throw new Error(message);
     }
 
     const record = data.data || data;
@@ -265,13 +351,15 @@ export default function ApplyPage() {
       targetGrade: targetGradeLabel,
       pathway: isTransfer ? 'Transfer' : 'New',
       submittedAt: record.submittedAt || new Date().toISOString(),
-      status: record.status || 'Submitted',
+      status: data.status || record.status || 'Draft',
       accountUsername: record.portalUsername,
     };
 
     // Save non-sensitive application pointer to prevent duplicate submissions in browser
     localStorage.setItem('mafed_submitted_application', JSON.stringify(submittedRecord));
+    clearAdmissionDraft();
     setSubmittedApp(submittedRecord);
+    rememberEmail();
 
     return {
       success: true,
@@ -282,6 +370,38 @@ export default function ApplyPage() {
       paymentStatus: record.paymentStatus || 'Pending Finance Verification',
     };
   };
+
+  // 1a. Saved but not submitted: pay the registration fee, then submit (resumable after closing the browser).
+  if (submittedApp && !isLoadingExisting && submittedApp.status === 'Draft') {
+    const update = (patch: Partial<ActiveSubmittedApp>) => {
+      const next = { ...submittedApp, ...patch };
+      setSubmittedApp(next);
+      localStorage.setItem('mafed_submitted_application', JSON.stringify(next));
+    };
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div>
+          <span className="text-xs font-bold uppercase tracking-wider text-[#B07D4F]">Last step</span>
+          <h1 className="text-2xl font-bold text-slate-900 font-serif">Registration fee and submission</h1>
+          <p className="text-sm text-slate-600">
+            {submittedApp.studentFullName} · {submittedApp.targetGrade} · Application{' '}
+            <span className="font-mono font-bold">{submittedApp.applicationNumber}</span>
+          </p>
+        </div>
+        <RegistrationFeeSubmit
+          applicationNumber={submittedApp.applicationNumber}
+          email={payEmail}
+          onEmailConfirmed={(v) => setPayEmail(v)}
+          onSubmitted={(status, guardianInvitation) => update({ status, guardianInvitation, submittedAt: new Date().toISOString() })}
+          onDiscarded={() => {
+            localStorage.removeItem('mafed_submitted_application');
+            clearAdmissionDraft();
+            window.location.assign('/admissions/apply');
+          }}
+        />
+      </div>
+    );
+  }
 
   // 1. If user already has an active submitted application, render the duplicate-preventing status interface
   if (submittedApp && !isLoadingExisting) {
@@ -333,6 +453,7 @@ export default function ApplyPage() {
           pathway={submittedApp.pathway || 'New'}
           submittedAt={submittedApp.submittedAt}
           status={submittedApp.status}
+          financeStatus={submittedApp.financeStatus}
           admissionNotes={submittedApp.admissionNotes}
           correctionRequestedNotes={submittedApp.correctionRequestedNotes}
           paymentVerifiedAt={submittedApp.paymentVerifiedAt}
@@ -340,6 +461,27 @@ export default function ApplyPage() {
           officialStudentId={submittedApp.officialStudentId}
           accountUsername={submittedApp.accountUsername}
         />
+
+        {/* The guardian's own Parent Portal account: invitation sent when the application was submitted. */}
+        {submittedApp.status !== 'Draft' && (
+          <GuardianInvitationPanel applicationNumber={submittedApp.applicationNumber} email={payEmail} initial={submittedApp.guardianInvitation} />
+        )}
+
+        {/* Admission fees: the registration fee (already paid before submission) and the enrollment fees after approval. */}
+        {payEmail ? (
+          <ApplicantFeePayment applicationNumber={submittedApp.applicationNumber} email={payEmail} />
+        ) : (
+          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            To see or pay your admission fees online, open the{' '}
+            <Link
+              href={`/admissions/status?code=${encodeURIComponent(submittedApp.applicationNumber)}`}
+              className="font-bold underline"
+            >
+              application status page
+            </Link>{' '}
+            and confirm the email address used on the application.
+          </div>
+        )}
 
         {/* Helpful links */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
@@ -369,8 +511,9 @@ export default function ApplyPage() {
                   )
                 ) {
                   localStorage.removeItem('mafed_submitted_application');
-                  setSubmittedApp(null);
-                  setCurrentStep(1);
+                  clearAdmissionDraft();
+                  // Start the next child's application from an empty form.
+                  window.location.assign('/admissions/apply');
                 }
               }}
               className="text-slate-500 hover:text-slate-800 underline text-xs cursor-pointer"
@@ -383,7 +526,20 @@ export default function ApplyPage() {
     );
   }
 
-  if (!isLoading && !isAdmissionOpen) {
+  // The wizard is rendered only once this page is interactive in the browser (admission status, existing
+  // application and saved draft all read client-side). A server-rendered form clicked before React attached its
+  // handlers would submit natively, reload the page and drop the applicant back on an empty Step 1.
+  if (!admissionStatusKnown.current && !isLoading) admissionStatusKnown.current = true;
+  if (!admissionStatusKnown.current || isLoadingExisting || !draftReady) {
+    return (
+      <div className="max-w-3xl mx-auto my-24 px-4 flex flex-col items-center gap-3 text-sm text-slate-500" role="status">
+        <RefreshCw className="w-6 h-6 animate-spin text-[#0B1843]" />
+        <span>Loading the admission application…</span>
+      </div>
+    );
+  }
+
+  if (!isAdmissionOpen) {
     return (
       <div className="max-w-3xl mx-auto my-16 px-4">
         <div className="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden text-center p-8 sm:p-12">
@@ -434,6 +590,7 @@ export default function ApplyPage() {
   }
 
   return (
+    <div ref={wizardTopRef} className="scroll-mt-20">
     <ApplicantWizard currentStep={currentStep} onStepChange={setCurrentStep}>
       {currentStep === 1 && (
         <Step1PersonalInfo initialData={step1Data} onNext={handleStep1Complete} />
@@ -442,7 +599,11 @@ export default function ApplyPage() {
         <Step2GuardianInfo
           initialData={step2Data}
           onNext={handleStep2Complete}
-          onBack={() => setCurrentStep(1)}
+          onBack={(data) => {
+            if (data) setStep2Data(data);
+            setCurrentStep(1);
+          }}
+          studentEmail={step1Data.studentEmail}
         />
       )}
       {currentStep === 3 && (
@@ -450,7 +611,10 @@ export default function ApplyPage() {
           initialData={step3Data}
           targetGrade={step1Data.targetGrade}
           onNext={handleStep3Complete}
-          onBack={() => setCurrentStep(2)}
+          onBack={(data) => {
+            if (data) setStep3Data(data);
+            setCurrentStep(2);
+          }}
         />
       )}
       {currentStep === 4 && (
@@ -458,7 +622,10 @@ export default function ApplyPage() {
           initialData={step4Data}
           targetGrade={step1Data.targetGrade}
           onNext={handleStep4Complete}
-          onBack={() => setCurrentStep(3)}
+          onBack={(data) => {
+            if (data) setStep4Data(data);
+            setCurrentStep(3);
+          }}
         />
       )}
       {currentStep === 5 && (
@@ -475,5 +642,6 @@ export default function ApplyPage() {
         />
       )}
     </ApplicantWizard>
+    </div>
   );
 }

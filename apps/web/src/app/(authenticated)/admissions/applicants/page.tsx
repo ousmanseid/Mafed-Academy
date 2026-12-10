@@ -125,7 +125,6 @@ export default function AdmissionsApplicantsPage() {
           className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700"
         >
           <option value="ALL">All Grades</option>
-          <option value="Grade 8">Grade 8</option>
           <option value="Grade 9">Grade 9</option>
           <option value="Grade 10">Grade 10</option>
           <option value="Grade 11">Grade 11</option>

@@ -23,28 +23,46 @@ import {
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
-import { useFinanceStore } from '@/lib/use-finance-store';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { BillingSummaryStrip } from '@/components/finance/billing-summary-strip';
+import type { BillingSummary } from '@/components/finance/billing-client';
 import {
   normalizeApplicationRecord,
   NormalizedApplicationRecord,
 } from '@/lib/admissions-normalize';
 
+/** A returning re-enrollment case as GET /students/returning returns it; amounts come from the tariff invoice. */
 interface ReturningStudentCaseItem {
-  caseId: string;
+  id: string;
+  caseCode: string;
   studentId: string;
+  studentCode: string;
   studentName: string;
-  previousGrade: string;
+  currentGrade: string;
   targetGrade: string;
-  targetAcademicYear: string;
   status: string;
-  oneMonthTuitionFeeEtb: number;
-  paymentStatus: 'UNPAID' | 'VERIFIED';
+  financeCleared: boolean;
+  financeStatus: string;
+  billing: {
+    invoiceNumber: string;
+    invoiceStatus: string;
+    totalEtb: number;
+    paidEtb: number;
+    outstandingEtb: number;
+    /** Enrollment fee + first tuition period: what clears the case for the Registrar. */
+    requiredNowEtb: number;
+  } | null;
 }
+
+const RETURNING_PROVIDER: Record<string, string> = {
+  CBE_BIRR: 'cbebirr',
+  TELEBIRR: 'telebirr',
+  BANK_TRANSFER: 'bank',
+  CASH: 'cash',
+};
 
 interface LivePaymentRow {
   id: string;
@@ -52,6 +70,8 @@ interface LivePaymentRow {
   studentId?: string | null;
   provider: string;
   providerReference: string;
+  /** Wallet reported by the gateway for Chapa payments (telebirr, cbebirr, ...). */
+  paymentMethod?: string | null;
   amount: number;
   status: string;
   evidenceFileId?: string | null;
@@ -64,7 +84,6 @@ interface LivePaymentRow {
 }
 
 export default function FinanceOfficerConsolePage() {
-  const { profile } = useFinanceStore();
 
   const [searchFilter, setSearchFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState('ALL');
@@ -93,14 +112,12 @@ export default function FinanceOfficerConsolePage() {
   const fetchWorkflowQueues = useCallback(async (silent = false, force = false) => {
     if (!silent && !getCachedSnapshot('/api/v1/finance/applications')) setIsLoadingWorkflow(true);
     try {
-      const [appFetch, retFetch, obFetch] = await Promise.all([
+      const [appFetch, retFetch] = await Promise.all([
         cachedJsonFetch<any>('/api/v1/finance/applications', { ttlMs: 15_000, force }),
         cachedJsonFetch<any>('/api/v1/students/returning?status=Awaiting%20Payment', { ttlMs: 15_000, force }),
-        cachedJsonFetch<any>('/api/v1/finance/invoices', { ttlMs: 15_000, force }),
       ]);
       const appRes = appFetch.ok ? appFetch.data : null;
       const retRes = retFetch.ok ? retFetch.data : null;
-      const obRes = obFetch.ok ? obFetch.data : null;
 
       if (appRes?.success && Array.isArray(appRes.data)) {
         setPendingApplications(appRes.data.map(normalizeApplicationRecord));
@@ -110,13 +127,6 @@ export default function FinanceOfficerConsolePage() {
       }
       if (retRes?.success && Array.isArray(retRes.data)) {
         setReturningCases(retRes.data);
-      }
-      if (Array.isArray(obRes)) {
-        const unpaidSum = obRes.reduce(
-          (sum: number, item: any) => sum + Number(item.remainingAmount ?? item.amountEtb ?? 0),
-          0,
-        );
-        setUnpaidObligationsTotal(unpaidSum);
       }
     } catch (err) {
       console.error('Error fetching finance workflow queues:', err);
@@ -128,6 +138,10 @@ export default function FinanceOfficerConsolePage() {
   useEffect(() => {
     void fetchWorkflowQueues();
   }, [fetchWorkflowQueues]);
+
+  const handleBillingSummary = useCallback((s: BillingSummary) => {
+    setUnpaidObligationsTotal(s.amounts.outstandingEtb);
+  }, []);
 
   useRealtimeSync(['finance', 'admissions', 'registrar'], () => {
     invalidateClientCache('/api/v1/finance/');
@@ -240,21 +254,24 @@ export default function FinanceOfficerConsolePage() {
 
     setIsSubmitting(true);
     try {
-      const res = await fetch(`/api/v1/students/returning/${selectedReturningCase.caseId}/pay`, {
+      const res = await fetch(`/api/v1/students/returning/${encodeURIComponent(selectedReturningCase.caseCode)}/pay`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
+        // The server allocates to the tariff invoice and issues the receipt; the amount is what clears the case now.
         body: JSON.stringify({
-          paymentMethod,
-          paymentReference: paymentRef.trim(),
-          amountPaidEtb: selectedReturningCase.oneMonthTuitionFeeEtb,
+          provider: RETURNING_PROVIDER[paymentMethod] ?? 'bank',
+          providerReference: paymentRef.trim(),
+          ...(selectedReturningCase.billing ? { amountEtb: selectedReturningCase.billing.requiredNowEtb } : {}),
         }),
       });
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
         setFeedback(
-          `1-Month tuition payment verified (${data.data.receiptNumber}) for returning scholar ${selectedReturningCase.studentName}. Sent to Registrar!`,
+          data.data?.financeCleared
+            ? `Payment recorded (receipt ${data.payment?.receiptNumber}) for ${selectedReturningCase.studentName}. Finance-cleared and sent to the Registrar.`
+            : `Payment recorded (receipt ${data.payment?.receiptNumber}) for ${selectedReturningCase.studentName}. ${Number(data.clearance?.requiredNowEtb ?? 0).toLocaleString()} ETB still needed for clearance.`,
         );
         setSelectedReturningCase(null);
         setPaymentRef('');
@@ -278,7 +295,7 @@ export default function FinanceOfficerConsolePage() {
   const receiptedPayments = livePayments.filter((p) => p.status === 'Receipted');
   const totalCollectedEtb = receiptedPayments.reduce((s, p) => s + Number(p.amount || 0), 0);
   const digitalGatewayTotalEtb = receiptedPayments
-    .filter((p) => /telebirr|cbe/i.test(p.provider || ''))
+    .filter((p) => /telebirr|cbe/i.test(`${p.provider || ''} ${p.paymentMethod || ''}`))
     .reduce((s, p) => s + Number(p.amount || 0), 0);
 
   const filteredPayments = livePayments.filter((p) => {
@@ -298,46 +315,31 @@ export default function FinanceOfficerConsolePage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto p-4 md:p-6 pb-16">
-      {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200">
-        <div>
+      <DashboardWelcome
+        meta={<Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs">
+            Fiscal Year 2026 / 2019 E.C.
+          </Badge>}
+        actions={
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">
-              Finance &amp; Bursar Console
-            </h1>
-            <Badge variant="neutral" className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs">
-              Fiscal Year 2026 / 2019 E.C.
-            </Badge>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void fetchWorkflowQueues(false)}
+              disabled={isLoadingWorkflow}
+              className="text-xs flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingWorkflow ? 'animate-spin' : ''}`} />
+              <span>Refresh Queues</span>
+            </Button>
+            <Link
+              href="/finance/tariffs"
+              className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 shadow-sm transition-colors"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              Fee Tariffs (BR-023)
+            </Link>
           </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Financial Operations, Invoicing &amp; ETB Ledger · ACT-07 · Bursar Lead: {profile.fullName}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void fetchWorkflowQueues(false)}
-            disabled={isLoadingWorkflow}
-            className="text-xs flex items-center gap-1.5"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingWorkflow ? 'animate-spin' : ''}`} />
-            <span>Refresh Queues</span>
-          </Button>
-          <Link
-            href="/finance/tariffs"
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white hover:bg-slate-800 shadow-sm transition-colors"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            Fee Tariffs (BR-023)
-          </Link>
-        </div>
-      </div>
-
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_07}
-        customNotice="Finance Officer Authority: Tuition collection, electronic/bank slip verification, and official receipt issuance. Cannot assign student IDs or enroll students into academic classes."
+        }
       />
 
       {feedback && (
@@ -352,6 +354,8 @@ export default function FinanceOfficerConsolePage() {
         </div>
       )}
 
+      <BillingSummaryStrip onSummary={handleBillingSummary} />
+
       {/* WORKFLOW QUEUE 1: ADMISSIONS FEE TRIAGE */}
       <Card className="p-6 bg-white border-stitch-border border-l-4 border-l-[#0C1840]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-slate-100 gap-2">
@@ -359,14 +363,15 @@ export default function FinanceOfficerConsolePage() {
             <div className="flex items-center gap-2">
               <CreditCard className="w-4 h-4 text-stitch-gold-700" />
               <h2 className="text-base font-bold text-slate-900 font-heading">
-                Step 3 — Admissions Payment Verification Queue
+                Step 3 — Admission fee status
               </h2>
               <Badge variant="neutral" className="bg-sky-50 text-sky-800 border-sky-300 text-xs">
-                {awaitingFinanceApps.length} Awaiting Verification
+                {awaitingFinanceApps.length} not paid yet
               </Badge>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Applications approved by Admissions awaiting payment proof verification before automatic forwarding to the Registrar.
+              Applicants pay the application fee online with Chapa; the server verifies each payment with Chapa and forwards the
+              application to the Registrar. Use &quot;Record desk payment&quot; only for money received in person at the Finance Office.
             </p>
           </div>
         </div>
@@ -384,7 +389,7 @@ export default function FinanceOfficerConsolePage() {
                   <th className="py-2.5 px-3">Applicant &amp; Contact</th>
                   <th className="py-2.5 px-3">Pathway &amp; Grade</th>
                   <th className="py-2.5 px-3">Required Fee</th>
-                  <th className="py-2.5 px-3">Payment Ref / Method</th>
+                  <th className="py-2.5 px-3">Latest payment ref / channel</th>
                   <th className="py-2.5 px-3">Status</th>
                   <th className="py-2.5 px-3 text-right">Actions</th>
                 </tr>
@@ -410,7 +415,7 @@ export default function FinanceOfficerConsolePage() {
                     </td>
                     <td className="py-3 px-3">
                       <span className="font-mono text-slate-800 block">
-                        {app.paymentReference || 'Not Submitted'}
+                        {app.paymentReference || 'No payment yet'}
                       </span>
                       <span className="text-[10px] text-slate-400">{app.paymentMethod || 'N/A'}</span>
                     </td>
@@ -428,7 +433,7 @@ export default function FinanceOfficerConsolePage() {
                           ? 'Verified · At Registrar'
                           : app.status === 'FinanceRejected'
                           ? 'Payment Rejected'
-                          : 'Waiting Finance Verification'}
+                          : 'Awaiting online (Chapa) payment'}
                       </span>
                     </td>
                     <td className="py-3 px-3 text-right">
@@ -445,7 +450,8 @@ export default function FinanceOfficerConsolePage() {
                             onClick={() => {
                               setSelectedAdmissionApp(app);
                               setIsRejecting(false);
-                              setPaymentRef(app.paymentReference || '');
+                              // Finance types its own desk receipt / statement reference; never a payer's online reference.
+                              setPaymentRef('');
                               if (app.paymentMethod) {
                                 const upper = app.paymentMethod.toUpperCase();
                                 if (upper.includes('TELEBIRR')) setPaymentMethod('TELEBIRR');
@@ -456,7 +462,7 @@ export default function FinanceOfficerConsolePage() {
                             }}
                             className="bg-[#0C1840] hover:bg-[#081233] text-white text-xs font-semibold px-3 py-1"
                           >
-                            Inspect &amp; Verify
+                            Record desk payment
                           </Button>
                         )}
                       </div>
@@ -476,14 +482,14 @@ export default function FinanceOfficerConsolePage() {
             <div className="flex items-center gap-2">
               <UserCheck className="w-4 h-4 text-[#B07D4F]" />
               <h2 className="text-base font-bold text-slate-900 font-heading">
-                Step 2 — Returning Students 1-Month Tuition Re-Enrollment Desk
+                Step 2 — Returning Students Re-Enrollment Fees Desk
               </h2>
               <Badge variant="neutral" className="bg-amber-50 text-amber-800 border-amber-300 text-xs">
                 {returningCases.length} Awaiting Payment
               </Badge>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Previous MAFED students continuing studies. Verify 1-month tuition to enable current academic year re-enrollment.
+              Previous MAFED students continuing studies. Re-enrollment fees come from the approved tariff; once the Enrollment fee and first period are paid (online or recorded here) the case goes to the Registrar.
             </p>
           </div>
         </div>
@@ -491,7 +497,7 @@ export default function FinanceOfficerConsolePage() {
         <div className="mt-4 overflow-x-auto">
           {returningCases.length === 0 ? (
             <div className="py-6 text-center text-xs text-slate-400">
-              No returning student cases currently awaiting 1-month tuition verification.
+              No returning student cases currently awaiting re-enrollment fees.
             </div>
           ) : (
             <table className="w-full text-left text-xs">
@@ -507,21 +513,31 @@ export default function FinanceOfficerConsolePage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {returningCases.map((rc) => (
-                  <tr key={rc.caseId} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-3 font-mono font-bold text-slate-900">{rc.caseId}</td>
-                    <td className="py-3 px-3 font-mono text-slate-600">{rc.studentId}</td>
+                  <tr key={rc.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-3 font-mono font-bold text-slate-900">{rc.caseCode}</td>
+                    <td className="py-3 px-3 font-mono text-slate-600">{rc.studentCode}</td>
                     <td className="py-3 px-3 font-bold text-slate-900">{rc.studentName}</td>
-                    <td className="py-3 px-3">{rc.previousGrade} → {rc.targetGrade}</td>
+                    <td className="py-3 px-3">{rc.currentGrade} → {rc.targetGrade}</td>
                     <td className="py-3 px-3 font-mono font-bold">
-                      {Number(rc.oneMonthTuitionFeeEtb || 0).toLocaleString()} ETB
+                      {rc.billing ? (
+                        <>
+                          {Number(rc.billing.requiredNowEtb).toLocaleString()} ETB
+                          <span className="block text-[10px] font-normal text-slate-500">
+                            {rc.billing.invoiceNumber} · {Number(rc.billing.outstandingEtb).toLocaleString()} ETB outstanding
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[11px] font-normal text-slate-500">Not invoiced (no tariff fees)</span>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right">
                       <Button
                         size="sm"
                         onClick={() => setSelectedReturningCase(rc)}
+                        disabled={!rc.billing || rc.financeCleared}
                         className="bg-[#B07D4F] text-slate-950 font-bold text-xs"
                       >
-                        Record Payment
+                        {rc.financeCleared ? 'Cleared' : 'Record Payment'}
                       </Button>
                     </td>
                   </tr>
@@ -542,7 +558,7 @@ export default function FinanceOfficerConsolePage() {
                   {selectedAdmissionApp.applicationNumber}
                 </span>
                 <h3 className="text-base font-bold text-slate-900 font-heading">
-                  Inspect &amp; Verify Admission Fee Payment
+                  Record an admission fee paid at the Finance desk
                 </h3>
               </div>
               <button
@@ -570,7 +586,7 @@ export default function FinanceOfficerConsolePage() {
               </div>
               {selectedAdmissionApp.paymentReference && (
                 <div className="pt-2 border-t border-slate-200 flex items-center justify-between font-mono">
-                  <span className="text-slate-600 font-sans">Applicant Submitted Ref:</span>
+                  <span className="text-slate-600 font-sans">Latest payment ref:</span>
                   <span className="font-bold text-slate-900 bg-white px-2 py-0.5 rounded border border-slate-200">
                     {selectedAdmissionApp.paymentReference} ({selectedAdmissionApp.paymentMethod || 'CBE_BIRR'})
                   </span>
@@ -627,7 +643,7 @@ export default function FinanceOfficerConsolePage() {
 
                 <div>
                   <label className="text-xs font-semibold text-slate-700 block mb-1">
-                    Verified Transaction / Deposit Slip Reference Number
+                    Finance Office receipt / bank statement reference (money received at the desk)
                   </label>
                   <input
                     type="text"
@@ -735,10 +751,10 @@ export default function FinanceOfficerConsolePage() {
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <span className="text-xs font-mono font-bold text-stitch-gold-700">
-                  {selectedReturningCase.caseId} · {selectedReturningCase.studentId}
+                  {selectedReturningCase.caseCode} · {selectedReturningCase.studentCode}
                 </span>
                 <h3 className="text-base font-bold text-slate-900 font-heading">
-                  Record 1-Month Tuition for Returning Scholar
+                  Record Verified Re-Enrollment Payment
                 </h3>
               </div>
               <button
@@ -757,14 +773,20 @@ export default function FinanceOfficerConsolePage() {
               <div>
                 <span className="text-slate-600">Academic Progression:</span>{' '}
                 <span className="font-semibold text-slate-800">
-                  {selectedReturningCase.previousGrade} → {selectedReturningCase.targetGrade} ({selectedReturningCase.targetAcademicYear})
+                  {selectedReturningCase.currentGrade} → {selectedReturningCase.targetGrade}
                 </span>
               </div>
               <div>
-                <span className="text-slate-600">1-Month Tuition Amount:</span>{' '}
+                <span className="text-slate-600">Needed for clearance (Enrollment fee + first period):</span>{' '}
                 <span className="font-mono font-bold text-slate-950 text-sm">
-                  {Number(selectedReturningCase.oneMonthTuitionFeeEtb || 0).toLocaleString()} ETB
+                  {Number(selectedReturningCase.billing?.requiredNowEtb ?? 0).toLocaleString()} ETB
                 </span>
+                {selectedReturningCase.billing && (
+                  <span className="block text-[11px] text-slate-600">
+                    Invoice {selectedReturningCase.billing.invoiceNumber} (approved tariff) · total{' '}
+                    {Number(selectedReturningCase.billing.totalEtb).toLocaleString()} ETB · the student or guardian can also pay it online.
+                  </span>
+                )}
               </div>
             </div>
 

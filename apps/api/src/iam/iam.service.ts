@@ -12,6 +12,7 @@ import { SessionService } from '../auth/session.service.js';
 import { AccountService, AccountStatus } from '../auth/account.service.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { IamMailerService } from './iam-mailer.service.js';
+import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { LlmAdapterService } from '../keleme/llm-adapter.service.js';
 
 const execFileAsync = promisify(execFile);
@@ -362,10 +363,11 @@ export class IamService {
       throw Errors.validation(parsed.error.issues[0]?.message || 'Invalid actor creation payload.');
     }
 
-    const { fullName, email, phone, roleCode, department, title, sendInviteEmail } = parsed.data;
+    const { fullName, email, roleCode, department, title, sendInviteEmail } = parsed.data;
+    const phone = normalizePhoneOnWrite(parsed.data.phone);
     if (roleCode === ActorCode.ACT_01) {
       throw Errors.forbidden(
-        'Additional Super Administrator (ACT-01) accounts cannot be provisioned via this endpoint. Only one primary Super Administrator exists.',
+        'Additional Super Administrator accounts cannot be provisioned via this endpoint. Only one primary Super Administrator exists.',
         'UNIQUE_SUPER_ADMIN_ENFORCED',
       );
     }
@@ -560,7 +562,7 @@ export class IamService {
 
     if (body.roleCode === ActorCode.ACT_01 && currentRoleCode !== ActorCode.ACT_01) {
       throw Errors.forbidden(
-        'Cannot elevate an existing account to Super Administrator (ACT-01).',
+        'Cannot elevate an existing account to Super Administrator.',
         'UNIQUE_SUPER_ADMIN_ENFORCED',
       );
     }
@@ -599,6 +601,8 @@ export class IamService {
       nextRoleRecord = foundRole;
     }
 
+    const nextPhone = body.phone !== undefined ? normalizePhoneOnWrite(body.phone) : undefined;
+
     await this.prisma.$transaction(async (tx) => {
       if (body.fullName?.trim() || cleanEmail || body.phone !== undefined) {
         const parts = body.fullName?.trim() ? body.fullName.trim().split(/\s+/) : null;
@@ -612,7 +616,7 @@ export class IamService {
               }
               : {}),
             ...(cleanEmail ? { primaryEmail: cleanEmail } : {}),
-            ...(body.phone !== undefined ? { primaryPhone: body.phone.trim() } : {}),
+            ...(nextPhone !== undefined ? { primaryPhone: nextPhone } : {}),
           },
         });
       }
@@ -621,7 +625,7 @@ export class IamService {
         where: { id: userId },
         data: {
           ...(cleanEmail ? { email: cleanEmail } : {}),
-          ...(body.phone !== undefined ? { phone: body.phone.trim() || null } : {}),
+          ...(nextPhone !== undefined ? { phone: nextPhone || null } : {}),
           ...(body.department !== undefined ? { department: body.department.trim() || null } : {}),
           ...(body.status ? { status: body.status } : {}),
           ...(body.status === 'Active' ? { failedLoginCount: 0, lockedUntil: null } : {}),
@@ -947,7 +951,7 @@ export class IamService {
       const forbidden = permissionCodes.find((p) => SUPER_ADMIN_BLOCKED_PERMISSIONS.has(p));
       if (forbidden) {
         throw Errors.separationOfDuties(
-          `BR-030 prohibits assigning '${forbidden}' to Super Administrator (ACT-01).`,
+          `BR-030 prohibits assigning '${forbidden}' to Super Administrator.`,
           'SUPER_ADMIN_TECHNICAL_BOUNDARY_VIOLATION',
         );
       }
@@ -1296,7 +1300,7 @@ export class IamService {
           (SELECT COUNT(*)::int FROM user_account) AS users_count,
           (SELECT COUNT(*)::int FROM session WHERE revoked_at IS NULL AND expires_at > NOW()) AS active_sessions_count,
           (SELECT COUNT(*)::int FROM student) AS students_count,
-          (SELECT COUNT(*)::int FROM application) AS applications_count,
+          (SELECT COUNT(*)::int FROM application WHERE status <> 'Draft') AS applications_count,
           (SELECT COUNT(*)::int FROM payment) AS payments_count,
           (SELECT COUNT(*)::int FROM audit_log) AS audit_count,
           (SELECT COUNT(*)::int FROM outbox_event WHERE status = 'Pending') AS pending_outbox,
@@ -1334,7 +1338,7 @@ export class IamService {
         this.prisma.userAccount.count(),
         this.prisma.session.count({ where: { revokedAt: null, expiresAt: { gt: new Date() } } }),
         this.prisma.student.count(),
-        this.prisma.application.count(),
+        this.prisma.application.count({ where: { NOT: { status: 'Draft' } } }),
         this.prisma.payment.count(),
         this.prisma.auditLog.count(),
         this.prisma.outboxEvent.count({ where: { status: 'Pending' } }),

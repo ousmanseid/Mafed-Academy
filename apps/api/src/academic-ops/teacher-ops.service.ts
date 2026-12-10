@@ -5,6 +5,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { MarkEntryService } from '../examinations/mark-entry.service.js';
+import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 
 @Injectable()
 export class TeacherOpsService {
@@ -1044,7 +1045,7 @@ export class TeacherOpsService {
         },
       });
 
-      if (studentUser) {
+      if (studentUser && (await allowsNotification(this.prisma, studentUser.id, 'Academic'))) {
         await tx.notification.create({
           data: {
             recipientUserId: studentUser.id,

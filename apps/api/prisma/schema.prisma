@@ -62,12 +62,13 @@ model UserAccount {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  person              Person               @relation(fields: [personId], references: [id], onDelete: Restrict)
-  userRoles           UserRole[]
-  sessions            Session[]
-  loginHistories      LoginHistory[]
-  activationTokens    ActivationToken[]
-  kelemeConversations KelemeConversation[]
+  person                  Person                   @relation(fields: [personId], references: [id], onDelete: Restrict)
+  userRoles               UserRole[]
+  sessions                Session[]
+  loginHistories          LoginHistory[]
+  activationTokens        ActivationToken[]
+  kelemeConversations     KelemeConversation[]
+  notificationPreferences NotificationPreference[]
 
   @@index([email])
   @@index([status, createdAt])
@@ -518,7 +519,8 @@ model ReturningCase {
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
-  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  student  Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
 
   @@unique([studentId, academicYearId])
   @@index([status, financeStatus])
@@ -534,11 +536,14 @@ model Guardian {
   address             String?  @db.VarChar(255)
   defaultRelationship String?  @map("default_relationship") @db.VarChar(40)
   notes               String?  @db.Text
+  /// Picture/scan of the guardian's ID (Kebele ID, National ID or passport) in private document storage.
+  idDocumentFileId    String?  @map("id_document_file_id") @db.Uuid
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   person             Person              @relation(fields: [personId], references: [id], onDelete: Restrict)
   parentStudentLinks ParentStudentLink[]
+  applications       Application[]
 
   @@map("guardian")
 }
@@ -665,48 +670,56 @@ model SeatReservation {
 }
 
 model Application {
-  id                String    @id @default(uuid()) @db.Uuid
-  applicationNumber String    @unique @map("application_number") @db.VarChar(40) // BR-001
-  campaignId        String    @map("campaign_id") @db.Uuid
-  applicantPersonId String    @map("applicant_person_id") @db.Uuid
-  submittedByUserId String    @map("submitted_by_user_id") @db.Uuid
-  pathway           String    @db.VarChar(30) // New, Transfer
-  targetGradeId     String    @map("target_grade_id") @db.Uuid
-  targetStreamId    String?   @map("target_stream_id") @db.Uuid
-  status            String    @default("Draft") @db.VarChar(40) // Draft, Submitted, UnderReview, NeedsCorrection, ApprovedByAdmissions, FinancePending, PaymentVerified, Rejected, OfferIssued, Enrolled, Withdrawn
-  studentName       String?   @map("student_name") @db.VarChar(180)
-  applicantEmail    String?   @map("applicant_email") @db.VarChar(160)
-  applicantPhone    String?   @map("applicant_phone") @db.VarChar(50)
-  admissionCycle    String?   @map("admission_cycle") @db.VarChar(40)
-  gradeLevel        String?   @map("grade_level") @db.VarChar(40)
-  streamName        String?   @map("stream_name") @db.VarChar(60)
-  personalInfoJson  Json?     @map("personal_info_json")
-  parentContactJson Json?     @map("parent_contact_json")
-  paymentInfoJson   Json?     @map("payment_info_json")
-  previousSchool    String?   @map("previous_school") @db.VarChar(200)
-  academicAverage   Decimal?  @map("academic_average") @db.Decimal(6, 2)
-  admissionNotes    String?   @map("admission_notes") @db.Text
-  rejectionReason   String?   @map("rejection_reason") @db.Text
-  correctionReason  String?   @map("correction_reason") @db.Text
-  financeStatus     String?   @default("Pending") @map("finance_status") @db.VarChar(40)
-  financeVerifiedBy String?   @map("finance_verified_by") @db.Uuid
-  financeVerifiedAt DateTime? @map("finance_verified_at") @db.Timestamptz
-  financeNotes      String?   @map("finance_notes") @db.Text
-  applicantUserId   String?   @map("applicant_user_id") @db.Uuid
-  registrarStatus   String?   @default("NotReady") @map("registrar_status") @db.VarChar(40)
-  enrolledStudentId String?   @map("enrolled_student_id") @db.Uuid
-  submittedAt       DateTime? @map("submitted_at") @db.Timestamptz
-  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  id                        String    @id @default(uuid()) @db.Uuid
+  applicationNumber         String    @unique @map("application_number") @db.VarChar(40) // BR-001
+  campaignId                String    @map("campaign_id") @db.Uuid
+  applicantPersonId         String    @map("applicant_person_id") @db.Uuid
+  submittedByUserId         String    @map("submitted_by_user_id") @db.Uuid
+  pathway                   String    @db.VarChar(30) // New, Transfer
+  targetGradeId             String    @map("target_grade_id") @db.Uuid
+  targetStreamId            String?   @map("target_stream_id") @db.Uuid
+  status                    String    @default("Draft") @db.VarChar(40) // Draft, Submitted, UnderReview, NeedsCorrection, ApprovedByAdmissions, FinancePending, PaymentVerified, Rejected, OfferIssued, Enrolled, Withdrawn
+  studentName               String?   @map("student_name") @db.VarChar(180)
+  applicantEmail            String?   @map("applicant_email") @db.VarChar(160)
+  applicantPhone            String?   @map("applicant_phone") @db.VarChar(50)
+  admissionCycle            String?   @map("admission_cycle") @db.VarChar(40)
+  gradeLevel                String?   @map("grade_level") @db.VarChar(40)
+  streamName                String?   @map("stream_name") @db.VarChar(60)
+  personalInfoJson          Json?     @map("personal_info_json")
+  parentContactJson         Json?     @map("parent_contact_json")
+  paymentInfoJson           Json?     @map("payment_info_json")
+  previousSchool            String?   @map("previous_school") @db.VarChar(200)
+  /// Previous school picked from the SchoolReference list (null when typed as "not listed").
+  previousSchoolReferenceId String?   @map("previous_school_reference_id") @db.Uuid
+  /// True when the applicant typed a school that is not on the reference list: flagged for Registrar review.
+  previousSchoolUnlisted    Boolean   @default(false) @map("previous_school_unlisted")
+  academicAverage           Decimal?  @map("academic_average") @db.Decimal(6, 2)
+  admissionNotes            String?   @map("admission_notes") @db.Text
+  rejectionReason           String?   @map("rejection_reason") @db.Text
+  correctionReason          String?   @map("correction_reason") @db.Text
+  financeStatus             String?   @default("Pending") @map("finance_status") @db.VarChar(40)
+  financeVerifiedBy         String?   @map("finance_verified_by") @db.Uuid
+  financeVerifiedAt         DateTime? @map("finance_verified_at") @db.Timestamptz
+  financeNotes              String?   @map("finance_notes") @db.Text
+  applicantUserId           String?   @map("applicant_user_id") @db.Uuid
+  /// Guardian invited from this application at submission; linked to the student at registration.
+  guardianId                String?   @map("guardian_id") @db.Uuid
+  registrarStatus           String?   @default("NotReady") @map("registrar_status") @db.VarChar(40)
+  enrolledStudentId         String?   @map("enrolled_student_id") @db.Uuid
+  submittedAt               DateTime? @map("submitted_at") @db.Timestamptz
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt                 DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  campaign             AdmissionCampaign          @relation(fields: [campaignId], references: [id], onDelete: Restrict)
-  seatReservations     SeatReservation[]
-  applicationDocuments ApplicationDocument[]
-  admissionDecisions   AdmissionDecision[]
-  offers               Offer[]
-  transferRecords      TransferRecord[]
-  subjectMarks         ApplicationSubjectMark[]
-  statusHistory        ApplicationStatusHistory[]
+  campaign                AdmissionCampaign          @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  guardian                Guardian?                  @relation(fields: [guardianId], references: [id], onDelete: SetNull)
+  previousSchoolReference SchoolReference?           @relation(fields: [previousSchoolReferenceId], references: [id], onDelete: SetNull)
+  seatReservations        SeatReservation[]
+  applicationDocuments    ApplicationDocument[]
+  admissionDecisions      AdmissionDecision[]
+  offers                  Offer[]
+  transferRecords         TransferRecord[]
+  subjectMarks            ApplicationSubjectMark[]
+  statusHistory           ApplicationStatusHistory[]
 
   @@index([campaignId, status])
   @@index([applicantEmail, admissionCycle])
@@ -715,9 +728,38 @@ model Application {
   @@index([registrarStatus, updatedAt])
   @@index([createdAt])
   @@index([applicantUserId])
+  @@index([guardianId])
   @@index([submittedByUserId])
   @@index([targetGradeId, status])
+  @@index([previousSchoolUnlisted, createdAt])
   @@map("application")
+}
+
+/// Reference list of real schools an applicant may name as their previous school. Maintained by the
+/// Registrar / Super Admin (add, edit, import); never seeded with invented names.
+/// PRIMARY = primary / junior (elementary) schools (Grade 9 entrants), SECONDARY = high schools (Grades 10–12).
+model SchoolReference {
+  id              String   @id @default(uuid()) @db.Uuid
+  name            String   @db.VarChar(200)
+  /// Lowercase, single-spaced name: duplicate guard per level.
+  nameKey         String   @map("name_key") @db.VarChar(200)
+  level           String   @db.VarChar(20) // PRIMARY, SECONDARY
+  subcity         String?  @db.VarChar(80)
+  city            String?  @db.VarChar(80)
+  ownership       String?  @db.VarChar(40) // Government, Private, Public, Faith-based, Community
+  /// Where the record comes from (e.g. the Education Bureau list it was imported from).
+  source          String?  @db.VarChar(200)
+  isActive        Boolean  @default(true) @map("is_active")
+  createdByUserId String?  @map("created_by_user_id") @db.Uuid
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  applications Application[]
+
+  @@unique([level, nameKey], map: "uq_school_reference_level_name")
+  @@index([level, isActive, name])
+  @@map("school_reference")
 }
 
 model DocumentFile {
@@ -1021,6 +1063,8 @@ model Curriculum {
   weeklyPeriods  Int      @map("weekly_periods")
   passingMark    Decimal? @map("passing_mark") @db.Decimal(5, 2)
   maxMarks       Decimal  @default(100) @map("max_marks") @db.Decimal(6, 2)
+  /// The Registrar switches a subject off for a grade and year; inactive rows stay for history.
+  isActive       Boolean  @default(true) @map("is_active")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
@@ -1409,18 +1453,22 @@ model CorrectionRequest {
 // ==============================================================================
 
 model FeeVersion {
-  id               String    @id @default(uuid()) @db.Uuid
-  academicYearId   String    @map("academic_year_id") @db.Uuid
-  versionNo        Int       @map("version_no")
-  name             String    @db.VarChar(120)
-  currency         String    @default("ETB") @db.Char(3) // CHECK (currency = 'ETB')
-  periodCount      Int       @default(10) @map("period_count") // BR-026, configurable D-46
-  status           String    @default("Draft") @db.VarChar(30) // Draft, Proposed, Approved, Active, Superseded
-  effectiveFrom    DateTime  @map("effective_from") @db.Date
-  effectiveTo      DateTime? @map("effective_to") @db.Date
-  proposedByUserId String    @map("proposed_by_user_id") @db.Uuid
-  approvedByUserId String?   @map("approved_by_user_id") @db.Uuid // ACT-03 Director approval (BR-023)
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                  String    @id @default(uuid()) @db.Uuid
+  academicYearId      String    @map("academic_year_id") @db.Uuid
+  versionNo           Int       @map("version_no")
+  name                String    @db.VarChar(120)
+  currency            String    @default("ETB") @db.Char(3) // CHECK (currency = 'ETB')
+  periodCount         Int       @default(10) @map("period_count") // BR-026, configurable D-46
+  status              String    @default("Draft") @db.VarChar(30) // Draft, Proposed, Approved, Active, Superseded, Deactivated
+  effectiveFrom       DateTime  @map("effective_from") @db.Date
+  effectiveTo         DateTime? @map("effective_to") @db.Date
+  proposedByUserId    String    @map("proposed_by_user_id") @db.Uuid
+  approvedByUserId    String?   @map("approved_by_user_id") @db.Uuid // ACT-03 Director approval (BR-023)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// Finance withdrew a published tariff: no new invoices use it; issued invoices keep their amounts.
+  deactivatedAt       DateTime? @map("deactivated_at") @db.Timestamptz
+  deactivatedByUserId String?   @map("deactivated_by_user_id") @db.Uuid
+  deactivationReason  String?   @map("deactivation_reason") @db.VarChar(500)
 
   feeItems FeeItem[]
   invoices Invoice[]
@@ -1431,13 +1479,16 @@ model FeeVersion {
 }
 
 model FeeItem {
-  id                    String   @id @default(uuid()) @db.Uuid
-  feeVersionId          String   @map("fee_version_id") @db.Uuid
-  gradeId               String?  @map("grade_id") @db.Uuid
-  category              String   @db.VarChar(40) // Application, Enrollment, Educational, Reinforcement, Other (BR-006)
-  amountEtb             Decimal  @map("amount_etb") @db.Decimal(12, 2)
-  isRecurringPeriodized Boolean  @default(true) @map("is_recurring_periodized")
-  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id                    String    @id @default(uuid()) @db.Uuid
+  feeVersionId          String    @map("fee_version_id") @db.Uuid
+  gradeId               String?   @map("grade_id") @db.Uuid
+  category              String    @db.VarChar(40) // Application, Enrollment, Educational, Reinforcement, Other (BR-006)
+  description           String?   @db.VarChar(120) // optional label shown on invoices, e.g. "Science lab"
+  amountEtb             Decimal   @map("amount_etb") @db.Decimal(12, 2)
+  isRecurringPeriodized Boolean   @default(true) @map("is_recurring_periodized")
+  /// Payment deadline shown to payers: due date of a one-time fee, first due date of a recurring fee.
+  dueDate               DateTime? @map("due_date") @db.Date
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
 
   feeVersion   FeeVersion    @relation(fields: [feeVersionId], references: [id], onDelete: Cascade)
   invoiceItems InvoiceItem[]
@@ -1452,12 +1503,15 @@ model Invoice {
   feeVersionId        String   @map("fee_version_id") @db.Uuid
   studentEnrollmentId String?  @map("student_enrollment_id") @db.Uuid
   applicationId       String?  @map("application_id") @db.Uuid
+  /// Returning student's re-enrollment invoice, issued before the new year's enrollment exists.
+  returningCaseId     String?  @map("returning_case_id") @db.Uuid
   totalAmountEtb      Decimal  @map("total_amount_etb") @db.Decimal(12, 2)
   currency            String   @default("ETB") @db.Char(3)
   status              String   @default("Issued") @db.VarChar(30) // Issued, PartiallyPaid, Paid, Cancelled
   issuedAt            DateTime @default(now()) @map("issued_at") @db.Timestamptz
 
   feeVersion         FeeVersion          @relation(fields: [feeVersionId], references: [id], onDelete: Restrict)
+  returningCase      ReturningCase?      @relation(fields: [returningCaseId], references: [id], onDelete: Restrict)
   invoiceItems       InvoiceItem[]
   monthlyObligations MonthlyObligation[]
   adjustments        Adjustment[]
@@ -1465,6 +1519,7 @@ model Invoice {
 
   @@index([studentEnrollmentId])
   @@index([applicationId])
+  @@index([returningCaseId])
   @@index([status, issuedAt])
   @@map("invoice")
 }
@@ -1739,6 +1794,23 @@ model NotificationDelivery {
   notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
 
   @@map("notification_delivery")
+}
+
+/// Per-user notification opt-outs, one row per (user, category). A missing row means every channel is
+/// on. Security notifications are mandatory and never stored here.
+model NotificationPreference {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  category  String   @db.VarChar(40) // Academic, Attendance, Finance, Announcement
+  inApp     Boolean  @default(true) @map("in_app")
+  email     Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  user UserAccount @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category])
+  @@map("notification_preference")
 }
 
 model Conversation {

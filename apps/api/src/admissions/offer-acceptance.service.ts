@@ -4,6 +4,8 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { SeatCapacityService } from './seat-capacity.service.js';
 import { SystemConfigService } from '../config/system-config.service.js';
 import { ActorCode, Errors } from '@mafed/shared';
+import { registrationFeeItemsFor } from '../finance/admission-fee.js';
+import { round2 } from '../finance/invoice-builder.js';
 
 /**
  * Enterprise Applicant Offer Acceptance & Fee Obligation Service
@@ -67,8 +69,10 @@ export class OfferAcceptanceService {
       );
     }
 
-    // Dynamic registration fee from system config (BR-034, default 500 ETB)
-    const registrationFeeAmount = await this.config.getNumber('ADMISSION_APPLICATION_FEE_ETB', 500);
+    // Registration fees owed next: the Registration and Enrollment items of the approved tariff in force for the
+    // admission's academic year and grade (BR-034). Never a default amount: 0 when the tariff charges none.
+    const fees = offer.application ? await registrationFeeItemsFor(this.prisma, offer.application) : null;
+    const registrationFeeAmount = round2((fees?.items ?? []).reduce((sum, i) => sum + Number(i.amountEtb), 0));
 
     await this.prisma.$transaction(async (tx) => {
       // 1. Update Offer to OfferAccepted

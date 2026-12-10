@@ -256,12 +256,27 @@ export interface ReadyApplicationRow {
     guardianFullName?: string;
     guardianPhone?: string;
     guardianEmail?: string;
+    guardianRelationship?: string;
+    guardianIdDocumentFileId?: string | null;
   };
+  previousSchoolReferenceId?: string | null;
+  previousSchoolUnlisted?: boolean;
   payments?: Array<{
     receiptNumber?: string | null;
     provider?: string;
     providerReference?: string;
   }>;
+  /**
+   * Finance gate 2: registration fees (Registration and Enrollment items of the approved tariff). Null when no
+   * registration invoice exists yet (none required, or issued at registration time).
+   */
+  registrationFees?: {
+    invoiceNumber: string;
+    totalEtb: number;
+    paidEtb: number;
+    outstandingEtb: number;
+    status: 'Paid' | 'PartiallyPaid' | 'Unpaid' | string;
+  } | null;
 }
 
 export interface StudentHistoryResponse {

@@ -51,7 +51,7 @@ export class ExaminationSetupService {
     ]);
     // Subjects taught per grade this year (the curriculum), for assessment component setup.
     const curriculum = await this.prisma.curriculum.findMany({
-      where: { academicYearId: year },
+      where: { academicYearId: year, isActive: true },
       select: { gradeId: true, semester: true, subject: { select: { id: true, code: true, name: true } } },
     });
     const subjectsByGrade: Record<string, Array<{ id: string; code: string; name: string; semesters: string[] }>> = {};

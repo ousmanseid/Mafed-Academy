@@ -1,19 +1,14 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { getActorDisplayName } from '@mafed/shared';
 import {
   FileText,
   Search,
-  Filter,
   CheckCircle,
-  XCircle,
-  Shield,
   Download,
-  Lock,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { useSuperAdminStore } from '@/lib/use-superadmin-store';
-import { ForensicAuditEntry } from '@/lib/superadmin-data';
 import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
 
 export default function ForensicAuditTrailPage() {
@@ -92,7 +87,7 @@ export default function ForensicAuditTrailPage() {
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
             type="text"
-            placeholder="Search by actor, action, entity, or details..."
+            placeholder="Search by user, action, entity, or details..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="w-full pl-9 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
@@ -118,7 +113,7 @@ export default function ForensicAuditTrailPage() {
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
                 <th className="p-3.5">Timestamp</th>
-                <th className="p-3.5">Actor</th>
+                <th className="p-3.5">User</th>
                 <th className="p-3.5">Action Code</th>
                 <th className="p-3.5">Entity / Target</th>
                 <th className="p-3.5">IP Address</th>
@@ -141,7 +136,7 @@ export default function ForensicAuditTrailPage() {
                     </td>
                     <td className="p-3.5">
                       <div className="font-bold text-slate-900">{log.actorName}</div>
-                      <div className="text-[10px] font-mono text-stitch-gold-700">{log.actorCode}</div>
+                      <div className="text-[10px] text-stitch-gold-700">{getActorDisplayName(log.actorCode, log.actorCode)}</div>
                     </td>
                     <td className="p-3.5 font-mono font-bold text-slate-800">{log.action || log.actionCode}</td>
                     <td className="p-3.5">

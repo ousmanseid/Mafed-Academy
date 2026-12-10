@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { getActorDisplayName } from '@mafed/shared';
 import {
   UserX,
   Unlock,
@@ -190,7 +191,7 @@ export default function AccountLockoutsPage() {
                 sessions.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50/80">
                     <td className="p-3.5 font-mono font-bold text-slate-800">{s.user?.username || s.userId}</td>
-                    <td className="p-3.5">{s.actorCode}</td>
+                    <td className="p-3.5">{getActorDisplayName(s.actorCode, s.actorCode)}</td>
                     <td className="p-3.5 font-mono text-slate-500">{s.ipAddress || '—'}</td>
                     <td className="p-3.5 font-mono text-slate-500">
                       {new Date(s.lastActivityAt).toLocaleString()}

@@ -26,6 +26,13 @@ import type { SmisSession } from '../auth/session.service.js';
 import { EnrollmentWorkflowService } from './enrollment-workflow.service.js';
 import { AcademicRecordsService } from './academic-records.service.js';
 import { StudentAcademicResultsService } from './student-academic-results.service.js';
+import { normalizePhoneOnWrite } from '../common/phone-input.js';
+
+/** Registrar edits store the student's phone in international form; an empty value clears it. */
+function withNormalizedStudentPhone(body: any): any {
+  if (!body || body.phone === undefined || body.phone === null) return body;
+  return { ...body, phone: normalizePhoneOnWrite(body.phone, { label: 'Student phone number' }) };
+}
 
 /**
  * Who may record an admission workflow decision (verify, approve, reject, waitlist, request correction,
@@ -307,7 +314,7 @@ export class RegistrarWorkflowController {
     @CurrentSession() session: SmisSession,
   ) {
     const target = String(body?.studentId || body?.id || body?.studentCode || '').trim();
-    return await this.workflow.updateStudentProfile(target, body, {
+    return await this.workflow.updateStudentProfile(target, withNormalizedStudentPhone(body), {
       userId: session.userId,
       actorCode: session.actorCode,
     });
@@ -320,7 +327,7 @@ export class RegistrarWorkflowController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.workflow.updateStudentProfile(studentId, body, {
+    return await this.workflow.updateStudentProfile(studentId, withNormalizedStudentPhone(body), {
       userId: session.userId,
       actorCode: session.actorCode,
     });

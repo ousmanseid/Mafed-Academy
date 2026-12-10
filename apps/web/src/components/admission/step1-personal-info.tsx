@@ -5,7 +5,6 @@ import {
   User,
   Calendar,
   Mail,
-  Phone,
   GraduationCap,
   Sparkles,
   ArrowRight,
@@ -14,17 +13,27 @@ import {
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
 import { Input, Select } from '../ui/input';
 import { Button } from '../ui/button';
+import { PhoneInput } from '../ui/phone-input';
 import { cachedJsonFetch } from '@/lib/client-cache';
+import {
+  ETHIOPIAN_PHONE_FORMAT_MESSAGE,
+  isEnrollmentGradeNumber,
+  isValidEmailFormat,
+  isValidEthiopianPhone,
+} from '@mafed/shared';
 
 export interface Step1Data {
   pathway?: 'New' | 'Transfer';
   // Student core identity fields
   studentFullName: string;
+  /** Not collected (registration is English only); kept optional so older readers still type-check. */
   studentFullNameAmharic?: string;
   gender: string;
   dateOfBirth: string;
-  studentPhone?: string;
-  studentEmail?: string;
+  /** Required; international form +2519XXXXXXXX / +2517XXXXXXXX. */
+  studentPhone: string;
+  /** Required; the student's own email (the student account is created with it). */
+  studentEmail: string;
   targetGrade: string;
   academicYear: string;
 
@@ -65,7 +74,6 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
         ? 'Transfer'
         : 'New'),
     studentFullName: initialData?.studentFullName || '',
-    studentFullNameAmharic: initialData?.studentFullNameAmharic || '',
     gender: initialData?.gender || 'MALE',
     dateOfBirth: initialData?.dateOfBirth || '',
     studentPhone: initialData?.studentPhone || '',
@@ -102,8 +110,9 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
         ? gradesRes
         : [];
       if (gList.length > 0) {
+        // High school only: Grades 9–12 are the only admission grades.
         const mappedGrades = gList
-          .filter((g: any) => g.isActive !== false)
+          .filter((g: any) => g.isActive !== false && isEnrollmentGradeNumber(Number(g.gradeNumber)))
           .sort((a: any, b: any) => Number(a.gradeNumber) - Number(b.gradeNumber))
           .map((g: any) => ({
             value: `GRADE_${g.gradeNumber}`,
@@ -174,17 +183,16 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
       errs.academicYear = 'Academic year is required.';
     }
 
-    if (formData.studentEmail && formData.studentEmail.trim()) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.studentEmail.trim())) {
-        errs.studentEmail = 'Please enter a valid email format or leave blank.';
-      }
+    if (!formData.studentEmail.trim()) {
+      errs.studentEmail = "The student's email address is required.";
+    } else if (!isValidEmailFormat(formData.studentEmail)) {
+      errs.studentEmail = 'Enter a valid email address (e.g. name@example.com).';
     }
 
-    if (formData.studentPhone && formData.studentPhone.trim()) {
-      const cleaned = formData.studentPhone.replace(/\s+/g, '');
-      if (!/^(?:\+251|0)9\d{8}$/.test(cleaned)) {
-        errs.studentPhone = 'Must be a valid Ethiopian phone number (e.g. +251 911 234567 or 0911234567).';
-      }
+    if (!formData.studentPhone) {
+      errs.studentPhone = "The student's phone number is required.";
+    } else if (!isValidEthiopianPhone(formData.studentPhone)) {
+      errs.studentPhone = ETHIOPIAN_PHONE_FORMAT_MESSAGE;
     }
 
     setErrors(errs);
@@ -222,8 +230,8 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
         </CardHeader>
 
         <CardContent className="p-6 sm:p-8 space-y-6">
-          {/* Candidate Legal Names */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          {/* Candidate Legal Name */}
+          <div className="grid grid-cols-1 gap-5">
             <Input
               label="Student Full Legal Name (English)"
               placeholder="e.g. Hermela Dawit Mengistu"
@@ -235,14 +243,6 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
               helperText="Enter as shown on official ministry examination and birth records."
             />
 
-            <Input
-              label="Student Full Name (Amharic / አማርኛ) — Optional"
-              placeholder="ለምሳሌ፡ ሄርሜላ ዳዊት መንግስቱ"
-              value={formData.studentFullNameAmharic || ''}
-              onChange={(e) => setFormData({ ...formData, studentFullNameAmharic: e.target.value })}
-              leftIcon={<User className="w-4 h-4 text-slate-400" />}
-              helperText="Used for bilingual student identity certificates and transcripts."
-            />
           </div>
 
           {/* Demographics: Date of Birth & Gender */}
@@ -264,8 +264,8 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
               value={formData.gender}
               onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
               options={[
-                { value: 'MALE', label: 'Male / ወንድ' },
-                { value: 'FEMALE', label: 'Female / ሴት' },
+                { value: 'MALE', label: 'Male' },
+                { value: 'FEMALE', label: 'Female' },
               ]}
               helperText="Required for Ministry demographic records."
             />
@@ -363,27 +363,27 @@ export const Step1PersonalInfo: React.FC<Step1PersonalInfoProps> = ({
             />
           </div>
 
-          {/* Optional Student Direct Contact */}
+          {/* Student Contact (required) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2 border-t border-slate-100">
             <Input
-              label="Student Personal Email (Optional)"
+              label="Student Email Address"
               type="email"
+              required
               placeholder="student@example.com"
-              value={formData.studentEmail || ''}
+              value={formData.studentEmail}
               onChange={(e) => setFormData({ ...formData, studentEmail: e.target.value })}
               errorMessage={errors.studentEmail}
               leftIcon={<Mail className="w-4 h-4 text-slate-400" />}
-              helperText="Where the student will receive student portal access details upon enrollment."
+              helperText="The student's own email (not the parent's): the student portal account is created with it."
             />
 
-            <Input
-              label="Student Phone Number (Optional)"
-              placeholder="0911234567"
-              value={formData.studentPhone || ''}
-              onChange={(e) => setFormData({ ...formData, studentPhone: e.target.value })}
+            <PhoneInput
+              label="Student Phone Number"
+              required
+              value={formData.studentPhone}
+              onChange={(value) => setFormData({ ...formData, studentPhone: value })}
               errorMessage={errors.studentPhone}
-              leftIcon={<Phone className="w-4 h-4 text-slate-400" />}
-              helperText="If the student possesses a personal mobile phone."
+              helperText="Ethiopian mobile number (starts with 9 or 7)."
             />
           </div>
         </CardContent>

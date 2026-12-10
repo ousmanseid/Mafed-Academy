@@ -16,6 +16,7 @@ import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { GuardianManagementService } from './guardian-management.service.js';
+import { normalizePhoneOnWrite } from '../common/phone-input.js';
 
 @Controller('registrar/guardians')
 @UseGuards(SmisAuthzGuard)
@@ -43,6 +44,8 @@ export class RegistrarGuardiansController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
+    // Phones are stored in international form (+2519XXXXXXXX / +2517XXXXXXXX).
+    body = { ...body, phone: normalizePhoneOnWrite(body?.phone, { required: true, label: 'Guardian phone number' }) };
     return await this.guardianMgmt.createStandaloneGuardian(body, {
       userId: session.userId,
       actorCode: session.actorCode,
@@ -56,6 +59,9 @@ export class RegistrarGuardiansController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
+    if (body?.phone !== undefined && body?.phone !== null && String(body.phone).trim() !== '') {
+      body = { ...body, phone: normalizePhoneOnWrite(body.phone, { label: 'Guardian phone number' }) };
+    }
     return await this.guardianMgmt.updateGuardian(guardianId, body, {
       userId: session.userId,
       actorCode: session.actorCode,

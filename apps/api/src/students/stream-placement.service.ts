@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { ActorCode, Errors, type StreamPreferenceDto } from '@mafed/shared';
+import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
 
 export interface AssignStreamParams {
   studentId: string;
@@ -127,6 +128,33 @@ export class StreamPlacementService {
         where: { id: enrollment.id },
         data: { streamId },
       });
+
+      // 1b. The courses follow the stream: the new stream's catalog subjects are registered; courses of the old
+      // stream that the new one does not offer are dropped (kept with their marks, never deleted).
+      if (enrollment.streamId !== streamId) {
+        const courses = await planCurriculumCourses(tx as any, {
+          academicYearId,
+          gradeId: enrollment.gradeId,
+          gradeName: grade.name,
+          requiresStream: true,
+          streamId,
+          sectionId: enrollment.sectionId,
+        });
+        const keep = courses.map((c) => ({ subjectId: c.subjectId, semester: c.semester }));
+        await tx.studentCourseRegistration.updateMany({
+          where: { studentEnrollmentId: enrollment.id, status: 'Registered', NOT: { OR: keep } },
+          data: { status: 'Dropped' },
+        });
+        await registerEnrollmentCourses(tx as any, {
+          studentId,
+          studentEnrollmentId: enrollment.id,
+          academicYearId,
+          gradeId: enrollment.gradeId,
+          sectionId: enrollment.sectionId,
+          registeredByUserId: assignedByUserId ?? null,
+          courses,
+        });
+      }
 
       // 2. Write Audit Log (SC-21)
       await this.audit.log(

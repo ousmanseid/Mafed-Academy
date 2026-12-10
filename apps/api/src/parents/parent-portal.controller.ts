@@ -51,7 +51,10 @@ export class ParentPortalController {
         (await this.profileService.getOrCreateGuardianForPerson(session.personId)).id,
       );
     }
-    return await this.guardianMgmt.getGuardianPortalPayload(session, studentId);
+    const payload = await this.guardianMgmt.getGuardianPortalPayload(session, studentId);
+    // Admission applications naming this guardian that have not become a registered student yet.
+    const pendingApplications = await this.guardianMgmt.listGuardianApplications(session.personId);
+    return payload && typeof payload === 'object' ? { ...payload, pendingApplications } : payload;
   }
 
   /**

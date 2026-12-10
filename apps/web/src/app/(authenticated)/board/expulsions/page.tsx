@@ -38,7 +38,7 @@ export default function BoardExpulsionsPage() {
             Disciplinary Expulsion Ratification Panel
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Quorum review of Level 3 disciplinary recommendations escalated by School Director (ACT-03) pursuant to Institutional Code
+            Quorum review of Level 3 disciplinary recommendations escalated by School Director pursuant to Institutional Code
           </p>
         </div>
 

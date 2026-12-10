@@ -100,7 +100,9 @@ describe('ReceiptService (IC-13, EV-08, TC-045)', () => {
       },
     });
 
-    mockPrisma.receipt.count.mockResolvedValue(4); // 4 existing receipts, next should be 000005
+    // Highest receipt number issued this year is 000004 (read under an advisory lock), so the next is 000005
+    mockPrisma.$executeRaw = vi.fn().mockResolvedValue(1);
+    mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ n: 4 }]);
 
     mockPrisma.receipt.create.mockImplementation(async ({ data }: any) => ({
       id: 'rct-new-uuid',

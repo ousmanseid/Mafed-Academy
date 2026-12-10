@@ -17,8 +17,10 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
+import { ApplicantFeePayment } from '@/components/admission/applicant-fee-payment';
 import { DocumentViewer, ViewableDocumentItem } from '@/components/documents/document-viewer';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 
 interface RealApplicationDoc {
   id: string;
@@ -271,6 +273,8 @@ export default function ApplicantDashboardPage() {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
+      <DashboardWelcome />
+
       {feedbackNotice && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs sm:text-sm font-semibold flex items-center gap-3">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
@@ -291,9 +295,9 @@ export default function ApplicantDashboardPage() {
                 REF: {application.applicationNumber}
               </span>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-serif font-black text-[#0B1843]">
+            <h2 className="text-xl sm:text-2xl font-serif font-black text-[#0B1843]">
               Applicant Dossier: {application.studentFullName}
-            </h1>
+            </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-1 max-w-2xl leading-relaxed">
               Target Program:{' '}
               <strong className="text-slate-900">
@@ -510,10 +514,10 @@ export default function ApplicantDashboardPage() {
             <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
               <span className="text-slate-500 text-xs block">Required Admission Fee:</span>
               <span className="text-2xl font-black text-slate-900">
-                {feeAmount > 0 ? `${feeAmount.toLocaleString()} ETB` : 'Configured in Finance'}
+                {feeAmount > 0 ? `${feeAmount.toLocaleString()} ETB` : 'Not set yet by Finance'}
               </span>
               <span className="text-[11px] text-slate-500 block">
-                Fee settlement is audited and verified by the Finance Office.
+                From the published school tariff. Pay online with Chapa below; a payment counts once the school has verified it with Chapa.
               </span>
             </div>
 
@@ -526,22 +530,15 @@ export default function ApplicantDashboardPage() {
                   normalizedStatus.includes('paymentverified') ||
                   normalizedStatus.includes('registrationcompleted')
                     ? 'Verified & Paid'
-                    : application.paymentStatus || 'Pending Finance Verification'}
+                    : 'Not paid yet'}
                 </span>
               </div>
-              {application.paymentReference && (
-                <div className="flex justify-between py-1 border-b border-slate-100">
-                  <span className="text-slate-500">Transaction Ref:</span>
-                  <span className="font-mono font-bold text-slate-900">
-                    {application.paymentReference}
-                  </span>
-                </div>
-              )}
               <div className="flex justify-between py-1 border-b border-slate-100">
                 <span className="text-slate-500">Academic Year:</span>
                 <span className="font-bold text-slate-900">{application.academicYear}</span>
               </div>
             </div>
+            {application.applicationNumber && <ApplicantFeePayment applicationNumber={application.applicationNumber} />}
           </Card>
         </div>
       )}

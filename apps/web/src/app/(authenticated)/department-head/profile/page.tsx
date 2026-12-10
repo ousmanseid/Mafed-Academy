@@ -1,4 +1,6 @@
-import { TeacherWorkspaceRedirect } from '@/components/layout/teacher-workspace-redirect';
-export default function LegacyDepartmentProfileRedirect() {
-  return <TeacherWorkspaceRedirect target="/teacher/profile" />;
+import { UnifiedProfile } from '@/components/profile/unified-profile';
+
+/** Role profile route: renders the same unified profile as /profile. */
+export default function DepartmentHeadProfilePage() {
+  return <UnifiedProfile />;
 }

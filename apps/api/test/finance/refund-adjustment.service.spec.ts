@@ -24,10 +24,15 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
       },
       invoice: {
         findUnique: vi.fn(),
+        update: vi.fn(),
       },
       monthlyObligation: {
         findUnique: vi.fn(),
         update: vi.fn(),
+      },
+      paymentAllocation: {
+        findMany: vi.fn().mockResolvedValue([]),
+        createMany: vi.fn(),
       },
       adjustment: {
         create: vi.fn(),
@@ -156,20 +161,69 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
       expect(mockPrisma.paymentEvent.create).toHaveBeenCalled();
       expect(mockAudit.log).toHaveBeenCalled();
     });
+
+    it('reverses the refunded amount out of the ledger, latest period first, without deleting history', async () => {
+      mockPrisma.refund.findUnique.mockResolvedValue({
+        id: 'ref-2',
+        status: 'Pending',
+        requestedByUserId: 'accountant-1',
+        amountEtb: new Prisma.Decimal(500),
+        payment: { id: 'pay-2', status: 'Receipted', amount: new Prisma.Decimal(1000) },
+      });
+      mockPrisma.refund.update.mockResolvedValue({
+        id: 'ref-2', paymentId: 'pay-2', status: 'Approved', amountEtb: new Prisma.Decimal(500), reason: 'Overpaid by mistake',
+        requestedByUserId: 'accountant-1', approvedByUserId: 'director-2', createdAt: new Date(),
+      });
+      mockPrisma.paymentAllocation.findMany.mockResolvedValue([
+        { obligationId: 'ob-1', amount: new Prisma.Decimal(600), obligation: { periodNo: 1, amountDue: new Prisma.Decimal(600), amountAllocated: new Prisma.Decimal(600), invoiceId: 'inv-1' } },
+        { obligationId: 'ob-2', amount: new Prisma.Decimal(400), obligation: { periodNo: 2, amountDue: new Prisma.Decimal(400), amountAllocated: new Prisma.Decimal(400), invoiceId: 'inv-1' } },
+      ]);
+      mockPrisma.invoice.findUnique.mockResolvedValue({
+        status: 'Paid',
+        totalAmountEtb: new Prisma.Decimal(1000),
+        monthlyObligations: [
+          { amountDue: new Prisma.Decimal(600), amountAllocated: new Prisma.Decimal(500), status: 'PartiallyPaid' },
+          { amountDue: new Prisma.Decimal(400), amountAllocated: new Prisma.Decimal(0), status: 'Unpaid' },
+        ],
+        adjustments: [],
+      });
+
+      await service.reviewRefund({ refundId: 'ref-2', decision: 'Approve', reviewerComment: 'Confirmed overpayment' }, 'director-2');
+
+      // Compensating (negative) allocations: period 2 fully, then 100 of period 1.
+      expect(mockPrisma.paymentAllocation.createMany).toHaveBeenCalledWith({
+        data: [
+          { paymentId: 'pay-2', obligationId: 'ob-2', amount: new Prisma.Decimal('-400.00'), allocatedByUserId: 'director-2' },
+          { paymentId: 'pay-2', obligationId: 'ob-1', amount: new Prisma.Decimal('-100.00'), allocatedByUserId: 'director-2' },
+        ],
+      });
+      expect(mockPrisma.monthlyObligation.update).toHaveBeenCalledWith({
+        where: { id: 'ob-2' },
+        data: { amountAllocated: new Prisma.Decimal('0.00'), status: 'Unpaid' },
+      });
+      expect(mockPrisma.monthlyObligation.update).toHaveBeenCalledWith({
+        where: { id: 'ob-1' },
+        data: { amountAllocated: new Prisma.Decimal('500.00'), status: 'PartiallyPaid' },
+      });
+      // A partial refund keeps the payment's status; the invoice is no longer Paid.
+      expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+      expect(mockPrisma.invoice.update).toHaveBeenCalledWith({ where: { id: 'inv-1' }, data: { status: 'PartiallyPaid' } });
+    });
   });
 
   describe('Ledger Adjustment (BR-025, SC-29)', () => {
     it('creates append-only ledger adjustment and updates obligation on Waiver', async () => {
+      mockPrisma.$queryRaw = vi.fn().mockResolvedValue([]);
+      mockPrisma.invoice.update = vi.fn().mockResolvedValue({});
+      mockPrisma.monthlyObligation.update = mockPrisma.monthlyObligation.update ?? vi.fn();
       mockPrisma.invoice.findUnique.mockResolvedValue({
         id: 'inv-1',
-        studentId: 'student-1',
-      });
-
-      mockPrisma.monthlyObligation.findUnique.mockResolvedValue({
-        id: 'ob-1',
-        invoiceId: 'inv-1',
-        amountDue: new Prisma.Decimal(1000),
-        status: 'Unpaid',
+        status: 'Issued',
+        totalAmountEtb: new Prisma.Decimal(1000),
+        adjustments: [],
+        monthlyObligations: [
+          { id: 'ob-1', periodNo: 1, amountDue: new Prisma.Decimal(1000), amountAllocated: new Prisma.Decimal(0), status: 'Unpaid' },
+        ],
       });
 
       mockPrisma.adjustment.create.mockImplementation(async ({ data }: any) => ({
@@ -191,11 +245,41 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
 
       expect(result.adjustmentType).toBe('Waiver');
       expect(result.amountEtb).toBe(1000);
+      // The waived period no longer has anything due.
       expect(mockPrisma.monthlyObligation.update).toHaveBeenCalledWith({
         where: { id: 'ob-1' },
-        data: { status: 'Adjusted' },
+        data: { amountDue: new Prisma.Decimal('0.00'), status: 'Adjusted' },
       });
       expect(mockAudit.log).toHaveBeenCalled();
+    });
+
+    it('refuses a discount larger than what is still outstanding', async () => {
+      mockPrisma.$queryRaw = vi.fn().mockResolvedValue([]);
+      mockPrisma.invoice.findUnique.mockResolvedValue({
+        id: 'inv-1',
+        status: 'PartiallyPaid',
+        monthlyObligations: [
+          { id: 'ob-1', periodNo: 1, amountDue: new Prisma.Decimal(1000), amountAllocated: new Prisma.Decimal(600), status: 'PartiallyPaid' },
+        ],
+      });
+      await expect(
+        service.createAdjustment(
+          { invoiceId: 'inv-1', adjustmentType: 'Credit', amountEtb: 500, reason: 'Discount larger than the balance' },
+          'director-2',
+        ),
+      ).rejects.toMatchObject({ subCode: 'REDUCTION_EXCEEDS_BALANCE' });
+      expect(mockPrisma.adjustment.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses a free-typed extra charge on one invoice: charges come only from the published tariff', async () => {
+      await expect(
+        service.createAdjustment(
+          { invoiceId: 'inv-1', adjustmentType: 'Debit', amountEtb: 300, reason: 'Extra lab fee for this student only' },
+          'accountant-1',
+        ),
+      ).rejects.toMatchObject({ subCode: 'CHARGE_NOT_FROM_TARIFF' });
+      expect(mockPrisma.adjustment.create).not.toHaveBeenCalled();
+      expect(mockPrisma.monthlyObligation.update).not.toHaveBeenCalled();
     });
   });
 });

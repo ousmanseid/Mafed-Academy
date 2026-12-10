@@ -63,9 +63,9 @@ export function getHumanStatusLabel(rawStatus: string, financeStatus?: string): 
     case 'ApprovedByAdmissions':
     case 'Admission Approved':
     case 'FinancePending':
-      return 'Approved by Admission · Waiting for Finance Verification';
+      return 'Approved by Admission · Waiting for the online fee payment';
     case 'FinanceRejected':
-      return 'Finance Verification Rejected';
+      return 'Fee payment not accepted';
     case 'PaymentVerified':
     case 'Payment Verified':
       return 'Payment Verified · Sent to Registrar';
@@ -87,6 +87,7 @@ export function getHumanStatusLabel(rawStatus: string, financeStatus?: string): 
 export interface ComputeTrackerStagesInput {
   submittedAt?: string;
   status: string;
+  financeStatus?: string;
   admissionNotes?: string;
   correctionRequestedNotes?: string;
   rejectionReason?: string;
@@ -101,11 +102,12 @@ export interface ComputeTrackerStagesInput {
 export function computeTrackerStages({
   submittedAt,
   status,
+  financeStatus,
   admissionNotes,
   correctionRequestedNotes,
   rejectionReason,
   financeNotes,
-  paymentRequiredEtb = 500,
+  paymentRequiredEtb = 0,
   paymentVerifiedAt,
   enrolledAt,
   officialStudentId,
@@ -121,6 +123,8 @@ export function computeTrackerStages({
   const isFinanceRejected = status === 'FinanceRejected';
   const isPaymentVerified =
     status === 'PaymentVerified' || status === 'Payment Verified' || isEnrolled;
+  // The application fee may be paid online before the Admissions decision (verified, application still in review).
+  const feePaidEarly = !isPaymentVerified && !isRejected && financeStatus === 'Verified';
   const isApprovedByAdm =
     status === 'ApprovedByAdmissions' ||
     status === 'Admission Approved' ||
@@ -171,15 +175,15 @@ export function computeTrackerStages({
       id: 'finance_verification',
       name: isFinanceRejected
         ? 'Payment Verification Rejected'
-        : isPaymentVerified
+        : isPaymentVerified || feePaidEarly
           ? 'Payment Verified'
-          : 'Waiting for Finance Verification',
-      description: `Finance Officer verifies registration fee (${paymentRequiredEtb.toLocaleString()} ETB) and issues official receipt.`,
+          : 'Waiting for the online fee payment',
+      description: `Registration fee${paymentRequiredEtb > 0 ? ` (${paymentRequiredEtb.toLocaleString()} ETB)` : ''} is paid online with Chapa. It counts once the school has verified the payment with Chapa; the receipt is issued at once.`,
       status: isRejected
         ? 'Pending'
         : isFinanceRejected
           ? 'Action Required'
-          : isPaymentVerified
+          : isPaymentVerified || feePaidEarly
             ? 'Completed'
             : isApprovedByAdm
               ? 'In Progress'
@@ -188,7 +192,9 @@ export function computeTrackerStages({
         ? financeNotes || 'Please contact Finance Office to clarify payment transaction.'
         : isPaymentVerified
           ? `Payment confirmed${paymentVerifiedAt ? ` on ${new Date(paymentVerifiedAt).toLocaleDateString()}` : ''}`
-          : undefined,
+          : feePaidEarly
+            ? 'Registration fee paid. The application goes to the Registrar once Admissions approves it.'
+            : undefined,
     },
     {
       step: 4,
@@ -223,11 +229,12 @@ export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProp
   pathway,
   submittedAt,
   status,
+  financeStatus,
   admissionNotes,
   correctionRequestedNotes,
   rejectionReason,
   financeNotes,
-  paymentRequiredEtb = 500,
+  paymentRequiredEtb = 0,
   paymentVerifiedAt,
   enrolledAt,
   officialStudentId,
@@ -237,6 +244,7 @@ export const ApplicationProgressTracker: React.FC<ApplicationProgressTrackerProp
   const stages = computeTrackerStages({
     submittedAt,
     status,
+    financeStatus,
     admissionNotes,
     correctionRequestedNotes,
     rejectionReason,

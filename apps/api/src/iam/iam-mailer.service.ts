@@ -4,6 +4,7 @@ import * as crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { shouldSuppressEmailByPreference } from '../notification-preferences/notification-preference.policy.js';
 
 export const OFFICIAL_SCHOOL_EMAIL = 'mafedacademyteam@gmail.com';
 export const OFFICIAL_SCHOOL_NAME = 'Mafed Academy';
@@ -12,7 +13,8 @@ const DEDUPE_WINDOW_MS = 5 * 60 * 1000;
 
 export interface EmailDispatchResult {
   sent: boolean;
-  status: 'SENT' | 'SMTP_NOT_CONFIGURED' | 'SEND_FAILED';
+  /** SUPPRESSED_BY_PREFERENCE: the recipient switched this email's notification category off. */
+  status: 'SENT' | 'SMTP_NOT_CONFIGURED' | 'SEND_FAILED' | 'SUPPRESSED_BY_PREFERENCE';
   messageId?: string;
   error?: string;
   senderEmail?: string;
@@ -258,7 +260,8 @@ export class IamMailerService {
       | 'EMAIL_FAILED'
       | 'EMAIL_SMTP_NOT_CONFIGURED'
       | 'EMAIL_RETRY_SENT'
-      | 'EMAIL_RETRY_FAILED';
+      | 'EMAIL_RETRY_FAILED'
+      | 'EMAIL_SUPPRESSED_BY_PREFERENCE';
     dispatchId: string;
     sendOptions: SendMailOptions;
     senderEmail: string;
@@ -354,6 +357,35 @@ export class IamMailerService {
         replyToEmail,
         subject: params.subject,
         bodyPreview,
+      };
+    }
+
+    // Part 4: optional-category emails (fee invoices/reminders, attendance alerts, results, teaching
+    // assignments) respect the recipient's notification preferences. Every other template, including
+    // activation, password recovery and credentials, always sends.
+    const preference = await shouldSuppressEmailByPreference(this.prisma, cleanRecipient, params.templateType);
+    if (preference.suppress) {
+      const reason = `Recipient turned off ${preference.category} email notifications.`;
+      this.logger.log(`Email withheld (${params.templateType}): ${reason}`);
+      const logId = await this.recordDeliveryAudit({
+        action: 'EMAIL_SUPPRESSED_BY_PREFERENCE',
+        dispatchId,
+        sendOptions: { ...params, to: cleanRecipient },
+        senderEmail,
+        replyToEmail,
+        fromName: effectiveFromName,
+        status: 'SUPPRESSED_BY_PREFERENCE',
+        error: reason,
+      });
+      return {
+        sent: false,
+        status: 'SUPPRESSED_BY_PREFERENCE',
+        error: reason,
+        senderEmail,
+        replyToEmail,
+        subject: params.subject,
+        bodyPreview,
+        logId,
       };
     }
 
@@ -1847,6 +1879,45 @@ export class IamMailerService {
         bodyHtml,
       }),
       templateType: assigned ? 'TEACHER_ASSIGNMENT_CREATED' : 'TEACHER_ASSIGNMENT_REMOVED',
+      dedupeKey: params.dedupeKey,
+    });
+  }
+
+  /**
+   * Branded notice to a parent / guardian (application received, student registered, admission decision).
+   * Carries no password or activation token.
+   */
+  async sendGuardianNotice(params: {
+    toEmail: string;
+    fullName: string;
+    subject: string;
+    title: string;
+    paragraphs: string[];
+    actionLabel?: string;
+    actionPath?: string;
+    templateType: string;
+    dedupeKey: string;
+  }): Promise<EmailDispatchResult> {
+    const { webBaseUrl } = this.getSmtpConfig();
+    const actionUrl = params.actionPath ? `${webBaseUrl.replace(/\/$/, '')}${params.actionPath}` : null;
+    const text = [`Dear ${params.fullName},`, '', ...params.paragraphs.flatMap((p) => [p, '']), actionUrl ? `${params.actionLabel ?? 'Open'}: ${actionUrl}` : '']
+      .join('\n')
+      .trim();
+    const bodyHtml = `
+      <p>Dear <strong>${this.escapeHtml(params.fullName)}</strong>,</p>
+      ${params.paragraphs.map((p) => `<p>${this.escapeHtml(p)}</p>`).join('\n')}
+      ${
+        actionUrl
+          ? `<p style="margin:22px 0;"><a href="${this.escapeHtml(actionUrl)}" style="background:#0B1843;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block;">${this.escapeHtml(params.actionLabel ?? 'Open')}</a></p>`
+          : ''
+      }
+    `;
+    return this.sendMail({
+      to: params.toEmail,
+      subject: `${OFFICIAL_SCHOOL_NAME} — ${params.subject}`,
+      text,
+      html: this.wrapSchoolHtml({ sectionLabel: 'Parent & Guardian Portal', title: params.title, bodyHtml }),
+      templateType: params.templateType,
       dedupeKey: params.dedupeKey,
     });
   }

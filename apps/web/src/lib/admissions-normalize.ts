@@ -138,7 +138,8 @@ export function normalizeApplicationRecord(raw: any): NormalizedApplicationRecor
     enrolledStudentId: raw?.enrolledStudentId || null,
     paymentMethod: latestPay?.provider || payInfo.method || raw?.paymentMethod || undefined,
     paymentReference: latestPay?.providerReference || payInfo.providerReference || payInfo.reference || raw?.paymentReference || undefined,
-    paymentRequiredEtb: Number(raw?.paymentRequiredEtb ?? payInfo.requiredAmountEtb ?? 500),
+    // From the approved tariff (server). 0 = not set yet; never a built-in default amount.
+    paymentRequiredEtb: Number(raw?.paymentRequiredEtb ?? payInfo.requiredAmountEtb ?? 0) || 0,
     paymentVerified: Boolean(raw?.paymentVerified || raw?.financeStatus === 'Verified'),
     payments: Array.isArray(raw?.payments) ? raw.payments : [],
     documents: docs,

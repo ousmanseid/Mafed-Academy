@@ -87,33 +87,101 @@ describe('MonthlyObligationService (MOD-10, IC-12, BR-012, TC-041, TC-042)', () 
     );
   });
 
-  describe('generateEnrollmentInvoice (IC-12, TC-041)', () => {
-    it('should generate invoice with exactly 10 periods and correct period amounts', async () => {
-      const result = await service.generateEnrollmentInvoice(
-        { studentEnrollmentId: enrId },
-        userId,
-      );
+  describe('generateEnrollmentInvoice / billEnrollment (IC-12, TC-041)', () => {
+    let created: any[];
+    beforeEach(() => {
+      created = [];
+      mockPrisma.studentEnrollment.findUnique.mockResolvedValue({
+        id: enrId,
+        studentId: 'stu-1',
+        academicYearId: 'ay-2026',
+        gradeId,
+        status: 'Active',
+        student: { studentCode: 'MAFED/2026/0001' },
+      });
+      mockFeeVersionService.getActiveFeeVersion.mockResolvedValue({
+        id: fvId,
+        name: '2026/27 Fees',
+        periodCount: 10,
+        effectiveFrom: new Date('2026-09-01'),
+      });
+      mockFeeItemService.getFeeItemsByVersion.mockResolvedValue([
+        { id: 'fi-tuition', category: 'Tuition', description: null, gradeId, amountEtb: new Prisma.Decimal(2000), isRecurringPeriodized: true },
+        { id: 'fi-registration', category: 'Enrollment', description: null, gradeId: null, amountEtb: new Prisma.Decimal(1500), isRecurringPeriodized: false },
+        { id: 'fi-application', category: 'Application', description: null, gradeId: null, amountEtb: new Prisma.Decimal(300), isRecurringPeriodized: false },
+      ]);
+      mockPrisma.$executeRaw = vi.fn().mockResolvedValue(1);
+      mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ n: 41 }]);
+      mockPrisma.invoiceItem.findMany = vi.fn().mockResolvedValue([]);
+      mockPrisma.invoiceItem.createMany = vi.fn().mockResolvedValue({ count: 2 });
+      mockPrisma.monthlyObligation.createMany = vi.fn(async ({ data }: any) => {
+        data.forEach((d: any) => created.push({ id: `ob-${d.periodNo}`, ...d }));
+        return { count: data.length };
+      });
+      mockPrisma.monthlyObligation.findMany = vi.fn(async () => created);
+      mockPrisma.invoice.findUnique = vi.fn(async () => ({ id: 'inv-1', invoiceNumber: 'INV-2026-000042', monthlyObligations: created }));
+    });
 
-      expect(result.id).toBe('inv-1');
+    it('bills the approved tariff: 10 periods, one-time fees in period 1, never the application fee', async () => {
+      const result = await service.generateEnrollmentInvoice({ studentEnrollmentId: enrId }, userId);
+
+      expect(mockPrisma.$executeRaw).toHaveBeenCalled(); // invoicing lock
+      expect(mockPrisma.invoice.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          invoiceNumber: expect.stringMatching(/^INV-\d{4}-000042$/),
+          feeVersionId: fvId,
+          studentEnrollmentId: enrId,
+          totalAmountEtb: new Prisma.Decimal('21500.00'), // 2000 x 10 + 1500
+        }),
+      });
+      const billed = mockPrisma.invoiceItem.createMany.mock.calls[0][0].data.map((d: any) => d.feeItemId);
+      expect(billed).toEqual(['fi-tuition', 'fi-registration']);
+      expect(created).toHaveLength(10);
+      expect(Number(created[0].amountDue)).toBe(3500);
+      expect(created.slice(1).every((o) => Number(o.amountDue) === 2000)).toBe(true);
       expect(result.monthlyObligations).toHaveLength(10);
-      expect(mockPrisma.monthlyObligation.create).toHaveBeenCalledTimes(10);
       expect(mockAudit.log).toHaveBeenCalled();
     });
 
-    it('should return existing invoice if already generated (idempotency)', async () => {
-      mockPrisma.invoice.findFirst.mockResolvedValue({
-        id: 'existing-inv',
-        invoiceNumber: 'INV-2026-000001',
-        monthlyObligations: [{ id: 'ob-1', periodNo: 1 }],
-      });
+    it('is idempotent: when every fee is already billed it returns the latest invoice', async () => {
+      mockPrisma.invoiceItem.findMany.mockResolvedValue([
+        { feeItemId: 'fi-tuition', feeItem: { category: 'Tuition', description: null, gradeId } },
+        { feeItemId: 'fi-registration', feeItem: { category: 'Enrollment', description: null, gradeId: null } },
+      ]);
+      mockPrisma.invoice.findFirst.mockResolvedValue({ id: 'existing-inv', invoiceNumber: 'INV-2026-000001', monthlyObligations: [] });
 
-      const result = await service.generateEnrollmentInvoice(
-        { studentEnrollmentId: enrId },
-        userId,
-      );
+      const result = await service.generateEnrollmentInvoice({ studentEnrollmentId: enrId }, userId);
 
       expect(result.id).toBe('existing-inv');
       expect(mockPrisma.invoice.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses to bill a fee twice, also when a later tariff re-creates it', async () => {
+      mockPrisma.invoiceItem.findMany.mockResolvedValue([
+        { feeItemId: 'fi-registration-v1', feeItem: { category: 'Enrollment', description: null, gradeId: null } },
+      ]);
+      await expect(
+        service.billEnrollment({ studentEnrollmentId: enrId, feeItemIds: ['fi-registration'] }, userId),
+      ).rejects.toMatchObject({ subCode: 'FEE_ALREADY_INVOICED' });
+      expect(mockPrisma.invoice.create).not.toHaveBeenCalled();
+    });
+
+    it('refuses fees that are not in the approved tariff for the student grade (or application fees)', async () => {
+      await expect(
+        service.billEnrollment({ studentEnrollmentId: enrId, feeItemIds: ['fi-grade-10'] }, userId),
+      ).rejects.toMatchObject({ subCode: 'FEE_ITEM_NOT_APPLICABLE' });
+      await expect(
+        service.billEnrollment({ studentEnrollmentId: enrId, feeItemIds: ['fi-application'] }, userId),
+      ).rejects.toMatchObject({ subCode: 'FEE_ITEM_NOT_APPLICABLE' });
+    });
+
+    it('does not bill withdrawn enrollments', async () => {
+      mockPrisma.studentEnrollment.findUnique.mockResolvedValue({
+        id: enrId, studentId: 'stu-1', academicYearId: 'ay-2026', gradeId, status: 'Withdrawn', student: { studentCode: 'X' },
+      });
+      await expect(service.generateEnrollmentInvoice({ studentEnrollmentId: enrId }, userId)).rejects.toMatchObject({
+        subCode: 'ENROLLMENT_NOT_BILLABLE',
+      });
     });
 
     it('should throw notFound if enrollment does not exist', async () => {
@@ -122,6 +190,11 @@ describe('MonthlyObligationService (MOD-10, IC-12, BR-012, TC-041, TC-042)', () 
       await expect(
         service.generateEnrollmentInvoice({ studentEnrollmentId: 'unknown' }, userId),
       ).rejects.toThrow(SmisDomainError);
+    });
+
+    it('legacy generation without an enrollment never invents an amount', async () => {
+      await expect(service.generateProspectiveObligations({ annualTuitionEtb: 15000 } as any, userId)).rejects.toThrow(SmisDomainError);
+      expect(mockPrisma.invoice.create).not.toHaveBeenCalled();
     });
   });
 

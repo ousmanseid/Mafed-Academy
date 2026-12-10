@@ -6,10 +6,30 @@ import { FeeItemService } from './fee-item.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import {
+  ADMISSION_ONLY_CATEGORIES,
+  createInvoiceWithObligations,
+  feeItemLabel,
+  feeKey,
+  lockInvoicing,
+} from './invoice-builder.js';
 
 export interface GenerateEnrollmentInvoiceDto {
   studentEnrollmentId: string;
 }
+
+export interface AssignFeesDto {
+  studentEnrollmentId: string;
+  /**
+   * Internal callers only (the billing desk API never forwards it): restrict billing to these fee items of the
+   * published tariff. Omitted: every applicable fee not yet billed.
+   */
+  feeItemIds?: string[];
+}
+
+/** Enrollment statuses that may receive invoices. */
+export const BILLABLE_ENROLLMENT_STATUSES = ['Pending', 'Active', 'Repeating'];
+
 
 export interface GenerateObligationsDto {
   studentEnrollmentId?: string;
@@ -82,207 +102,318 @@ export class MonthlyObligationService {
   ) { }
 
   /**
-   * Generate prospective annual invoice with 10 monthly obligations for an enrolled student (IC-12, TC-041)
+   * Bills an enrolled student for the fees of the approved tariff of their academic year and grade
+   * (IC-12, TC-041). Without feeItemIds every applicable fee not yet billed to the enrollment is invoiced;
+   * if all of them are already billed, the latest invoice is returned unchanged (idempotent).
    */
   async generateEnrollmentInvoice(
     dto: GenerateEnrollmentInvoiceDto,
     generatedByUserId: string,
   ) {
+    const out = await this.billEnrollment(dto, generatedByUserId, { strict: false });
+    return out.invoice;
+  }
+
+  /**
+   * Fee assignment (Finance, ACT-07): creates one invoice for the selected fees of an enrollment.
+   *
+   * - Fees come only from the approved (Active) tariff of the enrollment's academic year, for its grade or
+   *   school-wide; amounts are the tariff amounts. Application fees are never billed to enrolled students.
+   * - A fee already billed to the enrollment on an invoice that is not cancelled is never billed again,
+   *   also when a later tariff version re-creates the same fee (same category, label and grade).
+   * - Everything runs in one transaction under the invoicing lock. Discounts and exemptions are recorded
+   *   afterwards on the invoice as audited adjustments.
+   */
+  async billEnrollment(
+    dto: AssignFeesDto,
+    generatedByUserId: string,
+    opts: { strict: boolean; notify?: boolean } = { strict: true },
+  ): Promise<{ created: boolean; invoice: any; billedFeeItemIds: string[]; skippedFeeItemIds: string[] }> {
+    if (!dto?.studentEnrollmentId || typeof dto.studentEnrollmentId !== 'string') {
+      throw Errors.validation('studentEnrollmentId is required.');
+    }
     const enrollment = await this.prisma.studentEnrollment.findUnique({
       where: { id: dto.studentEnrollmentId },
-      include: {
-        student: true,
-      },
+      include: { student: true },
     });
-
     if (!enrollment) {
       throw Errors.notFound(`Student enrollment ${dto.studentEnrollmentId} not found.`);
     }
-
-    // Check if invoice already exists for this enrollment
-    const existingInvoice = await this.prisma.invoice.findFirst({
-      where: { studentEnrollmentId: dto.studentEnrollmentId },
-      include: {
-        monthlyObligations: { orderBy: { periodNo: 'asc' } },
-        invoiceItems: true,
-      },
-    });
-
-    if (existingInvoice) {
-      return existingInvoice;
+    if (enrollment.status && !BILLABLE_ENROLLMENT_STATUSES.includes(enrollment.status)) {
+      throw Errors.illegalState(
+        `Enrollment status '${enrollment.status}' cannot be billed. Only pending or active enrollments receive invoices.`,
+        'ENROLLMENT_NOT_BILLABLE',
+      );
     }
 
-    const academicYearId = enrollment.academicYearId;
-    const gradeId = enrollment.gradeId;
-
-    // Get active fee version for the academic year
-    const feeVersion = await this.feeVersionService.getActiveFeeVersion(academicYearId);
-
-    // Get fee items applicable to this grade or school-wide
-    const feeItems = await this.feeItemService.getFeeItemsByVersion(feeVersion.id, gradeId);
-
-    if (feeItems.length === 0) {
-      throw Errors.validation(`No fee items found in active fee version for grade ${gradeId}.`);
+    const feeVersion = await this.feeVersionService.getActiveFeeVersion(enrollment.academicYearId);
+    const applicable = (await this.feeItemService.getFeeItemsByVersion(feeVersion.id, enrollment.gradeId)).filter(
+      (item) => !ADMISSION_ONLY_CATEGORIES.has(String(item.category).toLowerCase()),
+    );
+    if (applicable.length === 0) {
+      throw Errors.validation(
+        `The approved tariff "${feeVersion.name ?? ''}" has no fees for this student's grade.`,
+        undefined,
+        'NO_APPLICABLE_FEES',
+      );
     }
 
-    const periodCount = feeVersion.periodCount ?? 10;
-
-    const createdInvoice = await this.prisma.$transaction(async (tx) => {
-      // 1. Generate unique invoice number: INV-YYYY-SEQ
-      const yearStr = new Date().getFullYear().toString();
-      const invoiceCount = await tx.invoice.count();
-      const invoiceNumber = `INV-${yearStr}-${(invoiceCount + 1).toString().padStart(6, '0')}`;
-
-      // Separate one-time and recurring periodized fee items
-      let oneTimeTotal = 0;
-      let monthlyRecurringTotal = 0;
-
-      for (const item of feeItems) {
-        const amt = Number(item.amountEtb);
-        if (item.isRecurringPeriodized) {
-          monthlyRecurringTotal += amt;
-        } else {
-          oneTimeTotal += amt;
-        }
-      }
-
-      const totalInvoiceAmount = oneTimeTotal + monthlyRecurringTotal * periodCount;
-
-      // 2. Create Invoice header
-      const invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber,
-          feeVersionId: feeVersion.id,
-          studentEnrollmentId: dto.studentEnrollmentId,
-          totalAmountEtb: new Prisma.Decimal(totalInvoiceAmount),
-          currency: 'ETB',
-          status: 'Issued',
-        },
-      });
-
-      // 3. Create InvoiceItems
-      if (typeof (tx.invoiceItem as any).createMany === 'function') {
-        await (tx.invoiceItem as any).createMany({
-          data: feeItems.map((item) => ({
-            invoiceId: invoice.id,
-            feeItemId: item.id,
-            description: `${item.category} (${item.isRecurringPeriodized ? 'Monthly' : 'One-time'})`,
-            amountEtb: item.amountEtb,
-          })),
-        });
-      } else {
-        await Promise.all(
-          feeItems.map((item) =>
-            tx.invoiceItem.create({
-              data: {
-                invoiceId: invoice.id,
-                feeItemId: item.id,
-                description: `${item.category} (${item.isRecurringPeriodized ? 'Monthly' : 'One-time'})`,
-                amountEtb: item.amountEtb,
-              },
-            }),
-          ),
+    let requested = applicable;
+    if (Array.isArray(dto.feeItemIds) && dto.feeItemIds.length > 0) {
+      const ids = [...new Set(dto.feeItemIds.map(String))];
+      const byId = new Map(applicable.map((i) => [i.id, i]));
+      const wrong = ids.filter((id) => !byId.has(id));
+      if (wrong.length > 0) {
+        throw Errors.validation(
+          "One or more selected fees are not part of the approved tariff for this student's academic year and grade.",
+          undefined,
+          'FEE_ITEM_NOT_APPLICABLE',
         );
       }
+      requested = ids.map((id) => byId.get(id)!);
+    }
 
-      // 4. Generate IC-12 MonthlyObligations (periodNo = 1..periodCount)
-      const baseDate = new Date(feeVersion.effectiveFrom);
-      const obligationPayloads = Array.from({ length: periodCount }, (_, idx) => {
-        const period = idx + 1;
-        const dueDate = new Date(baseDate);
-        dueDate.setMonth(dueDate.getMonth() + (period - 1));
-        dueDate.setDate(5);
-        const label = MonthlyObligationService.PERIOD_LABELS[period - 1] ?? `Period ${period}`;
-        const periodAmount = period === 1 ? monthlyRecurringTotal + oneTimeTotal : monthlyRecurringTotal;
-        return {
-          invoiceId: invoice.id,
-          periodNo: period,
-          periodLabel: label,
-          dueDate,
-          amountDue: new Prisma.Decimal(periodAmount),
-          amountAllocated: new Prisma.Decimal(0),
-          status: 'Unpaid',
-        };
+    const result = await this.prisma.$transaction(async (tx) => {
+      await lockInvoicing(tx);
+      const billed = await tx.invoiceItem.findMany({
+        where: { invoice: { studentEnrollmentId: enrollment.id, status: { not: 'Cancelled' } } },
+        select: { feeItemId: true, feeItem: { select: { category: true, description: true, gradeId: true } } },
+      });
+      const billedIds = new Set(billed.map((b) => b.feeItemId));
+      const billedKeys = new Set(billed.map((b) => feeKey(b.feeItem)));
+      const isBilled = (i: { id: string; category: string; description?: string | null; gradeId?: string | null }) =>
+        billedIds.has(i.id) || billedKeys.has(feeKey(i));
+
+      const already = requested.filter(isBilled);
+      const toBill = requested.filter((i) => !isBilled(i));
+      if (opts.strict && already.length > 0 && Array.isArray(dto.feeItemIds) && dto.feeItemIds.length > 0) {
+        throw Errors.conflict(
+          `Already invoiced for this student this year: ${already.map((i) => feeItemLabel(i)).join(', ')}.`,
+          'FEE_ALREADY_INVOICED',
+        );
+      }
+      if (toBill.length === 0) {
+        if (opts.strict) {
+          throw Errors.conflict('Every applicable fee is already invoiced for this student this year.', 'NOTHING_TO_INVOICE');
+        }
+        const latest = await tx.invoice.findFirst({
+          where: { studentEnrollmentId: enrollment.id, status: { not: 'Cancelled' } },
+          include: { monthlyObligations: { orderBy: { periodNo: 'asc' } }, invoiceItems: true },
+          orderBy: { issuedAt: 'desc' },
+        });
+        return { created: false, invoice: latest, billed: [] as string[], skipped: already.map((i) => i.id) };
+      }
+
+      const invoice = await createInvoiceWithObligations(tx, {
+        feeVersion: { id: feeVersion.id, periodCount: feeVersion.periodCount, effectiveFrom: feeVersion.effectiveFrom },
+        studentEnrollmentId: enrollment.id,
+        items: toBill,
       });
 
-      const obligations =
-        typeof (tx.monthlyObligation as any).createManyAndReturn === 'function'
-          ? await (tx.monthlyObligation as any).createManyAndReturn({ data: obligationPayloads })
-          : await Promise.all(
-            obligationPayloads.map((data) => tx.monthlyObligation.create({ data })),
-          );
-
-      // 5. Audit log
       await this.audit.log(
         {
-          actorUserId: generatedByUserId,
+          actorUserId: generatedByUserId || undefined,
           action: 'ENROLLMENT_INVOICE_GENERATED',
           entityType: 'Invoice',
           entityId: invoice.id,
           details: {
-            invoiceNumber,
-            studentEnrollmentId: dto.studentEnrollmentId,
-            totalAmountEtb: totalInvoiceAmount,
-            periodCount,
+            invoiceNumber: invoice.invoiceNumber,
+            studentEnrollmentId: enrollment.id,
+            studentId: enrollment.studentId,
+            academicYearId: enrollment.academicYearId,
+            gradeId: enrollment.gradeId,
+            feeVersionId: feeVersion.id,
+            feeItemIds: toBill.map((i) => i.id),
+            totalAmountEtb: invoice.totalAmountEtbNumber,
+            periodCount: invoice.monthlyObligations.length,
           },
         },
         tx,
       );
 
-      this.logger.log(
-        `Generated prospective invoice ${invoiceNumber} (${totalInvoiceAmount} ETB) with ${periodCount} obligations for enrollment ${dto.studentEnrollmentId}`,
-      );
-
-      return {
-        ...invoice,
-        monthlyObligations: obligations,
-      };
+      const fresh = await tx.invoice.findUnique({
+        where: { id: invoice.id },
+        include: { monthlyObligations: { orderBy: { periodNo: 'asc' } }, invoiceItems: true },
+      });
+      return { created: true, invoice: fresh, billed: toBill.map((i) => i.id), skipped: already.map((i) => i.id) };
     });
 
-    if (this.mailer && typeof (this.prisma as any).student?.findUnique === 'function') {
-      try {
-        const student = await this.prisma.student.findUnique({
-          where: { id: enrollment.studentId },
-          include: {
-            person: { select: { firstName: true, lastName: true, primaryEmail: true } },
-            parentStudentLinks: {
-              where: { verificationStatus: 'Verified', notificationAccess: true },
-              include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
-            },
-          },
-        });
-        const studentName =
-          `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() ||
-          enrollment.student.studentCode;
-        const firstDue = createdInvoice.monthlyObligations?.[0]?.dueDate
-          ? new Date(createdInvoice.monthlyObligations[0].dueDate).toISOString().slice(0, 10)
-          : undefined;
-        const emails = new Set<string>();
-        if (student?.person?.primaryEmail) emails.add(student.person.primaryEmail.trim());
-        for (const link of student?.parentStudentLinks || []) {
-          if (link.guardian?.person?.primaryEmail) emails.add(link.guardian.person.primaryEmail.trim());
-        }
-        const mailer = this.mailer;
-        await Promise.allSettled(
-          Array.from(emails).map((toEmail) =>
-            mailer.sendFeeInvoiceOrReminderEmail({
-              toEmail,
-              recipientName: studentName,
-              studentName,
-              studentCode: enrollment.student.studentCode,
-              invoiceNumber: createdInvoice.invoiceNumber,
-              amountEtb: Number(createdInvoice.totalAmountEtb),
-              dueDate: firstDue,
-              isOverdueReminder: false,
-            }),
-          ),
-        );
-      } catch (err: any) {
-        this.logger.warn(`Non-blocking invoice email failure for ${createdInvoice.invoiceNumber}: ${err?.message || err}`);
-      }
+    if (result.created) {
+      this.logger.log(
+        `Generated invoice ${result.invoice?.invoiceNumber} for enrollment ${enrollment.id} (${result.billed.length} fee item(s))`,
+      );
+      const send = this.notifyInvoice(enrollment, result.invoice);
+      if (opts.notify === false) send.catch(() => undefined);
+      else await send;
     }
+    return { created: result.created, invoice: result.invoice, billedFeeItemIds: result.billed, skippedFeeItemIds: result.skipped };
+  }
 
-    return createdInvoice;
+  /**
+   * Fee distribution: bills every pending or active enrollment of an academic year (optionally one grade) for
+   * the fees of the tariff in force that are not invoiced to it yet. One tariff serves every student: the
+   * fees that apply to an enrollment are the school-wide ones plus those of its grade (application and
+   * registration fees are admission fees, never billed here).
+   *
+   * - Enrollments are read in pages of 200; per page one query finds what is already billed, so students who
+   *   have every fee are skipped without opening a transaction. Each enrollment that needs billing is billed
+   *   in its own transaction under the invoicing lock (safe to re-run; never a duplicate invoice line).
+   * - respectCancelled (the automatic sweep): a fee on an invoice Finance cancelled is not billed again
+   *   automatically; Finance re-bills it from the billing desk when it should be.
+   * - Failures are reported per enrollment, never hidden.
+   */
+  async billAcademicYear(
+    dto: { academicYearId: string; gradeId?: string },
+    userId: string | null,
+    opts: { respectCancelled?: boolean; auditWhenIdle?: boolean } = {},
+  ) {
+    if (!dto?.academicYearId) throw Errors.validation('academicYearId is required.');
+    const version = await this.feeVersionService.getActiveFeeVersion(dto.academicYearId);
+    const billable = version.feeItems.filter(
+      (i) => !ADMISSION_ONLY_CATEGORIES.has(String(i.category).toLowerCase()) && Number(i.amountEtb) > 0,
+    );
+    const summary = {
+      feeVersionId: version.id,
+      feeVersionName: version.name,
+      enrollments: 0,
+      invoicesCreated: 0,
+      alreadyInvoiced: 0,
+      noApplicableFees: 0,
+      failed: [] as Array<{ studentEnrollmentId: string; reason: string }>,
+    };
+    const PAGE = 200;
+    let cursor: string | null = null;
+    for (;;) {
+      const page: Array<{ id: string; gradeId: string }> = await this.prisma.studentEnrollment.findMany({
+        where: {
+          academicYearId: dto.academicYearId,
+          ...(dto.gradeId ? { gradeId: dto.gradeId } : {}),
+          status: { in: BILLABLE_ENROLLMENT_STATUSES },
+        },
+        select: { id: true, gradeId: true },
+        orderBy: { id: 'asc' },
+        take: PAGE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      if (page.length === 0) break;
+      cursor = page[page.length - 1]!.id;
+      summary.enrollments += page.length;
+
+      const billed = await this.prisma.invoiceItem.findMany({
+        where: {
+          invoice: {
+            studentEnrollmentId: { in: page.map((e) => e.id) },
+            ...(opts.respectCancelled ? {} : { status: { not: 'Cancelled' } }),
+          },
+        },
+        select: {
+          feeItemId: true,
+          invoice: { select: { studentEnrollmentId: true } },
+          feeItem: { select: { category: true, description: true, gradeId: true } },
+        },
+        take: PAGE * 100,
+      });
+      const byEnrollment = new Map<string, { ids: Set<string>; keys: Set<string> }>();
+      for (const b of billed) {
+        const id = b.invoice.studentEnrollmentId;
+        if (!id) continue;
+        const entry = byEnrollment.get(id) ?? { ids: new Set<string>(), keys: new Set<string>() };
+        entry.ids.add(b.feeItemId);
+        entry.keys.add(feeKey(b.feeItem));
+        byEnrollment.set(id, entry);
+      }
+
+      for (const e of page) {
+        const forGrade = billable.filter((i) => !i.gradeId || i.gradeId === e.gradeId);
+        if (forGrade.length === 0) {
+          summary.noApplicableFees++;
+          continue;
+        }
+        const had = byEnrollment.get(e.id);
+        const due = forGrade.filter((i) => !had || (!had.ids.has(i.id) && !had.keys.has(feeKey(i))));
+        if (due.length === 0) {
+          summary.alreadyInvoiced++;
+          continue;
+        }
+        try {
+          const out = await this.billEnrollment(
+            { studentEnrollmentId: e.id, feeItemIds: due.map((i) => i.id) },
+            userId ?? '',
+            { strict: false, notify: false },
+          );
+          if (out.created) summary.invoicesCreated++;
+          else summary.alreadyInvoiced++;
+        } catch (err: any) {
+          summary.failed.push({ studentEnrollmentId: e.id, reason: String(err?.message ?? err).slice(0, 200) });
+        }
+      }
+      if (page.length < PAGE) break;
+    }
+    if (opts.auditWhenIdle !== false || summary.invoicesCreated > 0 || summary.failed.length > 0) {
+      await this.audit.log({
+        actorUserId: userId ?? undefined,
+        action: 'BULK_INVOICES_GENERATED',
+        entityType: 'AcademicYear',
+        entityId: dto.academicYearId,
+        details: {
+          gradeId: dto.gradeId ?? null,
+          feeVersionId: version.id,
+          trigger: userId ? 'user' : 'sweep',
+          enrollments: summary.enrollments,
+          invoicesCreated: summary.invoicesCreated,
+          alreadyInvoiced: summary.alreadyInvoiced,
+          noApplicableFees: summary.noApplicableFees,
+          failed: summary.failed.length,
+        },
+      });
+    }
+    return summary;
+  }
+
+  private async notifyInvoice(
+    enrollment: { studentId: string; student: { studentCode: string } },
+    createdInvoice: { invoiceNumber: string; totalAmountEtb: Prisma.Decimal | number; monthlyObligations?: Array<{ dueDate: Date }> } | null,
+  ) {
+    if (!createdInvoice || !this.mailer || typeof (this.prisma as any).student?.findUnique !== 'function') return;
+    try {
+      const student = await this.prisma.student.findUnique({
+        where: { id: enrollment.studentId },
+        include: {
+          person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+          parentStudentLinks: {
+            where: { verificationStatus: 'Verified', notificationAccess: true },
+            include: { guardian: { include: { person: { select: { primaryEmail: true, firstName: true, lastName: true } } } } },
+          },
+        },
+      });
+      const studentName =
+        `${student?.person?.firstName ?? ''} ${student?.person?.lastName ?? ''}`.trim() || enrollment.student.studentCode;
+      const firstDue = createdInvoice.monthlyObligations?.[0]?.dueDate
+        ? new Date(createdInvoice.monthlyObligations[0].dueDate).toISOString().slice(0, 10)
+        : undefined;
+      const emails = new Set<string>();
+      if (student?.person?.primaryEmail) emails.add(student.person.primaryEmail.trim());
+      for (const link of student?.parentStudentLinks || []) {
+        if (link.guardian?.person?.primaryEmail) emails.add(link.guardian.person.primaryEmail.trim());
+      }
+      const mailer = this.mailer;
+      await Promise.allSettled(
+        Array.from(emails).map((toEmail) =>
+          mailer.sendFeeInvoiceOrReminderEmail({
+            toEmail,
+            recipientName: studentName,
+            studentName,
+            studentCode: enrollment.student.studentCode,
+            invoiceNumber: createdInvoice.invoiceNumber,
+            amountEtb: Number(createdInvoice.totalAmountEtb),
+            dueDate: firstDue,
+            isOverdueReminder: false,
+          }),
+        ),
+      );
+    } catch (err: any) {
+      this.logger.warn(`Non-blocking invoice email failure for ${createdInvoice.invoiceNumber}: ${err?.message || err}`);
+    }
   }
 
   /**
@@ -354,93 +485,49 @@ export class MonthlyObligationService {
   }
 
   /**
-   * Prospective generation helper for enrollment or student (TC-041, TC-042)
+   * Legacy generation entry point (POST finance/obligations/generate). Invoices are always built from the
+   * approved tariff of an enrollment: callers pass studentEnrollmentId, or studentId (+ academicYearId,
+   * default: the current academic year) which is resolved to that student's enrollment. Caller-supplied
+   * amounts are not accepted.
    */
   async generateProspectiveObligations(
     dto: GenerateObligationsDto,
     userId: string,
   ) {
-    if (dto.studentEnrollmentId) {
-      return await this.generateEnrollmentInvoice(
-        { studentEnrollmentId: dto.studentEnrollmentId },
-        userId,
-      );
+    let studentEnrollmentId = dto?.studentEnrollmentId;
+    if (!studentEnrollmentId && dto?.studentId) {
+      const yearId =
+        dto.academicYearId ??
+        (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id;
+      if (!yearId) throw Errors.validation('academicYearId is required: no current academic year is set.');
+      const enrollment = await this.prisma.studentEnrollment.findFirst({
+        where: { studentId: dto.studentId, academicYearId: yearId },
+        select: { id: true },
+      });
+      if (!enrollment) {
+        throw Errors.notFound('The student has no enrollment in that academic year. Enroll the student before billing.');
+      }
+      studentEnrollmentId = enrollment.id;
     }
-
-    const periodCount = 10;
-    const monthlyRate = dto.annualTuitionEtb ? dto.annualTuitionEtb / periodCount : 1500;
-    const total = dto.annualTuitionEtb ?? monthlyRate * periodCount;
-
-    return await this.prisma.$transaction(async (tx) => {
-      const invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber: `INV-${new Date().getFullYear()}-${Math.floor(100000 + Math.random() * 900000)}`,
-          studentId: dto.studentId ?? null,
-          academicYearId: dto.academicYearId ?? null,
-          feeVersionId: dto.feeVersionId ?? null,
-          totalAmountEtb: new Prisma.Decimal(total),
-          currency: 'ETB',
-          status: 'Issued',
-        } as unknown as Prisma.InvoiceUncheckedCreateInput,
-      });
-
-      const obligationPayloads = Array.from({ length: periodCount }, (_, idx) => {
-        const p = idx + 1;
-        const dueDate = new Date();
-        dueDate.setMonth((dto.academicYearStartMonth ?? 9) - 1 + (p - 1));
-        dueDate.setDate(5);
-        return {
-          invoiceId: invoice.id,
-          periodNo: p,
-          periodLabel: MonthlyObligationService.PERIOD_LABELS[p - 1] ?? `Period ${p}`,
-          dueDate,
-          amountDue: new Prisma.Decimal(monthlyRate),
-          amountAllocated: new Prisma.Decimal(0),
-          status: 'Unpaid',
-        };
-      });
-      const obligations =
-        typeof (tx.monthlyObligation as any).createManyAndReturn === 'function'
-          ? await (tx.monthlyObligation as any).createManyAndReturn({ data: obligationPayloads })
-          : await Promise.all(
-            obligationPayloads.map((data) => tx.monthlyObligation.create({ data })),
-          );
-
-      await this.audit.log(
-        {
-          actorUserId: userId,
-          action: 'PROSPECTIVE_OBLIGATIONS_GENERATED',
-          entityType: 'Invoice',
-          entityId: invoice.id,
-          details: {
-            studentId: dto.studentId,
-            periodCount,
-            monthlyRate,
-            total,
-          },
-        },
-        tx,
-      );
-
-      return {
-        invoiceId: invoice.id,
-        obligationsCount: obligations.length,
-        monthlyRateEtb: monthlyRate,
-        totalObligationAmount: total,
-        obligations,
-      };
-    });
+    if (!studentEnrollmentId) {
+      throw Errors.validation('studentEnrollmentId (or studentId) is required to generate an invoice.');
+    }
+    return await this.generateEnrollmentInvoice({ studentEnrollmentId }, userId);
   }
 
   /**
-   * Get all obligations for a student
+   * All obligations of a student's invoices (every enrollment, cancelled invoices excluded).
    */
   async getStudentObligations(studentId: string) {
+    const enrollments = await this.prisma.studentEnrollment.findMany({ where: { studentId }, select: { id: true }, take: 50 });
+    if (enrollments.length === 0) return [];
     return await this.prisma.monthlyObligation.findMany({
       where: {
-        invoice: { studentId },
-      } as Prisma.MonthlyObligationWhereInput,
-      orderBy: { periodNo: 'asc' },
+        invoice: { status: { not: 'Cancelled' }, studentEnrollmentId: { in: enrollments.map((e) => e.id) } },
+      },
+      include: { invoice: { select: { id: true, invoiceNumber: true, status: true } } },
+      orderBy: [{ dueDate: 'asc' }, { periodNo: 'asc' }],
+      take: 500,
     });
   }
 

@@ -80,7 +80,7 @@ export default function DirectorAppointmentsPage() {
     setFormError(null);
     try {
       await activateAppointment(id);
-      setFeedback('Leadership appointment activated under ACT-03 authority.');
+      setFeedback('Leadership appointment activated under Director authority.');
       setTimeout(() => setFeedback(null), 3000);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to activate appointment.');
@@ -116,7 +116,7 @@ export default function DirectorAppointmentsPage() {
             Department Head &amp; Head of Grade Appointments
           </h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Confer or revoke time-bounded Department Head (ACT-09) and Head of Grade (ACT-10) roles upon existing Teachers without duplicating identity records.
+            Confer or revoke time-bounded Department Head and Head of Grade roles upon existing Teachers without duplicating identity records.
           </p>
         </div>
 
@@ -167,8 +167,8 @@ export default function DirectorAppointmentsPage() {
                 onChange={(e) => setAppointmentType(e.target.value as 'DepartmentHead' | 'HeadOfGrade')}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
               >
-                <option value="DepartmentHead">DepartmentHead (ACT-09)</option>
-                <option value="HeadOfGrade">HeadOfGrade (ACT-10)</option>
+                <option value="DepartmentHead">Department Head</option>
+                <option value="HeadOfGrade">Head of Grade</option>
               </select>
             </div>
             <div>
@@ -217,7 +217,7 @@ export default function DirectorAppointmentsPage() {
                 onChange={(e) => setActivateImmediately(e.target.checked)}
               />
               <label htmlFor="act-now" className="text-xs font-medium text-slate-700">
-                Activate immediately under ACT-03 sign-off
+                Activate immediately with Director sign-off
               </label>
             </div>
             <div className="md:col-span-3 flex justify-end">

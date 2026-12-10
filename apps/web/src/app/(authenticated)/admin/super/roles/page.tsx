@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { getActorDisplayName } from '@mafed/shared';
 import {
   Shield,
   CheckCircle,
@@ -29,7 +30,7 @@ export default function RbacRolesMatrixPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Shield className="w-4 h-4" />
-            <span>SC-03 · 16-Actor RBAC Architecture &amp; Governance Matrix</span>
+            <span>SC-03 · 16-Role RBAC Architecture &amp; Governance Matrix</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Institutional Role-Based Access Control (RBAC) Architecture
@@ -55,7 +56,7 @@ export default function RbacRolesMatrixPage() {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
-                <th className="p-3.5">Actor Code</th>
+                <th className="p-3.5">Role</th>
                 <th className="p-3.5">Institutional Role</th>
                 <th className="p-3.5">System Role</th>
                 <th className="p-3.5 text-center">Active Users</th>
@@ -74,7 +75,7 @@ export default function RbacRolesMatrixPage() {
               ) : (
                 filteredRoles.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="p-3.5 font-mono font-bold text-stitch-gold-700">{r.code}</td>
+                    <td className="p-3.5 font-bold text-stitch-gold-700">{getActorDisplayName(r.code, r.name)}</td>
                     <td className="p-3.5 font-bold text-slate-900">{r.name}</td>
                     <td className="p-3.5">
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">

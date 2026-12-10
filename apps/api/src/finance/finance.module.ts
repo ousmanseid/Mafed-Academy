@@ -7,6 +7,7 @@ import { EventsModule } from '../events/events.module.js';
 import { FeeVersionService } from './fee-version.service.js';
 import { FeeItemService } from './fee-item.service.js';
 import { MonthlyObligationService } from './monthly-obligation.service.js';
+import { FeeDistributionService } from './fee-distribution.service.js';
 import { PaymentInitiationService } from './payment-initiation.service.js';
 import { TelebirrAdapter } from './telebirr.adapter.js';
 import { CbeBirrAdapter } from './cbe-birr.adapter.js';
@@ -16,10 +17,12 @@ import { ReceiptService } from './receipt.service.js';
 import { RefundAdjustmentService } from './refund-adjustment.service.js';
 import { ChapaClient } from './chapa/chapa.client.js';
 import { ChapaPaymentService } from './chapa/chapa-payment.service.js';
-import { ChapaController, ChapaWebhookController } from './chapa/chapa.controller.js';
+import { ApplicantChapaController, ChapaController, ChapaWebhookController } from './chapa/chapa.controller.js';
 
 // Controllers
 import { FinanceController } from './finance.controller.js';
+import { FeeBillingController } from './fee-billing.controller.js';
+import { FeeBillingService } from './fee-billing.service.js';
 import { PaymentWebhookController } from './payment-webhook.controller.js';
 
 /**
@@ -29,7 +32,7 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
  */
 @Module({
   imports: [DatabaseModule, AuditModule, EventsModule],
-  controllers: [FinanceController, PaymentWebhookController, ChapaController, ChapaWebhookController],
+  controllers: [FinanceController, FeeBillingController, PaymentWebhookController, ChapaController, ChapaWebhookController, ApplicantChapaController],
   providers: [
     FeeVersionService,
     FeeItemService,
@@ -43,8 +46,11 @@ import { PaymentWebhookController } from './payment-webhook.controller.js';
     RefundAdjustmentService,
     ChapaClient,
     ChapaPaymentService,
+    FeeBillingService,
+    FeeDistributionService,
   ],
   exports: [
+    FeeDistributionService,
     FeeVersionService,
     FeeItemService,
     MonthlyObligationService,

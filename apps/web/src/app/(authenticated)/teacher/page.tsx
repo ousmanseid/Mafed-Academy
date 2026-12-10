@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 
 export default function TeacherOverviewPage() {
   const { overview, loading, error } = useTeacherStore();
@@ -38,42 +39,27 @@ export default function TeacherOverviewPage() {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Teacher Classroom Workspace · MOD-07 / ACT-08
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            {overview?.teacher.fullName
-              ? `Welcome, ${overview.teacher.fullName}`
-              : 'Classroom Command Overview'}
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            {overview?.teacher.employeeCode
-              ? `${overview.teacher.employeeCode} · `
-              : ''}
-            Assigned sections, period attendance, gradebook assessments, lesson plans, and active leadership roles.
-          </p>
-        </div>
-
-        {!awaitingAssignment && (
-        <div className="flex flex-wrap gap-2">
-          <Link href="/teacher/attendance">
-            <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-              <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-              Mark Attendance
-            </Button>
-          </Link>
-          <Link href="/teacher/gradebook">
-            <Button variant="outline" className="rounded-xl text-xs font-bold border-slate-200 cursor-pointer">
-              <Award className="w-4 h-4 mr-1.5 text-[#0B1843]" />
-              Open Gradebook
-            </Button>
-          </Link>
-        </div>
-        )}
-      </div>
+      <DashboardWelcome
+        meta={overview?.teacher.employeeCode ? <span className="font-mono text-xs">{overview.teacher.employeeCode}</span> : undefined}
+        actions={
+          !awaitingAssignment ? (
+          <div className="flex flex-wrap gap-2">
+            <Link href="/teacher/attendance">
+              <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
+                <ClipboardCheck className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+                Mark Attendance
+              </Button>
+            </Link>
+            <Link href="/teacher/gradebook">
+              <Button variant="outline" className="rounded-xl text-xs font-bold border-slate-200 cursor-pointer">
+                <Award className="w-4 h-4 mr-1.5 text-[#0B1843]" />
+                Open Gradebook
+              </Button>
+            </Link>
+          </div>
+          ) : undefined
+        }
+      />
 
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
@@ -82,7 +68,7 @@ export default function TeacherOverviewPage() {
         </div>
       )}
 
-      {/* Integrated Role-Based Leadership Banners (ACT-09 & ACT-10 within Teacher Dashboard) */}
+      {/* Integrated Department Head & Head of Grade leadership banners within the Teacher dashboard */}
       {(deptLeadership || gradeLeadership) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {deptLeadership && (
@@ -90,7 +76,7 @@ export default function TeacherOverviewPage() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-[#B07D4F]">
-                    Active Leadership Appointment · ACT-09
+                    Active Leadership Appointment · Department Head
                   </span>
                   <h2 className="text-lg font-serif font-black mt-1">
                     Department Head: {deptLeadership.departmentName}
@@ -122,7 +108,7 @@ export default function TeacherOverviewPage() {
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400">
-                    Active Leadership Appointment · ACT-10
+                    Active Leadership Appointment · Head of Grade
                   </span>
                   <h2 className="text-lg font-serif font-black mt-1">
                     Head of Grade: {gradeLeadership.gradeName}

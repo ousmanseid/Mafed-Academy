@@ -1,27 +1,52 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Users,
   User,
-  Phone,
   Mail,
   MapPin,
   ShieldCheck,
   ArrowLeft,
   ArrowRight,
   FileText,
+  UploadCloud,
+  Trash2,
+  Loader2,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
 import { Input, Select } from '../ui/input';
 import { Button } from '../ui/button';
+import { PhoneInput } from '../ui/phone-input';
+import {
+  ETHIOPIAN_PHONE_FORMAT_MESSAGE,
+  isValidEmailFormat,
+  isValidEthiopianPhone,
+} from '@mafed/shared';
+
+/** The guardian's ID picture / scan, uploaded to private document storage. */
+export interface GuardianIdDocument {
+  documentFileId?: string;
+  /** Kept only when the storage upload failed, so the file can still be sent with the application. */
+  fileDataUrl?: string;
+  fileName: string;
+  mimeType: string;
+  fileSize: number;
+  uploadedAt: string;
+}
+
+const ID_MAX_BYTES = 10 * 1024 * 1024;
+const ID_ALLOWED = ['image/jpeg', 'image/png', 'image/jpg', 'application/pdf'];
 
 export interface Step2GuardianData {
   guardianFullName: string;
   guardianRelationship: string;
   guardianPhone: string;
   guardianEmail: string;
-  guardianNationalId: string;
+  /** Legacy typed ID number: no longer collected (the ID document upload replaces it). */
+  guardianNationalId?: string;
+  /** Required: picture or scan of the guardian's ID. */
+  guardianIdDocument?: GuardianIdDocument | null;
   residentialAddress: string;
   emergencyContactName?: string;
   emergencyContactPhone?: string;
@@ -30,26 +55,84 @@ export interface Step2GuardianData {
 export interface Step2GuardianInfoProps {
   initialData?: Partial<Step2GuardianData>;
   onNext: (data: Step2GuardianData) => void;
-  onBack: () => void;
+  /** Receives what the guardian has typed so far, so going back never loses it. */
+  onBack: (data?: Step2GuardianData) => void;
+  /** The student's email from Step 1: the guardian's must differ. */
+  studentEmail?: string;
 }
 
 export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
   initialData,
   onNext,
   onBack,
+  studentEmail,
 }) => {
   const [formData, setFormData] = useState<Step2GuardianData>({
     guardianFullName: initialData?.guardianFullName || '',
     guardianRelationship: initialData?.guardianRelationship || 'FATHER',
     guardianPhone: initialData?.guardianPhone || '',
     guardianEmail: initialData?.guardianEmail || '',
-    guardianNationalId: initialData?.guardianNationalId || '',
+    guardianIdDocument: initialData?.guardianIdDocument || null,
     residentialAddress: initialData?.residentialAddress || '',
     emergencyContactName: initialData?.emergencyContactName || '',
     emergencyContactPhone: initialData?.emergencyContactPhone || '',
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [uploadingId, setUploadingId] = useState(false);
+  const idInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleIdFile = (file: File) => {
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    if (!ID_ALLOWED.includes(file.type) && !['jpg', 'jpeg', 'png', 'pdf'].includes(ext)) {
+      setErrors((prev) => ({ ...prev, guardianIdDocument: 'Upload a photo (JPG, PNG) or a PDF scan of the ID.' }));
+      return;
+    }
+    if (file.size > ID_MAX_BYTES) {
+      setErrors((prev) => ({ ...prev, guardianIdDocument: 'The ID file must be 10 MB or smaller.' }));
+      return;
+    }
+    setUploadingId(true);
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const fileDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      let documentFileId: string | undefined;
+      try {
+        const res = await fetch('/api/v1/files/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fileDataUrl, mimeType: file.type || 'application/pdf', originalName: file.name }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          documentFileId = json.id || json.data?.id;
+        }
+      } catch {
+        // Sent inline with the application instead (stored by the server in the same private storage).
+      }
+      setFormData((prev) => ({
+        ...prev,
+        guardianIdDocument: {
+          documentFileId,
+          fileDataUrl: documentFileId ? undefined : fileDataUrl,
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          fileSize: file.size,
+          uploadedAt: new Date().toISOString(),
+        },
+      }));
+      setErrors((prev) => {
+        const { guardianIdDocument: _removed, ...rest } = prev;
+        return rest;
+      });
+      setUploadingId(false);
+    };
+    reader.onerror = () => {
+      setErrors((prev) => ({ ...prev, guardianIdDocument: 'The file could not be read. Please try again.' }));
+      setUploadingId(false);
+    };
+    reader.readAsDataURL(file);
+  };
 
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
@@ -64,23 +147,29 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
       errs.guardianRelationship = 'Please select relationship to the student.';
     }
 
-    if (!formData.guardianPhone.trim()) {
-      errs.guardianPhone = 'Primary guardian phone number is required.';
-    } else {
-      const cleaned = formData.guardianPhone.replace(/\s+/g, '');
-      if (!/^(?:\+251|0)9\d{8}$/.test(cleaned)) {
-        errs.guardianPhone = 'Must be a valid Ethiopian phone number (e.g. +251 911 234567 or 0911234567).';
-      }
+    if (!formData.guardianPhone) {
+      errs.guardianPhone = 'Guardian phone number is required.';
+    } else if (!isValidEthiopianPhone(formData.guardianPhone)) {
+      errs.guardianPhone = ETHIOPIAN_PHONE_FORMAT_MESSAGE;
     }
 
     if (!formData.guardianEmail.trim()) {
-      errs.guardianEmail = 'Guardian email is required to receive status updates and receipt tokens.';
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.guardianEmail.trim())) {
-      errs.guardianEmail = 'Must be a valid email address.';
+      errs.guardianEmail = 'Guardian email is required: the guardian receives their own account invitation.';
+    } else if (!isValidEmailFormat(formData.guardianEmail)) {
+      errs.guardianEmail = 'Enter a valid email address (e.g. name@example.com).';
+    } else if (
+      studentEmail &&
+      formData.guardianEmail.trim().toLowerCase() === studentEmail.trim().toLowerCase()
+    ) {
+      errs.guardianEmail = "Use the guardian's own email: it must differ from the student's email.";
     }
 
-    if (!formData.guardianNationalId.trim()) {
-      errs.guardianNationalId = 'National ID (FIDA) or Kebele ID number is required.';
+    if (!formData.guardianIdDocument) {
+      errs.guardianIdDocument = 'Upload a picture or scan of the guardian ID (Kebele ID, National ID or passport).';
+    }
+
+    if (formData.emergencyContactPhone && !isValidEthiopianPhone(formData.emergencyContactPhone)) {
+      errs.emergencyContactPhone = ETHIOPIAN_PHONE_FORMAT_MESSAGE;
     }
 
     if (!formData.residentialAddress.trim()) {
@@ -141,10 +230,10 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
               value={formData.guardianRelationship}
               onChange={(e) => setFormData({ ...formData, guardianRelationship: e.target.value })}
               options={[
-                { value: 'FATHER', label: 'Father / አባት' },
-                { value: 'MOTHER', label: 'Mother / እናት' },
-                { value: 'LEGAL_GUARDIAN', label: 'Court-Appointed Legal Guardian / ሞግዚት' },
-                { value: 'OTHER', label: 'Other Family Relative / ሌላ አሳዳጊ' },
+                { value: 'FATHER', label: 'Father' },
+                { value: 'MOTHER', label: 'Mother' },
+                { value: 'LEGAL_GUARDIAN', label: 'Court-Appointed Legal Guardian' },
+                { value: 'OTHER', label: 'Other Family Relative' },
               ]}
               helperText="Primary adult authorized to register the student."
             />
@@ -152,14 +241,12 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
 
           {/* Contact: Phone & Email */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-            <Input
-              label="Primary Phone Number (SMS & Telebirr)"
-              placeholder="+251 911 234567 or 0911234567"
+            <PhoneInput
+              label="Guardian Phone Number"
               required
               value={formData.guardianPhone}
-              onChange={(e) => setFormData({ ...formData, guardianPhone: e.target.value })}
+              onChange={(value) => setFormData({ ...formData, guardianPhone: value })}
               errorMessage={errors.guardianPhone}
-              leftIcon={<Phone className="w-4 h-4 text-slate-400" />}
               helperText="Used for official SMS updates, admission calls, and payment alerts."
             />
 
@@ -172,22 +259,80 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
               onChange={(e) => setFormData({ ...formData, guardianEmail: e.target.value })}
               errorMessage={errors.guardianEmail}
               leftIcon={<Mail className="w-4 h-4 text-slate-400" />}
-              helperText="Application confirmation receipt and tracking code are sent here."
+              helperText="The guardian's own email: their parent portal invitation is sent here."
             />
           </div>
 
           {/* Legal Identification & Residential Address */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2 border-t border-slate-100">
-            <Input
-              label="National ID (FIDA) / Kebele ID Number"
-              placeholder="e.g. ETH-AA-BOL-123456"
-              required
-              value={formData.guardianNationalId}
-              onChange={(e) => setFormData({ ...formData, guardianNationalId: e.target.value })}
-              errorMessage={errors.guardianNationalId}
-              leftIcon={<FileText className="w-4 h-4 text-slate-400" />}
-              helperText="Required by Ministry of Education compliance standards."
-            />
+            <div className="w-full space-y-1.5">
+              <span className="block text-sm font-semibold text-stitch-slate-dark tracking-wide">
+                Guardian ID Document<span className="text-red-500 ml-1">*</span>
+              </span>
+              <input
+                ref={idInputRef}
+                type="file"
+                className="hidden"
+                accept=".jpg,.jpeg,.png,.pdf"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) handleIdFile(f);
+                  e.target.value = '';
+                }}
+              />
+              {formData.guardianIdDocument ? (
+                <div className="flex items-center justify-between gap-3 p-3 rounded-lg border border-emerald-300 bg-emerald-50/60">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span className="text-xs font-semibold text-slate-800 truncate">
+                      {formData.guardianIdDocument.fileName}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => idInputRef.current?.click()}
+                      className="text-xs font-bold text-emerald-800 hover:underline cursor-pointer"
+                    >
+                      Replace
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormData({ ...formData, guardianIdDocument: null })}
+                      className="p-1 text-red-500 hover:text-red-700 cursor-pointer"
+                      title="Remove ID document"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={uploadingId}
+                  onClick={() => idInputRef.current?.click()}
+                  className={`w-full flex items-center gap-2 p-3 rounded-lg border-2 border-dashed text-left text-xs font-semibold cursor-pointer transition-colors ${
+                    errors.guardianIdDocument
+                      ? 'border-red-400 bg-red-50/30 text-red-700'
+                      : 'border-slate-300 hover:border-[#0B1843] text-[#0B1843]'
+                  }`}
+                >
+                  {uploadingId ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <UploadCloud className="w-4 h-4" />
+                  )}
+                  {uploadingId ? 'Uploading…' : 'Upload a photo or scan of the guardian ID (JPG, PNG or PDF, up to 10 MB)'}
+                </button>
+              )}
+              {errors.guardianIdDocument ? (
+                <p className="text-xs text-red-600 font-medium">{errors.guardianIdDocument}</p>
+              ) : (
+                <p className="text-xs text-stitch-slate-muted">
+                  Kebele ID, National ID (Fayda) or passport. Stored securely and reviewed by the Registrar.
+                </p>
+              )}
+            </div>
 
             <Input
               label="Residential Address (City, Subcity, Woreda)"
@@ -216,12 +361,11 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
                 helperText="Alternative relative or adult to contact if primary is unreachable."
               />
 
-              <Input
+              <PhoneInput
                 label="Emergency Contact Phone"
-                placeholder="0911987654"
                 value={formData.emergencyContactPhone || ''}
-                onChange={(e) => setFormData({ ...formData, emergencyContactPhone: e.target.value })}
-                leftIcon={<Phone className="w-4 h-4 text-slate-400" />}
+                onChange={(value) => setFormData({ ...formData, emergencyContactPhone: value })}
+                errorMessage={errors.emergencyContactPhone}
                 helperText="Alternative emergency contact number."
               />
             </div>
@@ -233,7 +377,7 @@ export const Step2GuardianInfo: React.FC<Step2GuardianInfoProps> = ({
             type="button"
             variant="outline"
             size="md"
-            onClick={onBack}
+            onClick={() => onBack(formData)}
             leftIcon={<ArrowLeft className="w-4 h-4 mr-1" />}
             className="px-5 py-2.5 rounded-xl border-slate-300 text-slate-700 hover:bg-white"
           >

@@ -15,21 +15,14 @@ import {
   FileText,
   AlertCircle,
   ArrowRight,
-  TrendingUp,
   MapPin,
   Sparkles,
   UserCheck,
   Send,
-  Download,
-  AlertTriangle,
-  School,
-  Check,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useStudentStore } from '@/lib/use-student-store';
 
 export default function StudentDashboardPage() {
@@ -48,6 +41,7 @@ export default function StudentDashboardPage() {
     attendanceRate,
     outstandingBalanceEtb,
     totalPaidEtb,
+    feeTotalsLoaded,
     pendingAssignmentsCount,
     nextAssignmentDue,
     latestPublishedResult,
@@ -103,60 +97,40 @@ export default function StudentDashboardPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title & Institutional Verified Banner */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
-        <div className="flex items-start gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-stitch-primary to-stitch-primary-800 text-stitch-gold flex items-center justify-center font-bold text-xl shadow-inner font-heading shrink-0">
-            {profile.firstName?.[0] || profile.fullName?.[0] || 'S'}
-            {profile.lastName?.[0] || profile.middleName?.[0] || ''}
+      <DashboardWelcome
+        meta={<>
+          <span className="font-semibold text-slate-900">{profile.grade} ({profile.section})</span>
+          {profile.stream && <span className="text-stitch-primary font-medium">{profile.stream}</span>}
+          {profile.studentIdNumber && (
+            <span className="text-slate-500 font-mono bg-slate-100 px-2 py-0.5 rounded">ID: {profile.studentIdNumber}</span>
+          )}
+          {profile.campus && (
+            <span className="flex items-center gap-1 text-slate-500">
+              <MapPin className="w-3 h-3 text-slate-400" />
+              {profile.campus}
+            </span>
+          )}
+        </>}
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href={profile.studentIdNumber ? `/verify/id-card/${encodeURIComponent(profile.studentIdNumber)}` : '/profile'}
+              target={profile.studentIdNumber ? '_blank' : undefined}
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
+            >
+              <QrCode className="w-4 h-4 text-stitch-gold-700" />
+              <span>Digital ID Card</span>
+            </Link>
+
+            <Button
+              onClick={() => setQuickUploadModalOpen(true)}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 transition-colors shadow-xs"
+            >
+              <Send className="w-4 h-4" />
+              <span>Upload Assignment</span>
+            </Button>
           </div>
-          <div>
-            <div className="flex items-center gap-2 text-[11px] font-bold text-stitch-gold-700 uppercase tracking-wider mb-0.5">
-              <GraduationCap className="w-4 h-4 text-stitch-gold" />
-              <span>Student Learning & Records Workspace · ACT-11</span>
-            </div>
-            <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-              Welcome back, {profile.fullName || profile.firstName || 'Student'}
-            </h1>
-            <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-600">
-              <span className="font-semibold text-slate-900">{profile.grade} ({profile.section})</span>
-              <span>·</span>
-              <span className="text-stitch-primary font-medium">{profile.stream}</span>
-              <span>·</span>
-              <span className="text-slate-500 font-mono bg-slate-100 px-2 py-0.5 rounded">ID: {profile.studentIdNumber}</span>
-              <span>·</span>
-              <span className="flex items-center gap-1 text-slate-500">
-                <MapPin className="w-3 h-3 text-slate-400" />
-                {profile.campus}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href={profile.studentIdNumber ? `/verify/id-card/${encodeURIComponent(profile.studentIdNumber)}` : '/student/profile'}
-            target={profile.studentIdNumber ? '_blank' : undefined}
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
-          >
-            <QrCode className="w-4 h-4 text-stitch-gold-700" />
-            <span>Digital ID Card</span>
-          </Link>
-
-          <Button
-            onClick={() => setQuickUploadModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 transition-colors shadow-xs"
-          >
-            <Send className="w-4 h-4" />
-            <span>Upload Assignment</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Privilege & Authority Notice */}
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_11}
-        customNotice="Official Student Academic Portal: Direct access to verified schedules, published academic marks, attendance logs, and fee ledger. Official record amendments require Registrar service ticket submission."
+        }
       />
 
       {/* Password Change Advisory Banner */}
@@ -166,7 +140,7 @@ export default function StudentDashboardPage() {
             <strong>Security Action Required:</strong> You signed in with a temporary password issued at registration. Please update your password on your profile page.
           </div>
           <Link
-            href="/student/profile"
+            href="/profile?tab=password"
             className="px-3 py-1.5 rounded-lg bg-[#0B1843] text-white font-bold shrink-0 text-center"
           >
             Change Password
@@ -228,23 +202,25 @@ export default function StudentDashboardPage() {
         {/* Tuition Fee Balance */}
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Tuition Balance</span>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Fee Balance</span>
             <DollarSign className="w-4 h-4 text-slate-700" />
           </div>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {outstandingBalanceEtb > 0 ? `${outstandingBalanceEtb.toLocaleString()} ETB` : '0 ETB'}
+              {!feeTotalsLoaded ? '…' : outstandingBalanceEtb > 0 ? `${outstandingBalanceEtb.toLocaleString()} ETB` : '0 ETB'}
             </span>
-            <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-              outstandingBalanceEtb === 0
-                ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                : 'text-amber-700 bg-amber-50 border-amber-200'
-            }`}>
-              {outstandingBalanceEtb === 0 ? 'Fully Cleared' : 'Installment Due'}
-            </span>
+            {feeTotalsLoaded && (
+              <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
+                outstandingBalanceEtb === 0
+                  ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                  : 'text-amber-700 bg-amber-50 border-amber-200'
+              }`}>
+                {outstandingBalanceEtb === 0 ? 'No balance due' : 'Payment due'}
+              </span>
+            )}
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Paid: {totalPaidEtb.toLocaleString()} ETB</span>
+            <span>{feeTotalsLoaded ? `Paid: ${totalPaidEtb.toLocaleString()} ETB` : 'Loading fees…'}</span>
             <Link href="/student/finance" className="text-stitch-primary font-bold hover:underline flex items-center gap-0.5">
               <span>Ledger & Slips</span>
               <ArrowRight className="w-3 h-3" />
@@ -474,11 +450,11 @@ export default function StudentDashboardPage() {
             <h3 className="text-sm font-bold text-slate-900 mb-3">Student Self-Service Portals</h3>
             <div className="grid grid-cols-2 gap-2 text-xs">
               <Link
-                href="/student/profile"
+                href="/profile"
                 className="p-3 rounded-xl bg-stitch-surface border border-stitch-border font-bold text-slate-800 hover:bg-slate-100 transition-colors flex flex-col items-center text-center gap-1.5"
               >
                 <GraduationCap className="w-5 h-5 text-stitch-primary" />
-                <span>My Profile</span>
+                <span>Profile</span>
               </Link>
               <Link
                 href="/student/requests"

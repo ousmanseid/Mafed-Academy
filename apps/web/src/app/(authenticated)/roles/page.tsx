@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { getActorDisplayName } from '@mafed/shared';
 import { Shield, CheckCircle2, Lock, AlertTriangle, Loader2, Save } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -100,7 +101,7 @@ export default function RolesAndPbacMatrixPage() {
     <div className="space-y-6">
       <div className="border-b border-stitch-border pb-4">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-stitch-primary bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 mb-2">
-          <Shield className="w-3.5 h-3.5" /> ACT-01 · PBAC Governance
+          <Shield className="w-3.5 h-3.5" /> Super Admin · PBAC Governance
         </span>
         <h1 className="text-2xl font-bold text-slate-900 font-heading">Institutional Roles &amp; Permissions Matrix</h1>
         <p className="text-xs text-slate-500 mt-0.5">
@@ -143,7 +144,7 @@ export default function RolesAndPbacMatrixPage() {
                   <div>
                     <div className="font-bold">{r.name}</div>
                     <div className={`text-[10px] font-mono ${r.code === selectedCode ? 'text-slate-200' : 'text-slate-400'}`}>
-                      {r.code} · {r.permissions.length} perms
+                      {getActorDisplayName(r.code, r.name)} · {r.permissions.length} perms
                     </div>
                   </div>
                   <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-black/10">
@@ -160,7 +161,7 @@ export default function RolesAndPbacMatrixPage() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
                   <div>
                     <h2 className="text-base font-bold text-slate-900">
-                      {selectedRole.name} <span className="font-mono text-xs text-slate-500">({selectedRole.code})</span>
+                      {selectedRole.name}
                     </h2>
                     {selectedRole.authorityBoundary && (
                       <p className="text-xs text-slate-500 mt-1">{selectedRole.authorityBoundary}</p>
@@ -179,7 +180,7 @@ export default function RolesAndPbacMatrixPage() {
                 {selectedRole.code === 'ACT-01' && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
                     <Lock className="w-4 h-4 shrink-0" />
-                    <span>BR-030 enforces separation of duties: Academic mark approvals and Fee authorizations cannot be granted to ACT-01.</span>
+                    <span>BR-030 enforces separation of duties: Academic mark approvals and Fee authorizations cannot be granted to the Super Admin.</span>
                   </div>
                 )}
 

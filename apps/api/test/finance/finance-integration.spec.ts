@@ -11,6 +11,31 @@ import { Prisma } from '@prisma/client';
 import { OutboxEventType } from '@mafed/shared';
 import * as crypto from 'crypto';
 
+
+// Invoice generation runs under an advisory lock and numbers invoices from the database.
+function addInvoicingMocks(mockPrisma: any, created: any[]) {
+  mockPrisma.$executeRaw = vi.fn().mockResolvedValue(1);
+  mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ n: 0 }]);
+  mockPrisma.studentEnrollment = {
+    findFirst: vi.fn().mockResolvedValue({ id: 'enr-99' }),
+    findUnique: vi.fn().mockResolvedValue({
+      id: 'enr-99',
+      studentId: 'student-99',
+      academicYearId: 'ay-2026',
+      gradeId: 'grade-9',
+      status: 'Active',
+      student: { studentCode: 'MAFED/2026/0099' },
+    }),
+  };
+  mockPrisma.invoiceItem.findMany = vi.fn().mockResolvedValue([]);
+  mockPrisma.invoiceItem.createMany = vi.fn().mockResolvedValue({ count: 1 });
+  mockPrisma.monthlyObligation.createMany = vi.fn(async ({ data }: any) => {
+    data.forEach((d: any) => created.push({ id: `ob-${d.periodNo}`, ...d }));
+    return { count: data.length };
+  });
+  mockPrisma.invoice.update = vi.fn().mockResolvedValue({});
+}
+
 describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-13, TC-040..TC-049)', () => {
   let feeVersionService: FeeVersionService;
   let feeItemService: FeeItemService;
@@ -101,7 +126,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
 
     feeVersionService = new FeeVersionService(mockPrisma, mockAudit, mockOutbox);
     feeItemService = new FeeItemService(mockPrisma, mockAudit);
-    monthlyObligationService = new MonthlyObligationService(mockPrisma, mockAudit);
+    monthlyObligationService = new MonthlyObligationService(mockPrisma, mockAudit, feeVersionService, feeItemService);
     paymentInitiationService = new PaymentInitiationService(mockPrisma, mockAudit);
     telebirrAdapter = new TelebirrAdapter(mockPrisma, mockAudit);
     paymentAllocationService = new PaymentAllocationService(mockPrisma, mockAudit);
@@ -119,7 +144,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       academicYearId: 'ay-2026',
       versionNo: 1,
       name: 'Standard Tuition 2026/27',
-      status: 'Proposed',
+      status: 'Draft',
     });
 
     const proposed = await feeVersionService.proposeFeeVersion(
@@ -129,14 +154,14 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       },
       'accountant-1',
     );
-    expect(proposed.status).toBe('Proposed');
+    expect(proposed.status).toBe('Draft');
 
     // -------------------------------------------------------------
     // Stage 2: Create Fee Item & Freeze Schedule on Proposed Version (BR-006, TC-041)
     // -------------------------------------------------------------
     mockPrisma.feeVersion.findUnique.mockResolvedValue({
       id: 'fv-2026',
-      status: 'Proposed',
+      status: 'Draft',
       isScheduleFrozen: false,
     });
     mockPrisma.feeItem.findFirst.mockResolvedValue(null);
@@ -160,13 +185,23 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     );
     expect(Number(feeItem.amountEtb)).toBe(1500);
 
-    // Freeze fee schedule
-    mockPrisma.feeVersion.update.mockResolvedValue({
-      id: 'fv-2026',
-      isScheduleFrozen: true,
-    });
+    // A schedule is locked by approval; before approval it is still editable.
+    mockPrisma.feeVersion.findUnique.mockResolvedValueOnce({ id: 'fv-2026', status: 'Draft' });
     const frozen = await feeItemService.freezeFeeSchedule('fv-2026', 'director-1');
-    expect(frozen.isScheduleFrozen).toBe(true);
+    expect(frozen.frozen).toBe(false);
+
+    // Finance submits the draft to the School Director; it is locked from then on.
+    mockPrisma.feeVersion.updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    mockPrisma.feeVersion.findUniqueOrThrow = vi.fn().mockResolvedValueOnce({ id: 'fv-2026', status: 'Proposed' });
+    mockPrisma.feeVersion.findUnique.mockResolvedValueOnce({
+      id: 'fv-2026', status: 'Draft', academicYearId: 'ay-2026', versionNo: 1, name: 'Standard Tuition 2026/27', _count: { feeItems: 1 },
+    });
+    const submitted = await feeVersionService.submitFeeVersion('fv-2026', 'accountant-1');
+    expect(submitted.status).toBe('Proposed');
+    mockPrisma.feeVersion.findUnique.mockResolvedValueOnce({ id: 'fv-2026', status: 'Proposed' });
+    await expect(
+      feeItemService.createFeeItem({ feeVersionId: 'fv-2026', category: 'Lab', amountEtb: 100 } as any, 'accountant-1'),
+    ).rejects.toThrow(/locked/);
 
     // -------------------------------------------------------------
     // Stage 3: Approve Fee Version (WF-14, BR-023, TC-040)
@@ -179,9 +214,10 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       status: 'Proposed',
       feeItems: [feeItem],
     });
-    mockPrisma.feeVersion.update.mockResolvedValue({
+    mockPrisma.feeVersion.findMany = vi.fn().mockResolvedValue([]);
+    mockPrisma.feeVersion.findUniqueOrThrow = vi.fn().mockResolvedValue({
       id: 'fv-2026',
-      status: 'Approved',
+      status: 'Active',
       approvedByUserId: 'director-1',
     });
 
@@ -190,7 +226,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       'director-1',
       new Date('2026-09-01'),
     );
-    expect(approved.status).toBe('Approved');
+    expect(approved.status).toBe('Active');
     expect(mockOutbox.emit).toHaveBeenCalledWith(
       expect.objectContaining({
         eventType: OutboxEventType.EV_09_FEE_VERSION_APPROVED,
@@ -201,35 +237,49 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     // -------------------------------------------------------------
     // Stage 3: Generate Prospective Obligations (IC-12, BR-012, TC-042)
     // -------------------------------------------------------------
-    mockPrisma.invoice.create.mockResolvedValue({
+    // The amount comes from the approved tariff (1,500 ETB monthly x 10), never from the caller.
+    const createdObligations: any[] = [];
+    addInvoicingMocks(mockPrisma, createdObligations);
+    mockPrisma.feeVersion.findMany = vi.fn().mockResolvedValue([{
+      id: 'fv-2026',
+      versionNo: 1,
+      name: 'Standard Tuition 2026/27',
+      status: 'Active',
+      periodCount: 10,
+      effectiveFrom: new Date('2026-09-01'),
+      effectiveTo: null,
+      feeItems: [],
+    }]);
+    mockPrisma.feeItem.findMany.mockResolvedValue([
+      { id: 'fi-1500', category: 'Tuition', description: null, gradeId: null, amountEtb: new Prisma.Decimal(1500), isRecurringPeriodized: true },
+    ]);
+    mockPrisma.invoice.create.mockImplementation(async ({ data }: any) => ({ id: 'inv-100', ...data }));
+    mockPrisma.monthlyObligation.findMany.mockImplementationOnce(async () => createdObligations);
+    mockPrisma.invoice.findUnique.mockImplementationOnce(async () => ({
       id: 'inv-100',
-      studentId: 'student-99',
-      academicYearId: 'ay-2026',
+      invoiceNumber: 'INV-2026-000001',
+      studentEnrollmentId: 'enr-99',
       totalAmountEtb: new Prisma.Decimal(15000),
       status: 'Issued',
-    });
+      monthlyObligations: createdObligations,
+    }));
 
-    const createdObligations: any[] = [];
-    mockPrisma.monthlyObligation.create.mockImplementation(async ({ data }: any) => {
-      const ob = { id: `ob-${data.periodNo}`, ...data };
-      createdObligations.push(ob);
-      return ob;
-    });
-
-    const obligationGenResult = await monthlyObligationService.generateProspectiveObligations(
-      {
-        studentId: 'student-99',
-        academicYearId: 'ay-2026',
-        feeVersionId: 'fv-2026',
-        annualTuitionEtb: 15000,
-        academicYearStartMonth: 9, // September (Meskerem)
-      },
+    const generated = await monthlyObligationService.generateProspectiveObligations(
+      { studentId: 'student-99', academicYearId: 'ay-2026', annualTuitionEtb: 999999 },
       'accountant-1',
     );
 
-    expect(obligationGenResult.obligationsCount).toBe(10); // Exactly 10 academic months (BR-012)
-    expect(obligationGenResult.monthlyRateEtb).toBe(1500);
-    expect(obligationGenResult.totalObligationAmount).toBe(15000);
+    expect(mockPrisma.invoice.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        invoiceNumber: 'INV-2026-000001',
+        feeVersionId: 'fv-2026',
+        studentEnrollmentId: 'enr-99',
+        totalAmountEtb: new Prisma.Decimal('15000.00'),
+      }),
+    });
+    expect(createdObligations).toHaveLength(10); // Exactly 10 academic months (BR-012)
+    expect(createdObligations.every((o) => Number(o.amountDue) === 1500)).toBe(true);
+    expect(generated.monthlyObligations).toHaveLength(10);
 
     // -------------------------------------------------------------
     // Stage 4: Initiate Payment (P-6, BR-007, TC-043)
@@ -370,7 +420,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       person: { firstName: 'Bilen', fatherName: 'Tadesse' },
     });
 
-    mockPrisma.receipt.count.mockResolvedValue(10);
+    mockPrisma.$queryRaw = vi.fn().mockResolvedValue([{ n: 10 }]); // highest receipt number issued this year
     mockPrisma.receipt.create.mockImplementation(async ({ data }: any) => ({
       id: 'rct-999',
       ...data,
@@ -432,7 +482,8 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       ),
     ).rejects.toThrow(/Requester cannot approve their own refund/);
 
-    // Approved by Director
+    // Approved by Director (this payment has no allocations left to reverse in the mock ledger)
+    mockPrisma.paymentAllocation.findMany.mockResolvedValue([]);
     mockPrisma.refund.update.mockResolvedValue({
       id: 'ref-1',
       paymentId: 'pay-500',
@@ -454,13 +505,16 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
     // -------------------------------------------------------------
     // Stage 9: Ledger Adjustment Waiver (BR-025, SC-29)
     // -------------------------------------------------------------
-    mockPrisma.invoice.findUnique.mockResolvedValue({ id: 'inv-100' });
-    mockPrisma.monthlyObligation.findUnique.mockResolvedValue({
-      id: 'ob-2',
-      invoiceId: 'inv-100',
-      amountDue: new Prisma.Decimal(1500),
-      amountAllocated: new Prisma.Decimal(1000),
+    mockPrisma.$queryRaw = vi.fn().mockResolvedValue([]);
+    mockPrisma.invoice.update = vi.fn().mockResolvedValue({});
+    mockPrisma.invoice.findUnique.mockResolvedValue({
+      id: 'inv-100',
       status: 'PartiallyPaid',
+      totalAmountEtb: new Prisma.Decimal(15000),
+      adjustments: [],
+      monthlyObligations: [
+        { id: 'ob-2', periodNo: 2, amountDue: new Prisma.Decimal(1500), amountAllocated: new Prisma.Decimal(1000), status: 'PartiallyPaid' },
+      ],
     });
 
     mockPrisma.adjustment.create.mockImplementation(async ({ data }: any) => ({
@@ -482,9 +536,10 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
 
     expect(adjustment.adjustmentType).toBe('Waiver');
     expect(adjustment.amountEtb).toBe(500);
+    // The waiver removes the unpaid 500 ETB; the 1,000 ETB already received stays, so the period is settled.
     expect(mockPrisma.monthlyObligation.update).toHaveBeenCalledWith({
       where: { id: 'ob-2' },
-      data: { status: 'Adjusted' },
+      data: { amountDue: new Prisma.Decimal('1000.00'), status: 'Paid' },
     });
   });
 });

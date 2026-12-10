@@ -4,6 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import { parseStringList } from './recruitment-helpers.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
+import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 
 export interface AssignTeacherDto {
   academicYearId: string;
@@ -102,7 +103,7 @@ export class TeacherSubjectAssignmentService {
       const teacherName = `${employee.person.firstName} ${employee.person.lastName}`.trim();
       const label = `${section.grade.name} Section ${section.name} · ${subject?.name || 'Subject'} (${year?.name || ''})`;
       const account = employee.person.userAccount;
-      if (account) {
+      if (account && (await allowsNotification(this.prisma, account.id, 'Academic'))) {
         await this.prisma.notification.create({
           data: {
             recipientUserId: account.id,

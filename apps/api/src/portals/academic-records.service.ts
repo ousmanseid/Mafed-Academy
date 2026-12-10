@@ -10,6 +10,7 @@ import { PrismaService, runWithConcurrency } from '../database/prisma.service.js
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
+import { billEnrollmentAfterCommit } from '../finance/enrollment-billing.js';
 import type { SmisSession } from '../auth/session.service.js';
 
 export interface NumericalSubjectScoreInput {
@@ -1212,6 +1213,11 @@ export class AcademicRecordsService {
       return enrollment;
     });
 
+    // The reactivated student is billed for the year's approved fees not yet invoiced to this enrollment.
+    await billEnrollmentAfterCommit(this.prisma, result.id, (m) =>
+      this.logger?.warn?.(`Year billing for reactivated ${student.studentCode} deferred: ${m}`),
+    );
+
     this.realtime?.publish({
       domain: 'students',
       action: 'STUDENT_REACTIVATED',
@@ -1650,6 +1656,17 @@ export class AcademicRecordsService {
 
             return createdStudent;
           });
+
+          // Imported students are billed for the year's approved fees like any other new enrollment.
+          const importedEnrollment = await this.prisma.studentEnrollment.findFirst({
+            where: { studentId: student!.id, academicYearId: ay.id },
+            select: { id: true },
+          });
+          if (importedEnrollment) {
+            await billEnrollmentAfterCommit(this.prisma, importedEnrollment.id, (m) =>
+              this.logger?.warn?.(`Year billing for imported ${student!.studentCode} deferred: ${m}`),
+            );
+          }
 
           if (tempPasswordToEmail && issuedUsername) {
             pendingWelcomeEmails.push({

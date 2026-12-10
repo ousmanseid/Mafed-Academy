@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { resolvePublicWebBaseUrl } from '../common/public-web-url.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { ActorCode, Errors } from '@mafed/shared';
+import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { FileValidationService } from '../storage/file-validation.service.js';
@@ -17,6 +18,7 @@ import {
   readContractTerms,
 } from './recruitment-helpers.js';
 import type { EmailDispatchResult } from '../iam/iam-mailer.service.js';
+import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 
 export interface PublicDocumentUploadDto {
   documentLabel?: string;
@@ -169,11 +171,11 @@ export class PublicRecruitmentService {
 
     const firstName = dto?.firstName?.trim() || '';
     const lastName = dto?.lastName?.trim() || '';
-    const phone = dto?.phone?.trim() || '';
+    const phone = normalizePhoneOnWrite(dto?.phone, { required: true, label: 'Contact phone number' });
     const qualificationSummary = dto?.qualificationSummary?.trim() || '';
     const teachingMajor = dto?.teachingMajor?.trim() || '';
-    if (firstName.length < 2 || lastName.length < 2 || phone.length < 7) {
-      throw Errors.validation('Full name and valid contact phone number are required.');
+    if (firstName.length < 2 || lastName.length < 2) {
+      throw Errors.validation('First and last name are required.');
     }
     if (!qualificationSummary || !teachingMajor) {
       throw Errors.validation('Academic qualification and teaching major are required.');
@@ -356,7 +358,11 @@ export class PublicRecruitmentService {
       });
 
       const applicantName = `${firstName} ${lastName}`.trim();
+      const notifiedHr = new Set(
+        await filterRecipientsByPreference(this.prisma, hrUsers.map((h) => h.userId), 'Announcement'),
+      );
       for (const hr of hrUsers) {
+        if (!notifiedHr.has(hr.userId)) continue;
         await tx.notification.create({
           data: {
             recipientUserId: hr.userId,
@@ -836,7 +842,11 @@ export class PublicRecruitmentService {
         },
       });
 
+      const notifiedHr = new Set(
+        await filterRecipientsByPreference(this.prisma, hrUsers.map((h) => h.userId), 'Announcement'),
+      );
       for (const hr of hrUsers) {
+        if (!notifiedHr.has(hr.userId)) continue;
         await tx.notification.create({
           data: {
             recipientUserId: hr.userId,

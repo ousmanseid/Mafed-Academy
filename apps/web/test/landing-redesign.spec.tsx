@@ -11,11 +11,17 @@ import { CampusLocationSection } from '../src/components/landing/campus-location
 import ContactPage from '../src/app/(public)/contact/page';
 
 describe('MAFED Academy Redesign & Brand Identity Verification', () => {
-  it('renders top contact bar with official email and single campus without office hours', () => {
+  it('renders a clean header with crest, navigation and login, without the contact/location top bar', () => {
     const html = renderToStaticMarkup(React.createElement(PublicHeader, { currentLang: 'en' }));
-    expect(html).toContain('mafedacademyteam@gmail.com');
-    expect(html).toContain('Bole Bulbula, Addis Ababa, Ethiopia');
+    // Contact details now live only on the contact page and footer.
+    expect(html).not.toContain('mafedacademyteam@gmail.com');
+    expect(html).not.toContain('Bole Bulbula');
+    expect(html).toContain('MAFED Academy Crest');
+    expect(html).toContain('Main Navigation');
+    expect(html).toContain('ACADEMICS');
+    expect(html).toContain('href="/login"');
     expect(html).toContain('href="/contact"');
+    expect(html).toContain('Toggle navigation menu');
     expect(html).not.toContain('Mon–Fri');
     expect(html).not.toContain('Saris');
     expect(html).not.toContain('mafedacademysupport@gmail.com');

@@ -18,7 +18,7 @@ export default function StudentResultsPage() {
         <div>
           <div className="flex items-center gap-2 text-[11px] font-bold text-stitch-gold-700 uppercase tracking-wider mb-0.5">
             <Award className="w-4 h-4 text-stitch-gold" />
-            <span>Certified Numerical Transcripts &amp; Results · ACT-11</span>
+            <span>Certified Numerical Transcripts &amp; Results</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Official Academic Results &amp; Multi-Year Records

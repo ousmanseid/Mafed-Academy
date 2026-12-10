@@ -1,21 +1,17 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import Link from 'next/link';
 import {
   Shield,
   RefreshCw,
   FileText,
   Users,
-  Lock,
-  Database,
   Activity,
   UserX,
   UserCheck,
   UserPlus,
   Key,
   Search,
-  Filter,
   Trash2,
   Edit3,
   CheckCircle,
@@ -24,19 +20,15 @@ import {
   Copy,
   Check,
   Mail,
-  Phone,
-  Building2,
   Sparkles,
-  Clock,
   GraduationCap,
-  ChevronRight,
-  ExternalLink,
 } from 'lucide-react';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, getActorDisplayName, isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
+import { PhoneInput } from '@/components/ui/phone-input';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 
 export interface ActorAccount {
@@ -218,10 +210,10 @@ export default function SuperAdminConsolePage() {
           }));
         }
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to fetch actors from live database.') });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to load user accounts.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error fetching actors.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error loading user accounts.' });
     } finally {
       setIsLoading(false);
     }
@@ -286,7 +278,11 @@ export default function SuperAdminConsolePage() {
   const handleCreateActor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createFullName || !createUsername || !createEmail || !createPhone) {
-      setNotice({ type: 'error', message: 'Please fill in all mandatory actor details.' });
+      setNotice({ type: 'error', message: 'Please fill in all mandatory user details.' });
+      return;
+    }
+    if (!isValidEthiopianPhone(createPhone)) {
+      setNotice({ type: 'error', message: ETHIOPIAN_PHONE_FORMAT_MESSAGE });
       return;
     }
 
@@ -322,7 +318,7 @@ export default function SuperAdminConsolePage() {
 
         setNotice({
           type: 'success',
-          message: `Official actor account created for ${createdActor.fullName} (${createdActor.username})! Credentials issued.`,
+          message: `User account created for ${createdActor.fullName} (${createdActor.username}). Activation invite issued.`,
         });
 
         setIsCreateModalOpen(false);
@@ -335,10 +331,10 @@ export default function SuperAdminConsolePage() {
         invalidateClientCache('/api/v1/superadmin/');
         await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to create actor account.') });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to create user account.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error creating actor.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error creating user.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -359,6 +355,10 @@ export default function SuperAdminConsolePage() {
   const handleUpdateActor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeActor) return;
+    if (editPhone && !isValidEthiopianPhone(editPhone)) {
+      setNotice({ type: 'error', message: ETHIOPIAN_PHONE_FORMAT_MESSAGE });
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -375,15 +375,15 @@ export default function SuperAdminConsolePage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setNotice({ type: 'success', message: `Actor "${editFullName}" updated successfully.` });
+        setNotice({ type: 'success', message: `User "${editFullName}" updated successfully.` });
         setIsEditModalOpen(false);
         invalidateClientCache('/api/v1/superadmin/');
         await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update actor.') });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update user.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error updating actor.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error updating user.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -416,12 +416,12 @@ export default function SuperAdminConsolePage() {
       if (res.ok && data.success) {
         setNotice({
           type: 'success',
-          message: `Actor account "${actor.fullName}" status updated to ${mappedStatus}.`,
+          message: `User account "${actor.fullName}" status updated to ${mappedStatus}.`,
         });
         invalidateClientCache('/api/v1/superadmin/');
         await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update actor status.') });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update user status.') });
       }
     } catch (err: any) {
       setNotice({ type: 'error', message: err?.message || 'Network error updating status.' });
@@ -493,17 +493,17 @@ export default function SuperAdminConsolePage() {
       if (res.ok && data.success) {
         setNotice({
           type: 'success',
-          message: `Actor account "${activeActor.fullName}" (${activeActor.username}) deleted permanently from the database.`,
+          message: `User account "${activeActor.fullName}" (${activeActor.username}) deleted permanently from the database.`,
         });
         setIsDeleteModalOpen(false);
         setActiveActor(null);
         invalidateClientCache('/api/v1/superadmin/');
         await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to delete actor.') });
+        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to delete user.') });
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error deleting actor.' });
+      setNotice({ type: 'error', message: err?.message || 'Network error deleting user.' });
     } finally {
       setIsSubmitting(false);
     }
@@ -530,50 +530,32 @@ export default function SuperAdminConsolePage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-16">
-      {/* Page Title & Status Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Shield className="w-4 h-4" />
-            <span>Master System Administration &bull; ACT-01</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Super Administrator Command Console
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Central identity management, actor provisioning, and tamper-evident forensic audit monitoring
-          </p>
-        </div>
+      <DashboardWelcome
+        actions={
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <Button
+                onClick={() => setIsCreateModalOpen(true)}
+                className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm"
+              >
+                <UserPlus className="w-4 h-4 text-stitch-gold" />
+                <span>Create User</span>
+              </Button>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
-          <Button
-            onClick={() => setIsCreateModalOpen(true)}
-            className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-sm"
-          >
-            <UserPlus className="w-4 h-4 text-stitch-gold" />
-            <span>Create New Actor</span>
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void fetchActorsAndMetrics(true);
-              void fetchAuditLogs(true);
-            }}
-            disabled={isLoading}
-            className="text-xs flex items-center gap-1.5 border-slate-300 bg-white"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Refresh Live Database</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Privilege Banner (UP-2 & BR-030) */}
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_01}
-        customNotice="Super Administrator Authority: Full administrative and actor lifecycle control. Responsible for provisioning and managing institutional staff accounts (Registrar, Finance, Teacher, Department Head). All actions are permanently recorded in the forensic audit ledger."
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  void fetchActorsAndMetrics(true);
+                  void fetchAuditLogs(true);
+                }}
+                disabled={isLoading}
+                className="text-xs flex items-center gap-1.5 border-slate-300 bg-white"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+                <span>Refresh Live Database</span>
+              </Button>
+            </div>
+        }
       />
 
       {/* Action Notification */}
@@ -608,7 +590,7 @@ export default function SuperAdminConsolePage() {
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-emerald-700" />
                 <h3 className="text-base font-extrabold text-emerald-950 font-heading">
-                  Actor Account Credentials Provisioned
+                  User Account Created
                 </h3>
                 <Badge variant="verified" className="bg-emerald-700 text-white font-bold text-[10px]">
                   Database Minted
@@ -624,7 +606,7 @@ export default function SuperAdminConsolePage() {
                 )}
               </div>
               <p className="text-xs text-emerald-800">
-                Official credentials issued for <strong>{credentialCard.fullName}</strong> ({credentialCard.roleTitle}). The actor can immediately log in.
+                Official credentials issued for <strong>{credentialCard.fullName}</strong> ({credentialCard.roleTitle}). The user activates the account from the one-time link before signing in.
               </p>
             </div>
             <Button
@@ -639,7 +621,7 @@ export default function SuperAdminConsolePage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4 text-xs">
             <div className="p-3 bg-white rounded-xl border border-emerald-200">
-              <span className="text-slate-500 block font-medium">Actor Name:</span>
+              <span className="text-slate-500 block font-medium">Full Name:</span>
               <span className="text-sm font-bold text-slate-900 mt-0.5 block">{credentialCard.fullName}</span>
             </div>
 
@@ -679,7 +661,7 @@ export default function SuperAdminConsolePage() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <Card className="p-5 bg-white border-slate-200 shadow-2xs">
           <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
-            <span>Real Staff Actors</span>
+            <span>Staff User Accounts</span>
             <Users className="w-4 h-4 text-stitch-primary" />
           </div>
           <div className="text-2xl font-black text-slate-900 mt-2 font-mono">
@@ -741,7 +723,7 @@ export default function SuperAdminConsolePage() {
             }`}
         >
           <Users className="w-4 h-4" />
-          <span>Actor Management ({actorTotal ?? actors.length})</span>
+          <span>User Management ({actorTotal ?? actors.length})</span>
         </button>
 
         <button
@@ -808,7 +790,7 @@ export default function SuperAdminConsolePage() {
                   <option value="ALL">All Roles</option>
                   {SYSTEM_ROLE_OPTIONS.map((r) => (
                     <option key={r.code} value={r.code}>
-                      {r.title} ({r.code})
+                      {getActorDisplayName(r.code)}
                     </option>
                   ))}
                 </select>
@@ -830,7 +812,7 @@ export default function SuperAdminConsolePage() {
                   className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1.5"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
-                  <span>Add Actor</span>
+                  <span>Create User</span>
                 </Button>
               </div>
             </div>
@@ -842,8 +824,8 @@ export default function SuperAdminConsolePage() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                   <tr>
-                    <th className="py-3 px-4">Actor / Identity</th>
-                    <th className="py-3 px-4">Role &amp; Code</th>
+                    <th className="py-3 px-4">User / Identity</th>
+                    <th className="py-3 px-4">Role</th>
                     <th className="py-3 px-4">Department</th>
                     <th className="py-3 px-4">Contact</th>
                     <th className="py-3 px-4">Account Status</th>
@@ -854,7 +836,7 @@ export default function SuperAdminConsolePage() {
                   {filteredActors.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-slate-400">
-                        No actor accounts found matching your filters.
+                        No user accounts found matching your filters.
                       </td>
                     </tr>
                   ) : (
@@ -883,7 +865,9 @@ export default function SuperAdminConsolePage() {
 
                         <td className="py-3 px-4">
                           <span className="font-semibold text-slate-800 block">{actor.roleTitle}</span>
-                          <span className="font-mono text-[10px] text-slate-500 font-bold">{actor.actorCode}</span>
+                          {getActorDisplayName(actor.actorCode, '') !== actor.roleTitle && (
+                            <span className="text-[10px] text-slate-500 font-semibold">{getActorDisplayName(actor.actorCode, '')}</span>
+                          )}
                         </td>
 
                         <td className="py-3 px-4 text-slate-600">
@@ -925,7 +909,7 @@ export default function SuperAdminConsolePage() {
                               type="button"
                               onClick={() => openEditModal(actor)}
                               className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
-                              title="Edit Actor"
+                              title="Edit User"
                             >
                               <Edit3 className="w-3.5 h-3.5" />
                             </button>
@@ -996,7 +980,7 @@ export default function SuperAdminConsolePage() {
               Forensic Audit Events Ledger
             </h3>
             <span className="text-xs text-slate-500 font-medium">
-              Real-time audit entries recorded across all actors
+              Real-time audit entries recorded across all users
             </span>
           </div>
           <div className="overflow-x-auto">
@@ -1004,7 +988,7 @@ export default function SuperAdminConsolePage() {
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
                 <tr>
                   <th className="py-2.5 px-4">Timestamp</th>
-                  <th className="py-2.5 px-4">Actor</th>
+                  <th className="py-2.5 px-4">User</th>
                   <th className="py-2.5 px-4">Action Code</th>
                   <th className="py-2.5 px-4">Entity</th>
                   <th className="py-2.5 px-4">Audit Details</th>
@@ -1025,7 +1009,7 @@ export default function SuperAdminConsolePage() {
                       </td>
                       <td className="py-2.5 px-4">
                         <span className="font-bold text-slate-900">{log.actorName}</span>{' '}
-                        <span className="text-slate-500">[{log.actorCode}]</span>
+                        {log.actorCode && <span className="text-slate-500">[{getActorDisplayName(log.actorCode, log.actorCode)}]</span>}
                       </td>
                       <td className="py-2.5 px-4">
                         <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-800 font-bold">
@@ -1057,7 +1041,7 @@ export default function SuperAdminConsolePage() {
             {SYSTEM_ROLE_OPTIONS.map((role) => (
               <div key={role.code} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-mono font-bold text-stitch-primary text-sm">{role.code}</span>
+                  <span className="font-bold text-stitch-primary text-sm">{getActorDisplayName(role.code)}</span>
                   <Badge className="bg-slate-200 text-slate-800 text-[10px] font-bold">System Role</Badge>
                 </div>
                 <h4 className="font-bold text-slate-900 text-sm">{role.title}</h4>
@@ -1095,7 +1079,7 @@ export default function SuperAdminConsolePage() {
               <div className="flex items-center gap-2">
                 <UserPlus className="w-5 h-5 text-stitch-primary" />
                 <h3 className="text-base font-bold text-slate-900 font-heading">
-                  Create New System Actor Account
+                  Create User
                 </h3>
               </div>
               <button
@@ -1117,14 +1101,14 @@ export default function SuperAdminConsolePage() {
                 >
                   {SYSTEM_ROLE_OPTIONS.map((r) => (
                     <option key={r.code} value={r.code}>
-                      {r.title} ({r.code})
+                      {getActorDisplayName(r.code)}
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-700 font-semibold mb-1">Actor Full Name *</label>
+                <label className="block text-slate-700 font-semibold mb-1">Full Name *</label>
                 <input
                   type="text"
                   required
@@ -1164,14 +1148,7 @@ export default function SuperAdminConsolePage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-slate-700 font-semibold mb-1">Phone Number *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="+251911223344"
-                    value={createPhone}
-                    onChange={(e) => setCreatePhone(e.target.value)}
-                    className="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-stitch-primary focus:outline-hidden"
-                  />
+                  <PhoneInput size="sm" required value={createPhone} onChange={setCreatePhone} />
                 </div>
 
                 <div>
@@ -1188,7 +1165,7 @@ export default function SuperAdminConsolePage() {
               <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] text-slate-600 flex items-start gap-2">
                 <Mail className="w-4 h-4 text-stitch-primary shrink-0 mt-0.5" />
                 <span>
-                  The account is stored as PendingActivation with a one-time activation email link sent via SMTP so the actor configures their own private 12+ character password.
+                  The account is stored as PendingActivation with a one-time activation email link sent via SMTP so the user configures their own private 12+ character password.
                 </span>
               </div>
 
@@ -1207,7 +1184,7 @@ export default function SuperAdminConsolePage() {
                   disabled={isSubmitting}
                   className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-4"
                 >
-                  {isSubmitting ? 'Creating in Database...' : 'Create Actor Account'}
+                  {isSubmitting ? 'Creating in Database...' : 'Create User'}
                 </Button>
               </div>
             </form>
@@ -1223,7 +1200,7 @@ export default function SuperAdminConsolePage() {
           <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 animate-fade-in-up">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
               <h3 className="text-base font-bold text-slate-900 font-heading">
-                Edit Actor: {activeActor.fullName}
+                Edit User: {activeActor.fullName}
               </h3>
               <button
                 type="button"
@@ -1248,13 +1225,7 @@ export default function SuperAdminConsolePage() {
 
               <div>
                 <label className="block text-slate-700 font-semibold mb-1">Phone</label>
-                <input
-                  type="text"
-                  required
-                  value={editPhone}
-                  onChange={(e) => setEditPhone(e.target.value)}
-                  className="w-full p-2 border border-slate-300 rounded-lg focus:outline-hidden"
-                />
+                <PhoneInput size="sm" required value={editPhone} onChange={setEditPhone} />
               </div>
 
               <div>
@@ -1349,13 +1320,13 @@ export default function SuperAdminConsolePage() {
             <div className="flex items-center gap-3 text-red-600 mb-3">
               <AlertTriangle className="w-6 h-6" />
               <h3 className="text-base font-bold text-slate-900 font-heading">
-                Delete Actor Account?
+                Delete User Account?
               </h3>
             </div>
 
             <p className="text-xs text-slate-600 mb-4 leading-relaxed">
               Are you sure you want to permanently delete the account for <strong>{activeActor.fullName}</strong> (<code>{activeActor.username}</code>)?
-              This actor will lose immediate access to the system. This action is permanently audited.
+              This user will lose immediate access to the system. This action is permanently audited.
             </p>
 
             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">

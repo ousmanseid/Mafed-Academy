@@ -24,7 +24,8 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
+import { PhoneInput } from '@/components/ui/phone-input';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import { DocumentViewer, type ViewableDocumentItem } from '@/components/documents/document-viewer';
@@ -98,7 +99,7 @@ export default function RegistrarGuardiansPage() {
   const [editingGuardian, setEditingGuardian] = useState<GuardianDirectoryRow | null>(null);
   const [gName, setGName] = useState('');
   const [gEmail, setGEmail] = useState('');
-  const [gPhone, setGPhone] = useState('+2519');
+  const [gPhone, setGPhone] = useState('');
   const [gNationalId, setGNationalId] = useState('');
   const [gAddress, setGAddress] = useState('');
   const [gOccupation, setGOccupation] = useState('');
@@ -218,6 +219,10 @@ export default function RegistrarGuardiansPage() {
 
   const handleCreateOrEditGuardian = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isValidEthiopianPhone(gPhone)) {
+      setNotice(`Error: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
+      return;
+    }
     setBusyKey('save-guardian');
     try {
       const isEdit = Boolean(editingGuardian);
@@ -416,7 +421,7 @@ export default function RegistrarGuardiansPage() {
     setEditingGuardian(null);
     setGName('');
     setGEmail('');
-    setGPhone('+2519');
+    setGPhone('');
     setGNationalId('');
     setGAddress('');
     setGOccupation('');
@@ -481,7 +486,7 @@ export default function RegistrarGuardiansPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Independent Guardian provisioning (ACT-12), activation emails, multi-student linking, primary contact designation, and IC-04 custody clearance."
+        customNotice="Registrar Authority: Independent Guardian provisioning, activation emails, multi-student linking, primary contact designation, and IC-04 custody clearance."
       />
 
       {notice && (
@@ -740,7 +745,7 @@ export default function RegistrarGuardiansPage() {
         <Card className="p-6 bg-white border-stitch-border shadow-xs space-y-4 text-xs">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Guardian Account Registry (ACT-12)</h3>
+              <h3 className="text-sm font-bold text-slate-900">Guardian Account Registry</h3>
               <p className="text-slate-500">Independent guardian accounts synced with PostgreSQL &amp; Nodemailer SMTP</p>
             </div>
             <Button size="sm" onClick={openNewGuardianModal} className="bg-[#0B1843] text-white font-bold">
@@ -1197,7 +1202,7 @@ export default function RegistrarGuardiansPage() {
               </div>
               <div>
                 <label className="font-bold block mb-1">Phone Number *</label>
-                <input type="text" required value={gPhone} onChange={(e) => setGPhone(e.target.value)} className="w-full p-2 rounded-lg border" />
+                <PhoneInput size="sm" required value={gPhone} onChange={setGPhone} />
               </div>
               <div>
                 <label className="font-bold block mb-1">Default Relationship</label>

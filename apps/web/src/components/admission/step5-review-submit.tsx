@@ -21,7 +21,6 @@ import {
   Sparkles,
   CreditCard,
   Receipt,
-  Wallet,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '../ui/card';
 import { Button } from '../ui/button';
@@ -31,20 +30,15 @@ import { Step1Data } from './step1-personal-info';
 import { Step2GuardianData } from './step2-guardian-info';
 import { Step3AcademicData } from './step3-academic-info';
 import { Step4Data, UploadedDoc } from './step4-document-upload';
+import { AdmissionFeeScheduleTable, type AdmissionFeeScheduleView } from './admission-fee-schedule-table';
 
 export interface CompleteApplicationData {
   step1: Step1Data;
   step2: Step2GuardianData;
   step3: Step3AcademicData;
   step4: Step4Data;
-  paymentMethod?: 'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH';
-  paymentReference?: string;
-  bankSlipDoc?: {
-    documentFileId?: string;
-    fileName: string;
-    mimeType: string;
-    fileDataUrl?: string;
-  };
+  /** The registration fee is paid online with Chapa before the application can be submitted. */
+  paymentMethod: 'ONLINE';
   declarationAgreed: boolean;
   guardianSignature: string;
   idempotencyKey: string;
@@ -83,14 +77,15 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   const [signature, setSignature] = useState(
     formData.step2?.guardianFullName || formData.step1?.guardianFullName || ''
   );
-  const [paymentMethod, setPaymentMethod] = useState<'CBE_BIRR' | 'TELEBIRR' | 'BANK_TRANSFER' | 'CASH'>('CBE_BIRR');
-  const [paymentReference, setPaymentReference] = useState('');
   const [liveFeeEtb, setLiveFeeEtb] = useState<number>(
-    applicationFeeEtb ?? ((formData as any).step4?.totalAmountEtb || 500)
+    // Shown from the approved tariff (GET /finance/application-fee); 0 until it loads or if not set.
+    applicationFeeEtb ?? 0
   );
-  const [feeSource, setFeeSource] = useState<string>('Configured Institutional Application Fee');
-  const [bankSlipDoc, setBankSlipDoc] = useState<CompleteApplicationData['bankSlipDoc']>();
-  const [isUploadingSlip, setIsUploadingSlip] = useState(false);
+  const [feeSource, setFeeSource] = useState<string>('Published school tariff (not set yet by the Finance Office)');
+  const [feeDueDate, setFeeDueDate] = useState<string | null>(null);
+  const [feeSchedule, setFeeSchedule] = useState<AdmissionFeeScheduleView | null>(null);
+  const [feeScheduleState, setFeeScheduleState] = useState<'loading' | 'ready' | 'error'>('loading');
+  const targetGradeNumber = Number(String(formData.step1?.targetGrade || '').replace(/\D/g, '')) || null;
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionResult, setSubmissionResult] = useState<{
     trackingCode: string;
@@ -104,68 +99,36 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
   const [copied, setCopied] = useState(false);
 
   React.useEffect(() => {
-    if (applicationFeeEtb && applicationFeeEtb > 0) {
-      setLiveFeeEtb(applicationFeeEtb);
-      return;
-    }
+    // The fees published by Finance for this applicant's grade and admission year (GET /finance/application-fee).
     let active = true;
-    fetch('/api/v1/finance/application-fee')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((res) => {
-        if (!active || !res) return;
-        const amt = Number(res.amountEtb ?? res.data?.amountEtb);
-        if (Number.isFinite(amt) && amt > 0) {
-          setLiveFeeEtb(amt);
-          if (res.source || res.data?.source) {
-            setFeeSource(res.source || res.data?.source);
-          }
-        }
+    setFeeScheduleState('loading');
+    const qs = targetGradeNumber ? `?gradeNumber=${targetGradeNumber}` : '';
+    fetch(`/api/v1/finance/application-fee${qs}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('unavailable'))))
+      .then((raw) => {
+        if (!active) return;
+        const res = raw?.data && !('fees' in raw) ? raw.data : raw;
+        setFeeSchedule({
+          academicYear: res?.academicYear ?? null,
+          grade: res?.grade ?? null,
+          tariff: res?.tariff ?? null,
+          fees: Array.isArray(res?.fees) ? res.fees : [],
+        });
+        setFeeScheduleState('ready');
+        const amt = Number(res?.amountEtb);
+        if (applicationFeeEtb && applicationFeeEtb > 0) setLiveFeeEtb(applicationFeeEtb);
+        else if (Number.isFinite(amt) && amt > 0) setLiveFeeEtb(amt);
+        else setLiveFeeEtb(0);
+        if (res?.source) setFeeSource(res.source);
+        if (typeof res?.dueDate === 'string' && res.dueDate) setFeeDueDate(res.dueDate.slice(0, 10));
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setFeeScheduleState('error');
+      });
     return () => {
       active = false;
     };
-  }, [applicationFeeEtb]);
-
-  const handleBankSlipChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setIsUploadingSlip(true);
-    try {
-      const dataUrl = await new Promise<string>((resolve) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
-        reader.readAsDataURL(file);
-      });
-      let documentFileId: string | undefined;
-      try {
-        const upRes = await fetch('/api/v1/files/upload', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            fileName: file.name,
-            fileDataUrl: dataUrl,
-            mimeType: file.type || 'application/pdf',
-            category: 'PAYMENT_SLIP',
-          }),
-        });
-        if (upRes.ok) {
-          const upJson = await upRes.json();
-          documentFileId = upJson.id || upJson.data?.id;
-        }
-      } catch {
-        // Fallback sends dataUrl with application payload
-      }
-      setBankSlipDoc({
-        documentFileId,
-        fileName: file.name,
-        mimeType: file.type || 'application/pdf',
-        fileDataUrl: dataUrl,
-      });
-    } finally {
-      setIsUploadingSlip(false);
-    }
-  };
+  }, [applicationFeeEtb, targetGradeNumber]);
 
   const allDocuments = formData.step4?.documents || (formData as any).step3?.documents || [];
 
@@ -211,9 +174,8 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
         step2: formData.step2,
         step3: formData.step3,
         step4: formData.step4,
-        paymentMethod,
-        paymentReference: paymentReference.trim() || undefined,
-        bankSlipDoc,
+        // Paid online with Chapa right after submitting; never a typed reference or an uploaded slip.
+        paymentMethod: 'ONLINE',
         declarationAgreed: agreed,
         guardianSignature: signature,
         idempotencyKey,
@@ -226,7 +188,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
           portalUsername: result.portalUsername,
           applicantPasscode: result.applicantPasscode,
           feeAmountEtb: result.feeAmountEtb ?? liveFeeEtb,
-          paymentStatus: result.paymentStatus || 'Pending Finance Verification',
+          paymentStatus: 'Awaiting online payment',
         });
       } else {
         setSubmitError('Application submission failed. Please verify your connection and try again.');
@@ -310,8 +272,9 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               <span className="font-bold block">Application Submitted — Pending Document &amp; Finance Review</span>
               <span className="text-slate-600 leading-relaxed block">
                 Confirmation and tracking details were prepared for{' '}
-                <strong className="text-slate-900 font-semibold">{formData.step2?.guardianEmail}</strong>. Payment verification remains{' '}
-                <strong>{submissionResult.paymentStatus || 'Pending Finance Verification'}</strong> until Finance confirms settlement.
+                <strong className="text-slate-900 font-semibold">{formData.step2?.guardianEmail}</strong>. Application fee:{' '}
+                <strong>{submissionResult.paymentStatus || 'Awaiting online payment'}</strong>. Pay it online with Chapa from the
+                application status page; it is confirmed once the school verifies the payment with Chapa.
               </span>
               {submissionResult.portalUsername && (
                 <div className="mt-2 p-3 rounded-lg bg-white border border-emerald-200/80 text-xs space-y-1">
@@ -343,9 +306,9 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
 
               <div className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-1">
                 <span className="text-[10px] font-bold uppercase text-[#B07D4F] block">Step 02</span>
-                <span className="text-xs font-bold text-[#0B1843] block">Finance Verification</span>
+                <span className="text-xs font-bold text-[#0B1843] block">Online fee payment</span>
                 <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Finance Office generates your official tuition invoice with verified receipt tokens.
+                  Pay the application and registration fees online with Chapa; each payment is verified with Chapa and receipted.
                 </p>
               </div>
 
@@ -451,11 +414,6 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 <span className="font-bold text-slate-800 text-sm">
                   {formData.step1?.studentFullName || '—'}
                 </span>
-                {formData.step1?.studentFullNameAmharic && (
-                  <span className="text-[11px] text-slate-500 block">
-                    {formData.step1.studentFullNameAmharic}
-                  </span>
-                )}
               </div>
 
               <div>
@@ -526,9 +484,9 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
               </div>
 
               <div>
-                <span className="text-slate-400 block font-medium">National / Kebele ID</span>
+                <span className="text-slate-400 block font-medium">Guardian ID Document</span>
                 <span className="font-semibold text-slate-800">
-                  {formData.step2?.guardianNationalId || formData.step1?.guardianNationalId || '—'}
+                  {formData.step2?.guardianIdDocument?.fileName || '—'}
                 </span>
               </div>
             </div>
@@ -666,72 +624,37 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 <span>5. Admission &amp; Registration Fee Payment</span>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-bold font-mono border border-emerald-200">
-                Fee: {liveFeeEtb.toLocaleString()} ETB
+                Fee: {liveFeeEtb > 0 ? `${liveFeeEtb.toLocaleString()} ETB` : 'set by Finance'}
               </span>
             </div>
 
+            <AdmissionFeeScheduleTable schedule={feeSchedule} state={feeScheduleState} />
+
             <p className="text-xs text-slate-500">
-              Source: <strong className="text-slate-700">{feeSource}</strong>. Select your payment method and enter your transaction reference or deposit slip code. Submitting payment keeps the transaction <strong>Pending</strong> until verified by the Finance Office or confirmed by the payment gateway.
+              Source: <strong className="text-slate-700">{feeSource}</strong>
+              {feeDueDate ? (
+                <>
+                  {' '}
+                  · Payment deadline: <strong className="text-slate-700">{feeDueDate}</strong>
+                </>
+              ) : null}
+              .
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                  Payment Channel / Method
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { value: 'CBE_BIRR', label: 'CBE Birr / Bank', icon: '🏦' },
-                    { value: 'TELEBIRR', label: 'Telebirr', icon: '📱' },
-                    { value: 'BANK_TRANSFER', label: 'Deposit Slip', icon: '📄' },
-                    { value: 'CASH', label: 'Finance Cashier', icon: '💵' },
-                  ].map((ch) => (
-                    <button
-                      key={ch.value}
-                      type="button"
-                      onClick={() => setPaymentMethod(ch.value as any)}
-                      className={`p-2.5 rounded-xl border text-left text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer ${
-                        paymentMethod === ch.value
-                          ? 'border-[#0B1843] bg-[#0B1843]/5 text-[#0B1843] ring-1 ring-[#0B1843]'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-white'
-                      }`}
-                    >
-                      <span className="text-base">{ch.icon}</span>
-                      <span>{ch.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <Input
-                  label="Transaction Reference / Deposit Slip Number"
-                  placeholder="e.g. CBE-TXN-982144 or TB-88219941"
-                  value={paymentReference}
-                  onChange={(e) => setPaymentReference(e.target.value)}
-                  leftIcon={<CreditCard className="w-4 h-4 text-slate-400" />}
-                  helperText="MAFED CBE Account: 1000289192411 • Telebirr Pay: 8812"
-                />
-                {(paymentMethod === 'BANK_TRANSFER' || paymentMethod === 'CBE_BIRR') && (
-                  <div>
-                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
-                      Upload Payment Receipt / Bank Deposit Slip (Optional)
-                    </label>
-                    <input
-                      type="file"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      onChange={handleBankSlipChange}
-                      disabled={isUploadingSlip}
-                      className="w-full text-xs p-2 rounded-lg border border-slate-300 bg-slate-50 cursor-pointer"
-                    />
-                    {bankSlipDoc && (
-                      <span className="text-[11px] text-emerald-700 font-semibold block mt-1">
-                        Attached receipt: {bankSlipDoc.fileName}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
+            <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 text-xs text-emerald-900 space-y-1.5" data-testid="step5-online-payment">
+              <span className="font-bold flex items-center gap-1.5">
+                <CreditCard className="w-4 h-4" /> Pay online with Chapa
+              </span>
+              <span className="block leading-relaxed">
+                Next, your application and documents are saved and you pay the <strong>registration fee</strong> online with Chapa
+                (card, telebirr, CBE Birr and other wallets)
+                {liveFeeEtb > 0 ? `: ${liveFeeEtb.toLocaleString()} ETB from the published school tariff` : ''}. The application can be
+                submitted only after the school has verified the payment with Chapa; your receipt is issued at once. A fee already
+                paid is never charged again, even if you close the browser and come back later.
+              </span>
+              <span className="block leading-relaxed font-semibold text-amber-900" data-testid="step5-nonrefundable">
+                The registration fee is non-refundable, including if the application is not accepted.
+              </span>
             </div>
           </div>
 
@@ -792,7 +715,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             rightIcon={<Send className="w-4 h-4 ml-1" />}
             className="px-8 py-3.5 bg-[#0B1843] hover:bg-[#07102E] text-white shadow-md font-bold rounded-xl"
           >
-            {isSubmitting ? 'Submitting Application...' : 'Submit Admission Application'}
+            {isSubmitting ? 'Saving application...' : 'Save and continue to payment'}
           </Button>
         </CardFooter>
       </Card>

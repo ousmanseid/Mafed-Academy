@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 
 export default function SchoolDirectorOverviewPage() {
   const { overview, loading, error } = useDirectorStore();
@@ -25,36 +26,24 @@ export default function SchoolDirectorOverviewPage() {
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Executive Leadership &amp; Institutional Oversight · ACT-03
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            School Director Executive Console
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            {overview?.director?.fullName ? `${overview.director.fullName} · ` : ''}
-            Institutional telemetry, statutory BR-021 hiring sign-off, leadership appointments, and executive appeals.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <Link href="/director/appeals">
-            <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
-              <Shield className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
-              Review Appeals &amp; Approvals ({dockets?.totalPendingApprovals ?? 0})
-            </Button>
-          </Link>
-          <Link href="/director/appointments">
-            <Button variant="outline" className="rounded-xl text-xs font-bold border-slate-200 cursor-pointer">
-              <Award className="w-4 h-4 mr-1.5 text-[#0B1843]" />
-              Leadership Appointments
-            </Button>
-          </Link>
-        </div>
-      </div>
+      <DashboardWelcome
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link href="/director/appeals">
+              <Button className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl text-xs font-bold cursor-pointer">
+                <Shield className="w-4 h-4 mr-1.5 text-[#B07D4F]" />
+                Review Appeals &amp; Approvals ({dockets?.totalPendingApprovals ?? 0})
+              </Button>
+            </Link>
+            <Link href="/director/appointments">
+              <Button variant="outline" className="rounded-xl text-xs font-bold border-slate-200 cursor-pointer">
+                <Award className="w-4 h-4 mr-1.5 text-[#0B1843]" />
+                Leadership Appointments
+              </Button>
+            </Link>
+          </div>
+        }
+      />
 
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
@@ -113,7 +102,7 @@ export default function SchoolDirectorOverviewPage() {
               Executive Appeals &amp; Governance Docket
             </h2>
             <p className="text-xs text-slate-500">
-              Statutory approvals requiring exclusive ACT-03 School Director authorization (BR-021, WF-13, WF-16).
+              Statutory approvals requiring exclusive School Director authorization (BR-021, WF-13, WF-16).
             </p>
           </div>
           <Link href="/director/appeals" className="text-xs font-bold text-[#0B1843] hover:underline flex items-center gap-1">

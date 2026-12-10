@@ -1,6 +1,8 @@
+import { admissionFeeScheduleFor } from './admission-fee-schedule.js';
 import {
   Controller,
   Get,
+  Logger,
   Optional,
   Post,
   Body,
@@ -9,7 +11,7 @@ import {
   UseGuards,
   ParseUUIDPipe,
 } from '@nestjs/common';
-import { assertCanInitiateFor, assertPaymentOwnership, isSelfServicePayer } from './payment-ownership.js';
+import { assertPaymentOwnership, isSelfServicePayer } from './payment-ownership.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
@@ -27,6 +29,7 @@ import {
   MonthlyObligationService,
   type GenerateObligationsDto,
 } from './monthly-obligation.service.js';
+import { FeeDistributionService } from './fee-distribution.service.js';
 import {
   PaymentInitiationService,
   type InitiatePaymentDto,
@@ -37,6 +40,7 @@ import {
   type AllocationItem,
 } from './payment-allocation.service.js';
 import { ReceiptService, type IssueReceiptDto } from './receipt.service.js';
+import { loadEffectiveFeeVersion, resolveApplicationFee } from './invoice-builder.js';
 import {
   RefundAdjustmentService,
   type RequestRefundDto,
@@ -52,6 +56,8 @@ import {
 @Controller('finance')
 @UseGuards(SmisAuthzGuard)
 export class FinanceController {
+  private readonly logger = new Logger(FinanceController.name);
+
   constructor(
     private readonly feeVersionService: FeeVersionService,
     private readonly feeItemService: FeeItemService,
@@ -63,44 +69,70 @@ export class FinanceController {
     private readonly refundAdjustmentService: RefundAdjustmentService,
     @Optional() private readonly prisma?: PrismaService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly feeDistribution?: FeeDistributionService,
   ) {}
 
+  /**
+   * The application fee shown to applicants: the Application fee item of the approved tariff in force for
+   * the current admission year (grade-specific first). There is no built-in default amount: when no
+   * approved tariff has an Application fee, `configured` is false and amountEtb is null.
+   */
   @Get('application-fee')
   @PublicRoute()
-  async getApplicationFee(@Query('gradeId') gradeId?: string) {
-    let amountEtb = 500;
-    let source = 'Default Institutional Application Fee';
-    let feeItemId: string | null = null;
-
-    if (this.prisma) {
-      const activeVersion = await this.prisma.feeVersion.findFirst({
-        where: { status: { in: ['Approved', 'Active'] } },
-        orderBy: { versionNo: 'desc' },
-        include: { feeItems: true },
-      });
-
-      const matchedItem = activeVersion?.feeItems.find(
-        (fi) =>
-          fi.category.toLowerCase() === 'application' &&
-          (!gradeId || fi.gradeId === gradeId || !fi.gradeId),
-      );
-      if (matchedItem) {
-        amountEtb = Number(matchedItem.amountEtb);
-        feeItemId = matchedItem.id;
-        source = `FeeVersion v${activeVersion!.versionNo}: ${matchedItem.category}`;
-      } else {
-        const cfg = await this.prisma.systemConfig.findUnique({
-          where: { key: 'admissions.application_fee_etb' },
-        });
-        const configured = Number((cfg?.valueJson as any)?.amountEtb ?? cfg?.valueJson);
-        if (Number.isFinite(configured) && configured > 0) {
-          amountEtb = configured;
-          source = 'SystemConfig admissions.application_fee_etb';
-        }
-      }
+  async getApplicationFee(
+    @Query('gradeId') gradeId?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeNumber') gradeNumberRaw?: string,
+  ) {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const gradeNumber = /^\d{1,2}$/.test(String(gradeNumberRaw ?? '').trim()) ? Number(gradeNumberRaw) : null;
+    // The published fees for this applicant: Application, registration-stage and after-enrollment lines, with the
+    // admission year, grade and tariff they come from. Empty `fees` when nothing is published (no default amounts).
+    const schedule = this.prisma
+      ? await admissionFeeScheduleFor(this.prisma, {
+          academicYearId: academicYearId && uuid.test(academicYearId) ? academicYearId : null,
+          gradeId: gradeId && uuid.test(gradeId) ? gradeId : null,
+          gradeNumber,
+        })
+      : null;
+    const fee = this.prisma
+      ? await resolveApplicationFee(this.prisma, {
+          academicYearId: schedule?.academicYear?.id ?? null,
+          gradeId: schedule?.grade?.id ?? null,
+        })
+      : null;
+    const details = {
+      academicYear: schedule?.academicYear ?? null,
+      grade: schedule?.grade ?? null,
+      tariff: schedule?.tariff ?? null,
+      fees: schedule?.fees ?? [],
+      totals: schedule?.totals ?? { application: 0, registration: 0, afterEnrollmentPerPeriod: 0 },
+    };
+    if (!fee) {
+      return {
+        configured: false,
+        amountEtb: null,
+        currency: 'ETB',
+        gradeId: schedule?.grade?.id ?? (gradeId || null),
+        feeItemId: null,
+        dueDate: null,
+        source: null,
+        ...details,
+      };
     }
-
-    return { amountEtb, currency: 'ETB', gradeId: gradeId || null, feeItemId, source };
+    return {
+      configured: true,
+      amountEtb: fee.amountEtb,
+      currency: 'ETB',
+      gradeId: schedule?.grade?.id ?? (gradeId || null),
+      feeItemId: fee.feeItemId,
+      feeVersionId: fee.feeVersionId,
+      dueDate: fee.dueDate ? fee.dueDate.toISOString().slice(0, 10) : null,
+      source: `Published tariff ${fee.feeVersionName} (v${fee.feeVersionNo}): Registration fee`,
+      // Paid before the application is submitted; never refunded, also when the application is not accepted.
+      nonRefundable: true,
+      ...details,
+    };
   }
 
   @Get('fee-versions')
@@ -150,14 +182,70 @@ export class FinanceController {
     return await this.feeVersionService.proposeFeeVersion(dto, session.userId);
   }
 
+  /** Finance submits a Draft (or revised Rejected) tariff to the School Director. */
+  @Post('fee-versions/:id/submit')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_01, ActorCode.ACT_02)
+  async submitFeeVersion(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession) {
+    const out = await this.feeVersionService.submitFeeVersion(id, session.userId);
+    this.realtime?.publish({ domain: 'finance', action: 'TARIFF_SUBMITTED', actorCode: session.actorCode } as any);
+    return out;
+  }
+
+  /**
+   * School Director approval publishes the tariff: from now on it is the school-wide price list. Applicants are
+   * charged from it at checkout, and every pending or active enrollment of the year is billed for the fees it
+   * does not have yet. The response reports that distribution when it finishes within a few seconds (large
+   * schools: it continues in the background and the distribution sweep completes anything interrupted).
+   * Invoices already issued keep their amounts.
+   */
   @Post('fee-versions/:id/approve')
   @RequireActor(ActorCode.ACT_03)
-  async approveFeeVersion(
+  async approveFeeVersion(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession) {
+    const out = await this.feeVersionService.approveFeeVersion(id, session.userId);
+    this.realtime?.publish({ domain: 'finance', action: 'TARIFF_APPROVED', actorCode: session.actorCode } as any);
+    const distribution = this.applyPublishedTariff(out, session?.userId);
+    const timeout = new Promise<'running'>((resolve) => {
+      const t = setTimeout(() => resolve('running'), 8000);
+      t.unref?.();
+    });
+    const result = await Promise.race([distribution, timeout]);
+    return { ...out, distribution: result === 'running' ? { status: 'running' } : result };
+  }
+
+  /** Bills the year's enrollments from a tariff that has just been published, when it is the one in force. */
+  private async applyPublishedTariff(version: { id?: string; academicYearId?: string } | null | undefined, userId?: string) {
+    if (!this.prisma || !version?.id || !version.academicYearId || !userId) return { status: 'skipped' as const };
+    try {
+      const effective = await loadEffectiveFeeVersion(this.prisma, version.academicYearId);
+      if (effective?.id !== version.id) {
+        // Published with a later start date: billed by the distribution sweep once it takes effect.
+        return { status: 'scheduled' as const };
+      }
+      if (this.feeDistribution) {
+        const summary = await this.feeDistribution.distributeYear(version.academicYearId, userId, { force: true });
+        return { status: 'done' as const, ...summary };
+      }
+      const summary = await this.monthlyObligationService.billAcademicYear({ academicYearId: version.academicYearId }, userId);
+      this.realtime?.publish({ domain: 'finance', action: 'TARIFF_APPLIED', invoicesCreated: summary.invoicesCreated } as any);
+      return { status: 'done' as const, ...summary, failed: summary.failed.length };
+    } catch (err: any) {
+      // The distribution sweep retries; Finance can also run "Apply to all students" from the billing desk.
+      this.logger.warn(`Published tariff ${version.id} not applied to enrollments yet: ${err?.message ?? err}`);
+      return { status: 'retrying' as const, reason: String(err?.message ?? err).slice(0, 200) };
+    }
+  }
+
+  /** School Director rejects a submitted tariff; a reason is required. */
+  @Post('fee-versions/:id/reject')
+  @RequireActor(ActorCode.ACT_03)
+  async rejectFeeVersion(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body('effectiveFrom') effectiveFrom: string,
+    @Body('reason') reason: string,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.feeVersionService.approveFeeVersion(id, session.userId);
+    const out = await this.feeVersionService.rejectFeeVersion(id, session.userId, reason);
+    this.realtime?.publish({ domain: 'finance', action: 'TARIFF_REJECTED', actorCode: session.actorCode } as any);
+    return out;
   }
 
   @Get('fee-versions/active')
@@ -231,7 +319,14 @@ export class FinanceController {
     ActorCode.ACT_01,
     ActorCode.ACT_02,
   )
-  async getStudentObligations(@Param('studentId', ParseUUIDPipe) studentId: string) {
+  async getStudentObligations(
+    @Param('studentId', ParseUUIDPipe) studentId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    // Students and guardians see only their own record / a verified, financially linked child.
+    if (isSelfServicePayer(session) && this.prisma) {
+      await assertPaymentOwnership(this.prisma, session, { studentId }, 'Student not found.');
+    }
     return await this.monthlyObligationService.getStudentObligations(studentId);
   }
 
@@ -262,17 +357,48 @@ export class FinanceController {
     if (provider) where.provider = provider;
     const term = (q ?? '').trim().slice(0, 80);
     if (term) {
+      // Also by payer: applicant name / application number, student name / student ID.
+      const [apps, studs] = await Promise.all([
+        this.prisma.application.findMany({
+          where: {
+            OR: [
+              { applicationNumber: { contains: term, mode: 'insensitive' } },
+              { studentName: { contains: term, mode: 'insensitive' } },
+            ],
+          },
+          select: { id: true },
+          take: 200,
+        }),
+        this.prisma.student.findMany({
+          where: {
+            OR: [
+              { studentCode: { contains: term, mode: 'insensitive' } },
+              { person: { firstName: { contains: term, mode: 'insensitive' } } },
+              { person: { lastName: { contains: term, mode: 'insensitive' } } },
+            ],
+          },
+          select: { id: true },
+          take: 200,
+        }),
+      ]);
       where.OR = [
         { providerReference: { contains: term, mode: 'insensitive' } },
         { invoice: { is: { invoiceNumber: { contains: term, mode: 'insensitive' } } } },
         { receipt: { is: { receiptNumber: { contains: term, mode: 'insensitive' } } } },
+        ...(apps.length ? [{ applicationId: { in: apps.map((a) => a.id) } }] : []),
+        ...(studs.length ? [{ studentId: { in: studs.map((x) => x.id) } }] : []),
       ];
     }
     const payments = await this.prisma.payment.findMany({
       where,
       include: {
         receipt: true,
-        invoice: { select: { invoiceNumber: true } },
+        invoice: {
+          select: {
+            invoiceNumber: true,
+            invoiceItems: { select: { feeItem: { select: { category: true } } }, take: 20 },
+          },
+        },
         paymentEvents: { orderBy: { createdAt: 'desc' }, take: 5 },
       },
       orderBy: { createdAt: 'desc' },
@@ -286,6 +412,30 @@ export class FinanceController {
     const studentIds = [
       ...new Set(payments.map((p) => p.studentId).filter((x): x is string => Boolean(x))),
     ];
+
+    const verifierIds = [
+      ...new Set(payments.map((p) => p.verifiedByUserId).filter((x): x is string => Boolean(x))),
+    ];
+    const [verifiers, quarantined] = await Promise.all([
+      verifierIds.length > 0 && typeof (this.prisma as any).userAccount?.findMany === 'function'
+        ? this.prisma.userAccount.findMany({
+            where: { id: { in: verifierIds } },
+            select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
+            take: verifierIds.length,
+          })
+        : Promise.resolve([]),
+      typeof (this.prisma as any).reconciliationRecord?.findMany === 'function'
+        ? this.prisma.reconciliationRecord.findMany({
+            where: { paymentId: { in: payments.map((p) => p.id) }, status: 'Quarantined' },
+            select: { paymentId: true, discrepancyType: true, notes: true, createdAt: true },
+            orderBy: { createdAt: 'desc' },
+            take: 500,
+          })
+        : Promise.resolve([]),
+    ]);
+    const verifierName = new Map(
+      (verifiers as any[]).map((u) => [u.id, [u.person?.firstName, u.person?.lastName].filter(Boolean).join(' ') || u.username]),
+    );
 
     const [applications, students] = await Promise.all([
       applicationIds.length > 0 && typeof (this.prisma as any).application?.findMany === 'function'
@@ -331,8 +481,30 @@ export class FinanceController {
         : null;
       const payInfo = (app?.paymentInfoJson || {}) as Record<string, any>;
       const requiredRaw = payInfo.amountRequiredEtb ?? payInfo.paymentRequiredEtb ?? payInfo.amount;
+      const categories = [
+        ...new Set((p.invoice?.invoiceItems ?? []).map((i) => i.feeItem?.category).filter((c): c is string => Boolean(c))),
+      ];
+      const isChapa = p.provider === 'chapa';
+      // Latest gateway check recorded for this attempt (webhook, callback, return page or sweep).
+      const gatewayEvent = p.paymentEvents.find((e) => (e.metadataJson as any)?.provider === 'chapa');
+      const gw = (gatewayEvent?.metadataJson ?? {}) as Record<string, any>;
+      const issue = (quarantined as any[]).find((q) => q.paymentId === p.id);
       return {
         ...p,
+        feeCategory: categories.length ? categories.join(', ') : p.applicationId ? 'Application' : null,
+        verification: {
+          // Chapa payments count only after the server called Chapa's verify API; others after Finance checked them.
+          method: isChapa ? 'Chapa verify API' : p.verifiedByUserId ? 'Finance desk' : null,
+          verified: ['Verified', 'Allocated', 'Receipted'].includes(p.status),
+          verifiedAt: p.verifiedAt,
+          verifiedBy: isChapa ? (p.verifiedAt ? 'Chapa (server-verified)' : null) : p.verifiedByUserId ? verifierName.get(p.verifiedByUserId) ?? null : null,
+          gatewayReference: typeof gw.gatewayReference === 'string' ? gw.gatewayReference : null,
+          gatewayStatus: typeof gw.gatewayStatus === 'string' ? gw.gatewayStatus : null,
+          lastCheckAt: gatewayEvent?.createdAt ?? null,
+          lastCheckTrigger: typeof gw.trigger === 'string' ? gw.trigger : null,
+          issue: issue ? { type: issue.discrepancyType, notes: issue.notes, at: issue.createdAt } : null,
+          failureReason: p.rejectedReason ?? null,
+        },
         applicationNumber: app?.applicationNumber ?? null,
         paymentRequiredEtb:
           requiredRaw !== undefined && requiredRaw !== null ? Number(requiredRaw) : Number(p.amount),
@@ -348,35 +520,22 @@ export class FinanceController {
     });
   }
 
+  /**
+   * Finance back office only. Students, guardians and applicants pay online with Chapa (finance/chapa/*); they can
+   * no longer open manual telebirr / CBE Birr / bank payments or submit references for manual verification.
+   */
   @Post('payments/initiate')
-  @RequireActor(
-    ActorCode.ACT_07,
-    ActorCode.ACT_12,
-    ActorCode.ACT_13,
-    ActorCode.ACT_11,
-    ActorCode.ACT_01,
-    ActorCode.ACT_02,
-  )
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_01, ActorCode.ACT_02)
   async initiatePayment(
     @Body() dto: InitiatePaymentDto,
     @CurrentSession() session: SmisSession,
   ) {
-    if (isSelfServicePayer(session)) {
-      // Students, parents and applicants pay as themselves, only for what is theirs.
-      await assertCanInitiateFor(this.requirePrisma(), session, dto ?? {});
-      dto = { ...dto, payerUserId: session.userId };
-    }
     return await this.paymentInitiationService.initiatePayment(dto, session.userId);
   }
 
+  /** Finance back office only: a bank slip Finance received is attached to a payment it is verifying. */
   @Post('payments/bank-slip')
-  @RequireActor(
-    ActorCode.ACT_07,
-    ActorCode.ACT_13,
-    ActorCode.ACT_12,
-    ActorCode.ACT_11,
-    ActorCode.ACT_01,
-  )
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_01)
   async submitBankSlip(
     @Body()
     body: {
@@ -388,25 +547,6 @@ export class FinanceController {
     },
     @CurrentSession() session: SmisSession,
   ) {
-    if (isSelfServicePayer(session)) {
-      const prisma = this.requirePrisma();
-      const payment = body?.paymentId
-        ? await prisma.payment.findUnique({
-            where: { id: body.paymentId },
-            select: { payerUserId: true, studentId: true, applicationId: true },
-          })
-        : null;
-      await assertPaymentOwnership(prisma, session, payment);
-      if (body?.evidenceFileId) {
-        const file = await prisma.documentFile.findUnique({
-          where: { id: body.evidenceFileId },
-          select: { uploadedByUserId: true },
-        });
-        if (!file || file.uploadedByUserId !== session.userId) {
-          throw Errors.notFound('Evidence file not found.');
-        }
-      }
-    }
     const res = await this.bankTransferAdapter.submitBankSlip(body, session.userId);
     this.realtime?.publish({ domain: 'finance', action: 'BANK_SLIP_SUBMITTED', actorCode: session.actorCode });
     return res;

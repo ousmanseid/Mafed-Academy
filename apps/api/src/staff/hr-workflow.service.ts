@@ -3,6 +3,7 @@ import { LOOPBACK_LINK_WARNING, resolvePublicWebBaseUrl } from '../common/public
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
+import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
@@ -32,6 +33,7 @@ import {
   type ContractTerms,
 } from './recruitment-helpers.js';
 import type { EmailDispatchResult } from '../iam/iam-mailer.service.js';
+import { allowsNotification, filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 
 @Injectable()
 export class HrWorkflowService {
@@ -1558,6 +1560,7 @@ export class HrWorkflowService {
     if (!fullName || !email.includes('@')) {
       throw Errors.validation('Candidate fullName and valid email are required.');
     }
+    const candidatePhone = normalizePhoneOnWrite(body.phone);
 
     let cvFileId = body.documentFileId ? String(body.documentFileId) : '';
     let uploadedFilePayload:
@@ -1608,7 +1611,7 @@ export class HrWorkflowService {
           middleName: '',
           lastName: parts.slice(1).join(' ') || 'Candidate',
           gender: 'UNSPECIFIED',
-          primaryPhone: String(body.phone || '').trim(),
+          primaryPhone: candidatePhone,
           primaryEmail: email,
         },
       });
@@ -2430,7 +2433,11 @@ export class HrWorkflowService {
       );
 
       const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+      const notifiedDirectors = new Set(
+        await filterRecipientsByPreference(this.prisma, directors.map((d) => d.userId), 'Academic'),
+      );
       for (const dir of directors) {
+        if (!notifiedDirectors.has(dir.userId)) continue;
         await tx.notification.create({
           data: {
             recipientUserId: dir.userId,
@@ -2487,7 +2494,7 @@ export class HrWorkflowService {
   }
 
   /**
-   * BR-021 & UC-40: Exclusive School Director (ACT-03) Final Hiring Approval
+   * BR-021 & UC-40: Exclusive School Director Final Hiring Approval
    */
   async recordDirectorHiringDecision(
     applicationId: string,
@@ -2497,7 +2504,7 @@ export class HrWorkflowService {
   ) {
     if (actorCode !== ActorCode.ACT_03) {
       throw Errors.forbidden(
-        'Statutory rule BR-021: Only the School Director (ACT-03) may approve or reject hiring decisions.',
+        'Statutory rule BR-021: Only the School Director may approve or reject hiring decisions.',
         'DIRECTOR_HIRING_AUTHORITY_REQUIRED',
       );
     }
@@ -2559,7 +2566,11 @@ export class HrWorkflowService {
       );
 
       const candidateName = `${app.candidate.person.firstName} ${app.candidate.person.lastName}`.trim();
+      const notifiedHr = new Set(
+        await filterRecipientsByPreference(this.prisma, hrUsers.map((h) => h.userId), 'Academic'),
+      );
       for (const hr of hrUsers) {
+        if (!notifiedHr.has(hr.userId)) continue;
         await tx.notification.create({
           data: {
             recipientUserId: hr.userId,
@@ -3233,7 +3244,7 @@ export class HrWorkflowService {
           toEmail: email,
           fullName: recipientName,
           username: onboarded.userAccount.username,
-          roleTitle: 'Teacher (ACT-08)',
+          roleTitle: 'Teacher',
           activationToken: rawToken,
           temporaryPassword,
           expiresAt,
@@ -3764,7 +3775,7 @@ export class HrWorkflowService {
       });
 
       const recipientUserId = leave.employee.person.userAccount?.id;
-      if (recipientUserId) {
+      if (recipientUserId && (await allowsNotification(this.prisma, recipientUserId, 'Academic'))) {
         await tx.notification.create({
           data: {
             recipientUserId,

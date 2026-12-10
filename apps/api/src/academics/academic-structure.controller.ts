@@ -10,7 +10,7 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
   CurrentSession,
@@ -300,12 +300,37 @@ export class AcademicStructureController {
     @Query('academicYearId') academicYearId?: string,
     @Query('gradeId') gradeId?: string,
     @Query('streamId') streamId?: string,
+    @Query('includeInactive') includeInactive?: string,
   ) {
     return await this.curriculumService.getCurriculumForGrade(
       academicYearId,
       gradeId,
       streamId,
+      undefined,
+      includeInactive === 'true',
     );
+  }
+
+  /** Registrar: activate / deactivate a grade's subject, or change its periods and marks. */
+  @Patch('curriculum/:id')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async updateCurriculum(
+    @Param('id') id: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.curriculumService.updateCurriculumItem(id, body ?? {}, session.userId);
+  }
+
+  /** Registrar: apply the standard grade course catalog to an academic year (idempotent). */
+  @Post('curriculum/apply-catalog')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async applyCatalog(
+    @Body() body: { academicYearId?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!body?.academicYearId) throw Errors.validation('Choose the academic year.');
+    return await this.curriculumService.applyStandardCatalog(body.academicYearId, session.userId);
   }
 
   @Delete('curriculum/:id')

@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import {
-  Users,
   Award,
   DollarSign,
   CheckCircle,
@@ -19,15 +18,14 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useParentStore } from '@/lib/use-parent-store';
 
 export default function ParentPortalPage() {
   const {
     isLoading,
-    profile,
     wards,
+    pendingApplications,
     activeWard,
     activeAttendance,
     activeResults,
@@ -85,48 +83,52 @@ export default function ParentPortalPage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-stitch-border shadow-xs">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <Users className="w-4 h-4 text-stitch-gold" />
-            <span>Parent &amp; Guardian Engagement Portal · ACT-12</span>
+      <DashboardWelcome
+        meta={<span>{wards.length} linked student{wards.length === 1 ? '' : 's'}</span>}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => void refreshPortal()} className="text-xs">
+              <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
+            </Button>
+            <Link
+              href="/parent/children"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
+            >
+              <ShieldCheck className="w-4 h-4 text-stitch-gold-700" />
+              <span>Manage Wards ({wards.length})</span>
+            </Link>
+            <Button
+              onClick={() => setConferenceModalOpen(true)}
+              disabled={!isAcademicAccessAllowed}
+              className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 transition-colors shadow-xs"
+            >
+              <MessageSquare className="w-4 h-4 mr-1.5" />
+              Request Teacher Meeting
+            </Button>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Family Learning &amp; Progress Dashboard
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Welcome, <strong>{profile.fullName || 'Guardian'}</strong> · Account: <span className="font-mono">{profile.accountStatus || 'Active'}</span> ·{' '}
-            {wards.length} Linked Student(s)
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => void refreshPortal()} className="text-xs">
-            <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
-          </Button>
-          <Link
-            href="/parent/children"
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
-          >
-            <ShieldCheck className="w-4 h-4 text-stitch-gold-700" />
-            <span>Manage Wards ({wards.length})</span>
-          </Link>
-          <Button
-            onClick={() => setConferenceModalOpen(true)}
-            disabled={!isAcademicAccessAllowed}
-            className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 transition-colors shadow-xs"
-          >
-            <MessageSquare className="w-4 h-4 mr-1.5" />
-            Request Teacher Meeting
-          </Button>
-        </div>
-      </div>
-
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_12}
-        customNotice="Parent & Guardian Portal (ACT-12, IC-04): Independent guardian authentication. Academic, attendance, and financial records remain strictly locked until Registrar legal relationship verification is Approved."
+        }
       />
+
+      {/* Admission applications naming this guardian, before the student is registered */}
+      {pendingApplications.length > 0 && (
+        <Card className="p-5 bg-white border-stitch-border" data-testid="guardian-pending-applications">
+          <h3 className="text-sm font-bold text-slate-900">Admission applications</h3>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            The student appears below with courses, results, attendance and fees once the Registrar registers them and verifies your link.
+          </p>
+          <ul className="mt-3 divide-y divide-slate-100 text-xs">
+            {pendingApplications.map((a) => (
+              <li key={a.applicationNumber} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong className="text-slate-900">{a.studentName || 'Applicant'}</strong> · {a.gradeLevel || '—'} ·{' '}
+                  <span className="font-mono">{a.applicationNumber}</span>
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-bold">{applicationStatusLabel(a.status)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
 
       {/* Verified Child Selector */}
       <Card className="p-5 bg-white border-stitch-border">
@@ -502,4 +504,20 @@ export default function ParentPortalPage() {
       )}
     </div>
   );
+}
+
+/** Plain words for an application status shown to a guardian. */
+function applicationStatusLabel(status: string): string {
+  const map: Record<string, string> = {
+    Submitted: 'Submitted, awaiting review',
+    UnderReview: 'Under review',
+    NeedsCorrection: 'Correction requested',
+    ApprovedByAdmissions: 'Approved, awaiting registration',
+    FinancePending: 'Approved, enrollment fees due',
+    PaymentVerified: 'Approved, awaiting registration',
+    RegistrationProcessing: 'Registration in progress',
+    Rejected: 'Not accepted',
+    FinanceRejected: 'Payment problem',
+  };
+  return map[status] ?? status;
 }

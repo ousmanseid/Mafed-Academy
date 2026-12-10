@@ -266,7 +266,7 @@ export default function AcademicMasterDataPage() {
                   type="text"
                   value={departmentLead}
                   onChange={(e) => setDepartmentLead(e.target.value)}
-                  placeholder="e.g. Samuel Mengistu (ACT-09)"
+                  placeholder="e.g. Samuel Mengistu (Department Head)"
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
                 />
               </div>

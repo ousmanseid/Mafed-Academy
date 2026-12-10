@@ -6,6 +6,7 @@ import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 import * as crypto from 'crypto';
+import { nextReceiptNumber } from './invoice-builder.js';
 
 export interface IssueReceiptDto {
   paymentId: string;
@@ -120,18 +121,8 @@ export class ReceiptService {
         recipientName = recipientName || 'MAFED Academy Guardian';
       }
 
-      // 3. Generate sequential receipt number: RCT-YYYY-NNNNNN
-      const currentYear = new Date().getFullYear();
-      const prefix = `RCT-${currentYear}-`;
-      const receiptsCount = await tx.receipt.count({
-        where: {
-          receiptNumber: {
-            startsWith: prefix,
-          },
-        },
-      });
-      const seqNumber = String(receiptsCount + 1).padStart(6, '0');
-      const receiptNumber = `${prefix}${seqNumber}`;
+      // 3. Generate sequential receipt number: RCT-YYYY-NNNNNN (locked max + 1; a count could repeat a number)
+      const receiptNumber = await nextReceiptNumber(tx);
 
       // 4. Build covered periods snapshot
       const coveredPeriods: CoveredPeriodSummary[] = payment.paymentAllocations.map((alloc) => ({

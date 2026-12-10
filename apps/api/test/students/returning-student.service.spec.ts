@@ -4,15 +4,32 @@ import { PrismaService } from '../../src/database/prisma.service.js';
 import { AuditLogService } from '../../src/audit/audit-log.service.js';
 import { SmisDomainError } from '@mafed/shared';
 
+// Finance gates (C-21, WF-03) are unit-tested in test/finance/enrollment-gates.spec.ts; here they are stubbed so
+// these specs can check both outcomes: refused while unpaid, enrolled once Finance has cleared the fees.
+const gate = vi.hoisted(() => ({ admission: null as Error | null, returning: null as Error | null }));
+vi.mock('../../src/finance/enrollment-billing.js', () => ({
+  assertAdmissionFeesCleared: vi.fn(async () => {
+    if (gate.admission) throw gate.admission;
+  }),
+  assertReturningCleared: vi.fn(async () => {
+    if (gate.returning) throw gate.returning;
+    return { id: 'case_1', caseCode: 'RET-2026-0001', financeCleared: true };
+  }),
+  linkAdmissionInvoicesTx: vi.fn(async () => undefined),
+  linkReturningInvoicesTx: vi.fn(async () => undefined),
+  billEnrollmentFeesTx: vi.fn(async () => ({ invoiced: false })),
+}));
+
 describe('ReturningStudentService (WF-03, BR-003, TC-012)', () => {
   let service: ReturningStudentService;
   let mockPrisma: PrismaService;
   let mockAudit: AuditLogService;
 
   beforeEach(() => {
+    gate.returning = null;
     mockPrisma = {
       student: { findUnique: vi.fn() },
-      grade: { findUnique: vi.fn().mockResolvedValue({ id: 'grade_10', name: 'Grade 10', requiresStream: false }) },
+      grade: { findUnique: vi.fn().mockResolvedValue({ id: 'grade_10', gradeNumber: 10, name: 'Grade 10', requiresStream: false }) },
       curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'sub_math', semester: 'Both', maxMarks: 100 }]) },
       subject: { findMany: vi.fn().mockResolvedValue([]) },
       $transaction: vi.fn(async (cb) => {
@@ -22,6 +39,7 @@ describe('ReturningStudentService (WF-03, BR-003, TC-012)', () => {
             updateMany: vi.fn().mockResolvedValue({ count: 0 }),
             count: vi.fn().mockResolvedValue(2),
           },
+          returningCase: { update: vi.fn() },
           studentEnrollment: {
             update: vi.fn(),
             create: vi.fn().mockResolvedValue({ id: 'enr_new', pathway: 'Returning', status: 'Active' }),
@@ -91,6 +109,17 @@ describe('ReturningStudentService (WF-03, BR-003, TC-012)', () => {
         enrolledByUserId: 'reg_1',
       }),
     ).rejects.toThrow(SmisDomainError);
+  });
+
+  it('refuses re-enrollment until Finance has cleared the returning case (WF-03)', async () => {
+    gate.returning = Object.assign(new Error('Finance clearance is required'), { subCode: 'FINANCE_CLEARANCE_REQUIRED' });
+    vi.spyOn(mockPrisma.student, 'findUnique').mockResolvedValue({
+      id: 'stud_valid', studentCode: 'MAFED/2025/0055', currentLifecycleStatus: 'Active', enrollments: [],
+    } as never);
+    await expect(
+      service.reEnrollStudent({ studentId: 'stud_valid', targetAcademicYearId: 'year_2026', targetGradeId: 'grade_10', enrolledByUserId: 'reg_1' }),
+    ).rejects.toMatchObject({ subCode: 'FINANCE_CLEARANCE_REQUIRED' });
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('successfully re-enrolls active returning student with Returning pathway (TC-012)', async () => {

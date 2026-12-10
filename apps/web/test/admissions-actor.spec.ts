@@ -1,3 +1,4 @@
+import { ActorCode } from '@mafed/shared';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // next/headers requires a Next.js request scope; unit tests have no cookie header.
@@ -11,7 +12,7 @@ import {
   INITIAL_TRANSFER_CLEARANCES,
   INITIAL_ADMISSIONS_METRICS,
 } from '../src/lib/admissions-data';
-import { ADMISSIONS_NAV_ITEMS } from '../src/components/layout/authenticated-layout';
+import { ADMISSIONS_NAV_ITEMS, KELEME_NAV_BY_ACTOR } from '../src/components/layout/authenticated-layout';
 import { GET as getApplicantsRoute, POST as postApplicantRoute } from '../src/app/api/v1/admissions/applicants/route';
 import { POST as postVerifyDocRoute } from '../src/app/api/v1/admissions/documents/verify/route';
 import { POST as postDecisionRoute } from '../src/app/api/v1/admissions/decisions/route';
@@ -22,10 +23,12 @@ describe('ACT-05: Admissions Officer Actor Specification & Intake Governance', (
   });
 
   it('defines the official 10 dedicated admissions navigation items', () => {
-    expect(ADMISSIONS_NAV_ITEMS).toHaveLength(10);
+    // Profile entries are merged into the shared /profile account item and Keleme is a branded
+    // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
+    expect(ADMISSIONS_NAV_ITEMS).toHaveLength(8);
 
     const labels = ADMISSIONS_NAV_ITEMS.map((item) => item.label);
-    expect(labels).toContain('Overview Console');
+    expect(labels).toContain('Dashboard');
     expect(labels).toContain('Campaign Operations');
     expect(labels).toContain('Applicant Intake Queue');
     expect(labels).toContain('Document Verification');
@@ -33,8 +36,9 @@ describe('ACT-05: Admissions Officer Actor Specification & Intake Governance', (
     expect(labels).toContain('Transfer Clearances');
     expect(labels).toContain('Decisions & Offers');
     expect(labels).toContain('Applicant Inquiries');
-    expect(labels).toContain('Keleme Intake Advisor');
-    expect(labels).toContain('Admissions Profile');
+    expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
+    expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_05]?.href).toBe('/admissions/keleme');
+    expect(labels.some((l) => /profile/i.test(l))).toBe(false);
 
     // All routes must point under /admissions
     ADMISSIONS_NAV_ITEMS.forEach((item) => {

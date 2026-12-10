@@ -22,9 +22,17 @@ describe('CurriculumService (MOD-04, BR-004)', () => {
       grade: {
         findUnique: vi.fn(),
       },
+      academicYear: {
+        findUnique: vi.fn().mockResolvedValue({ id: 'ay_1', status: 'Active' }),
+      },
+      streamGrade: {
+        findUnique: vi.fn().mockResolvedValue(null),
+      },
       curriculum: {
         create: vi.fn(),
         findMany: vi.fn(),
+        // No mapping of the subject yet for this year, grade and stream.
+        findFirst: vi.fn().mockResolvedValue(null),
       },
     } as unknown as PrismaService;
 

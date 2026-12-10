@@ -1,5 +1,7 @@
 'use client';
 
+import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
+import { GuardianInvitationPanel } from '@/components/admission/guardian-invitation-panel';
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
@@ -278,6 +280,36 @@ export default function AdmissionStatusPage() {
               officialStudentId={result.enrolledStudentId ? 'Assigned (Check Email)' : undefined}
               onActionRequiredClick={() => setShowCorrectionForm(true)}
             />
+
+            {['Submitted', 'UnderReview', 'NeedsCorrection', 'ApprovedByAdmissions', 'FinancePending', 'FinanceRejected', 'PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(
+              result.status,
+            ) && <ApplicantFeePayment applicationNumber={result.applicationNumber} email={applicantEmail} />}
+
+            {['Submitted', 'UnderReview', 'NeedsCorrection', 'ApprovedByAdmissions', 'FinancePending', 'PaymentVerified', 'RegistrationProcessing'].includes(
+              result.status,
+            ) && <GuardianInvitationPanel applicationNumber={result.applicationNumber} email={applicantEmail} />}
+
+            {result.status === 'Draft' && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-950 space-y-2" data-testid="status-draft-resume">
+                <p className="font-bold">This application is saved but not submitted yet.</p>
+                <p className="text-xs">
+                  Pay the non-refundable registration fee and submit the application. A fee already paid is never charged again.
+                </p>
+                <a
+                  href={`/admissions/apply?resume=${encodeURIComponent(result.applicationNumber)}`}
+                  onClick={() => {
+                    try {
+                      sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, applicantEmail.trim().toLowerCase());
+                    } catch {
+                      /* storage unavailable */
+                    }
+                  }}
+                  className="inline-block text-xs font-bold px-3 py-2 rounded-lg bg-[#0B1843] text-white"
+                >
+                  Continue the application
+                </a>
+              </div>
+            )}
 
             {result.status === 'NeedsCorrection' && (
               <Card className="border-amber-300 bg-amber-50/50 shadow-sm">

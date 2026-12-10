@@ -4,7 +4,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Users,
-  GraduationCap,
   FileCheck,
   Search,
   CheckCircle,
@@ -25,14 +24,11 @@ import {
   CalendarPlus,
   Edit3,
   Eye,
-  ShieldCheck,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { fetchAuthMe } from '@/lib/auth-me';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
-import { ActorCode } from '@mafed/shared';
+import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
 import {
@@ -85,10 +81,6 @@ export default function RegistrarConsolePage() {
   const [curricula, setCurricula] = useState<CurriculumItemDto[]>([]);
   const [readyApplications, setReadyApplications] = useState<ReadyApplicationRow[]>([]);
   const [students, setStudents] = useState<RegistrarStudentRow[]>([]);
-  const [officerProfile, setOfficerProfile] = useState<{ fullName: string; roleTitle: string }>({
-    fullName: 'Registrar Office',
-    roleTitle: 'ACT-04 · Official Registry',
-  });
 
   // Modals
   const [enrollModalState, setEnrollModalState] = useState<{
@@ -130,21 +122,12 @@ export default function RegistrarConsolePage() {
     if (!silent && !getCachedSnapshot('/api/v1/registrar/enrollments')) setIsLoading(true);
     try {
       if (force) invalidateClientCache('/api/v1/registrar/enrollments');
-      const [regOut, deptOut, meRes] = await Promise.all([
+      const [regOut, deptOut] = await Promise.all([
         cachedJsonFetch<any>('/api/v1/registrar/enrollments', { ttlMs: 15_000, force }).catch(() => null),
         cachedJsonFetch<any>('/api/v1/academics/departments', { ttlMs: 60_000, force }).catch(() => null),
-        fetchAuthMe().then((r) => (r.ok ? r.data : null)).catch(() => null),
       ]);
       const regRes = regOut?.ok ? regOut.data : null;
       const deptRes = deptOut?.ok ? deptOut.data : null;
-
-      const meUser = meRes?.user || meRes?.data?.user || meRes;
-      if (meUser?.fullName || meUser?.username) {
-        setOfficerProfile({
-          fullName: meUser.fullName || meUser.username,
-          roleTitle: meUser.actorCode ? `${meUser.actorCode} · Official Registry` : 'ACT-04 · Official Registry',
-        });
-      }
 
       if (regRes?.success) {
         if (Array.isArray(regRes.academicYears)) setYears(regRes.academicYears);
@@ -297,66 +280,48 @@ export default function RegistrarConsolePage() {
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <GraduationCap className="w-4 h-4" />
-            <span>Academic Records, Enrollment &amp; Student Credentials · ACT-04</span>
-          </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Registrar Official Docket
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Chief Registrar: <strong className="text-slate-700">{officerProfile.fullName}</strong> • Authority:{' '}
-            <span className="font-mono text-stitch-primary font-bold">{officerProfile.roleTitle}</span>
-          </p>
-        </div>
+      <DashboardWelcome
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              onClick={() => setEnrollModalState({ mode: 'DIRECT', applicant: null })}
+              className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-xs"
+            >
+              <PlusCircle className="w-4 h-4 text-stitch-gold" />
+              <span>Register New Student</span>
+            </Button>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            onClick={() => setEnrollModalState({ mode: 'DIRECT', applicant: null })}
-            className="bg-stitch-primary hover:bg-stitch-primary-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 shadow-xs"
-          >
-            <PlusCircle className="w-4 h-4 text-stitch-gold" />
-            <span>Register New Student</span>
-          </Button>
-
-          <Button
-            variant="outline"
-            onClick={() => setExcelModalOpen(true)}
-            className="border-stitch-border text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-            <span>Bulk Excel Import</span>
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void loadRegistrarData(false, true)}
-            disabled={isLoading}
-            className="text-xs flex items-center gap-1.5"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </Button>
-
-          <Link href="/registrar/transcripts">
             <Button
               variant="outline"
+              onClick={() => setExcelModalOpen(true)}
               className="border-stitch-border text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
             >
-              <Award className="w-4 h-4 text-stitch-gold-700" />
-              <span>Transcripts</span>
+              <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+              <span>Bulk Excel Import</span>
             </Button>
-          </Link>
-        </div>
-      </div>
 
-      <PrivilegeBanner
-        actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Academic years, grades (1–12), sections, curriculum, official registration, permanent Student ID minting, multi-semester numerical academic records, withdrawal & reactivation."
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void loadRegistrarData(false, true)}
+              disabled={isLoading}
+              className="text-xs flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </Button>
+
+            <Link href="/registrar/transcripts">
+              <Button
+                variant="outline"
+                className="border-stitch-border text-xs font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5"
+              >
+                <Award className="w-4 h-4 text-stitch-gold-700" />
+                <span>Transcripts</span>
+              </Button>
+            </Link>
+          </div>
+        }
       />
 
       {actionNotice && (
@@ -566,6 +531,7 @@ export default function RegistrarConsolePage() {
                     <th className="py-2.5 px-3">Candidate Name</th>
                     <th className="py-2.5 px-3">Pathway &amp; Grade</th>
                     <th className="py-2.5 px-3">Finance Receipt</th>
+                    <th className="py-2.5 px-3">Registration Fees</th>
                     <th className="py-2.5 px-3 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -588,6 +554,24 @@ export default function RegistrarConsolePage() {
                           {app.payments?.[0]?.receiptNumber || 'VERIFIED'}
                         </span>
                       </td>
+                      <td className="py-3 px-3">
+                        {app.registrationFees ? (
+                          <span
+                            className={`font-semibold px-2 py-0.5 rounded border ${
+                              app.registrationFees.outstandingEtb > 0
+                                ? 'text-amber-800 bg-amber-50 border-amber-200'
+                                : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                            }`}
+                            title={`${app.registrationFees.invoiceNumber} · total ${app.registrationFees.totalEtb.toLocaleString()} ETB`}
+                          >
+                            {app.registrationFees.outstandingEtb > 0
+                              ? `${app.registrationFees.outstandingEtb.toLocaleString()} ETB due`
+                              : 'Paid'}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-500">None invoiced</span>
+                        )}
+                      </td>
                       <td className="py-3 px-3 text-right">
                         <div className="flex items-center justify-end gap-2">
                           <Link
@@ -599,6 +583,12 @@ export default function RegistrarConsolePage() {
                           <Button
                             size="sm"
                             onClick={() => setEnrollModalState({ mode: 'APPLICANT', applicant: app })}
+                            disabled={(app.registrationFees?.outstandingEtb ?? 0) > 0}
+                            title={
+                              (app.registrationFees?.outstandingEtb ?? 0) > 0
+                                ? 'Registration fees must be paid (or exempted by Finance) before registration.'
+                                : undefined
+                            }
                             className="bg-[#0B1843] hover:bg-[#07102E] text-white text-xs font-semibold px-3 py-1"
                           >
                             <Key className="w-3.5 h-3.5 mr-1" /> Register &amp; Mint ID

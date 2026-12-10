@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { AuthenticatedLayout, AuthenticatedUser } from '@/components/layout/authenticated-layout';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, getActorDisplayName } from '@mafed/shared';
 import { ShieldAlert, ArrowLeft, LogOut, Loader2, WifiOff, RefreshCw } from 'lucide-react';
 import { fetchAuthMe } from '@/lib/auth-me';
 import { performClientLogoutCleanup, performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
@@ -147,6 +147,7 @@ export default function AuthenticatedGroupLayout({
           id: serverUser.id,
           username: serverUser.username,
           name: displayName,
+          firstName: typeof serverUser.firstName === 'string' && serverUser.firstName.trim() ? serverUser.firstName.trim() : undefined,
           email: serverUser.email || '',
           actorCode: serverUser.actorCode as ActorCode,
           roleTitle: serverUser.roleTitle || 'Institutional User',
@@ -338,8 +339,8 @@ export default function AuthenticatedGroupLayout({
           </h2>
           <p className="text-sm text-slate-600 max-w-md mt-2 leading-relaxed">
             Access to <strong className="text-slate-900">{matchedRule.title}</strong> is strictly limited to authorized roles. Your session role{' '}
-            <span className="font-mono text-xs font-bold bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">
-              {currentUser.actorCode} ({currentUser.roleTitle})
+            <span className="text-xs font-bold bg-slate-100 px-1.5 py-0.5 rounded text-slate-800">
+              {getActorDisplayName(currentUser.actorCode, currentUser.roleTitle)}
             </span>{' '}
             does not permit this route.
           </p>

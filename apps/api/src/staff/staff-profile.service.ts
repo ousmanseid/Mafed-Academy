@@ -2,12 +2,14 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
+import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { AccountService } from '../auth/account.service.js';
 import { PasswordService } from '../auth/password.service.js';
 import { SessionService } from '../auth/session.service.js';
+import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
 import {
   buildEmailDeliverySummary,
   generateTemporaryPassword,
@@ -185,6 +187,7 @@ export class StaffProfileService {
     if (!fullName || !dto.jobTitle?.trim()) {
       throw Errors.validation('Employee full name and job title are required.');
     }
+    const normalizedPhone = normalizePhoneOnWrite(dto.phone);
 
     const parts = fullName.split(/\s+/);
     const firstName = parts[0] || fullName;
@@ -214,7 +217,7 @@ export class StaffProfileService {
             middleName: '',
             lastName,
             gender: dto.gender?.trim() || 'UNSPECIFIED',
-            primaryPhone: dto.phone?.trim() || '',
+            primaryPhone: normalizedPhone,
             primaryEmail: email,
             addressJson: {
               nationalIdOrKebele: dto.nationalIdOrKebele?.trim() || null,
@@ -311,7 +314,7 @@ export class StaffProfileService {
     const firstName = dto.firstName?.trim() || '';
     const lastName = dto.lastName?.trim() || '';
     const email = dto.email?.trim().toLowerCase() || '';
-    const phone = dto.phone?.trim() || '';
+    const phone = normalizePhoneOnWrite(dto.phone, { required: true });
     const teachingMajor = dto.teachingMajor?.trim() || '';
     const qualificationName = dto.qualificationName?.trim() || '';
 
@@ -320,9 +323,6 @@ export class StaffProfileService {
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       throw Errors.validation('A valid institutional or personal email address is required.');
-    }
-    if (phone.length < 7) {
-      throw Errors.validation('A valid phone number is required.');
     }
     if (!dto.departmentId?.trim() || !teachingMajor || !qualificationName) {
       throw Errors.validation(
@@ -372,7 +372,7 @@ export class StaffProfileService {
         code: 'DIRECTOR_APPROVAL_REQUIRED_FOR_LEADERSHIP',
         roleCode: 'ACT-09',
         message:
-          'School governance rules assign formal Department Head (ACT-09) appointments to the School Director (ACT-03). HR created a Draft DepartmentHead appointment pending Director activation; Teacher (ACT-08) access was granted.',
+          'School governance rules assign formal Department Head appointments to the School Director. HR created a Draft DepartmentHead appointment pending Director activation; Teacher access was granted.',
       });
     }
     if (requestedRoles.includes('ACT-10')) {
@@ -380,7 +380,7 @@ export class StaffProfileService {
         code: 'DIRECTOR_APPROVAL_REQUIRED_FOR_LEADERSHIP',
         roleCode: 'ACT-10',
         message:
-          'School governance rules assign formal Head of Grade (ACT-10) appointments to the School Director (ACT-03). HR created a Draft HeadOfGrade appointment pending Director activation; Teacher (ACT-08) access was granted.',
+          'School governance rules assign formal Head of Grade appointments to the School Director. HR created a Draft HeadOfGrade appointment pending Director activation; Teacher access was granted.',
       });
     }
 
@@ -550,7 +550,11 @@ export class StaffProfileService {
       }
 
       const fullName = `${firstName} ${lastName}`.trim();
+      const notifiedDirectors = new Set(
+        await filterRecipientsByPreference(this.prisma, directors.map((d) => d.userId), 'Academic'),
+      );
       for (const dir of directors) {
+        if (!notifiedDirectors.has(dir.userId)) continue;
         await tx.notification.create({
           data: {
             recipientUserId: dir.userId,
@@ -592,7 +596,7 @@ export class StaffProfileService {
           toEmail: email,
           fullName: recipientName,
           username: created.userAccount.username,
-          roleTitle: 'Teacher (ACT-08)',
+          roleTitle: 'Teacher',
           activationToken: rawToken,
           temporaryPassword,
           expiresAt,
@@ -770,7 +774,7 @@ export class StaffProfileService {
     const nextEmail =
       dto.email !== undefined ? dto.email.trim().toLowerCase() : existing.person?.primaryEmail || null;
     const nextPhone =
-      dto.phone !== undefined ? dto.phone.trim() : existing.person?.primaryPhone || '';
+      dto.phone !== undefined ? normalizePhoneOnWrite(dto.phone) : existing.person?.primaryPhone || '';
 
     const runUpdate = async (tx: any) => {
       if (

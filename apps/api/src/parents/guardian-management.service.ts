@@ -4,8 +4,11 @@ import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
 import {
   ActorCode,
+  ETHIOPIAN_PHONE_FORMAT_MESSAGE,
   Errors,
   OutboxEventType,
+  ethiopianPhoneVariants,
+  normalizeEthiopianPhone,
   type ParentLinkStatusChangedPayload,
 } from '@mafed/shared';
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
@@ -35,6 +38,11 @@ export interface GuardianInputDto {
   academicAccess?: boolean;
   financialAccess?: boolean;
   notificationAccess?: boolean;
+  /**
+   * When true (default) the student's account becomes guardian-managed (accountManagementMode 'Guardian').
+   * Registration in Self mode still links the guardian's own account but leaves the student managing theirs.
+   */
+  guardianManagesStudentAccount?: boolean;
 }
 
 @Injectable()
@@ -100,7 +108,7 @@ export class GuardianManagementService {
     client: PrismaService | Prisma.TransactionClient,
     userId: string,
     roleId: string,
-    assignedByUserId?: string,
+    assignedByUserId?: string | null,
   ): Promise<void> {
     const existing = await client.userRole.findFirst({
       where: { userId, roleId },
@@ -183,42 +191,26 @@ export class GuardianManagementService {
     };
   }
 
-  async provisionOrLinkGuardianForStudent(
-    input: GuardianInputDto & { studentId: string; studentCode?: string },
-    caller: { userId: string; actorCode: string },
+  /**
+   * Finds the guardian by email or phone (any stored spelling) or creates them, and makes sure they have their own
+   * user account (PendingActivation until they set a password) with the Guardian role. Never creates a second
+   * guardian or account for the same person. Refuses an email that belongs to an enrolled student.
+   */
+  private async resolveGuardianAccount(
+    input: GuardianInputDto,
+    caller: { userId: string | null; actorCode: string },
+    ctx: {
+      cleanEmail: string;
+      cleanPhone: string;
+      phoneVariants: string[];
+      relationshipType: string;
+      firstName: string;
+      middleName: string;
+      lastName: string;
+      cleanName: string;
+    },
   ) {
-    const cleanEmail = String(input.email || '').trim().toLowerCase();
-    const cleanPhone = String(input.phone || '').trim();
-    const relationshipType = this.normalizeRelationship(input.relationshipType);
-    const { firstName, middleName, lastName, clean: cleanName } = this.splitFullName(input.fullName);
-
-    if (!cleanName || cleanName.length < 2) {
-      throw Errors.validation('Guardian full name is required.');
-    }
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      throw Errors.validation('Valid guardian email address is required for account activation.');
-    }
-    if (!cleanPhone || cleanPhone.length < 7) {
-      throw Errors.validation('Guardian phone number is required.');
-    }
-
-    const student = await this.prisma.student.findUnique({
-      where: { id: input.studentId },
-      include: { person: true },
-    });
-    if (!student) {
-      throw Errors.notFound('Target student record not found.');
-    }
-
-    if (
-      student.person.primaryEmail &&
-      student.person.primaryEmail.trim().toLowerCase() === cleanEmail
-    ) {
-      throw Errors.validation(
-        `Guardian email '${cleanEmail}' cannot match the student's own email. Guardians must have an independent account.`,
-      );
-    }
-
+    const { cleanEmail, cleanPhone, phoneVariants, relationshipType, firstName, middleName, lastName, cleanName } = ctx;
     const guardianRole = await this.prisma.role.findUnique({ where: { code: ActorCode.ACT_12 } });
     if (!guardianRole) {
       throw Errors.notFound('Guardian role ACT-12 is not configured in the database.');
@@ -237,7 +229,8 @@ export class GuardianManagementService {
           OR: [
             { person: { primaryEmail: { equals: cleanEmail, mode: 'insensitive' } } },
             { person: { userAccount: { email: { equals: cleanEmail, mode: 'insensitive' } } } },
-            ...(cleanPhone.length >= 9 ? [{ person: { primaryPhone: cleanPhone } }] : []),
+            // Same number in any stored spelling (0911…, +251911…): one guardian, never a duplicate.
+            { person: { primaryPhone: { in: phoneVariants } } },
           ],
         },
         include: { person: { include: { userAccount: true } } },
@@ -287,6 +280,7 @@ export class GuardianManagementService {
               nationalId: input.nationalId?.trim() || null,
               address: input.address?.trim() || null,
               defaultRelationship: relationshipType,
+              idDocumentFileId: input.legalDocumentFileId || null,
             },
           });
 
@@ -346,6 +340,7 @@ export class GuardianManagementService {
             nationalId: input.nationalId?.trim() || null,
             address: input.address?.trim() || null,
             defaultRelationship: relationshipType,
+            idDocumentFileId: input.legalDocumentFileId || null,
           },
         });
 
@@ -384,6 +379,7 @@ export class GuardianManagementService {
       if (input.nationalId && !guardian.nationalId) gUpdates.nationalId = input.nationalId.trim();
       if (input.address && !guardian.address) gUpdates.address = input.address.trim();
       if (input.occupation && !guardian.occupation) gUpdates.occupation = input.occupation.trim();
+      if (input.legalDocumentFileId && !guardian.idDocumentFileId) gUpdates.idDocumentFileId = input.legalDocumentFileId;
       if (Object.keys(gUpdates).length > 0) {
         await this.prisma.guardian.update({ where: { id: guardian.id }, data: gUpdates });
       }
@@ -412,6 +408,57 @@ export class GuardianManagementService {
     if (!guardian || !userAccount) {
       throw Errors.internal('Failed to initialize guardian account.');
     }
+    return { guardian, userAccount, reusedExistingGuardian };
+  }
+
+  async provisionOrLinkGuardianForStudent(
+    input: GuardianInputDto & { studentId: string; studentCode?: string },
+    caller: { userId: string; actorCode: string },
+  ) {
+    const cleanEmail = String(input.email || '').trim().toLowerCase();
+    // Stored in international form (+2519XXXXXXXX / +2517XXXXXXXX); existing rows may hold older spellings.
+    const cleanPhone = normalizeEthiopianPhone(input.phone) || '';
+    const phoneVariants = ethiopianPhoneVariants(cleanPhone);
+    const relationshipType = this.normalizeRelationship(input.relationshipType);
+    const { firstName, middleName, lastName, clean: cleanName } = this.splitFullName(input.fullName);
+
+    if (!cleanName || cleanName.length < 2) {
+      throw Errors.validation('Guardian full name is required.');
+    }
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw Errors.validation('Valid guardian email address is required for account activation.');
+    }
+    if (!cleanPhone) {
+      throw Errors.validation(`Guardian phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
+    }
+
+    const student = await this.prisma.student.findUnique({
+      where: { id: input.studentId },
+      include: { person: true },
+    });
+    if (!student) {
+      throw Errors.notFound('Target student record not found.');
+    }
+
+    if (
+      student.person.primaryEmail &&
+      student.person.primaryEmail.trim().toLowerCase() === cleanEmail
+    ) {
+      throw Errors.validation(
+        `Guardian email '${cleanEmail}' cannot match the student's own email. Guardians must have an independent account.`,
+      );
+    }
+
+    const { guardian, userAccount, reusedExistingGuardian } = await this.resolveGuardianAccount(input, caller, {
+      cleanEmail,
+      cleanPhone,
+      phoneVariants,
+      relationshipType,
+      firstName,
+      middleName,
+      lastName,
+      cleanName,
+    });
 
     const existingLink = await this.prisma.parentStudentLink.findUnique({
       where: {
@@ -476,10 +523,12 @@ export class GuardianManagementService {
             },
           });
 
-      await tx.student.update({
-        where: { id: student.id },
-        data: { accountManagementMode: 'Guardian' },
-      });
+      if (input.guardianManagesStudentAccount !== false) {
+        await tx.student.update({
+          where: { id: student.id },
+          data: { accountManagementMode: 'Guardian' },
+        });
+      }
 
       const eventPayload: ParentLinkStatusChangedPayload = {
         aggregateId: savedLink.id,
@@ -535,7 +584,37 @@ export class GuardianManagementService {
       toEmail: cleanEmail,
     };
 
-    if (userAccount.status === 'PendingActivation' || userAccount.status === 'Invited') {
+    const liveInvite =
+      userAccount.status === 'PendingActivation' || userAccount.status === 'Invited'
+        ? await this.prisma.activationToken.findFirst({
+            where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null, expiresAt: { gt: new Date() } },
+            select: { id: true },
+          })
+        : null;
+
+    if (liveInvite) {
+      // Invited when the application was submitted and the link still works: keep that link (no second,
+      // confusing invitation) and tell the guardian the student is now registered.
+      const guardianEmail = (userAccount.email || cleanEmail).trim();
+      const sentRes = await this.mailer.sendGuardianNotice({
+        toEmail: guardianEmail,
+        fullName: this.formatPersonName(guardian.person) || cleanName,
+        subject: `Student ${student.studentCode} registered at Mafed Academy`,
+        title: 'Student Registered',
+        paragraphs: [
+          `The student you applied for is now registered at Mafed Academy (student ID ${student.studentCode}) and is linked to your Parent Portal account as ${relationshipType}.`,
+          'To sign in, first activate your account with the invitation link we emailed you earlier and choose your own password. If you cannot find it, the applicant can ask for a new invitation on the application status page.',
+        ],
+        templateType: 'GUARDIAN_STUDENT_REGISTERED_NOTICE',
+        dedupeKey: `grd_reg_${guardian.id}_${student.id}`,
+      });
+      emailDispatch = { sent: sentRes.sent, status: sentRes.status, error: sentRes.error || null, toEmail: guardianEmail };
+    } else if (userAccount.status === 'PendingActivation' || userAccount.status === 'Invited') {
+      // No working link left (expired or used up): send a fresh invitation; only the newest link works.
+      await this.prisma.activationToken.updateMany({
+        where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
       const sentRes = await this.dispatchGuardianActivationInvite({
         guardianId: guardian.id,
         userId: userAccount.id,
@@ -554,16 +633,19 @@ export class GuardianManagementService {
     } else if (userAccount.status === 'Active' && (userAccount.email || cleanEmail)) {
       const guardianEmail = (userAccount.email || cleanEmail).trim();
       const guardianName = this.formatPersonName(guardian.person) || cleanName;
-      const sentRes = await this.mailer.sendMail({
-        to: guardianEmail,
-        subject: `Mafed Academy — Student Guardian Link Added (${student.studentCode})`,
-        text: [
-          `Hello ${guardianName},`,
-          '',
-          `You have been linked as a ${relationshipType} for student ${student.studentCode} on the Mafed Academy Parent Portal.`,
-          `Link status: ${nextStatus}. Sign in to your Parent Portal with username ${userAccount.username}.`,
-        ].join('\n'),
-        html: `<p>Hello <strong>${guardianName}</strong>,</p><p>You have been linked as a <strong>${relationshipType}</strong> for student <code>${student.studentCode}</code> on the Mafed Academy Parent Portal (Status: <strong>${nextStatus}</strong>).</p>`,
+      const sentRes = await this.mailer.sendGuardianNotice({
+        toEmail: guardianEmail,
+        fullName: guardianName,
+        subject: `Student ${student.studentCode} linked to your Parent Portal`,
+        title: 'Student Linked to Your Account',
+        paragraphs: [
+          `You have been linked as ${relationshipType} of student ${student.studentCode} on the Mafed Academy Parent Portal (link status: ${nextStatus}).`,
+          nextStatus === 'Verified'
+            ? 'Sign in with your existing account to see the student\'s courses, results, attendance and fees.'
+            : 'The Registrar verifies the link; the student\'s academic and fee details appear once it is verified. Sign in with your existing account.',
+        ],
+        actionLabel: 'Sign in',
+        actionPath: '/login',
         templateType: 'GUARDIAN_STUDENT_LINK_NOTICE',
         dedupeKey: `grd_link_${guardian.id}_${student.id}_${nextStatus}`,
       });
@@ -595,6 +677,155 @@ export class GuardianManagementService {
       emailStatus: emailDispatch.status,
       emailError: emailDispatch.error || null,
     };
+  }
+
+  /**
+   * The guardian named on a submitted admission application gets their own account before any student record
+   * exists: the guardian is found (by email or phone) or created with a PendingActivation account and the
+   * Guardian role, the application keeps the guardian, and an activation invitation (time-limited, single-use
+   * link; the guardian sets their own password) is emailed. An already active guardian gets a notice instead of
+   * a second account. `resend` issues a fresh link and invalidates the earlier ones. Email failures are recorded
+   * (audit) and reported; the Registrar or the applicant can resend.
+   */
+  async inviteGuardianForApplication(params: {
+    applicationId: string;
+    guardian: GuardianInputDto;
+    actorCode?: string;
+    actorUserId?: string | null;
+    resend?: boolean;
+  }): Promise<{
+    guardianId: string;
+    accountStatus: string;
+    reusedExistingGuardian: boolean;
+    emailSent: boolean;
+    emailStatus: string;
+    emailError: string | null;
+  }> {
+    const app = await this.prisma.application.findUnique({
+      where: { id: params.applicationId },
+      select: { id: true, applicationNumber: true, studentName: true, gradeLevel: true, applicantEmail: true, guardianId: true, status: true },
+    });
+    if (!app) throw Errors.notFound('Application not found.');
+    if (app.status === 'Draft' || app.status === 'Withdrawn') {
+      throw Errors.illegalState('The guardian is invited once the application is submitted.', 'APPLICATION_NOT_SUBMITTED');
+    }
+    const input = params.guardian;
+    const cleanEmail = String(input.email || '').trim().toLowerCase();
+    const cleanPhone = normalizeEthiopianPhone(input.phone) || '';
+    const { firstName, middleName, lastName, clean: cleanName } = this.splitFullName(input.fullName);
+    if (!cleanName || cleanName.length < 2) throw Errors.validation('Guardian full name is required.');
+    if (!cleanEmail || !cleanEmail.includes('@')) throw Errors.validation('Valid guardian email address is required for account activation.');
+    if (!cleanPhone) throw Errors.validation(`Guardian phone: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
+    if (app.applicantEmail && app.applicantEmail.trim().toLowerCase() === cleanEmail) {
+      throw Errors.validation('Guardian email must be different from the student email.');
+    }
+    const actorCode = params.actorCode ?? 'ACT-13';
+    const { guardian, userAccount, reusedExistingGuardian } = await this.resolveGuardianAccount(
+      { ...input, guardianId: app.guardianId ?? input.guardianId },
+      { userId: params.actorUserId ?? null, actorCode },
+      {
+        cleanEmail,
+        cleanPhone,
+        phoneVariants: ethiopianPhoneVariants(cleanPhone),
+        relationshipType: this.normalizeRelationship(input.relationshipType),
+        firstName,
+        middleName,
+        lastName,
+        cleanName,
+      },
+    );
+    if (app.guardianId !== guardian.id) {
+      await this.prisma.application.update({ where: { id: app.id }, data: { guardianId: guardian.id } });
+    }
+
+    const guardianName = this.formatPersonName(guardian.person) || cleanName;
+    const toEmail = (userAccount.email || cleanEmail).trim();
+    let emailSent = false;
+    let emailStatus = 'NOT_ATTEMPTED';
+    let emailError: string | null = null;
+
+    if (userAccount.status === 'PendingActivation' || userAccount.status === 'Invited') {
+      const now = new Date();
+      const live = await this.prisma.activationToken.findFirst({
+        where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null, expiresAt: { gt: now } },
+        select: { id: true },
+      });
+      if (live && !params.resend) {
+        emailStatus = 'INVITATION_ALREADY_SENT';
+      } else {
+        if (live) {
+          // A fresh link replaces the earlier ones (only the newest invitation works).
+          await this.prisma.activationToken.updateMany({
+            where: { userId: userAccount.id, purpose: 'Activation', consumedAt: null },
+            data: { consumedAt: now },
+          });
+        }
+        const sent = await this.dispatchGuardianActivationInvite({
+          guardianId: guardian.id,
+          userId: userAccount.id,
+          username: userAccount.username,
+          toEmail,
+          fullName: guardianName,
+          actorUserId: params.actorUserId ?? '',
+          actorCode,
+        });
+        emailSent = sent.sent;
+        emailStatus = sent.status;
+        emailError = sent.error || null;
+      }
+    } else if (userAccount.status === 'Active') {
+      const sent = await this.mailer.sendGuardianNotice({
+        toEmail,
+        fullName: guardianName,
+        subject: `Admission application ${app.applicationNumber} received`,
+        title: 'Admission Application Received',
+        paragraphs: [
+          `The admission application ${app.applicationNumber} for ${app.studentName ?? 'your child'} (${app.gradeLevel ?? 'admission'}) has been submitted, with you as the guardian.`,
+          'The Admissions Office will review it. Once the student is registered, they appear in your Parent Portal under the same account; no new account is needed.',
+        ],
+        actionLabel: 'Open the Parent Portal',
+        actionPath: '/login',
+        templateType: 'GUARDIAN_APPLICATION_NOTICE',
+        dedupeKey: `grd_app_${guardian.id}_${app.applicationNumber}`,
+      });
+      emailSent = sent.sent;
+      emailStatus = sent.status;
+      emailError = sent.error || null;
+    } else {
+      emailStatus = `ACCOUNT_${String(userAccount.status).toUpperCase()}`;
+    }
+
+    // In-app note on the guardian's account (read once they sign in).
+    await this.prisma.notification
+      .create({
+        data: {
+          recipientUserId: userAccount.id,
+          category: 'Announcement',
+          title: `Admission application ${app.applicationNumber} submitted`,
+          body: `${app.studentName ?? 'Your child'} applied for ${app.gradeLevel ?? 'admission'}. The Admissions Office will review the application; you will see the student here once they are registered.`,
+        },
+      })
+      .catch(() => undefined);
+
+    await this.audit.log({
+      entityType: 'Application',
+      entityId: app.id,
+      eventCategory: 'Auth',
+      action: params.resend ? 'GUARDIAN_INVITATION_RESENT' : 'GUARDIAN_INVITED_FROM_APPLICATION',
+      actorUserId: params.actorUserId ?? undefined,
+      actorCode,
+      afterState: {
+        applicationNumber: app.applicationNumber,
+        guardianId: guardian.id,
+        accountStatus: userAccount.status,
+        reusedExistingGuardian,
+        toEmail,
+        emailSent,
+        emailStatus,
+        emailError,
+      },
+    });
+    return { guardianId: guardian.id, accountStatus: userAccount.status, reusedExistingGuardian, emailSent, emailStatus, emailError };
   }
 
   async createStandaloneGuardian(
@@ -1600,6 +1831,26 @@ export class GuardianManagementService {
     };
   }
 
+  /** The guardian's own admission applications still on the way to registration (never other guardians'). */
+  async listGuardianApplications(personId: string) {
+    const guardian = await this.prisma.guardian.findUnique({ where: { personId }, select: { id: true } });
+    if (!guardian) return [];
+    const apps = await this.prisma.application.findMany({
+      where: { guardianId: guardian.id, status: { notIn: ['Draft', 'Withdrawn', 'Enrolled'] }, enrolledStudentId: null },
+      select: { applicationNumber: true, studentName: true, gradeLevel: true, status: true, submittedAt: true, updatedAt: true },
+      orderBy: { submittedAt: 'desc' },
+      take: 20,
+    });
+    return apps.map((a) => ({
+      applicationNumber: a.applicationNumber,
+      studentName: a.studentName,
+      gradeLevel: a.gradeLevel,
+      status: a.status,
+      submittedAt: a.submittedAt?.toISOString() ?? null,
+      updatedAt: a.updatedAt.toISOString(),
+    }));
+  }
+
   async getGuardianPortalPayload(session: SmisSession, requestedStudentId?: string) {
     if (typeof (this.prisma as any).$queryRaw === 'function') {
       return await this.getGuardianPortalPayloadRaw(session, requestedStudentId);
@@ -1755,13 +2006,20 @@ export class GuardianManagementService {
             : Promise.resolve(null),
           canViewFinance
             ? Promise.all([
-                enrIds.length
-                  ? this.prisma.invoice.findMany({
-                      where: { studentEnrollmentId: { in: enrIds } },
-                      take: 100,
-                      orderBy: { issuedAt: 'desc' },
-                    })
-                  : Promise.resolve([]),
+                this.prisma.invoice.findMany({
+                  // Enrollment invoices, and a returning student's re-enrollment invoice before the Registrar links it.
+                  where: {
+                    status: { not: 'Cancelled' },
+                    OR: [{ studentEnrollmentId: { in: enrIds } }, { studentEnrollmentId: null, returningCase: { studentId: st.id } }],
+                  },
+                  include: {
+                    monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
+                    // Older invoices have no period obligations: their verified payments are what was paid.
+                    payments: { where: { status: { in: ['Verified', 'Allocated', 'Receipted'] } }, select: { amount: true }, take: 50 },
+                  },
+                  take: 100,
+                  orderBy: { issuedAt: 'desc' },
+                }),
                 this.prisma.payment.findMany({
                   where: { studentId: st.id },
                   take: 100,
@@ -1805,13 +2063,25 @@ export class GuardianManagementService {
 
         if (financeResult) {
           const [invRows, payRows] = financeResult;
-          invoices = invRows.map((inv: any) => ({
-            id: inv.id,
-            invoiceNumber: inv.invoiceNumber,
-            totalAmountEtb: Number(inv.totalAmountEtb),
-            status: inv.status,
-            issuedAt: inv.issuedAt,
-          }));
+          invoices = invRows.map((inv: any) => {
+            const obs: Array<{ amountDue: unknown; amountAllocated: unknown; status: string }> = inv.monthlyObligations ?? [];
+            const total = Number(inv.totalAmountEtb);
+            const legacyPaid = (inv.payments ?? []).reduce((sum: number, p: { amount: unknown }) => sum + Number(p.amount), 0);
+            const paidEtb = obs.length ? obs.reduce((sum, o) => sum + Number(o.amountAllocated), 0) : legacyPaid;
+            return {
+              id: inv.id,
+              invoiceNumber: inv.invoiceNumber,
+              totalAmountEtb: total,
+              status: inv.status,
+              issuedAt: inv.issuedAt,
+              paidEtb,
+              outstandingEtb: obs.length
+                ? obs.reduce((sum, o) => sum + (o.status === 'Adjusted' ? 0 : Math.max(0, Number(o.amountDue) - Number(o.amountAllocated))), 0)
+                : inv.status === 'Paid'
+                  ? 0
+                  : Math.max(0, total - legacyPaid),
+            };
+          });
           payments = payRows.map((p: any) => ({
             id: p.id,
             amount: Number(p.amount),
@@ -1824,9 +2094,18 @@ export class GuardianManagementService {
         }
 
         const totalInvoicedEtb = invoices.reduce((sum, i) => sum + Number(i.totalAmountEtb || 0), 0);
-        const totalPaidEtb = payments
-          .filter((p) => ['Verified', 'Completed', 'Settled', 'Paid'].includes(p.status))
+        const settledPaymentsEtb = payments
+          .filter((p) => ['Verified', 'Allocated', 'Receipted', 'Completed', 'Settled', 'Paid'].includes(p.status))
           .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        const allocatedEtb = invoices.reduce((sum, i) => sum + Number(i.paidEtb || 0), 0);
+        const totalPaidEtb = Math.round((invoices.length ? allocatedEtb : settledPaymentsEtb) * 100) / 100;
+        const outstandingFromLedgerEtb =
+          Math.round(
+            invoices.reduce(
+              (sum, i) => sum + (i.outstandingEtb === null || i.outstandingEtb === undefined ? Math.max(0, Number(i.totalAmountEtb || 0) - Number(i.paidEtb || 0)) : Number(i.outstandingEtb)),
+              0,
+            ) * 100,
+          ) / 100;
 
         const latestYear = academicHistory[0] || null;
         const cumulativeAverage =
@@ -1889,7 +2168,7 @@ export class GuardianManagementService {
             payments,
             totalInvoicedEtb,
             totalPaidEtb,
-            outstandingBalanceEtb: Math.max(0, totalInvoicedEtb - totalPaidEtb),
+            outstandingBalanceEtb: outstandingFromLedgerEtb,
           },
         };
       }),
@@ -2095,10 +2374,25 @@ export class GuardianManagementService {
                   FROM (
                     SELECT inv.id, inv.invoice_number AS "invoiceNumber",
                            inv.total_amount_etb::double precision AS "totalAmountEtb",
-                           inv.status, inv.issued_at AS "issuedAt"
+                           inv.status, inv.issued_at AS "issuedAt",
+                           (CASE WHEN EXISTS (SELECT 1 FROM monthly_obligation mo WHERE mo.invoice_id = inv.id)
+                                 THEN COALESCE((SELECT SUM(mo.amount_allocated) FROM monthly_obligation mo WHERE mo.invoice_id = inv.id), 0)
+                                 ELSE COALESCE((SELECT SUM(pay.amount) FROM payment pay
+                                                 WHERE pay.invoice_id = inv.id AND pay.status IN ('Verified', 'Allocated', 'Receipted')), 0)
+                            END)::double precision AS "paidEtb",
+                           (CASE WHEN EXISTS (SELECT 1 FROM monthly_obligation mo WHERE mo.invoice_id = inv.id)
+                                 THEN (SELECT SUM(CASE WHEN mo.status = 'Adjusted' THEN 0 ELSE GREATEST(mo.amount_due - mo.amount_allocated, 0) END)
+                                         FROM monthly_obligation mo WHERE mo.invoice_id = inv.id)
+                                 WHEN inv.status = 'Paid' THEN 0
+                                 ELSE GREATEST(inv.total_amount_etb - COALESCE((SELECT SUM(pay.amount) FROM payment pay
+                                                 WHERE pay.invoice_id = inv.id AND pay.status IN ('Verified', 'Allocated', 'Receipted')), 0), 0)
+                            END)::double precision AS "outstandingEtb"
                       FROM invoice inv
-                      JOIN student_enrollment se ON se.id = inv.student_enrollment_id
-                     WHERE se.student_id = s.id
+                      LEFT JOIN student_enrollment se ON se.id = inv.student_enrollment_id
+                      LEFT JOIN returning_reenrollment_case rc ON rc.id = inv.returning_case_id
+                     -- Enrollment invoices, and a returning student's re-enrollment invoice before the Registrar links it.
+                     WHERE (se.student_id = s.id OR (inv.student_enrollment_id IS NULL AND rc.student_id = s.id))
+                       AND inv.status <> 'Cancelled'
                      ORDER BY inv.issued_at DESC
                      LIMIT 100
                   ) inv_row
@@ -2298,9 +2592,18 @@ export class GuardianManagementService {
         const invoices: any[] = canViewFinance && Array.isArray(link.invoices) ? link.invoices : [];
         const payments: any[] = canViewFinance && Array.isArray(link.payments) ? link.payments : [];
         const totalInvoicedEtb = invoices.reduce((sum, i) => sum + Number(i.totalAmountEtb || 0), 0);
-        const totalPaidEtb = payments
-          .filter((p) => ['Verified', 'Completed', 'Settled', 'Paid'].includes(p.status))
+        const settledPaymentsEtb = payments
+          .filter((p) => ['Verified', 'Allocated', 'Receipted', 'Completed', 'Settled', 'Paid'].includes(p.status))
           .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+        const allocatedEtb = invoices.reduce((sum, i) => sum + Number(i.paidEtb || 0), 0);
+        const totalPaidEtb = Math.round((invoices.length ? allocatedEtb : settledPaymentsEtb) * 100) / 100;
+        const outstandingFromLedgerEtb =
+          Math.round(
+            invoices.reduce(
+              (sum, i) => sum + (i.outstandingEtb === null || i.outstandingEtb === undefined ? Math.max(0, Number(i.totalAmountEtb || 0) - Number(i.paidEtb || 0)) : Number(i.outstandingEtb)),
+              0,
+            ) * 100,
+          ) / 100;
 
         const latestYear = academicHistory[0] || null;
         const cumulativeAverage =
@@ -2367,7 +2670,7 @@ export class GuardianManagementService {
             payments,
             totalInvoicedEtb,
             totalPaidEtb,
-            outstandingBalanceEtb: Math.max(0, totalInvoicedEtb - totalPaidEtb),
+            outstandingBalanceEtb: outstandingFromLedgerEtb,
           },
         };
       }),
@@ -2483,6 +2786,9 @@ export class GuardianManagementService {
 
     if (!link || !link.isActive || link.verificationStatus !== 'Verified') {
       throw Errors.notFound('Verified guardian link for this student was not found.');
+    }
+    if (body.actionType === 'PAYMENT_SLIP' && !link.financialAccess) {
+      throw Errors.forbidden('Financial access for this student has not been granted.', 'FINANCIAL_ACCESS_REQUIRED');
     }
 
     const actionMap = {

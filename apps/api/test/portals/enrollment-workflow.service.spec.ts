@@ -13,6 +13,8 @@ function createRegistrationHarness(options?: {
   } | null;
   curriculumRows?: Array<{ subjectId: string; semester: string; maxMarks: number }>;
   persistedCourseCount?: number;
+  /** Registration-fee (gate 2) invoice of the application: outstanding balance on its single obligation. */
+  registrationInvoice?: { outstandingEtb: number; totalEtb: number } | null;
 }) {
   const curriculumRows = options?.curriculumRows ?? [
     { subjectId: 'subject-math', semester: 'Both', maxMarks: 100 },
@@ -44,8 +46,35 @@ function createRegistrationHarness(options?: {
   const userAccount = { id: 'student-account-id' };
   const registrationAudit = { id: 'registration-audit-id' };
 
+  // Finance gate 2: no tariff (nothing to pay) unless the test gives a registration invoice.
+  const reg = options?.registrationInvoice ?? null;
+  const regInvoice = reg
+    ? { id: 'reg-invoice-id', invoiceNumber: 'INV-2026-000900', totalAmountEtb: reg.totalEtb, status: reg.outstandingEtb > 0 ? 'Issued' : 'Paid' }
+    : null;
+  const regInvoiceFigures = reg
+    ? {
+        status: regInvoice!.status,
+        totalAmountEtb: reg.totalEtb,
+        monthlyObligations: [{ amountDue: reg.totalEtb, amountAllocated: reg.totalEtb - reg.outstandingEtb, status: reg.outstandingEtb > 0 ? 'Unpaid' : 'Paid' }],
+        adjustments: [],
+        payments: [],
+      }
+    : null;
+  const invoiceModel = {
+    findFirst: vi.fn().mockResolvedValue(regInvoice),
+    findUnique: vi.fn().mockResolvedValue(regInvoiceFigures),
+    findMany: vi.fn().mockResolvedValue([]),
+    updateMany: vi.fn().mockResolvedValue({ count: reg ? 1 : 0 }),
+  };
   const tx = {
+    $executeRaw: vi.fn().mockResolvedValue(0),
+    invoice: invoiceModel,
+    payment: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    feeVersion: { findMany: vi.fn().mockResolvedValue([]) },
+    admissionCampaign: { findUnique: vi.fn().mockResolvedValue(null) },
+    academicYear: { findFirst: vi.fn().mockResolvedValue({ id: 'academic-year-id' }) },
     application: {
+      findUnique: vi.fn().mockResolvedValue({ ...application, campaignId: null, submittedAt: null, createdAt: new Date(), paymentInfoJson: {} }),
       updateMany: vi.fn().mockResolvedValue({ count: options?.claimCount ?? 1 }),
       update: vi.fn().mockResolvedValue({ ...application, status: 'Enrolled' }),
     },
@@ -76,6 +105,9 @@ function createRegistrationHarness(options?: {
   };
 
   const prisma = {
+    invoice: invoiceModel,
+    feeVersion: { findMany: vi.fn().mockResolvedValue([]) },
+    admissionCampaign: { findFirst: vi.fn().mockResolvedValue({ id: 'campaign-id' }), findUnique: vi.fn().mockResolvedValue(null) },
     application: { findFirst: vi.fn().mockResolvedValue(application) },
     student: {
       findUnique: vi.fn().mockResolvedValue(null),
@@ -95,11 +127,12 @@ function createRegistrationHarness(options?: {
         code: '2026-2027',
         name: '2026/2027',
       }),
+      findFirst: vi.fn().mockResolvedValue({ id: 'academic-year-id' }),
     },
-    admissionCampaign: { findFirst: vi.fn().mockResolvedValue({ id: 'campaign-id' }) },
     grade: {
       findUnique: vi.fn().mockResolvedValue({
         id: 'grade-id',
+        gradeNumber: 9,
         name: 'Grade 9',
         requiresStream: false,
       }),
@@ -138,7 +171,7 @@ function createRegistrationHarness(options?: {
     mailer as never,
   );
 
-  return { service, prisma, tx, mailer, application };
+  return { service, prisma, tx, mailer, application, invoiceModel };
 }
 
 describe('admission Registrar registration workflow', () => {
@@ -233,7 +266,8 @@ describe('admission Registrar registration workflow', () => {
       { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
     );
 
-    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    // The registration transaction, then the new student's year invoice in its own transaction.
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
     expect(tx.application.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ status: 'Enrolled' }),
@@ -294,6 +328,30 @@ describe('admission Registrar registration workflow', () => {
         data: expect.objectContaining({ roleId: 'student-role-id' }),
       }),
     );
+  });
+
+  it('blocks registration while the registration fees (finance gate 2) are unpaid, and allows it once settled', async () => {
+    const unpaid = createRegistrationHarness({ registrationInvoice: { totalEtb: 1500, outstandingEtb: 1500 } });
+    await expect(
+      unpaid.service.confirmApplicantEnrollment(
+        { applicationNumber: 'APP-2026-0001', academicYearId: 'academic-year-id', sectionId: 'section-id' },
+        { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
+      ),
+    ).rejects.toMatchObject({ subCode: 'REGISTRATION_FEES_UNPAID' });
+    expect(unpaid.tx.student.create).not.toHaveBeenCalled();
+    expect(unpaid.tx.userAccount.create).not.toHaveBeenCalled();
+
+    const paid = createRegistrationHarness({ registrationInvoice: { totalEtb: 1500, outstandingEtb: 0 } });
+    await paid.service.confirmApplicantEnrollment(
+      { applicationNumber: 'APP-2026-0001', academicYearId: 'academic-year-id', sectionId: 'section-id' },
+      { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
+    );
+    expect(paid.tx.student.create).toHaveBeenCalledTimes(1);
+    // The admission invoices and payments move to the new student's enrollment.
+    expect(paid.invoiceModel.updateMany).toHaveBeenCalledWith({
+      where: { applicationId: 'application-id', studentEnrollmentId: null },
+      data: { studentEnrollmentId: 'enrollment-id' },
+    });
   });
 
   it('does not create records when the application is not payment-verified or registration was claimed', async () => {
