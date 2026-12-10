@@ -65,6 +65,14 @@ export async function planCurriculumCourses(
     requestedSubjectIds?: string[] | null;
   },
 ): Promise<PlannedCourse[]> {
+  // Grades 11 and 12 study the subjects of their stream: without one the courses cannot be chosen.
+  if (params.requiresStream && !params.streamId) {
+    throw Errors.validation(
+      `${params.gradeName || 'This grade'} requires a stream (Natural Science or Social Science) before courses can be registered.`,
+      undefined,
+      'STREAM_REQUIRED',
+    );
+  }
   const streamFilter = params.requiresStream
     ? params.streamId
       ? { OR: [{ streamId: params.streamId }, { streamId: null }] }
@@ -77,6 +85,8 @@ export async function planCurriculumCourses(
       gradeId: params.gradeId,
       ...streamFilter,
       AND: [{ OR: [{ sectionId: null }, ...(params.sectionId ? [{ sectionId: params.sectionId }] : [])] }],
+      // Only the subjects the Registrar keeps active for this grade and year (grade course catalog).
+      isActive: true,
       subject: { isActive: true },
     },
     select: { subjectId: true, semester: true, maxMarks: true },
@@ -96,35 +106,20 @@ export async function planCurriculumCourses(
     new Set((params.requestedSubjectIds || []).map((id) => String(id || '').trim()).filter(Boolean)),
   );
 
-  if (requested.length > 0) {
-    if (plan.size > 0) {
-      const curriculumSubjects = new Set(Array.from(plan.values()).map((p) => p.subjectId));
-      const outside = requested.filter((id) => !curriculumSubjects.has(id));
-      if (outside.length > 0) {
-        throw Errors.validation(
-          `Selected course(s) are not part of the ${params.gradeName || 'grade'} curriculum for this academic year: ${outside.join(', ')}.`,
-        );
-      }
-      const keep = new Set(requested);
-      for (const [key, course] of plan) {
-        if (!keep.has(course.subjectId)) plan.delete(key);
-      }
-    } else {
-      // No curriculum configured: accept explicitly selected, existing, active subjects for both semesters.
-      const subjects = await db.subject.findMany({
-        where: { id: { in: requested }, isActive: true },
-        select: { id: true },
-      });
-      const found = new Set(subjects.map((s: { id: string }) => s.id));
-      const missing = requested.filter((id) => !found.has(id));
-      if (missing.length > 0) {
-        throw Errors.validation(`Selected course(s) do not exist or are inactive: ${missing.join(', ')}.`);
-      }
-      for (const subjectId of requested) {
-        for (const semester of ACADEMIC_SEMESTERS) {
-          plan.set(`${subjectId}:${semester}`, { subjectId, semester, maxMarks: 100 });
-        }
-      }
+  if (requested.length > 0 && plan.size > 0) {
+    // Only subjects of the grade (and stream) catalog can be chosen; never a free subject.
+    const curriculumSubjects = new Set(Array.from(plan.values()).map((p) => p.subjectId));
+    const outside = requested.filter((id) => !curriculumSubjects.has(id));
+    if (outside.length > 0) {
+      throw Errors.validation(
+        `Selected course(s) are not part of the ${params.gradeName || 'grade'} curriculum for this academic year: ${outside.join(', ')}.`,
+        undefined,
+        'COURSE_NOT_IN_CURRICULUM',
+      );
+    }
+    const keep = new Set(requested);
+    for (const [key, course] of plan) {
+      if (!keep.has(course.subjectId)) plan.delete(key);
     }
   }
 

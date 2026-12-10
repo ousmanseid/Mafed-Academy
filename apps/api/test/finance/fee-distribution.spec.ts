@@ -81,12 +81,12 @@ describe('Fee distribution: one approved tariff billed to every eligible enrollm
       ],
     });
     const out = await service.billAcademicYear({ academicYearId: 'ay' }, 'director-1');
-    expect(out).toMatchObject({ enrollments: 4, invoicesCreated: 3, alreadyInvoiced: 1, noApplicableFees: 0, failed: [] });
+    // The registration fee is an applicant fee: never billed to an enrolled student.
+    expect(out).toMatchObject({ enrollments: 4, invoicesCreated: 2, alreadyInvoiced: 2, noApplicableFees: 0, failed: [] });
     const calls = billEnrollment.mock.calls.map(([dto]) => dto);
     expect(calls).toEqual([
-      { studentEnrollmentId: 'e1', feeItemIds: ['fi-tuition', 'fi-lab9', 'fi-reg'] },
-      { studentEnrollmentId: 'e3', feeItemIds: ['fi-tuition', 'fi-reg'] },
-      { studentEnrollmentId: 'e4', feeItemIds: ['fi-reg'] },
+      { studentEnrollmentId: 'e1', feeItemIds: ['fi-tuition', 'fi-lab9'] },
+      { studentEnrollmentId: 'e3', feeItemIds: ['fi-tuition'] },
     ]);
   });
 

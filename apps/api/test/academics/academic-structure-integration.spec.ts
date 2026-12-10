@@ -47,7 +47,9 @@ describe('Academic Structure & Timetable Integration Suite (WF-05, IC-05, BR-004
       curriculum: {
         create: vi.fn(),
         findMany: vi.fn().mockResolvedValue([]),
+        findFirst: vi.fn().mockResolvedValue(null),
       },
+      streamGrade: { findUnique: vi.fn().mockResolvedValue(null) },
       classroom: {
         findUnique: vi.fn(),
         create: vi.fn(),

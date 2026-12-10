@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   Optional,
   Param,
   Post,
@@ -164,7 +165,9 @@ export class AdmissionsController {
     @CurrentSession() session?: SmisSession,
     @Req() req?: Request,
   ) {
-    if (this.workflowService && !body?.applicantPersonId) {
+    // Every public application goes through the paid-submission workflow (saved as a draft, registration fee
+    // paid and verified, then submitted); the older direct-submission path is kept only for setups without it.
+    if (this.workflowService) {
       return await this.workflowService.submitApplication(body, {
         userId: session?.userId,
         ipAddress: req?.ip,
@@ -173,6 +176,44 @@ export class AdmissionsController {
     }
     const validated = SubmitAdmissionApplicationSchema.parse(body);
     return await this.applicationService.submitApplication(validated, session?.userId ?? '');
+  }
+
+  /**
+   * Final submission of a saved application, after the registration fee is paid and verified by the server.
+   * Public: the applicant proves ownership with the application email (header x-applicant-email).
+   */
+  @Post('applications/:applicationNumber/submit')
+  @PublicRoute()
+  async finalizeApplication(
+    @Param('applicationNumber') applicationNumber: string,
+    @Headers('x-applicant-email') email?: string,
+    @CurrentSession() session?: SmisSession,
+    @Req() req?: Request,
+  ) {
+    if (!this.workflowService) throw Errors.illegalState('Application submission is not available.', 'WORKFLOW_UNAVAILABLE');
+    return await this.workflowService.finalizeApplicationSubmission(applicationNumber, {
+      email,
+      userId: session?.actorCode === ActorCode.ACT_13 ? session.userId : undefined,
+      ipAddress: req?.ip,
+      userAgent: req?.headers['user-agent'],
+    });
+  }
+
+  /** Discards a saved application whose registration fee was never paid (the applicant starts over). */
+  @Post('applications/:applicationNumber/discard')
+  @PublicRoute()
+  async discardDraftApplication(
+    @Param('applicationNumber') applicationNumber: string,
+    @Headers('x-applicant-email') email?: string,
+    @CurrentSession() session?: SmisSession,
+    @Req() req?: Request,
+  ) {
+    if (!this.workflowService) throw Errors.illegalState('Application submission is not available.', 'WORKFLOW_UNAVAILABLE');
+    return await this.workflowService.discardDraftApplication(applicationNumber, {
+      email,
+      userId: session?.actorCode === ActorCode.ACT_13 ? session.userId : undefined,
+      ipAddress: req?.ip,
+    });
   }
 
   /**

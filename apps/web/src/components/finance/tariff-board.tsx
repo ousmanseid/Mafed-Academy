@@ -51,8 +51,9 @@ const ONE_TIME = new Set(['Application', 'Registration', 'Enrollment']);
 
 /** What each fee category means for payers, shown where Finance picks the category. */
 export const CATEGORY_HELP: Record<string, string> = {
-  Application: 'Application fee: paid by applicants after submitting the application',
-  Registration: 'Registration fee: yearly, billed to every enrolled student; admitted applicants pay it before registration',
+  Registration:
+    'Registration fee: paid online by every new applicant BEFORE the application can be submitted. Non-refundable, also if the application is rejected. Never billed to enrolled students.',
+  Application: 'Application fee (older tariffs): paid by new applicants together with the registration fee, before submitting',
   Enrollment: 'Enrollment fee: yearly, billed to every enrolled student; admitted applicants pay it before registration',
   Tuition: 'Tuition: billed to enrolled students',
   Educational: 'Educational fee: billed to enrolled students',

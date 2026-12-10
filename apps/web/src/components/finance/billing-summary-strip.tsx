@@ -74,7 +74,7 @@ export function BillingSummaryStrip({ onSummary }: { onSummary?: (s: BillingSumm
         ))}
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[10px]">Chapa TEST</Badge>
+        <Badge className="bg-indigo-50 text-indigo-900 border-indigo-200 text-[10px]">Chapa online</Badge>
         <span className="text-emerald-800">
           {s.chapaTest.verifiedCount} verified · {ETB(s.chapaTest.verifiedEtb)}
         </span>

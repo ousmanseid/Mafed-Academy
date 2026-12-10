@@ -128,7 +128,9 @@ export class FinanceController {
       feeItemId: fee.feeItemId,
       feeVersionId: fee.feeVersionId,
       dueDate: fee.dueDate ? fee.dueDate.toISOString().slice(0, 10) : null,
-      source: `Published tariff ${fee.feeVersionName} (v${fee.feeVersionNo}): Application fee`,
+      source: `Published tariff ${fee.feeVersionName} (v${fee.feeVersionNo}): Registration fee`,
+      // Paid before the application is submitted; never refunded, also when the application is not accepted.
+      nonRefundable: true,
       ...details,
     };
   }

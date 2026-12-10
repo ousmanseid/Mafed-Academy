@@ -1134,6 +1134,7 @@ export class LeadershipOpsService {
     dto: {
       academicYearId?: string;
       gradeId: string;
+      streamId?: string | null;
       subjectCode?: string;
       subjectName?: string;
       subjectId?: string;
@@ -1179,10 +1180,28 @@ export class LeadershipOpsService {
       }
     }
 
+    // Same rules as the Registrar's course catalog (BR-004): grades 11 and 12 need their stream, grades 9 and
+    // 10 have none, and a subject is mapped once per year, grade and stream.
+    const grade = await this.prisma.grade.findUnique({ where: { id: dto.gradeId } });
+    if (!grade) throw Errors.notFound('Grade not found.');
+    const streamId = dto.streamId || null;
+    if (grade.requiresStream && !streamId) {
+      throw Errors.validation(`${grade.name} requires a stream (Natural Science or Social Science) for its subjects.`);
+    }
+    if (!grade.requiresStream && streamId) {
+      throw Errors.validation(`${grade.name} has no streams.`);
+    }
+    const duplicate = await this.prisma.curriculum.findFirst({
+      where: { academicYearId: year.id, gradeId: dto.gradeId, streamId, subjectId, sectionId: null },
+      select: { id: true },
+    });
+    if (duplicate) throw Errors.conflict('This subject is already assigned to the grade for this year.', 'CURRICULUM_DUPLICATE');
+
     const curriculum = await this.prisma.curriculum.create({
       data: {
         academicYearId: year.id,
         gradeId: dto.gradeId,
+        streamId,
         subjectId,
         weeklyPeriods: Math.max(1, Number(dto.weeklyPeriods || 4)),
         passingMark: new Prisma.Decimal(Number(dto.passingMark ?? 50)),

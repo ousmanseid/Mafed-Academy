@@ -659,6 +659,7 @@ export class DirectorOpsService {
       this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
       this.prisma.department.findMany({ orderBy: { name: 'asc' } }),
       this.prisma.curriculum.findMany({
+        where: { isActive: true },
         include: {
           academicYear: true,
           grade: true,

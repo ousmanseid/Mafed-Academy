@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, FlaskConical, Loader2, Printer, Receipt } from 'lucide-react';
+import { AlertCircle, Loader2, Printer, Receipt } from 'lucide-react';
 
 interface ReceiptView {
   id: string;
@@ -55,12 +55,6 @@ export default function ReceiptPage({ params }: { params: { id: string } }) {
     <main className="min-h-screen bg-slate-50 p-4 flex justify-center">
       <div className="w-full max-w-lg space-y-3">
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-4 print:shadow-none print:border-0">
-          {isChapa && (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
-              <FlaskConical className="w-4 h-4 shrink-0 mt-0.5" />
-              <span><strong>TEST PAYMENT.</strong> Paid through Chapa&apos;s sandbox (test mode). No real money was charged.</span>
-            </div>
-          )}
           <div className="flex items-center gap-2">
             <Receipt className="w-5 h-5 text-stitch-primary" />
             <h1 className="text-lg font-bold text-slate-900">MAFED Academy · Payment receipt</h1>
@@ -82,7 +76,7 @@ export default function ReceiptPage({ params }: { params: { id: string } }) {
               )}
               <div className="flex justify-between py-2">
                 <dt className="text-slate-500">Paid via</dt>
-                <dd>{isChapa ? `Chapa (TEST)${receipt.payment?.paymentMethod ? ` · ${receipt.payment.paymentMethod}` : ''}` : receipt.payment?.provider ?? '—'}</dd>
+                <dd>{isChapa ? `Chapa${receipt.payment?.paymentMethod ? ` · ${receipt.payment.paymentMethod}` : ''}` : receipt.payment?.provider ?? '—'}</dd>
               </div>
               {periods.length > 0 && (
                 <div className="py-2">

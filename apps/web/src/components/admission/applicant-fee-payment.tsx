@@ -44,7 +44,7 @@ interface ApplicantFeeSummary {
   studentName: string | null;
   applicationStatus: string;
   financeStatus: string;
-  mode: 'test';
+  mode?: string;
   gatewayConfigured: boolean;
   stage?: 'application' | 'registration';
   feeConfigured: boolean;
@@ -76,18 +76,32 @@ const STATUS_TEXT: Record<string, string> = {
   Refunded: 'Refunded',
 };
 
-const PROVIDER_TEXT: Record<string, string> = { chapa: 'Chapa (TEST)', bank: 'Bank', telebirr: 'telebirr', cbebirr: 'CBE Birr', mpesa: 'M-Pesa', cash: 'Cash' };
+const PROVIDER_TEXT: Record<string, string> = { chapa: 'Chapa', bank: 'Bank', telebirr: 'telebirr', cbebirr: 'CBE Birr', mpesa: 'M-Pesa', cash: 'Cash' };
+
+/** The registration fee is never refunded, also when the application is not accepted (shown before paying). */
+export const REGISTRATION_FEE_POLICY =
+  'The registration fee is non-refundable. It is not returned if the application is rejected, withdrawn or not completed.';
 
 /**
- * Applicant pays the admission fees with Chapa (TEST mode): the application fee from submission (before or after the Admissions decision)
- * the application, then the registration fees once the application fee is verified. Amounts are what the
+ * Applicant pays the admission fees with Chapa: the non-refundable registration fee before the application can be
+ * submitted, then the enrollment fees once Admissions approves it. Amounts are what the
  * server computes from the published tariff; this component never sends an amount. A payment counts only after
  * the school's server has verified it with Chapa (or the Finance Office has recorded money paid at its desk).
  *
  * `email` is the proof of ownership on the public status page; a signed-in applicant needs none.
  */
-export function ApplicantFeePayment({ applicationNumber, email }: { applicationNumber: string; email?: string }) {
+export function ApplicantFeePayment({
+  applicationNumber,
+  email,
+  onSummary,
+}: {
+  applicationNumber: string;
+  email?: string;
+  /** Called with every summary loaded (the apply page enables "Submit application" once the fee is verified). */
+  onSummary?: (s: { applicationStatus: string; registrationFeePaid: boolean }) => void;
+}) {
   const [summary, setSummary] = useState<ApplicantFeeSummary | null>(null);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [printing, setPrinting] = useState<ApplicantPaymentRow | null>(null);
@@ -101,10 +115,17 @@ export function ApplicantFeePayment({ applicationNumber, email }: { applicationN
       const res = await fetch(base, { headers: headers(), credentials: 'include', cache: 'no-store' });
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error?.message || body?.message || 'Payment details are unavailable.');
-      setSummary(unwrap<ApplicantFeeSummary>(body));
+      const next = unwrap<ApplicantFeeSummary>(body);
+      setSummary(next);
+      const appStage = next.stages?.find((st) => st.stage === 'application');
+      onSummary?.({
+        applicationStatus: next.applicationStatus,
+        registrationFeePaid: appStage ? appStage.paid : next.financeStatus === 'Verified',
+      });
     } catch (e: any) {
       setError(e.message);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base, headers]);
 
   useEffect(() => {
@@ -159,7 +180,7 @@ export function ApplicantFeePayment({ applicationNumber, email }: { applicationN
       ? [
           {
             stage: 'application',
-            label: 'Application fee',
+            label: 'Registration fee (non-refundable)',
             required: summary.feeConfigured,
             configured: summary.feeConfigured,
             paid: summary.financeStatus === 'Verified',
@@ -184,9 +205,6 @@ export function ApplicantFeePayment({ applicationNumber, email }: { applicationN
         </button>
       </div>
 
-      <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-900">
-        <strong>TEST PAYMENT (Chapa sandbox).</strong> Online payment runs in Chapa TEST mode: no real money is charged.
-      </div>
 
       {error && (
         <p className="text-xs text-rose-700" role="alert">
@@ -252,24 +270,42 @@ export function ApplicantFeePayment({ applicationNumber, email }: { applicationN
               <p className="text-xs text-emerald-700 flex items-center gap-1">
                 <CheckCircle className="w-4 h-4" />
                 {st.stage === 'application'
-                  ? ['Submitted', 'UnderReview', 'NeedsCorrection'].includes(summary?.applicationStatus ?? '')
-                    ? ' Application fee paid and verified. Your application is with the Admissions Office for review.'
-                    : ' Application fee paid and verified. Your application is with the Registrar.'
-                  : ' Registration fees paid and verified. The Registrar can now complete your registration.'}
+                  ? summary?.applicationStatus === 'Draft'
+                    ? ' Registration fee paid and verified. You can now submit your application.'
+                    : ['Submitted', 'UnderReview', 'NeedsCorrection'].includes(summary?.applicationStatus ?? '')
+                      ? ' Registration fee paid and verified. Your application is with the Admissions Office for review.'
+                      : ' Registration fee paid and verified. Your application is with the Registrar.'
+                  : ' Enrollment fees paid and verified. The Registrar can now complete your registration.'}
               </p>
             ) : st.canPayOnline ? (
-              <button
-                type="button"
-                onClick={() => void pay(st.stage)}
-                disabled={busy !== null}
-                className="w-full text-xs font-bold px-3 py-2.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60"
-              >
-                {busy === st.stage
-                  ? 'Opening Chapa…'
-                  : st.openAttempt
-                    ? `Continue TEST payment of ${etb(st.openAttempt.amountEtb)} with Chapa`
-                    : `Pay ${etb(st.amountDueEtb)} with Chapa (TEST)`}
-              </button>
+              <div className="space-y-2">
+                {st.stage === 'application' && (
+                  <label className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={policyAccepted}
+                      onChange={(e) => setPolicyAccepted(e.target.checked)}
+                      data-testid="registration-fee-policy"
+                    />
+                    <span>
+                      <strong>Non-refundable.</strong> {REGISTRATION_FEE_POLICY} I understand and agree.
+                    </span>
+                  </label>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void pay(st.stage)}
+                  disabled={busy !== null || (st.stage === 'application' && !policyAccepted)}
+                  className="w-full text-xs font-bold px-3 py-2.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60"
+                >
+                  {busy === st.stage
+                    ? 'Opening Chapa…'
+                    : st.openAttempt
+                      ? `Continue payment of ${etb(st.openAttempt.amountEtb)} with Chapa`
+                      : `Pay ${etb(st.amountDueEtb)} with Chapa`}
+                </button>
+              </div>
             ) : (
               st.reason && st.reason !== 'Paid.' && <p className="text-xs text-slate-600">{st.reason}</p>
             )}
@@ -303,7 +339,7 @@ export function ApplicantFeePayment({ applicationNumber, email }: { applicationN
 
       {summary && printing?.receipt && (
         <div className="rounded-lg border border-slate-300 p-3 text-xs space-y-1 print:border-0" data-testid="applicant-receipt">
-          <p className="font-bold text-slate-900">MAFED Academy · Payment receipt{printing.provider === 'chapa' || !printing.provider ? ' (TEST)' : ''}</p>
+          <p className="font-bold text-slate-900">MAFED Academy · Payment receipt</p>
           <p>
             Receipt <span className="font-mono">{printing.receipt.receiptNumber}</span> · {String(printing.receipt.issuedAt).slice(0, 10)}
           </p>
@@ -317,7 +353,6 @@ export function ApplicantFeePayment({ applicationNumber, email }: { applicationN
             <span className="font-mono">{printing.txRef}</span>
             {printing.paymentMethod ? ` · ${printing.paymentMethod}` : ''}
           </p>
-          {(printing.provider === 'chapa' || !printing.provider) && <p className="text-amber-800">Chapa TEST mode: no real money was charged.</p>}
           <div className="flex gap-2 pt-1 print:hidden">
             <button type="button" onClick={() => window.print()} className="px-2 py-1 rounded border border-slate-300">
               Print / save as PDF

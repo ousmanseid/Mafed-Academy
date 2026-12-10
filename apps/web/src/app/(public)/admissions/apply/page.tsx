@@ -23,6 +23,7 @@ import { Step4DocumentUpload, Step4Data } from '@/components/admission/step4-doc
 import { Step5ReviewSubmit, CompleteApplicationData } from '@/components/admission/step5-review-submit';
 import { ApplicationProgressTracker } from '@/components/admission/application-progress-tracker';
 import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
+import { RegistrationFeeSubmit } from '@/components/admission/registration-fee-submit';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { clearAdmissionDraft, loadAdmissionDraft, saveAdmissionDraft } from '@/lib/admission-draft';
 import { Button } from '@/components/ui/button';
@@ -63,6 +64,17 @@ export default function ApplyPage() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
+      // Coming back to continue a saved application (link from the payment return or status page).
+      const resume = new URLSearchParams(window.location.search).get('resume')?.trim().toUpperCase();
+      if (resume && /^APP-\d{4}-\d+$/.test(resume)) {
+        const current = JSON.parse(localStorage.getItem('mafed_submitted_application') || 'null');
+        if (current?.applicationNumber !== resume) {
+          localStorage.setItem(
+            'mafed_submitted_application',
+            JSON.stringify({ applicationNumber: resume, studentFullName: '', targetGrade: '', submittedAt: '', status: 'Draft' }),
+          );
+        }
+      }
       const savedStr = localStorage.getItem('mafed_submitted_application');
       if (savedStr) {
         const parsed = JSON.parse(savedStr);
@@ -297,8 +309,36 @@ export default function ApplyPage() {
     });
 
     const data = await res.json();
+    const rememberEmail = () => {
+      if (!contactEmail) return;
+      setPayEmail(contactEmail);
+      try {
+        sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, contactEmail);
+      } catch {
+        /* storage unavailable */
+      }
+    };
     if (!res.ok || data.success === false) {
-      throw new Error(data.error?.message || data.error || data.message || 'Failed to submit application');
+      const message: string = data.error?.message || data.error || data.message || 'Failed to save the application';
+      // This email already has a saved application waiting for the registration fee: continue it (never a second
+      // application or a second fee).
+      const existing = typeof message === 'string' ? message.match(/\bAPP-\d{4}-\d+\b/) : null;
+      if (existing && /already saved/i.test(message)) {
+        const resumed: ActiveSubmittedApp = {
+          applicationNumber: existing[0],
+          studentFullName: payload.step1.studentFullName,
+          targetGrade: targetGradeLabel,
+          pathway: isTransfer ? 'Transfer' : 'New',
+          submittedAt: new Date().toISOString(),
+          status: 'Draft',
+        };
+        localStorage.setItem('mafed_submitted_application', JSON.stringify(resumed));
+        clearAdmissionDraft();
+        rememberEmail();
+        setSubmittedApp(resumed);
+        return { success: true, trackingCode: existing[0] };
+      }
+      throw new Error(message);
     }
 
     const record = data.data || data;
@@ -309,7 +349,7 @@ export default function ApplyPage() {
       targetGrade: targetGradeLabel,
       pathway: isTransfer ? 'Transfer' : 'New',
       submittedAt: record.submittedAt || new Date().toISOString(),
-      status: record.status || 'Submitted',
+      status: data.status || record.status || 'Draft',
       accountUsername: record.portalUsername,
     };
 
@@ -317,14 +357,7 @@ export default function ApplyPage() {
     localStorage.setItem('mafed_submitted_application', JSON.stringify(submittedRecord));
     clearAdmissionDraft();
     setSubmittedApp(submittedRecord);
-    if (contactEmail) {
-      setPayEmail(contactEmail);
-      try {
-        sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, contactEmail);
-      } catch {
-        /* storage unavailable */
-      }
-    }
+    rememberEmail();
 
     return {
       success: true,
@@ -335,6 +368,38 @@ export default function ApplyPage() {
       paymentStatus: record.paymentStatus || 'Pending Finance Verification',
     };
   };
+
+  // 1a. Saved but not submitted: pay the registration fee, then submit (resumable after closing the browser).
+  if (submittedApp && !isLoadingExisting && submittedApp.status === 'Draft') {
+    const update = (patch: Partial<ActiveSubmittedApp>) => {
+      const next = { ...submittedApp, ...patch };
+      setSubmittedApp(next);
+      localStorage.setItem('mafed_submitted_application', JSON.stringify(next));
+    };
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+        <div>
+          <span className="text-xs font-bold uppercase tracking-wider text-[#B07D4F]">Last step</span>
+          <h1 className="text-2xl font-bold text-slate-900 font-serif">Registration fee and submission</h1>
+          <p className="text-sm text-slate-600">
+            {submittedApp.studentFullName} · {submittedApp.targetGrade} · Application{' '}
+            <span className="font-mono font-bold">{submittedApp.applicationNumber}</span>
+          </p>
+        </div>
+        <RegistrationFeeSubmit
+          applicationNumber={submittedApp.applicationNumber}
+          email={payEmail}
+          onEmailConfirmed={(v) => setPayEmail(v)}
+          onSubmitted={(status) => update({ status, submittedAt: new Date().toISOString() })}
+          onDiscarded={() => {
+            localStorage.removeItem('mafed_submitted_application');
+            clearAdmissionDraft();
+            window.location.assign('/admissions/apply');
+          }}
+        />
+      </div>
+    );
+  }
 
   // 1. If user already has an active submitted application, render the duplicate-preventing status interface
   if (submittedApp && !isLoadingExisting) {
@@ -395,12 +460,12 @@ export default function ApplyPage() {
           accountUsername={submittedApp.accountUsername}
         />
 
-        {/* Application fee: pay online with Chapa (TEST) right away, before or after the Admissions decision. */}
+        {/* Admission fees: the registration fee (already paid before submission) and the enrollment fees after approval. */}
         {payEmail ? (
           <ApplicantFeePayment applicationNumber={submittedApp.applicationNumber} email={payEmail} />
         ) : (
           <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-            To pay the application fee online, open the{' '}
+            To see or pay your admission fees online, open the{' '}
             <Link
               href={`/admissions/status?code=${encodeURIComponent(submittedApp.applicationNumber)}`}
               className="font-bold underline"

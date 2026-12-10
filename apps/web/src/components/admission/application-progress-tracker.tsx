@@ -178,7 +178,7 @@ export function computeTrackerStages({
         : isPaymentVerified || feePaidEarly
           ? 'Payment Verified'
           : 'Waiting for the online fee payment',
-      description: `Application fee${paymentRequiredEtb > 0 ? ` (${paymentRequiredEtb.toLocaleString()} ETB)` : ''} is paid online with Chapa. It counts once the school has verified the payment with Chapa; the receipt is issued at once.`,
+      description: `Registration fee${paymentRequiredEtb > 0 ? ` (${paymentRequiredEtb.toLocaleString()} ETB)` : ''} is paid online with Chapa. It counts once the school has verified the payment with Chapa; the receipt is issued at once.`,
       status: isRejected
         ? 'Pending'
         : isFinanceRejected
@@ -193,7 +193,7 @@ export function computeTrackerStages({
         : isPaymentVerified
           ? `Payment confirmed${paymentVerifiedAt ? ` on ${new Date(paymentVerifiedAt).toLocaleDateString()}` : ''}`
           : feePaidEarly
-            ? 'Application fee paid. The application goes to the Registrar once Admissions approves it.'
+            ? 'Registration fee paid. The application goes to the Registrar once Admissions approves it.'
             : undefined,
     },
     {

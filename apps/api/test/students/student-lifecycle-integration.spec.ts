@@ -74,6 +74,8 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
         const tx = {
           $queryRaw: vi.fn().mockResolvedValue([]),
           returningCase: { update: vi.fn() },
+          curriculum: { findMany: vi.fn().mockResolvedValue([{ subjectId: 'sub_phys', semester: 'Both', maxMarks: 100 }]) },
+          subject: { findMany: vi.fn().mockResolvedValue([]) },
           studentCourseRegistration: {
             createMany: vi.fn().mockResolvedValue({ count: 2 }),
             updateMany: vi.fn().mockResolvedValue({ count: 0 }),
@@ -225,6 +227,8 @@ describe('Student Lifecycle Integration Suite (WF-03, WF-04, WF-18, IC-01, IC-07
     expect(streamResult.streamId).toBe('stream_nat_sci');
 
     // 4. Returning Student Roll-Forward (WF-03, BR-003, TC-012)
+    // The target grade (Grade 10) has no streams.
+    vi.spyOn(prisma.grade, 'findUnique').mockResolvedValue({ id: 'grade_10_id', gradeNumber: 10, name: 'Grade 10', requiresStream: false } as never);
     vi.spyOn(prisma.student, 'findUnique').mockResolvedValue({
       id: 'stud_1',
       studentCode: 'MAFED/2026/0042',

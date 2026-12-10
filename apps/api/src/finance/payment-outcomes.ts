@@ -180,7 +180,7 @@ async function markRegistrationFeesPaidTx(
       actorUserId: v.ctx.actorUserId,
       reason:
         v.ctx.verifiedBy === 'Chapa'
-          ? `Registration fees (${v.invoiceNumber}) paid online (Chapa TEST ${v.providerReference}) and verified with Chapa by the school's server. Receipt ${v.receiptNumber}. The Registrar may now register the student.`
+          ? `Registration fees (${v.invoiceNumber}) paid online (Chapa ${v.providerReference}) and verified with Chapa by the school's server. Receipt ${v.receiptNumber}. The Registrar may now register the student.`
           : `Registration fees (${v.invoiceNumber}) verified by Finance (${v.provider}: ${v.providerReference}). Receipt ${v.receiptNumber}. The Registrar may now register the student.`,
     },
   });

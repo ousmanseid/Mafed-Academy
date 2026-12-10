@@ -26,6 +26,7 @@ import {
   RegistrarStudentRow,
   extractApiError,
 } from './types';
+import { CourseSelector } from './course-selector';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { ETHIOPIAN_PHONE_FORMAT_MESSAGE, isEnrollmentGradeNumber, isValidEthiopianPhone } from '@mafed/shared';
 
@@ -145,19 +146,8 @@ export function EnrollmentRegistrationModal({
     [sections, academicYearId, gradeId],
   );
 
-  const gradeCurricula = useMemo(
-    () =>
-      curricula.filter(
-        (c) =>
-          (!gradeId || c.gradeId === gradeId) &&
-          (!streamId || !c.streamId || c.streamId === streamId),
-      ),
-    [curricula, gradeId, streamId],
-  );
-
-  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>(() =>
-    gradeCurricula.map((c) => c.subjectId),
-  );
+  // Courses come from the grade course catalog of the chosen year, grade and stream (CourseSelector).
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
 
   // Transfer Historical Numerical Academic Records (Semester 1 & Semester 2)
   const [historicalRecords, setHistoricalRecords] = useState<HistoricalRecordBlock[]>([]);
@@ -609,35 +599,16 @@ export function EnrollmentRegistrationModal({
             )}
           </div>
 
-          {/* Courses / Subjects Registration */}
-          {gradeCurricula.length > 0 && (
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <span className="font-bold text-slate-800 block">
-                Subjects / Courses Registration ({selectedSubjectIds.length} selected)
-              </span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {gradeCurricula.map((c) => {
-                  const checked = selectedSubjectIds.includes(c.subjectId);
-                  return (
-                    <label key={c.id} className="flex items-center gap-1.5 text-[11px] bg-white p-2 rounded border cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          if (e.target.checked) {
-                            setSelectedSubjectIds((p) => [...p, c.subjectId]);
-                          } else {
-                            setSelectedSubjectIds((p) => p.filter((x) => x !== c.subjectId));
-                          }
-                        }}
-                      />
-                      <span>{c.subject.name} ({c.semester || 'Both'})</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          {/* Courses / Subjects Registration: from the grade course catalog (dropdown), never typed. */}
+          <CourseSelector
+            curricula={curricula}
+            academicYearId={academicYearId}
+            gradeId={gradeId}
+            streamId={streamId}
+            requiresStream={!!activeGrade?.requiresStream}
+            selected={selectedSubjectIds}
+            onChange={setSelectedSubjectIds}
+          />
 
           {/* Transfer / Prior Multi-Year Numerical Records */}
           <div className="p-4 rounded-xl bg-purple-50/50 border border-purple-200 space-y-3">

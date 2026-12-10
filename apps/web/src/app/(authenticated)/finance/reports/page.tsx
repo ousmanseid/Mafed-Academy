@@ -14,7 +14,7 @@ import {
 } from '@/components/finance/billing-client';
 
 const PROVIDER_LABEL: Record<string, string> = {
-  chapa: 'Chapa (TEST)',
+  chapa: 'Chapa',
   bank: 'Bank transfer / deposit',
   telebirr: 'telebirr',
   cbebirr: 'CBE Birr',

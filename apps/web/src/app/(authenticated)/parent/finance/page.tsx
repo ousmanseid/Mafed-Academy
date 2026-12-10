@@ -129,7 +129,7 @@ export default function ParentFinancePage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_12}
-        customNotice="Parent Financial Portal: Fees come from the tariff approved by the School Director. Pay online with Chapa (TEST mode, no real money); a payment reduces the balance only after the school verifies it with Chapa. Cash paid at the Finance Office is recorded by Finance."
+        customNotice="Parent Financial Portal: Fees come from the tariff approved by the School Director. Pay online with Chapa; a payment reduces the balance only after the school verifies it with Chapa. Cash paid at the Finance Office is recorded by Finance."
       />
 
       {activeWard.studentId && (

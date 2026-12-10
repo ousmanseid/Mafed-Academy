@@ -123,13 +123,14 @@ describe('recordManualInvoicePaymentTx guards', () => {
 });
 
 describe('admission fee stages', () => {
-  it('an invoice with an Application item is the application-fee stage; otherwise registration fees', () => {
+  it('an invoice with a Registration or Application item is the pre-submission stage; otherwise the enrollment fees', () => {
     expect(admissionStageOf([{ feeItem: { category: 'Application' } }])).toBe('Application');
-    expect(admissionStageOf([{ feeItem: { category: 'Registration' } }, { feeItem: { category: 'Enrollment' } }])).toBe('Registration');
+    expect(admissionStageOf([{ feeItem: { category: 'Registration' } }])).toBe('Application');
+    expect(admissionStageOf([{ feeItem: { category: 'Enrollment' } }])).toBe('Registration');
     expect(REGISTRATION_FEE_PAYABLE_STATUSES).toEqual(['PaymentVerified']);
   });
 
-  it('only the application fee is admission-only; registration is also a yearly fee of every enrolled student', () => {
-    expect([...ADMISSION_ONLY_CATEGORIES].sort()).toEqual(['application']);
+  it('the registration (and application) fee is paid only by applicants, never billed to enrolled students', () => {
+    expect([...ADMISSION_ONLY_CATEGORIES].sort()).toEqual(['application', 'registration']);
   });
 });

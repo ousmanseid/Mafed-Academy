@@ -212,8 +212,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
             <div className="text-[11px] text-slate-600">
               {online.available ? (
                 <span>
-                  Chapa TEST payment: <strong>{online.methods.map((m) => m.name).join(', ')}</strong>
-                  <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold" title="Chapa sandbox: no real money is charged">TEST PAYMENT · no real money</span>
+                  Pay online with Chapa: <strong>{online.methods.map((m) => m.name).join(', ')}</strong>
                 </span>
               ) : (
                 <span>Online payment is not available right now. Pay at the Finance Office.</span>
@@ -316,7 +315,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   <td className="py-2.5 text-right">
                     {inv.remainingEtb > 0 && online?.available && (
                       <Button className="h-7 text-[11px] font-bold bg-stitch-primary text-white hover:bg-stitch-primary-700" onClick={() => openPay(inv)}>
-                        {inv.openAttempt ? 'Continue TEST payment' : 'Pay with Chapa (TEST)'}
+                        {inv.openAttempt ? 'Continue payment' : 'Pay with Chapa'}
                       </Button>
                     )}
                   </td>
@@ -374,11 +373,6 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" role="dialog" aria-modal="true">
           <Card className="w-full max-w-md p-6 rounded-2xl bg-white space-y-4">
             <div>
-              <div className="mb-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-900">
-                <strong>TEST PAYMENT (Chapa sandbox).</strong> No real money is charged. On Chapa&apos;s test page use a{' '}
-                <a className="underline" href="https://docs.chapa.global/docs/v2/testing/testing-mobile" target="_blank" rel="noreferrer">Chapa test phone number</a>
-                , for example 251900000000 for a successful payment.
-              </div>
               <h3 className="text-base font-bold text-slate-900">Pay invoice {selected.invoiceNumber}</h3>
               <p className="text-xs text-slate-500 mt-1">{selected.studentName} · {selected.description}</p>
             </div>
@@ -432,13 +426,13 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
               ))}
             </fieldset>
             <p className="text-[11px] text-slate-500">
-              You will complete the test payment on Chapa&apos;s sandbox page. The invoice is updated only after the school verifies the transaction with Chapa.
+              You will complete the payment on Chapa&apos;s secure checkout page. The invoice is updated only after the school verifies the transaction with Chapa.
             </p>
             {payError && <div className="text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-2.5 flex gap-2"><XCircle className="w-4 h-4 shrink-0" /> {payError}</div>}
             <div className="flex justify-end gap-2">
               <Button variant="outline" className="text-xs" disabled={paying} onClick={() => setSelected(null)}>Cancel</Button>
               <Button className="text-xs font-bold bg-stitch-primary text-white hover:bg-stitch-primary-700" disabled={paying || !method} onClick={() => void startCheckout()}>
-                {paying ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> Opening Chapa…</> : <><CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Continue to Chapa TEST checkout</>}
+                {paying ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> Opening Chapa…</> : <><CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Continue to Chapa checkout</>}
               </Button>
             </div>
           </Card>

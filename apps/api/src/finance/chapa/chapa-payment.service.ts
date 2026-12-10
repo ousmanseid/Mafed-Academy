@@ -451,7 +451,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       }
       if (p.status !== 'Initiated') break;
     }
-    throw Errors.conflict('A TEST checkout for this invoice is being opened. Try again in a moment.', 'CHECKOUT_IN_PROGRESS');
+    throw Errors.conflict('A checkout for this invoice is being opened. Try again in a moment.', 'CHECKOUT_IN_PROGRESS');
   }
 
   private readAttempt(txRef: string) {
@@ -498,7 +498,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         if (round2(Number(reusable.amount)) !== remaining) {
           // Opening a second checkout while one is still payable could charge the payer twice.
           throw Errors.conflict(
-            `A TEST checkout for ${round2(Number(reusable.amount)).toFixed(2)} ETB is already open for this invoice. Finish or check it before starting another.`,
+            `A checkout for ${round2(Number(reusable.amount)).toFixed(2)} ETB is already open for this invoice. Finish or check it before starting another.`,
             'CHECKOUT_IN_PROGRESS',
           );
         }
@@ -641,10 +641,10 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
   private async applicantBlocker(app: ApplicantApplication, stage: ApplicantStage): Promise<string | null> {
     if (stage === 'application') {
       if (app.financeStatus === 'Verified' || ['PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(app.status)) {
-        return 'The application fee is already paid.';
+        return 'The registration fee is already paid.';
       }
       if (!APPLICATION_FEE_PAYABLE_STATUSES.includes(app.status)) {
-        return 'The application fee cannot be paid for this application (it was not submitted, or was rejected or withdrawn).';
+        return 'The registration fee cannot be paid for this application (it was rejected or withdrawn).';
       }
     } else {
       if (app.enrolledStudentId || ['RegistrationProcessing', 'Enrolled'].includes(app.status)) {
@@ -652,8 +652,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       }
       if (!REGISTRATION_FEE_PAYABLE_STATUSES.includes(app.status)) {
         return app.financeStatus === 'Verified'
-          ? 'The registration fees are payable once the Admissions Office has approved the application.'
-          : 'The registration fees are payable once the application fee is verified.';
+          ? 'The enrollment fees are payable once the Admissions Office has approved the application.'
+          : 'The enrollment fees are payable once the registration fee is verified.';
       }
     }
     // A bank or mobile-money reference the applicant submitted is waiting for Finance: paying again online
@@ -682,7 +682,12 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       if (stage === 'application') {
         const fee = await applicationFeeFor(this.prisma, app);
         expected = fee?.amountEtb ?? null;
-        if (fee) lines = [{ description: 'Application fee', amountEtb: fee.amountEtb }];
+        if (fee) {
+          lines = fee.items.map((l) => ({
+            description: l.description ? `${l.category} — ${l.description}` : `${l.category} fee`,
+            amountEtb: l.amountEtb,
+          }));
+        }
         dueDate = fee?.dueDate ?? null;
       } else {
         const fees = await registrationFeeItemsFor(this.prisma, app);
@@ -723,13 +728,13 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       : !required
         ? stage === 'application'
           ? notCharged
-            ? 'This admission charges no application fee.'
-            : 'The Finance Office has not set the application fee yet.'
-          : 'No registration fees apply.'
+            ? 'This admission charges no registration fee.'
+            : 'The Finance Office has not published the registration fee yet.'
+          : 'No enrollment fees apply.'
         : (blocker ?? (amountDueEtb !== null && amountDueEtb <= 0 ? 'Nothing is outstanding.' : null));
     return {
       stage,
-      label: stage === 'application' ? 'Application fee' : 'Registration fees',
+      label: stage === 'application' ? 'Registration fee (non-refundable)' : 'Enrollment fees (after admission)',
       required,
       configured,
       paid,
@@ -1116,7 +1121,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         actorUserId: null,
         actorCode: 'CHAPA_GATEWAY',
         verifiedBy: 'Chapa',
-        notes: 'Paid online with Chapa (TEST mode); verified with Chapa by the server.',
+        notes: 'Paid online with Chapa; verified with Chapa by the server.',
       }),
     );
     for (const o of outcomes) {

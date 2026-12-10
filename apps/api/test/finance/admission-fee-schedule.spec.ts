@@ -52,7 +52,7 @@ const published = (feeItems: any[], over: Record<string, unknown> = {}) => ({
 });
 
 describe('admission fee schedule shown to applicants (published tariff only)', () => {
-  it('lists application, registration and after-enrollment fees for the grade, with year, tariff and grade', async () => {
+  it('lists the registration fee (paid before submitting) and after-enrollment fees for the grade, with year, tariff and grade', async () => {
     const db = fakeDb({
       campaignYearId: YEAR.id,
       versions: [
@@ -71,7 +71,7 @@ describe('admission fee schedule shown to applicants (published tariff only)', (
     expect(s.tariff).toMatchObject({ name: 'School Fee', versionNo: 3 });
     expect(s.fees.map((f) => [f.feeItemId, f.stage, f.amountEtb])).toEqual([
       ['app', 'Application', 400],
-      ['reg9', 'Registration', 1500],
+      ['reg9', 'Application', 1500],
       ['lab', 'AfterEnrollment', 300],
       ['tui', 'AfterEnrollment', 5000],
     ]);
@@ -79,7 +79,8 @@ describe('admission fee schedule shown to applicants (published tariff only)', (
     expect(reg).toMatchObject({ name: 'Registration fee', appliesTo: 'Grade 9', dueDate: '2027-01-15', recurring: false });
     expect(s.fees.find((f) => f.feeItemId === 'lab')!.name).toBe('Science lab');
     expect(s.fees.find((f) => f.feeItemId === 'tui')!.recurring).toBe(true);
-    expect(s.totals).toEqual({ application: 400, registration: 1500, afterEnrollmentPerPeriod: 5000 });
+    // Registration is paid with the application fee before submission; nothing is left for the post-approval stage.
+    expect(s.totals).toEqual({ application: 1900, registration: 0, afterEnrollmentPerPeriod: 5000 });
   });
 
   it("uses the grade's own Application fee instead of the school-wide one, as the invoice does", async () => {
@@ -119,7 +120,7 @@ describe('admission fee schedule shown to applicants (published tariff only)', (
 
   it('maps categories to the stage the applicant pays them', () => {
     expect(admissionFeeStageOf('Application')).toBe('Application');
-    expect(admissionFeeStageOf('registration')).toBe('Registration');
+    expect(admissionFeeStageOf('registration')).toBe('Application');
     expect(admissionFeeStageOf('Enrollment')).toBe('Registration');
     expect(admissionFeeStageOf('Tuition')).toBe('AfterEnrollment');
   });

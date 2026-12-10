@@ -69,6 +69,23 @@ export class AssessmentWeightingService {
       throw Errors.notFound(`Subject ${dto.subjectId} not found.`);
     }
 
+    // Marks are recorded only for courses students are registered in: the subject must be in the grade's course
+    // catalog for the examination's academic year (when the curriculum can be read).
+    const examScope = exam as unknown as { academicYearId?: string | null; gradeId?: string | null };
+    const curriculumReader = (this.prisma as any).curriculum;
+    if (examScope.academicYearId && examScope.gradeId && typeof curriculumReader?.count === 'function') {
+      const inCatalog = await curriculumReader.count({
+        where: { academicYearId: examScope.academicYearId, gradeId: examScope.gradeId, subjectId: dto.subjectId, isActive: true },
+      });
+      if (inCatalog === 0) {
+        throw Errors.validation(
+          `${subject.name} is not in this grade's course catalog for the examination's academic year.`,
+          undefined,
+          'SUBJECT_NOT_IN_CURRICULUM',
+        );
+      }
+    }
+
     // Check if marks are already locked/submitted
     const activeSubmissions = await this.prisma.markSubmission.count({
       where: {

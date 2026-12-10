@@ -37,7 +37,7 @@ export interface CompleteApplicationData {
   step2: Step2GuardianData;
   step3: Step3AcademicData;
   step4: Step4Data;
-  /** The application fee is paid online with Chapa after submitting; there is no other channel for applicants. */
+  /** The registration fee is paid online with Chapa before the application can be submitted. */
   paymentMethod: 'ONLINE';
   declarationAgreed: boolean;
   guardianSignature: string;
@@ -646,11 +646,14 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
                 <CreditCard className="w-4 h-4" /> Pay online with Chapa
               </span>
               <span className="block leading-relaxed">
-                After you submit, choose <strong>Pay with Chapa</strong> on the next screen (card, telebirr, CBE Birr and other
-                wallets). The amount is the application fee of the published school tariff
-                {liveFeeEtb > 0 ? ` (${liveFeeEtb.toLocaleString()} ETB)` : ''}. The payment is confirmed only after the school
-                verifies it with Chapa, and your receipt is issued at once. You can also pay later from the application status page.
-                There is nothing to type or upload.
+                Next, your application and documents are saved and you pay the <strong>registration fee</strong> online with Chapa
+                (card, telebirr, CBE Birr and other wallets)
+                {liveFeeEtb > 0 ? `: ${liveFeeEtb.toLocaleString()} ETB from the published school tariff` : ''}. The application can be
+                submitted only after the school has verified the payment with Chapa; your receipt is issued at once. A fee already
+                paid is never charged again, even if you close the browser and come back later.
+              </span>
+              <span className="block leading-relaxed font-semibold text-amber-900" data-testid="step5-nonrefundable">
+                The registration fee is non-refundable, including if the application is not accepted.
               </span>
             </div>
           </div>
@@ -712,7 +715,7 @@ export const Step5ReviewSubmit: React.FC<Step5ReviewSubmitProps> = ({
             rightIcon={<Send className="w-4 h-4 ml-1" />}
             className="px-8 py-3.5 bg-[#0B1843] hover:bg-[#07102E] text-white shadow-md font-bold rounded-xl"
           >
-            {isSubmitting ? 'Submitting Application...' : 'Submit Admission Application'}
+            {isSubmitting ? 'Saving application...' : 'Save and continue to payment'}
           </Button>
         </CardFooter>
       </Card>

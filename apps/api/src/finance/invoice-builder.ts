@@ -14,18 +14,25 @@ const INVOICE_LOCK_KEY = 4_804_169_001;
 
 /**
  * Fee stages (BR-006, C-21):
- * - Application: paid by the applicant (gate 1), on the application-fee invoice. Never billed to a student.
- * - Registration and Enrollment: paid by the admitted applicant before the Registrar registers them (gate 2),
- *   on the registration invoice of the application. They are also yearly fees of the school year: every enrolled
- *   student of the year (continuing, returning, directly registered) is billed them from the published tariff.
- *   A newly admitted student is not billed them twice: the admission invoices are linked to the new enrollment
- *   before the year's fees are billed, and a fee already invoiced to the enrollment is never billed again.
- * - Everything else (tuition/educational, reinforcement, ...): billed to the student's enrollment.
+ * - Registration fee (tariff categories Registration, and Application on older tariffs): paid by a NEW APPLICANT
+ *   before the application can be submitted, on the application-fee invoice. Non-refundable, also when the
+ *   application is rejected. Never billed to an enrolled student.
+ * - Enrollment: paid by the admitted applicant before the Registrar registers them (gate 2), on the registration
+ *   invoice of the application. It is also a yearly fee of the school year: every enrolled student of the year is
+ *   billed it from the published tariff. A newly admitted student is not billed it twice: the admission invoices
+ *   are linked to the new enrollment before the year's fees are billed, and a fee already invoiced to the
+ *   enrollment is never billed again.
+ * - Everything else (tuition/educational, reinforcement, ...): education fees billed to the student's enrollment.
  */
 export const APPLICATION_FEE_CATEGORY = 'application';
-export const ADMISSION_REGISTRATION_CATEGORIES: ReadonlySet<string> = new Set(['registration', 'enrollment']);
+/** Tariff categories an applicant pays before submitting the application (the registration fee). */
+export const APPLICANT_FEE_CATEGORIES: ReadonlySet<string> = new Set(['application', 'registration']);
+export const isApplicantFeeCategory = (category: string | null | undefined) =>
+  APPLICANT_FEE_CATEGORIES.has(String(category ?? '').toLowerCase());
+/** Tariff categories an admitted applicant pays before registration (gate 2). */
+export const ADMISSION_REGISTRATION_CATEGORIES: ReadonlySet<string> = new Set(['enrollment']);
 /** Fee categories that only applicants pay, never billed on an enrolled student's invoice. */
-export const ADMISSION_ONLY_CATEGORIES: ReadonlySet<string> = new Set(['application']);
+export const ADMISSION_ONLY_CATEGORIES: ReadonlySet<string> = APPLICANT_FEE_CATEGORIES;
 
 /** Same fee across tariff versions: category, label and grade. */
 export const feeKey = (i: { category: string; description?: string | null; gradeId?: string | null }) =>
@@ -167,12 +174,24 @@ export async function loadEffectiveFeeVersion(
   return pickEffectiveFeeVersion(versions, asOf);
 }
 
+export interface ApplicationFeeLine {
+  feeItemId: string;
+  category: string;
+  description: string | null;
+  amountEtb: number;
+  dueDate: Date | null;
+}
+
 export interface ApplicationFee {
+  /** Total the applicant pays before submitting (every applicant-fee line). */
   amountEtb: number;
   feeVersionId: string;
   feeVersionNo: number;
   feeVersionName: string;
+  /** First line's fee item (kept for callers that show one line). */
   feeItemId: string;
+  /** Every applicant-fee line: per category, the grade's own line, else the school-wide line. */
+  items: ApplicationFeeLine[];
   academicYearId: string;
   periodCount: number;
   effectiveFrom: Date;
@@ -182,9 +201,9 @@ export interface ApplicationFee {
 }
 
 /**
- * The application fee an applicant owes, from the Application fee item of the approved tariff in force
- * for the admission's academic year (grade-specific item first, then the school-wide one).
- * Returns null when no approved tariff has an Application fee: there is no built-in default amount.
+ * The registration fee an applicant pays before submitting: from the approved tariff in force for the admission
+ * year, every Registration line for the grade (school-wide and the grade's own), plus the Application line of
+ * older tariffs (the grade's own, else the school-wide one). Null when the tariff has none.
  */
 export async function resolveApplicationFee(
   db: Pick<Tx, 'feeVersion' | 'academicYear'>,
@@ -195,24 +214,48 @@ export async function resolveApplicationFee(
   if (!academicYearId) return null;
   const version = await loadEffectiveFeeVersion(db, academicYearId, input.asOf);
   if (!version) return null;
-  const applicationItems = version.feeItems.filter((fi) => fi.category.toLowerCase() === APPLICATION_FEE_CATEGORY);
-  const item =
-    (input.gradeId ? applicationItems.find((fi) => fi.gradeId === input.gradeId) : undefined) ??
-    applicationItems.find((fi) => !fi.gradeId);
-  if (!item || !(Number(item.amountEtb) > 0)) return null;
+  const lines: ApplicationFeeLine[] = [];
+  let gradeSpecific = false;
+  const positive = version.feeItems.filter((fi) => Number(fi.amountEtb) > 0);
+  // Registration: every line that applies to the grade (school-wide lines and the grade's own lines), as billed
+  // before; Application (older tariffs): the grade's own line, else the school-wide line.
+  const registration = positive.filter(
+    (fi) => fi.category.toLowerCase() === 'registration' && (!fi.gradeId || (!!input.gradeId && fi.gradeId === input.gradeId)),
+  );
+  const applicationCandidates = positive.filter((fi) => fi.category.toLowerCase() === APPLICATION_FEE_CATEGORY);
+  const application =
+    (input.gradeId ? applicationCandidates.find((fi) => fi.gradeId === input.gradeId) : undefined) ??
+    applicationCandidates.find((fi) => !fi.gradeId);
+  for (const item of [...registration, ...(application ? [application] : [])]) {
+    if (item.gradeId) gradeSpecific = true;
+    lines.push({
+      feeItemId: item.id,
+      category: item.category,
+      description: item.description ?? null,
+      amountEtb: round2(Number(item.amountEtb)),
+      dueDate: item.dueDate ?? null,
+    });
+  }
+  if (lines.length === 0) return null;
   return {
-    amountEtb: round2(Number(item.amountEtb)),
+    amountEtb: round2(lines.reduce((sum, l) => sum + l.amountEtb, 0)),
     feeVersionId: version.id,
     feeVersionNo: version.versionNo,
     feeVersionName: version.name,
-    feeItemId: item.id,
+    feeItemId: lines[0]!.feeItemId,
+    items: lines,
     academicYearId,
     periodCount: version.periodCount,
     effectiveFrom: version.effectiveFrom,
-    gradeSpecific: !!item.gradeId,
-    dueDate: item.dueDate ?? null,
+    gradeSpecific,
+    dueDate: earliestDue(lines.map((l) => l.dueDate)),
   };
 }
+
+const earliestDue = (dates: Array<Date | null>): Date | null => {
+  const valid = dates.filter((d): d is Date => !!d);
+  return valid.length ? new Date(Math.min(...valid.map((d) => new Date(d).getTime()))) : null;
+};
 
 const earliest = (dates: Array<Date | null | undefined>): Date | null => {
   const valid = dates.filter((d): d is Date => !!d && !Number.isNaN(new Date(d).getTime())).map((d) => new Date(d));

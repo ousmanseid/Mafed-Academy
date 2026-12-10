@@ -183,9 +183,6 @@ export default function PaymentVerificationDeskPage() {
               <ArrowLeft className="w-5 h-5" />
             </Link>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 font-serif">Payments &amp; Chapa transactions</h1>
-            <Badge variant="neutral" className="bg-amber-100 text-amber-900 border-amber-300 text-xs">
-              Chapa TEST mode
-            </Badge>
           </div>
           <p className="text-sm text-slate-500 mt-1">
             Every online payment by applicants, students and guardians, with its Chapa reference and server verification.
@@ -333,7 +330,6 @@ export default function PaymentVerificationDeskPage() {
                           {isChapa ? (
                             <>
                               Chapa{t.paymentMethod ? ` · ${t.paymentMethod}` : ''}
-                              <span className="ml-1 px-1 rounded bg-amber-100 text-amber-800 font-bold">TEST</span>
                             </>
                           ) : (
                             `Recorded by Finance · ${t.provider}`

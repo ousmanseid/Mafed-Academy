@@ -108,10 +108,10 @@ function ReturnInner() {
   return (
     <main className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
       <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-sm p-8 text-center space-y-4">
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-900 text-left">
-          <strong>TEST PAYMENT (Chapa sandbox).</strong> No real money is charged. If Chapa&apos;s test checkout opened in another tab,
-          finish there; this page shows the result once the school has verified it with Chapa.
-        </div>
+        <p className="text-[11px] text-slate-500 text-left">
+          If Chapa&apos;s checkout opened in another tab, finish the payment there; this page shows the result once the school has
+          verified it with Chapa.
+        </p>
         <div className="flex justify-center">{icon}</div>
         <h1 className="text-lg font-bold text-slate-900">
           {error ? 'Payment status unavailable' : view?.verified ? 'Payment verified' : view?.status === 'Failed' ? 'Payment not completed' : 'Confirming your payment…'}
@@ -169,7 +169,16 @@ function ReturnInner() {
         )}
         <div className="flex justify-center gap-2 pt-2">
           {isApplicant ? (
-            <Link href="/admissions/status" className="text-xs font-bold px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Application status</Link>
+            <>
+              <Link
+                href={`/admissions/apply?resume=${encodeURIComponent(application)}`}
+                className="text-xs font-bold px-3 py-2 rounded-lg bg-[#0B1843] text-white hover:bg-[#07102E]"
+                data-testid="return-to-application"
+              >
+                Continue with your application
+              </Link>
+              <Link href={`/admissions/status?code=${encodeURIComponent(application)}`} className="text-xs font-bold px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Application status</Link>
+            </>
           ) : (
             <>
               <Link href="/student/finance" className="text-xs font-bold px-3 py-2 rounded-lg border border-slate-300 hover:bg-slate-50">Student finance</Link>

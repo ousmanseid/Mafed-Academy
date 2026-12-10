@@ -333,7 +333,7 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
             <div className="flex items-center gap-2">
               <StatusBadge status={d.status} />
               {d.pendingOnlinePayments > 0 && (
-                <span className="text-[11px] text-amber-700">{d.pendingOnlinePayments} online TEST payment(s) pending verification (not revenue)</span>
+                <span className="text-[11px] text-amber-700">{d.pendingOnlinePayments} online payment(s) pending verification (not revenue)</span>
               )}
             </div>
 
@@ -387,7 +387,6 @@ function InvoicePanel({ invoiceId, onClose, onChanged }: { invoiceId: string; on
                     <li key={p.paymentId} className="px-3 py-2 flex justify-between gap-2">
                       <span>
                         <span className="font-semibold">{p.provider === 'chapa' ? 'Chapa' : p.provider}</span>
-                        {p.testMode && <Badge className="ml-1 bg-amber-100 text-amber-900 border-amber-300 text-[9px]">TEST</Badge>}
                         <span className="block font-mono text-[10px] text-slate-500">{p.reference}</span>
                         {p.failureReason && <span className="block text-[10px] text-rose-600">{p.failureReason}</span>}
                       </span>
@@ -735,7 +734,7 @@ export default function StudentInvoicesPage() {
                     <td className="py-3 px-3 text-right font-mono font-bold text-slate-900">{ETB(r.outstandingEtb)}</td>
                     <td className="py-3 px-3">
                       <StatusBadge status={r.status} />
-                      {r.pendingOnlinePayments > 0 && <span className="block text-[10px] text-amber-700 mt-0.5">TEST payment pending</span>}
+                      {r.pendingOnlinePayments > 0 && <span className="block text-[10px] text-amber-700 mt-0.5">Online payment pending</span>}
                     </td>
                   </tr>
                 ))

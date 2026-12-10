@@ -8,12 +8,12 @@ import {
   Plus,
   CheckCircle2,
   Power,
-  Trash2,
   Star,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { isEnrollmentGradeNumber } from '@mafed/shared';
 import { Button } from '@/components/ui/button';
+import { GradeCourseCatalog } from './grade-course-catalog';
 import {
   AcademicYearDto,
   GradeDto,
@@ -44,7 +44,6 @@ export function AcademicStructurePanel({
   streams,
   departments,
   subjects,
-  curricula,
   onRefresh,
   onNotice,
 }: AcademicStructurePanelProps) {
@@ -78,16 +77,6 @@ export function AcademicStructurePanel({
   const [subjCode, setSubjCode] = useState('');
   const [subjName, setSubjName] = useState('');
   const [subjDeptId, setSubjDeptId] = useState(departments[0]?.id || '');
-
-  // Curriculum Mapping Form
-  const [curYearId, setCurYearId] = useState(years.find((y) => y.isCurrent)?.id || years[0]?.id || '');
-  const [curGradeId, setCurGradeId] = useState(grades[0]?.id || '');
-  const [curStreamId, setCurStreamId] = useState('');
-  const [curSubjectId, setCurSubjectId] = useState(subjects[0]?.id || '');
-  const [curWeeklyPeriods, setCurWeeklyPeriods] = useState(4);
-  const [curMaxMarks, setCurMaxMarks] = useState(100);
-  const [curPassingMark, setCurPassingMark] = useState(50);
-  const [curSemester, setCurSemester] = useState<'Both' | 'Semester 1' | 'Semester 2'>('Both');
 
   const selectedSecGrade = grades.find((g) => g.id === secGradeId);
 
@@ -123,7 +112,7 @@ export function AcademicStructurePanel({
         {[
           { key: 'YEARS', label: 'Academic Years & Semesters', icon: Calendar },
           { key: 'GRADES_SECTIONS', label: 'Grades & Sections (1–12)', icon: Layers },
-          { key: 'SUBJECTS_CURRICULUM', label: 'Departments, Subjects & Curriculum', icon: BookOpen },
+          { key: 'SUBJECTS_CURRICULUM', label: 'Subjects & Grade Course Catalog', icon: BookOpen },
         ].map((item) => {
           const Icon = item.icon;
           const active = subTab === item.key;
@@ -527,7 +516,7 @@ export function AcademicStructurePanel({
       {/* PANEL 3: SUBJECTS & CURRICULUM */}
       {subTab === 'SUBJECTS_CURRICULUM' && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
             {/* Create Department */}
             <Card className="p-5 bg-white border-slate-200 space-y-3">
               <h3 className="text-sm font-bold text-slate-900">1. Add Department</h3>
@@ -614,171 +603,17 @@ export function AcademicStructurePanel({
               </Button>
             </Card>
 
-            {/* Map Subject to Grade + Semester */}
-            <Card className="p-5 bg-white border-slate-200 space-y-2.5">
-              <h3 className="text-sm font-bold text-slate-900">3. Assign Subject to Grade &amp; Semester</h3>
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={curYearId}
-                  onChange={(e) => setCurYearId(e.target.value)}
-                  className="p-2 rounded-lg border border-slate-300 bg-white"
-                >
-                  {years.map((y) => (
-                    <option key={y.id} value={y.id}>{y.name}</option>
-                  ))}
-                </select>
-                <select
-                  value={curGradeId}
-                  onChange={(e) => setCurGradeId(e.target.value)}
-                  className="p-2 rounded-lg border border-slate-300 bg-white"
-                >
-                  {grades.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
-              </div>
-              <select
-                value={curSubjectId}
-                onChange={(e) => setCurSubjectId(e.target.value)}
-                className="w-full p-2 rounded-lg border border-slate-300 bg-white"
-              >
-                {subjects.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
-                ))}
-              </select>
-              <div className="grid grid-cols-2 gap-2">
-                <select
-                  value={curSemester}
-                  onChange={(e) => setCurSemester(e.target.value as any)}
-                  className="p-2 rounded-lg border border-slate-300 bg-white"
-                >
-                  <option value="Both">Both Semesters (1 &amp; 2)</option>
-                  <option value="Semester 1">Semester 1 Only</option>
-                  <option value="Semester 2">Semester 2 Only</option>
-                </select>
-                <select
-                  value={curStreamId}
-                  onChange={(e) => setCurStreamId(e.target.value)}
-                  className="p-2 rounded-lg border border-slate-300 bg-white"
-                >
-                  <option value="">All Streams</option>
-                  {streams.map((st) => (
-                    <option key={st.id} value={st.id}>{st.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="grid grid-cols-3 gap-2">
-                <div>
-                  <label className="text-[10px] font-bold block">Max Marks</label>
-                  <input
-                    type="number"
-                    min={10}
-                    max={500}
-                    value={curMaxMarks}
-                    onChange={(e) => setCurMaxMarks(Number(e.target.value))}
-                    className="w-full p-1.5 rounded border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold block">Passing</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={500}
-                    value={curPassingMark}
-                    onChange={(e) => setCurPassingMark(Number(e.target.value))}
-                    className="w-full p-1.5 rounded border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] font-bold block">Periods/Wk</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={curWeeklyPeriods}
-                    onChange={(e) => setCurWeeklyPeriods(Number(e.target.value))}
-                    className="w-full p-1.5 rounded border border-slate-300"
-                  />
-                </div>
-              </div>
-              <Button
-                disabled={busy || !curYearId || !curGradeId || !curSubjectId}
-                onClick={() =>
-                  void runApi(
-                    '/api/v1/academics/curriculum',
-                    'POST',
-                    {
-                      academicYearId: curYearId,
-                      gradeId: curGradeId,
-                      streamId: curStreamId || undefined,
-                      subjectId: curSubjectId,
-                      weeklyPeriods: Number(curWeeklyPeriods),
-                      maxMarks: Number(curMaxMarks),
-                      passingMark: Number(curPassingMark),
-                      semester: curSemester,
-                    },
-                    'Subject mapped into Grade curriculum.',
-                  )
-                }
-                className="w-full bg-[#0B1843] text-white font-bold"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5 mr-1" /> Map to Curriculum
-              </Button>
-            </Card>
           </div>
 
-          {/* Curriculum Table */}
-          <Card className="p-5 bg-white border-slate-200 text-xs">
-            <h4 className="font-bold text-slate-900 mb-3">
-              Current Academic Year Curriculum Mappings ({curricula.length})
-            </h4>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
-                  <tr>
-                    <th className="py-2 px-3">Grade</th>
-                    <th className="py-2 px-3">Subject</th>
-                    <th className="py-2 px-3">Semester</th>
-                    <th className="py-2 px-3">Max / Passing</th>
-                    <th className="py-2 px-3">Periods</th>
-                    <th className="py-2 px-3 text-right">Remove</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {curricula.map((c) => (
-                    <tr key={c.id}>
-                      <td className="py-2 px-3 font-semibold">{c.grade?.name || c.gradeId}</td>
-                      <td className="py-2 px-3 font-bold text-slate-900">
-                        {c.subject?.name} ({c.subject?.code})
-                      </td>
-                      <td className="py-2 px-3">{c.semester || 'Both'}</td>
-                      <td className="py-2 px-3 font-mono">
-                        {Number(c.maxMarks || 100)} / {Number(c.passingMark || 50)}
-                      </td>
-                      <td className="py-2 px-3 font-mono">{c.weeklyPeriods}/wk</td>
-                      <td className="py-2 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void runApi(
-                              `/api/v1/academics/curriculum/${c.id}`,
-                              'DELETE',
-                              null,
-                              'Removed subject from curriculum.',
-                            )
-                          }
-                          className="text-rose-600 hover:text-rose-800"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 inline" />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+          {/* Grade course catalog: subjects per academic year, grade and stream (database-driven). */}
+          <GradeCourseCatalog
+            years={years}
+            grades={allGrades}
+            streams={streams}
+            subjects={subjects}
+            onNotice={onNotice}
+            onChanged={onRefresh}
+          />
         </div>
       )}
     </div>

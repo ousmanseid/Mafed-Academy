@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import {
   ADMISSION_REGISTRATION_CATEGORIES,
-  APPLICATION_FEE_CATEGORY,
+  isApplicantFeeCategory,
   loadEffectiveFeeVersion,
   round2,
 } from './invoice-builder.js';
@@ -53,7 +53,7 @@ const CATEGORY_NAMES: Record<string, string> = {
 
 export function admissionFeeStageOf(category: string): AdmissionFeeStage {
   const c = category.toLowerCase();
-  if (c === APPLICATION_FEE_CATEGORY) return 'Application';
+  if (isApplicantFeeCategory(c)) return 'Application';
   if (ADMISSION_REGISTRATION_CATEGORIES.has(c)) return 'Registration';
   return 'AfterEnrollment';
 }
@@ -75,8 +75,8 @@ async function admissionYearId(db: Db, academicYearId?: string | null, now: Date
 }
 
 /**
- * Every fee of the published tariff that applies to an applicant for one grade: the Application fee (paid after
- * submitting), the Registration / Enrollment fees (paid once Admissions approves, before registration) and the
+ * Every fee of the published tariff that applies to an applicant for one grade: the Registration fee (paid before
+ * submitting, non-refundable), the Enrollment fee (paid once Admissions approves, before registration) and the
  * fees billed after enrollment (tuition and other school fees). Grade-specific lines replace the school-wide line
  * of the same category, exactly as the invoices are built. Empty when no tariff is published: nothing is invented.
  */
@@ -119,7 +119,9 @@ export async function admissionFeeScheduleFor(
   // it has one, else the school-wide line (resolveApplicationFee); every other fee bills the school-wide lines plus
   // the grade's lines (registration and enrollment billing). Without a grade only school-wide lines are certain.
   const applicable = version.feeItems.filter((fi) => Number(fi.amountEtb) > 0 && (!fi.gradeId || (grade && fi.gradeId === grade.id)));
-  const isApplication = (fi: { category: string }) => fi.category.toLowerCase() === APPLICATION_FEE_CATEGORY;
+  // The Application fee is the grade's own line when it has one, else the school-wide line (resolveApplicationFee);
+  // every other fee, the Registration fee included, bills the school-wide lines plus the grade's lines.
+  const isApplication = (fi: { category: string }) => fi.category.toLowerCase() === 'application';
   const gradeHasOwnApplicationFee = applicable.some((fi) => fi.gradeId && isApplication(fi));
   const lines = applicable
     .filter((fi) => !(isApplication(fi) && !fi.gradeId && gradeHasOwnApplicationFee))

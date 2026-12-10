@@ -6,6 +6,7 @@ import {
   createInvoiceWithObligations,
   loadEffectiveFeeVersion,
   invoiceFigures,
+  isApplicantFeeCategory,
   lockInvoicing,
   refreshInvoiceStatusTx,
   resolveApplicationFee,
@@ -16,7 +17,7 @@ import {
 /**
  * Admission (application) fee, shared by Finance's manual verification and Chapa online payment.
  *
- * - The amount comes from the Application fee item of the approved tariff in force for the admission's
+ * - The amount comes from the Registration (and, on older tariffs, Application) fee items of the approved tariff in force for the admission's
  *   academic year on the day the application was submitted. There is no built-in default amount.
  * - Each application has at most one live application invoice (created under the invoicing lock), so the
  *   applicant, Finance and Chapa all settle the same obligation and nothing can be billed twice.
@@ -32,7 +33,7 @@ export const APPLICATION_PAYABLE_STATUSES = ['ApprovedByAdmissions', 'FinancePen
  * Before the Admissions decision the application fee may already be paid (C-21 gate 1: the Application fee is
  * paid before the decision). Paying records the fee as verified but leaves the application with Admissions.
  */
-export const PRE_DECISION_FEE_STATUSES = ['Submitted', 'UnderReview', 'NeedsCorrection'];
+export const PRE_DECISION_FEE_STATUSES = ['Draft', 'Submitted', 'UnderReview', 'NeedsCorrection'];
 
 /** Every status in which the application fee can be paid: from submission until Finance has verified it. */
 export const APPLICATION_FEE_PAYABLE_STATUSES = [...PRE_DECISION_FEE_STATUSES, ...APPLICATION_PAYABLE_STATUSES];
@@ -63,7 +64,15 @@ export async function applicationFeeFor(
   });
 }
 
-const APPLICATION_ITEM = { feeItem: { category: { equals: 'Application', mode: 'insensitive' as const } } };
+/** An invoice line of the applicant's registration fee (category Registration, or Application on older tariffs). */
+const APPLICATION_ITEM = {
+  feeItem: {
+    OR: [
+      { category: { equals: 'Application', mode: 'insensitive' as const } },
+      { category: { equals: 'Registration', mode: 'insensitive' as const } },
+    ],
+  },
+};
 
 /** The live (not cancelled) application-fee invoice, if one exists. */
 export function findApplicationInvoice(db: Pick<Tx, 'invoice'>, applicationId: string) {
@@ -85,16 +94,21 @@ export async function ensureApplicationInvoiceTx(tx: Tx, app: FeeApplication) {
   const fee = await applicationFeeFor(tx, app);
   if (!fee) {
     throw Errors.illegalState(
-      'The application fee is not set: no approved tariff for this admission year has an Application fee. Finance must add it and the School Director approve the tariff.',
+      'The registration fee is not set: no approved tariff for this admission year has a Registration fee. Finance must add it and the School Director approve the tariff.',
       'APPLICATION_FEE_NOT_CONFIGURED',
     );
   }
   const invoice = await createInvoiceWithObligations(tx, {
     feeVersion: { id: fee.feeVersionId, periodCount: fee.periodCount, effectiveFrom: fee.effectiveFrom },
     applicationId: app.id,
-    items: [
-      { id: fee.feeItemId, category: 'Application', description: null, amountEtb: fee.amountEtb, isRecurringPeriodized: false, dueDate: fee.dueDate },
-    ],
+    items: fee.items.map((l) => ({
+      id: l.feeItemId,
+      category: l.category,
+      description: l.description,
+      amountEtb: l.amountEtb,
+      isRecurringPeriodized: false,
+      dueDate: l.dueDate,
+    })),
   });
   // Every screen shows the amount of the invoice from now on.
   const info = (app.paymentInfoJson && typeof app.paymentInfoJson === 'object' ? app.paymentInfoJson : {}) as Record<string, unknown>;
@@ -240,7 +254,7 @@ export async function markApplicationPaymentVerifiedTx(tx: Tx, audit: AuditLogSe
   if (moved.count !== 1) return null;
   const paidHow =
     v.verifiedBy === 'Chapa'
-      ? `Application fee paid online (Chapa TEST ${v.providerReference}) and verified with Chapa by the school's server.`
+      ? `Registration fee paid online (Chapa ${v.providerReference}) and verified with Chapa by the school's server.`
       : `Payment verified (${v.provider}: ${v.providerReference}).`;
   await tx.applicationStatusHistory.create({
     data: {
@@ -248,7 +262,9 @@ export async function markApplicationPaymentVerifiedTx(tx: Tx, audit: AuditLogSe
       fromStatus: app.status,
       toStatus,
       actorUserId: v.actorUserId,
-      reason: preDecision
+      reason: app.status === 'Draft'
+        ? `${paidHow} Receipt ${v.receiptNumber} issued. The applicant can now submit the application.`
+        : preDecision
         ? `${paidHow} Receipt ${v.receiptNumber} issued. The application stays with the Admissions Office for its decision.`
         : `${paidHow} Receipt ${v.receiptNumber} issued and forwarded to Registrar.`,
     },
@@ -286,7 +302,7 @@ export const REGISTRATION_FEE_PAYABLE_STATUSES = ['PaymentVerified'];
 export type AdmissionStage = 'Application' | 'Registration';
 
 export function admissionStageOf(items: Array<{ feeItem: { category: string } | null }>): AdmissionStage {
-  return items.some((i) => i.feeItem?.category?.toLowerCase() === 'application') ? 'Application' : 'Registration';
+  return items.some((i) => isApplicantFeeCategory(i.feeItem?.category)) ? 'Application' : 'Registration';
 }
 
 /** The live registration-fees invoice of an application (an application invoice without an Application fee). */

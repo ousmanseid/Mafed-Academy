@@ -200,7 +200,7 @@ describe('published fees shown to applicants', () => {
     tariff: { id: 't', name: 'School Fee', versionNo: 4, effectiveFrom: '2026-09-01' },
     fees: [
       { feeItemId: 'a', category: 'Application', name: 'Application fee', description: null, amountEtb: 400, stage: 'Application', recurring: false, periodCount: 10, appliesTo: 'All grades', dueDate: null },
-      { feeItemId: 'r', category: 'Registration', name: 'Registration fee', description: null, amountEtb: 1500, stage: 'Registration', recurring: false, periodCount: 10, appliesTo: 'Grade 9', dueDate: '2027-01-15' },
+      { feeItemId: 'r', category: 'Registration', name: 'Registration fee', description: null, amountEtb: 1500, stage: 'Application', recurring: false, periodCount: 10, appliesTo: 'Grade 9', dueDate: '2027-01-15' },
       { feeItemId: 't1', category: 'Tuition', name: 'Tuition fee', description: null, amountEtb: 5000, stage: 'AfterEnrollment', recurring: true, periodCount: 10, appliesTo: 'All grades', dueDate: null },
     ] as any,
   };
@@ -213,7 +213,9 @@ describe('published fees shown to applicants', () => {
     expect(html).toContain('Registration fee');
     expect(html).toContain('1,500 ETB');
     expect(html).toContain('Deadline 2027-01-15');
-    expect(html).toContain('After you submit this application');
+    // The registration fee is paid before the application is submitted, and it is non-refundable.
+    expect(html).toContain('Before you submit the application');
+    expect(html).toContain('Non-refundable');
     expect(html).toContain('per month');
     expect(html).toContain('50,000 ETB for the year');
     expect(html).toContain('Not paid yet');

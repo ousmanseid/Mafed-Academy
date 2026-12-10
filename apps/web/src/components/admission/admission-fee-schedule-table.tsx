@@ -28,7 +28,7 @@ const etb = (n: number) => `${n.toLocaleString(undefined, { minimumFractionDigit
 
 /** When the applicant pays the line, and its status before the application is submitted. */
 function whenPayable(line: AdmissionFeeLineView): { when: string; status: string } {
-  if (line.stage === 'Application') return { when: 'After you submit this application (Chapa)', status: 'Not paid yet' };
+  if (line.stage === 'Application') return { when: 'Before you submit the application (Chapa). Non-refundable.', status: 'Not paid yet' };
   if (line.stage === 'Registration') return { when: 'After Admissions approves the application, before registration (Chapa)', status: 'Not due yet' };
   return {
     when: line.recurring

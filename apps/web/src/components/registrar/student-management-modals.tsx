@@ -25,6 +25,7 @@ import {
   RegistrarStudentRow,
   extractApiError,
 } from './types';
+import { CourseSelector } from './course-selector';
 
 export function AddAcademicYearModal({
   student,
@@ -73,18 +74,8 @@ export function AddAcademicYearModal({
       ),
     [sections, academicYearId, gradeId],
   );
-  const gradeCurricula = useMemo(
-    () =>
-      curricula.filter(
-        (c) =>
-          (!gradeId || c.gradeId === gradeId) &&
-          (!streamId || !c.streamId || c.streamId === streamId),
-      ),
-    [curricula, gradeId, streamId],
-  );
-  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>(() =>
-    gradeCurricula.map((c) => c.subjectId),
-  );
+  // Courses come from the grade course catalog of the chosen year, grade and stream (CourseSelector).
+  const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
 
   const isDuplicateYear = Boolean(academicYearId && enrolledYearIds.has(academicYearId));
 
@@ -256,31 +247,15 @@ export function AddAcademicYearModal({
             </div>
           )}
 
-          {gradeCurricula.length > 0 && (
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <span className="font-bold text-slate-800 block">
-                Subjects for Semester 1 &amp; Semester 2 ({selectedSubjectIds.length} selected)
-              </span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {gradeCurricula.map((c) => {
-                  const checked = selectedSubjectIds.includes(c.subjectId);
-                  return (
-                    <label key={c.id} className="flex items-center gap-1.5 bg-white p-2 rounded border cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          if (e.target.checked) setSelectedSubjectIds((p) => [...p, c.subjectId]);
-                          else setSelectedSubjectIds((p) => p.filter((x) => x !== c.subjectId));
-                        }}
-                      />
-                      <span>{c.subject.name}</span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <CourseSelector
+            curricula={curricula}
+            academicYearId={academicYearId}
+            gradeId={gradeId}
+            streamId={streamId}
+            requiresStream={!!activeGrade?.requiresStream}
+            selected={selectedSubjectIds}
+            onChange={setSelectedSubjectIds}
+          />
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
             <Button type="button" variant="outline" onClick={onClose}>

@@ -21,6 +21,16 @@ describe('StreamPlacementService (WF-04, BR-011, TC-013)', () => {
           studentEnrollment: {
             update: vi.fn().mockResolvedValue({ id: 'enr_1', streamId: 'stream_nat_sci' }),
           },
+          // The Natural Science catalog of the grade: courses follow the assigned stream.
+          curriculum: {
+            findMany: vi.fn().mockResolvedValue([{ subjectId: 'sub_phys', semester: 'Both', maxMarks: 100 }]),
+          },
+          subject: { findMany: vi.fn().mockResolvedValue([]) },
+          studentCourseRegistration: {
+            createMany: vi.fn().mockResolvedValue({ count: 2 }),
+            updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+            count: vi.fn().mockResolvedValue(2),
+          },
         };
         return await cb(fakeTx);
       }),

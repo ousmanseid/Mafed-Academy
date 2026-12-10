@@ -119,7 +119,7 @@ describe('Application invoice', () => {
 
   it('refuses when no approved tariff sets the application fee', async () => {
     const tx = txWith(null, []);
-    await expect(ensureApplicationInvoiceTx(tx as any, app)).rejects.toThrow(/application fee is not set/);
+    await expect(ensureApplicationInvoiceTx(tx as any, app)).rejects.toThrow(/registration fee is not set/);
   });
 });
 
@@ -157,7 +157,7 @@ describe('Application moves to PaymentVerified once', () => {
   });
 
   it('paid before the decision: records the fee as verified and leaves the application with Admissions', async () => {
-    for (const status of ['Submitted', 'UnderReview', 'NeedsCorrection']) {
+    for (const status of ['Draft', 'Submitted', 'UnderReview', 'NeedsCorrection']) {
       const tx = {
         application: {
           findUnique: vi.fn().mockResolvedValue({ id: 'app-1', applicationNumber: 'APP-1', status, financeStatus: 'Pending', paymentInfoJson: {} }),
@@ -176,7 +176,7 @@ describe('Application moves to PaymentVerified once', () => {
   });
 
   it('does nothing for an application that is already verified or no longer payable', async () => {
-    for (const [status, financeStatus] of [['PaymentVerified', 'Verified'], ['Submitted', 'Verified'], ['Rejected', 'Pending'], ['Enrolled', 'Verified'], ['Draft', 'Pending']]) {
+    for (const [status, financeStatus] of [['PaymentVerified', 'Verified'], ['Submitted', 'Verified'], ['Rejected', 'Pending'], ['Enrolled', 'Verified'], ['Withdrawn', 'Pending']]) {
       const tx = {
         application: { findUnique: vi.fn().mockResolvedValue({ id: 'app-1', status, financeStatus }), updateMany: vi.fn() },
         applicationStatusHistory: { create: vi.fn() },
