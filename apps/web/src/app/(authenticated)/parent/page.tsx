@@ -51,7 +51,12 @@ export default function ParentPortalPage() {
   const handleAbsenceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!absenceReason.trim()) return;
-    await submitAbsenceExplanation(activeWard.studentCode, absenceDate, absenceReason.trim());
+    try {
+      await submitAbsenceExplanation(activeWard.studentCode, absenceDate, absenceReason.trim());
+    } catch (err: any) {
+      window.alert(err?.message || 'Unable to submit the absence note.');
+      return;
+    }
     setAbsenceSuccess(true);
     setTimeout(() => {
       setAbsenceSuccess(false);
@@ -63,13 +68,19 @@ export default function ParentPortalPage() {
   const handleConferenceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!conferenceNotes.trim()) return;
-    const ticket = await createParentRequest(
-      activeWard.studentCode,
-      'Teacher Conference',
-      'MEDIUM',
-      conferenceSubject,
-      conferenceNotes.trim(),
-    );
+    let ticket: string;
+    try {
+      ticket = await createParentRequest(
+        activeWard.studentCode,
+        'Teacher Conference',
+        'MEDIUM',
+        conferenceSubject,
+        conferenceNotes.trim(),
+      );
+    } catch (err: any) {
+      window.alert(err?.message || 'Unable to submit the conference request.');
+      return;
+    }
     setConferenceSuccess(ticket);
     setTimeout(() => {
       setConferenceSuccess(null);

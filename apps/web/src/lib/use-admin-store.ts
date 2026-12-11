@@ -1,21 +1,22 @@
 'use client';
 
-// ZERO-MOCK: localStorage caches start empty; live data is hydrated from the API.
+// ZERO-MOCK: every record shown on the administrator console is hydrated from the API and every
+// create action is a real server call. Nothing is added, approved or archived in the browser.
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { fetchAuthMe } from './auth-me';
 import { invalidateClientCache } from './client-cache';
 import { cachedSectionJson, useOptionalPathname } from './route-scope';
 import { createSharedRoleStore } from './shared-role-store';
+import { extractApiError } from './api-error';
 import {
   AdminProfile,
   MasterCourseItem,
   AcademicCalendarTerm,
   CampusFacilityItem,
-  FacilityBookingItem,
   AnnouncementItem,
-  AssetIssuanceItem,
   AdminMetrics,
+  SectionRosterItem,
 } from './admin-data';
 
 const EMPTY_ADMIN_PROFILE: AdminProfile = {
@@ -33,35 +34,89 @@ const EMPTY_ADMIN_PROFILE: AdminProfile = {
 
 const EMPTY_ADMIN_METRICS: AdminMetrics = {
   totalFacilities: 0,
-  operationalFacilities: 0,
   totalSections: 0,
-  currentTermWeek: 0,
+  currentTermWeek: null,
   publishedNoticesCount: 0,
-  pendingFacilityBookings: 0,
   activeCoursesCount: 0,
-  timetableParityPct: 0,
 };
+
+/** Audience scopes accepted by POST /communications/announcements without an extra filter. */
+export type AnnouncementAudience = 'Public' | 'AllAuthenticated';
+
+export interface AdminActionResult {
+  ok: boolean;
+  error?: string;
+  id?: string;
+}
+
+export interface DepartmentOption {
+  id: string;
+  name: string;
+}
 
 interface AdminStoreState {
   profile: AdminProfile;
   courses: MasterCourseItem[];
+  departments: DepartmentOption[];
   terms: AcademicCalendarTerm[];
   facilities: CampusFacilityItem[];
-  bookings: FacilityBookingItem[];
+  sections: SectionRosterItem[];
   announcements: AnnouncementItem[];
-  assets: AssetIssuanceItem[];
   metrics: AdminMetrics;
+}
+
+function asList(data: any): any[] {
+  if (Array.isArray(data)) return data;
+  if (Array.isArray(data?.data)) return data.data;
+  return [];
+}
+
+function day(value: unknown): string {
+  return value ? String(value).slice(0, 10) : '';
+}
+
+function termStatus(startDate: string, endDate: string, today: string): AcademicCalendarTerm['status'] {
+  if (startDate && today < startDate) return 'UPCOMING';
+  if (endDate && today > endDate) return 'CONCLUDED';
+  return 'CURRENT';
+}
+
+function currentTermWeek(terms: AcademicCalendarTerm[], now: Date): number | null {
+  const current = terms.find((t) => t.status === 'CURRENT' && t.startDate);
+  if (!current) return null;
+  const start = new Date(`${current.startDate}T00:00:00`);
+  const diffDays = Math.floor((now.getTime() - start.getTime()) / 86_400_000);
+  return diffDays >= 0 ? Math.floor(diffDays / 7) + 1 : null;
+}
+
+async function postJson(url: string, body: unknown, fallback: string): Promise<AdminActionResult> {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return { ok: false, error: await extractApiError(res, `${fallback} (HTTP ${res.status}).`) };
+    const data = await res.json().catch(() => null);
+    const id = data?.id ?? data?.data?.id;
+    return { ok: true, id: id ? String(id) : undefined };
+  } catch {
+    return { ok: false, error: 'Unable to reach the server. Check your connection and retry.' };
+  }
 }
 
 function getAdminSlices(pathname: string | null): string[] {
   if (!pathname) return ['overview', 'facilities', 'announcements', 'calendar', 'courses', 'profile'];
   if (pathname.startsWith('/admin/facilities')) return ['facilities'];
-  if (pathname.startsWith('/admin/announcements')) return ['announcements', 'profile'];
-  if (pathname.startsWith('/admin/calendar')) return ['calendar', 'overview'];
-  if (pathname.startsWith('/admin/master-data')) return ['courses'];
-  if (pathname.startsWith('/admin/sections')) return ['overview'];
+  if (pathname.startsWith('/admin/announcements')) return ['announcements'];
+  if (pathname.startsWith('/admin/calendar')) return ['calendar'];
+  if (pathname.startsWith('/admin/master-data')) return ['courses', 'departments'];
+  if (pathname.startsWith('/admin/sections')) return ['sections', 'facilities'];
+  if (pathname.startsWith('/admin/timetables')) return ['sections', 'calendar'];
   if (pathname.startsWith('/admin/profile')) return ['profile'];
-  return ['overview', 'facilities', 'announcements'];
+  if (pathname.startsWith('/admin/assets')) return [];
+  return ['overview', 'facilities', 'announcements', 'calendar'];
 }
 
 function useAdminStoreState(enabled = true) {
@@ -69,15 +124,16 @@ function useAdminStoreState(enabled = true) {
   const [state, setState] = useState<AdminStoreState>({
     profile: EMPTY_ADMIN_PROFILE,
     courses: [],
+    departments: [],
     terms: [],
     facilities: [],
-    bookings: [],
+    sections: [],
     announcements: [],
-    assets: [],
     metrics: EMPTY_ADMIN_METRICS,
   });
 
   const [isLoaded, setIsLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const loadedSlicesRef = useRef<Set<string>>(new Set());
 
   const refresh = useCallback(
@@ -97,153 +153,179 @@ function useAdminStoreState(enabled = true) {
         return;
       }
 
+      const failures: string[] = [];
+      const fail = (error: string | undefined, fallback: string): void => {
+        failures.push(error || fallback);
+      };
       const jobs: Array<Promise<void>> = [];
       for (const slice of needed) {
         if (slice === 'overview') {
           jobs.push(
-            cachedSectionJson<any>('/api/v1/reports/executive-overview', { force }).then(
-              ({ ok, data }) => {
-                if (!ok || !data) return;
-                loadedSlicesRef.current.add('overview');
-                const m = data.metrics || data;
-                setState((prev) => ({
-                  ...prev,
-                  metrics: {
-                    ...prev.metrics,
-                    totalSections: Number(m?.sections?.totalCount ?? m?.totalSections ?? prev.metrics.totalSections),
-                    activeCoursesCount: Number(m?.subjects?.totalCount ?? prev.metrics.activeCoursesCount),
-                    timetableParityPct: Number(m?.attendance?.averageAttendanceRatePercent ?? 100),
-                  },
-                }));
-              },
-            ),
+            cachedSectionJson<any>('/api/v1/reports/executive-overview', { force }).then(({ ok, data, error }) => {
+              if (!ok || !data) return fail(error, 'Institutional overview could not be loaded.');
+              loadedSlicesRef.current.add('overview');
+              const m = data.metrics || data;
+              const sections = Array.isArray(m?.sections) ? m.sections : null;
+              const subjects = Array.isArray(m?.subjects) ? m.subjects : null;
+              setState((prev) => ({
+                ...prev,
+                metrics: {
+                  ...prev.metrics,
+                  totalSections: sections ? sections.length : prev.metrics.totalSections,
+                  activeCoursesCount: subjects ? subjects.length : prev.metrics.activeCoursesCount,
+                },
+              }));
+            }),
           );
         } else if (slice === 'facilities') {
           jobs.push(
-            cachedSectionJson<any>('/api/v1/admin/facilities', { force }).then(({ ok, data }) => {
-              if (!ok || !data) return;
+            cachedSectionJson<any>('/api/v1/admin/facilities', { force }).then(({ ok, data, error }) => {
+              if (!ok || !data) return fail(error, 'Facilities could not be loaded.');
               loadedSlicesRef.current.add('facilities');
               const classrooms = Array.isArray(data.classrooms) ? data.classrooms : [];
               const mapped: CampusFacilityItem[] = classrooms.map((c: any) => ({
-                id: c.id,
-                facilityCode: c.roomCode || c.id,
-                name: `${c.roomCode || 'Room'} — ${c.building || 'Campus'}`,
-                building: c.building || 'Main Campus',
-                category: c.roomType || 'Standard',
-                capacity: Number(c.capacity ?? 40),
-                status: 'OPERATIONAL',
+                id: String(c.id),
+                roomCode: String(c.roomCode ?? ''),
+                building: String(c.building ?? ''),
+                roomType: String(c.roomType ?? ''),
+                capacity: Number(c.capacity ?? 0),
               }));
               setState((prev) => ({
                 ...prev,
                 facilities: mapped,
-                metrics: {
-                  ...prev.metrics,
-                  totalFacilities: mapped.length,
-                  operationalFacilities: mapped.length,
-                },
+                metrics: { ...prev.metrics, totalFacilities: mapped.length },
               }));
             }),
           );
         } else if (slice === 'announcements') {
           jobs.push(
-            cachedSectionJson<any>('/api/v1/admin/announcements', { force }).then(({ ok, data }) => {
-              if (!ok || !data) return;
+            cachedSectionJson<any>('/api/v1/admin/announcements', { force }).then(({ ok, data, error }) => {
+              if (!ok || !data) return fail(error, 'Announcements could not be loaded.');
               loadedSlicesRef.current.add('announcements');
-              const list = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
-              const mapped: AnnouncementItem[] = list.map((a: any) => ({
-                id: a.id,
-                announcementCode: String(a.id).slice(0, 8).toUpperCase(),
-                title: a.title || '',
-                content: a.content || a.bodySanitized || '',
-                audience: a.audienceScope || 'ALL',
-                priority: 'ROUTINE',
-                publishedBy: a.authorName || 'Institutional Administration',
-                publishedAt: a.publishedAt ? String(a.publishedAt).slice(0, 10) : 'Live',
-                pinned: Boolean(a.pinned),
-                status: a.status === 'Withdrawn' ? 'ARCHIVED' : 'PUBLISHED',
+              const mapped: AnnouncementItem[] = asList(data).map((a: any) => ({
+                id: String(a.id),
+                title: String(a.title ?? ''),
+                content: String(a.content ?? a.bodySanitized ?? ''),
+                audienceScope: String(a.audienceScope ?? ''),
+                status: String(a.status ?? ''),
+                publishedAt: day(a.publishedAt),
               }));
               setState((prev) => ({
                 ...prev,
                 announcements: mapped,
-                metrics: {
-                  ...prev.metrics,
-                  publishedNoticesCount: mapped.filter((x) => x.status === 'PUBLISHED').length,
-                },
+                metrics: { ...prev.metrics, publishedNoticesCount: mapped.length },
               }));
             }),
           );
         } else if (slice === 'calendar') {
           jobs.push(
-            cachedSectionJson<any>('/api/v1/academics/years', { force, ttlMs: 60_000 }).then(
-              ({ ok, data }) => {
-                if (!ok || !data) return;
-                loadedSlicesRef.current.add('calendar');
-                const years = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
-                const activeYear = years.find((y: any) => y.isCurrent) || years[0];
-                const rawTerms = Array.isArray(activeYear?.terms) ? activeYear.terms : [];
-                const mappedTerms: AcademicCalendarTerm[] = rawTerms.map((t: any) => ({
-                  id: t.id,
-                  name: t.name,
-                  code: `T${t.sequenceNo ?? ''}`,
-                  startDate: t.startDate ? String(t.startDate).slice(0, 10) : '',
-                  endDate: t.endDate ? String(t.endDate).slice(0, 10) : '',
-                  status: activeYear?.isCurrent ? 'ACTIVE' : 'UPCOMING',
-                  academicYear: activeYear?.name || activeYear?.code || '',
-                }));
-                setState((prev) => ({
-                  ...prev,
-                  terms: mappedTerms,
-                  profile: activeYear?.name
-                    ? { ...prev.profile, academicYear: activeYear.name }
-                    : prev.profile,
-                }));
-              },
-            ),
+            cachedSectionJson<any>('/api/v1/admin/calendar', { force, ttlMs: 60_000 }).then(({ ok, data, error }) => {
+              if (!ok || !data) return fail(error, 'The current academic year could not be loaded.');
+              loadedSlicesRef.current.add('calendar');
+              const year = data?.data && !Array.isArray(data.data) ? data.data : data;
+              const yearName = String(year?.name || year?.code || '');
+              const today = new Date().toISOString().slice(0, 10);
+              const terms: AcademicCalendarTerm[] = (Array.isArray(year?.terms) ? year.terms : []).map((t: any) => {
+                const startDate = day(t.startDate);
+                const endDate = day(t.endDate);
+                return {
+                  id: String(t.id),
+                  name: String(t.name ?? ''),
+                  sequenceNo: Number(t.sequenceNo ?? 0),
+                  startDate,
+                  endDate,
+                  academicYear: yearName,
+                  status: termStatus(startDate, endDate, today),
+                };
+              });
+              setState((prev) => ({
+                ...prev,
+                terms,
+                profile: { ...prev.profile, academicYear: yearName },
+                metrics: { ...prev.metrics, currentTermWeek: currentTermWeek(terms, new Date()) },
+              }));
+            }),
           );
         } else if (slice === 'courses') {
           jobs.push(
-            cachedSectionJson<any>('/api/v1/academics/subjects', { force, ttlMs: 60_000 }).then(
-              ({ ok, data }) => {
-                if (!ok || !data) return;
+            cachedSectionJson<any>('/api/v1/academics/subjects?includeInactive=true', { force, ttlMs: 60_000 }).then(
+              ({ ok, data, error }) => {
+                if (!ok || !data) return fail(error, 'The course catalog could not be loaded.');
                 loadedSlicesRef.current.add('courses');
-                const subs = Array.isArray(data) ? data : Array.isArray(data?.data) ? data.data : [];
-                const mappedCourses: MasterCourseItem[] = subs.map((s: any) => ({
-                  id: s.id,
-                  courseCode: s.code || '',
-                  title: s.name || '',
-                  department: s.department?.name || 'Academic Department',
-                  gradeBand: 'Grades 9-12',
-                  credits: 1,
-                  weeklyPeriods: 4,
+                const mapped: MasterCourseItem[] = asList(data).map((s: any) => ({
+                  id: String(s.id),
+                  courseCode: String(s.code ?? ''),
+                  title: String(s.name ?? ''),
+                  department: String(s.department?.name ?? ''),
+                  description: String(s.description ?? ''),
                   status: s.isActive === false ? 'INACTIVE' : 'ACTIVE',
                 }));
                 setState((prev) => ({
                   ...prev,
-                  courses: mappedCourses,
-                  metrics: { ...prev.metrics, activeCoursesCount: mappedCourses.length },
+                  courses: mapped,
+                  metrics: {
+                    ...prev.metrics,
+                    activeCoursesCount: mapped.filter((c) => c.status === 'ACTIVE').length,
+                  },
                 }));
               },
             ),
           );
+        } else if (slice === 'departments') {
+          jobs.push(
+            cachedSectionJson<any>('/api/v1/academics/departments', { force, ttlMs: 60_000 }).then(
+              ({ ok, data, error }) => {
+                if (!ok || !data) return fail(error, 'Departments could not be loaded.');
+                loadedSlicesRef.current.add('departments');
+                setState((prev) => ({
+                  ...prev,
+                  departments: asList(data).map((d: any) => ({ id: String(d.id), name: String(d.name ?? d.code ?? '') })),
+                }));
+              },
+            ),
+          );
+        } else if (slice === 'sections') {
+          jobs.push(
+            cachedSectionJson<any>('/api/v1/academics/sections', { force, ttlMs: 60_000 }).then(({ ok, data, error }) => {
+              if (!ok || !data) return fail(error, 'Sections could not be loaded.');
+              loadedSlicesRef.current.add('sections');
+              const mapped: SectionRosterItem[] = asList(data).map((s: any) => ({
+                id: String(s.id),
+                name: String(s.name ?? ''),
+                gradeName: String(s.grade?.name ?? ''),
+                gradeNumber: typeof s.grade?.gradeNumber === 'number' ? s.grade.gradeNumber : null,
+                streamName: String(s.stream?.name ?? ''),
+                academicYear: String(s.academicYear?.name ?? s.academicYear?.code ?? ''),
+                capacity: Number(s.capacity ?? 0),
+                occupied: Number(s.occupied ?? 0),
+                classroomId: s.classroomId ? String(s.classroomId) : null,
+              }));
+              setState((prev) => ({
+                ...prev,
+                sections: mapped,
+                metrics: { ...prev.metrics, totalSections: mapped.length },
+              }));
+            }),
+          );
         } else if (slice === 'profile') {
           jobs.push(
             fetchAuthMe().then((me) => {
-              if (!me.ok || !me.data?.user) return;
+              if (!me.ok || !me.data?.user) return fail(undefined, 'Your profile could not be loaded.');
               loadedSlicesRef.current.add('profile');
               const u = me.data.user;
               setState((prev) => ({
                 ...prev,
                 profile: {
                   ...prev.profile,
-                  id: u.id || prev.profile.id,
-                  fullName: u.name || u.username || prev.profile.fullName,
-                  staffId: u.username || prev.profile.staffId,
-                  roleTitle: u.roleTitle || 'Administrator',
-                  email: u.email || prev.profile.email,
-                  phone: u.phone || prev.profile.phone,
-                  officeLocation: 'Bole Bulbula, Addis Ababa, Ethiopia',
-                  department: u.department || 'Administration',
-                  authorityStatement: 'Institutional Operations & Facilities Administration',
+                  id: u.id || '',
+                  fullName: u.name || u.username || '',
+                  staffId: u.username || '',
+                  roleTitle: u.roleTitle || '',
+                  email: u.email || '',
+                  phone: u.phone || '',
+                  officeLocation: u.officeLocation || '',
+                  department: u.department || '',
+                  authorityStatement: '',
                 },
               }));
             }),
@@ -254,6 +336,7 @@ function useAdminStoreState(enabled = true) {
       try {
         await Promise.all(jobs);
       } finally {
+        setLoadError(failures.length ? failures.join(' ') : null);
         setIsLoaded(true);
       }
     },
@@ -265,221 +348,82 @@ function useAdminStoreState(enabled = true) {
     void refresh(false);
   }, [refresh, enabled]);
 
-  const persistState = useCallback((updater: (prev: AdminStoreState) => AdminStoreState) => {
-    setState((prev) => updater(prev));
-  }, []);
-
   /**
-   * MOD-13: Publish new noticeboard announcement
+   * MOD-13: Submit an announcement draft (POST /communications/announcements). Administrators
+   * create drafts; publishing is reserved to the Director / Super Admin, so the draft does not
+   * appear in the published feed until it is approved there.
    */
-  const publishAnnouncement = useCallback(
-    (item: Omit<AnnouncementItem, 'id' | 'announcementCode' | 'publishedAt' | 'status'> & { status?: AnnouncementItem['status'] }) => {
-      persistState((prev) => {
-        const randNum = Math.floor(100 + Math.random() * 900);
-        const newAnnouncement: AnnouncementItem = {
-          ...item,
-          id: `ANC-${Date.now()}`,
-          announcementCode: `ANC-2026-${randNum}`,
-          publishedAt: 'Just now',
-          status: item.status || 'PUBLISHED',
-        };
-
-        const updated = [newAnnouncement, ...prev.announcements];
-
-        return {
-          ...prev,
-          announcements: updated,
-          metrics: {
-            ...prev.metrics,
-            publishedNoticesCount: updated.filter((a) => a.status === 'PUBLISHED').length,
-          },
-        };
-      });
+  const createAnnouncementDraft = useCallback(
+    async (input: { title: string; body: string; audienceScope: AnnouncementAudience; pinned?: boolean }) => {
+      const result = await postJson(
+        '/api/v1/admin/announcements',
+        {
+          title: input.title.trim(),
+          body: input.body.trim(),
+          audienceScope: input.audienceScope,
+          ...(input.pinned ? { audienceFilterJson: { pinned: true } } : {}),
+        },
+        'Announcement draft could not be saved',
+      );
+      if (result.ok) await refresh(true);
+      return result;
     },
-    [persistState]
+    [refresh],
   );
 
-  /**
-   * Delete or archive announcement
-   */
-  const updateAnnouncementStatus = useCallback(
-    (id: string, status: AnnouncementItem['status']) => {
-      persistState((prev) => {
-        const updated = prev.announcements.map((a) => (a.id === id ? { ...a, status } : a));
-        return {
-          ...prev,
-          announcements: updated,
-          metrics: {
-            ...prev.metrics,
-            publishedNoticesCount: updated.filter((a) => a.status === 'PUBLISHED').length,
-          },
-        };
-      });
+  /** MOD-10: Register a classroom / venue (POST /admin/facilities). */
+  const registerFacility = useCallback(
+    async (input: { roomCode: string; building: string; capacity: number; roomType: string }) => {
+      const result = await postJson(
+        '/api/v1/admin/facilities',
+        {
+          roomCode: input.roomCode.trim(),
+          building: input.building.trim(),
+          capacity: input.capacity,
+          roomType: input.roomType,
+        },
+        'Room could not be registered',
+      );
+      if (result.ok) await refresh(true);
+      return result;
     },
-    [persistState]
+    [refresh],
   );
 
-  /**
-   * MOD-10: Book campus facility
-   */
-  const bookFacility = useCallback(
-    (bookingData: Omit<FacilityBookingItem, 'id' | 'bookingCode' | 'status'>) => {
-      persistState((prev) => {
-        const randNum = Math.floor(100 + Math.random() * 900);
-        const newBooking: FacilityBookingItem = {
-          ...bookingData,
-          id: `bk-${Date.now()}`,
-          bookingCode: `BKG-2026-${randNum}`,
-          status: 'PENDING_APPROVAL',
-        };
-
-        const updated = [newBooking, ...prev.bookings];
-        const pendingCount = updated.filter((b) => b.status === 'PENDING_APPROVAL').length;
-
-        return {
-          ...prev,
-          bookings: updated,
-          metrics: {
-            ...prev.metrics,
-            pendingFacilityBookings: pendingCount,
-          },
-        };
-      });
-    },
-    [persistState]
-  );
-
-  /**
-   * Approve or reject facility booking
-   */
-  const updateBookingStatus = useCallback(
-    (id: string, status: FacilityBookingItem['status']) => {
-      persistState((prev) => {
-        const updated = prev.bookings.map((b) => (b.id === id ? { ...b, status } : b));
-        const pendingCount = updated.filter((b) => b.status === 'PENDING_APPROVAL').length;
-
-        return {
-          ...prev,
-          bookings: updated,
-          metrics: {
-            ...prev.metrics,
-            pendingFacilityBookings: pendingCount,
-          },
-        };
-      });
-    },
-    [persistState]
-  );
-
-  /**
-   * Update facility operational status
-   */
-  const updateFacilityStatus = useCallback(
-    (facilityCode: string, status: CampusFacilityItem['status']) => {
-      persistState((prev) => {
-        const updated = prev.facilities.map((f) =>
-          f.facilityCode === facilityCode ? { ...f, status } : f
-        );
-        const operational = updated.filter((f) => f.status === 'OPERATIONAL').length;
-
-        return {
-          ...prev,
-          facilities: updated,
-          metrics: {
-            ...prev.metrics,
-            operationalFacilities: operational,
-          },
-        };
-      });
-    },
-    [persistState]
-  );
-
-  /**
-   * MOD-02: Add new course to curriculum catalog
-   */
+  /** MOD-02: Add a subject to the catalog (POST /academics/subjects). */
   const addCourse = useCallback(
-    (courseData: MasterCourseItem) => {
-      persistState((prev) => ({
-        ...prev,
-        courses: [...prev.courses, courseData],
-        metrics: {
-          ...prev.metrics,
-          activeCoursesCount: prev.courses.length + 1,
+    async (input: { code: string; name: string; departmentId: string; description?: string }) => {
+      const result = await postJson(
+        '/api/v1/academics/subjects',
+        {
+          code: input.code.trim(),
+          name: input.name.trim(),
+          departmentId: input.departmentId,
+          ...(input.description?.trim() ? { description: input.description.trim() } : {}),
         },
-      }));
+        'Course could not be created',
+      );
+      if (result.ok) await refresh(true);
+      return result;
     },
-    [persistState]
-  );
-
-  /**
-   * MOD-12: Issue asset or equipment
-   */
-  const issueAsset = useCallback(
-    (assetData: Omit<AssetIssuanceItem, 'id'>) => {
-      persistState((prev) => {
-        const newAsset: AssetIssuanceItem = {
-          ...assetData,
-          id: `ast-${Date.now()}`,
-        };
-        return {
-          ...prev,
-          assets: [newAsset, ...prev.assets],
-        };
-      });
-    },
-    [persistState]
-  );
-
-  /**
-   * Update asset status
-   */
-  const updateAssetStatus = useCallback(
-    (id: string, status: AssetIssuanceItem['status']) => {
-      persistState((prev) => ({
-        ...prev,
-        assets: prev.assets.map((a) => (a.id === id ? { ...a, status } : a)),
-      }));
-    },
-    [persistState]
-  );
-
-  /**
-   * Update admin profile
-   */
-  const updateProfile = useCallback(
-    (patch: Partial<AdminProfile>) => {
-      persistState((prev) => ({
-        ...prev,
-        profile: {
-          ...prev.profile,
-          ...patch,
-        },
-      }));
-    },
-    [persistState]
+    [refresh],
   );
 
   return {
     isLoaded,
+    loadError,
     refresh,
     profile: state.profile,
     courses: state.courses,
+    departments: state.departments,
     terms: state.terms,
     facilities: state.facilities,
-    bookings: state.bookings,
+    sections: state.sections,
     announcements: state.announcements,
-    assets: state.assets,
     metrics: state.metrics,
-    publishAnnouncement,
-    updateAnnouncementStatus,
-    bookFacility,
-    updateBookingStatus,
-    updateFacilityStatus,
+    createAnnouncementDraft,
+    registerFacility,
     addCourse,
-    issueAsset,
-    updateAssetStatus,
-    updateProfile,
   };
 }
 

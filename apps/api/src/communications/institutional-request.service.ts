@@ -367,6 +367,12 @@ export class InstitutionalRequestService {
       orderBy: { createdAt: 'desc' },
       include: {
         _count: { select: { comments: true } },
+        // The submitter's own thread: internal staff notes are never included.
+        comments: {
+          where: { isInternalNote: false },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, authorUserId: true, bodySanitized: true, createdAt: true },
+        },
       },
     });
   }

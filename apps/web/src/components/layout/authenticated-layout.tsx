@@ -23,17 +23,58 @@ import {
   ShieldCheck,
   KeyRound,
   Activity,
-  ChevronRight,
   Monitor,
   HeartHandshake,
   Briefcase,
   Award,
   School,
+  Bell,
+  CalendarDays,
+  CalendarClock,
+  Receipt,
+  FileText,
+  CreditCard,
+  ChartColumn,
+  Megaphone,
+  Database,
+  Wifi,
+  Laptop,
+  HardDrive,
+  Package,
+  Landmark,
+  Scale,
+  Target,
+  BadgeCheck,
+  IdCard,
+  Inbox,
+  NotebookPen,
+  ClipboardList,
+  ListChecks,
+  Gavel,
+  Plug,
+  Lock,
+  History,
+  Layers,
+  Building2,
+  Coins,
+  RotateCcw,
+  BookMarked,
+  Trophy,
+  TriangleAlert,
+  MessagesSquare,
+  ShieldAlert,
+  Gauge,
+  ArrowUpRight,
+  UserPlus,
+  FileCheck,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { ConsoleHeader } from './console-header';
 import { AuthenticatedUserProvider, describeUserRole } from './authenticated-user-context';
 import { cachedJsonFetch } from '@/lib/client-cache';
 import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
+import { KelemeDashboardAssistant } from '../keleme/keleme-dashboard-assistant';
 
 export interface ActiveAppointmentClient {
   id: string;
@@ -71,6 +112,8 @@ export interface NavItem {
   icon: React.ElementType;
   allowedActors: ActorCode[];
   badge?: string;
+  /** Sidebar group heading this item is listed under. */
+  section?: string;
 }
 
 export const WORKSPACE_HOME_BY_ACTOR: Record<ActorCode, { label: string; href: string; icon: React.ElementType }> = {
@@ -121,172 +164,172 @@ export const CONSOLE_NAV_ITEMS: NavItem[] = [
 ];
 
 export const ADMIN_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/admin', icon: Building, allowedActors: [ActorCode.ACT_02] },
-  { label: 'Academic Master Data', href: '/admin/master-data', icon: BookOpen, allowedActors: [ActorCode.ACT_02] },
-  { label: 'Academic Calendar & Terms', href: '/admin/calendar', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_02] },
-  { label: 'Master Timetable Matrix', href: '/admin/timetables', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_02] },
-  { label: 'Campus Facilities & Labs', href: '/admin/facilities', icon: Building, allowedActors: [ActorCode.ACT_02] },
-  { label: 'Section Capacity & Rosters', href: '/admin/sections', icon: Users, allowedActors: [ActorCode.ACT_02] },
-  { label: 'Announcements & Notices', href: '/admin/announcements', icon: Activity, allowedActors: [ActorCode.ACT_02] },
-  { label: 'Asset & Equipment Issuance', href: '/admin/assets', icon: Briefcase, allowedActors: [ActorCode.ACT_02] },
+  { label: 'Dashboard', href: '/admin', icon: Building, section: 'Overview', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Academic Master Data', href: '/admin/master-data', icon: Layers, section: 'Academic Setup', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Academic Calendar & Terms', href: '/admin/calendar', icon: CalendarDays, section: 'Academic Setup', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Master Timetable Matrix', href: '/admin/timetables', icon: CalendarClock, section: 'Academic Setup', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Campus Facilities & Labs', href: '/admin/facilities', icon: Building2, section: 'Campus & Rosters', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Section Capacity & Rosters', href: '/admin/sections', icon: Users, section: 'Campus & Rosters', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Announcements & Notices', href: '/admin/announcements', icon: Megaphone, section: 'Communication & Assets', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Asset & Equipment Issuance', href: '/admin/assets', icon: Package, section: 'Communication & Assets', allowedActors: [ActorCode.ACT_02] },
 ];
 
 export const ADMISSIONS_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/admissions/portal', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_05] },
-  { label: 'Campaign Operations', href: '/admissions/campaigns', icon: Activity, allowedActors: [ActorCode.ACT_05] },
-  { label: 'Applicant Intake Queue', href: '/admissions/applicants', icon: Users, allowedActors: [ActorCode.ACT_05] },
-  { label: 'Document Verification', href: '/admissions/documents', icon: FileSearch, allowedActors: [ActorCode.ACT_05] },
-  { label: 'Entrance Examinations', href: '/admissions/examinations', icon: BookOpen, allowedActors: [ActorCode.ACT_05] },
-  { label: 'Transfer Clearances', href: '/admissions/transfers', icon: ShieldCheck, allowedActors: [ActorCode.ACT_05] },
-  { label: 'Decisions & Offers', href: '/admissions/decisions', icon: Award, allowedActors: [ActorCode.ACT_05] },
-  { label: 'Applicant Inquiries', href: '/admissions/requests', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_05] },
+  { label: 'Dashboard', href: '/admissions/portal', icon: ClipboardCheck, section: 'Overview', allowedActors: [ActorCode.ACT_05] },
+  { label: 'Campaign Operations', href: '/admissions/campaigns', icon: Megaphone, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
+  { label: 'Applicant Intake Queue', href: '/admissions/applicants', icon: Inbox, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
+  { label: 'Document Verification', href: '/admissions/documents', icon: FileCheck, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
+  { label: 'Entrance Examinations', href: '/admissions/examinations', icon: NotebookPen, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
+  { label: 'Transfer Clearances', href: '/admissions/transfers', icon: ArrowUpRight, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
+  { label: 'Decisions & Offers', href: '/admissions/decisions', icon: BadgeCheck, section: 'Decisions & Follow-up', allowedActors: [ActorCode.ACT_05] },
+  { label: 'Applicant Inquiries', href: '/admissions/requests', icon: MessagesSquare, section: 'Decisions & Follow-up', allowedActors: [ActorCode.ACT_05] },
 ];
 
 export const BOARD_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/board', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_15] },
-  { label: 'Fiduciary & Budget', href: '/board/fiduciary', icon: Wallet, allowedActors: [ActorCode.ACT_15] },
-  { label: 'Academic Standards', href: '/board/academics', icon: GraduationCap, allowedActors: [ActorCode.ACT_15] },
-  { label: 'Governance Resolutions', href: '/board/governance', icon: Shield, allowedActors: [ActorCode.ACT_15] },
-  { label: 'Policy Ratification', href: '/board/policies', icon: BookOpen, allowedActors: [ActorCode.ACT_15] },
-  { label: 'Expulsion Appeals', href: '/board/expulsions', icon: ShieldCheck, allowedActors: [ActorCode.ACT_15] },
-  { label: 'Strategic Initiatives', href: '/board/strategic', icon: Award, allowedActors: [ActorCode.ACT_15] },
-  { label: 'Accreditation Oversight', href: '/board/accreditation', icon: FileSearch, allowedActors: [ActorCode.ACT_15] },
+  { label: 'Dashboard', href: '/board', icon: LayoutDashboard, section: 'Overview', allowedActors: [ActorCode.ACT_15] },
+  { label: 'Fiduciary & Budget', href: '/board/fiduciary', icon: Landmark, section: 'Oversight', allowedActors: [ActorCode.ACT_15] },
+  { label: 'Academic Standards', href: '/board/academics', icon: GraduationCap, section: 'Oversight', allowedActors: [ActorCode.ACT_15] },
+  { label: 'Governance Resolutions', href: '/board/governance', icon: Gavel, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
+  { label: 'Policy Ratification', href: '/board/policies', icon: Scale, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
+  { label: 'Expulsion Appeals', href: '/board/expulsions', icon: ShieldAlert, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
+  { label: 'Strategic Initiatives', href: '/board/strategic', icon: Target, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
+  { label: 'Accreditation Oversight', href: '/board/accreditation', icon: BadgeCheck, section: 'Governance', allowedActors: [ActorCode.ACT_15] },
 ];
 
 export const DEPT_HEAD_NAV_ITEMS: NavItem[] = [
-  { label: 'Department Overview', href: '/teacher/department', icon: Users, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
-  { label: 'Mark Moderation Docket', href: '/teacher/department/moderation', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
-  { label: 'Curriculum & Syllabi', href: '/teacher/department/curriculum', icon: BookOpen, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
-  { label: 'Lesson Plan Reviews', href: '/teacher/department/lesson-reviews', icon: FileSearch, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
-  { label: 'Department Faculty', href: '/teacher/department/faculty', icon: UserCheck, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
-  { label: 'Department Timetables', href: '/teacher/department/timetables', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
-  { label: 'Assessment Analytics', href: '/teacher/department/analytics', icon: Activity, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
-  { label: 'Academic Discrepancies', href: '/teacher/department/discrepancies', icon: Shield, allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Department Overview', href: '/teacher/department', icon: Users, section: 'Department Head', allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Mark Moderation Docket', href: '/teacher/department/moderation', icon: ListChecks, section: 'Department Head', allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Curriculum & Syllabi', href: '/teacher/department/curriculum', icon: BookMarked, section: 'Department Head', allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Lesson Plan Reviews', href: '/teacher/department/lesson-reviews', icon: FileSearch, section: 'Department Head', allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Department Faculty', href: '/teacher/department/faculty', icon: UserCheck, section: 'Department Head', allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Department Timetables', href: '/teacher/department/timetables', icon: CalendarClock, section: 'Department Head', allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Assessment Analytics', href: '/teacher/department/analytics', icon: ChartColumn, section: 'Department Head', allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
+  { label: 'Academic Discrepancies', href: '/teacher/department/discrepancies', icon: TriangleAlert, section: 'Department Head', allowedActors: [ActorCode.ACT_09], badge: 'Dept Head' },
 ];
 
 export const DIRECTOR_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/director', icon: Award, allowedActors: [ActorCode.ACT_03] },
-  { label: 'Executive Appeals', href: '/director/appeals', icon: Shield, allowedActors: [ActorCode.ACT_03] },
-  { label: 'Leadership Appointments', href: '/director/appointments', icon: UserCheck, allowedActors: [ActorCode.ACT_03] },
-  { label: 'Institutional Analytics', href: '/director/analytics', icon: Activity, allowedActors: [ActorCode.ACT_03] },
-  { label: 'Academic & Curriculum', href: '/director/curriculum', icon: BookOpen, allowedActors: [ActorCode.ACT_03] },
-  { label: 'Faculty Governance', href: '/director/faculty', icon: Users, allowedActors: [ActorCode.ACT_03] },
-  { label: 'Official Circulars', href: '/director/circulars', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_03] },
-  { label: 'Fee Tariff Approvals', href: '/director/fees', icon: Wallet, allowedActors: [ActorCode.ACT_03] },
-  { label: 'Refund Approvals', href: '/director/refunds', icon: ShieldCheck, allowedActors: [ActorCode.ACT_03] },
-  { label: 'Strategic Inquiries', href: '/director/requests', icon: FileSearch, allowedActors: [ActorCode.ACT_03] },
+  { label: 'Dashboard', href: '/director', icon: Award, section: 'Overview', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Executive Appeals', href: '/director/appeals', icon: Gavel, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Leadership Appointments', href: '/director/appointments', icon: UserCheck, section: 'Leadership', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Institutional Analytics', href: '/director/analytics', icon: ChartColumn, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Academic & Curriculum', href: '/director/curriculum', icon: BookMarked, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Faculty Governance', href: '/director/faculty', icon: Users, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Official Circulars', href: '/director/circulars', icon: Megaphone, section: 'Academic & Staff Oversight', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Fee Tariff Approvals', href: '/director/fees', icon: Coins, section: 'Financial Approvals', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Refund Approvals', href: '/director/refunds', icon: RotateCcw, section: 'Financial Approvals', allowedActors: [ActorCode.ACT_03] },
+  { label: 'Strategic Inquiries', href: '/director/requests', icon: MessagesSquare, section: 'Inquiries', allowedActors: [ActorCode.ACT_03] },
 ];
 
 export const FINANCE_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/finance', icon: Wallet, allowedActors: [ActorCode.ACT_07] },
-  { label: 'Fee Tariffs & Schedules', href: '/finance/tariffs', icon: BookOpen, allowedActors: [ActorCode.ACT_07] },
-  { label: 'Student Invoices', href: '/finance/invoices', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_07] },
-  { label: 'Payment Verification', href: '/finance/payments', icon: ShieldCheck, allowedActors: [ActorCode.ACT_07] },
-  { label: 'Official Receipts', href: '/finance/receipts', icon: FileSearch, allowedActors: [ActorCode.ACT_07] },
-  { label: 'Refunds & Adjustments', href: '/finance/refunds', icon: Activity, allowedActors: [ActorCode.ACT_07] },
-  { label: 'Obligation Ledgers', href: '/finance/ledgers', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_07] },
-  { label: 'Financial Reports', href: '/finance/reports', icon: Award, allowedActors: [ActorCode.ACT_07] },
+  { label: 'Dashboard', href: '/finance', icon: Wallet, section: 'Overview', allowedActors: [ActorCode.ACT_07] },
+  { label: 'Fee Tariffs & Schedules', href: '/finance/tariffs', icon: Coins, section: 'Billing', allowedActors: [ActorCode.ACT_07] },
+  { label: 'Student Invoices', href: '/finance/invoices', icon: FileText, section: 'Billing', allowedActors: [ActorCode.ACT_07] },
+  { label: 'Payment Verification', href: '/finance/payments', icon: CreditCard, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
+  { label: 'Official Receipts', href: '/finance/receipts', icon: Receipt, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
+  { label: 'Refunds & Adjustments', href: '/finance/refunds', icon: RotateCcw, section: 'Payments', allowedActors: [ActorCode.ACT_07] },
+  { label: 'Obligation Ledgers', href: '/finance/ledgers', icon: BookOpen, section: 'Reporting', allowedActors: [ActorCode.ACT_07] },
+  { label: 'Financial Reports', href: '/finance/reports', icon: ChartColumn, section: 'Reporting', allowedActors: [ActorCode.ACT_07] },
 ];
 
 export const GRADE_HEAD_NAV_ITEMS: NavItem[] = [
-  { label: 'Grade Cohort Overview', href: '/teacher/grade', icon: Shield, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
-  { label: 'Disciplinary & Pastoral Cases', href: '/teacher/grade/cases', icon: ShieldCheck, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
-  { label: 'Cohort Academic Consensus', href: '/teacher/grade/academics', icon: GraduationCap, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
-  { label: 'Academic Probation & At-Risk', href: '/teacher/grade/probation', icon: Activity, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
-  { label: 'Cross-Section Attendance', href: '/teacher/grade/attendance', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
-  { label: 'Section Balancing Roster', href: '/teacher/grade/sections', icon: Users, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
-  { label: 'House Points & Prefects', href: '/teacher/grade/houses', icon: Award, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
-  { label: 'Parent Conferences Docket', href: '/teacher/grade/conferences', icon: HeartHandshake, allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Grade Cohort Overview', href: '/teacher/grade', icon: Shield, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Disciplinary & Pastoral Cases', href: '/teacher/grade/cases', icon: ShieldAlert, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Cohort Academic Consensus', href: '/teacher/grade/academics', icon: GraduationCap, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Academic Probation & At-Risk', href: '/teacher/grade/probation', icon: TriangleAlert, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Cross-Section Attendance', href: '/teacher/grade/attendance', icon: ClipboardList, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Section Balancing Roster', href: '/teacher/grade/sections', icon: Users, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'House Points & Prefects', href: '/teacher/grade/houses', icon: Trophy, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Parent Conferences Docket', href: '/teacher/grade/conferences', icon: HeartHandshake, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
 ];
 
 export const HR_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/hr', icon: Briefcase, allowedActors: [ActorCode.ACT_06] },
-  { label: 'Employee Directory', href: '/hr/employees', icon: Users, allowedActors: [ActorCode.ACT_06] },
-  { label: 'Job Vacancies', href: '/hr/vacancies', icon: Building, allowedActors: [ActorCode.ACT_06] },
-  { label: 'Candidate Pipeline', href: '/hr/candidates', icon: UserCheck, allowedActors: [ActorCode.ACT_06] },
-  { label: 'Employment Contracts', href: '/hr/contracts', icon: FileSearch, allowedActors: [ActorCode.ACT_06] },
-  { label: 'Leave Administration', href: '/hr/leaves', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_06] },
-  { label: 'Pedagogical Credentials', href: '/hr/credentials', icon: Award, allowedActors: [ActorCode.ACT_06] },
-  { label: 'Director Hiring Docket', href: '/hr/hiring', icon: ShieldCheck, allowedActors: [ActorCode.ACT_06] },
+  { label: 'Dashboard', href: '/hr', icon: Briefcase, section: 'Overview', allowedActors: [ActorCode.ACT_06] },
+  { label: 'Employee Directory', href: '/hr/employees', icon: Users, section: 'Workforce', allowedActors: [ActorCode.ACT_06] },
+  { label: 'Job Vacancies', href: '/hr/vacancies', icon: Building2, section: 'Recruitment', allowedActors: [ActorCode.ACT_06] },
+  { label: 'Candidate Pipeline', href: '/hr/candidates', icon: UserPlus, section: 'Recruitment', allowedActors: [ActorCode.ACT_06] },
+  { label: 'Employment Contracts', href: '/hr/contracts', icon: FileText, section: 'Recruitment', allowedActors: [ActorCode.ACT_06] },
+  { label: 'Leave Administration', href: '/hr/leaves', icon: CalendarDays, section: 'Staff Administration', allowedActors: [ActorCode.ACT_06] },
+  { label: 'Pedagogical Credentials', href: '/hr/credentials', icon: Award, section: 'Staff Administration', allowedActors: [ActorCode.ACT_06] },
+  { label: 'Director Hiring Docket', href: '/hr/hiring', icon: ShieldCheck, section: 'Staff Administration', allowedActors: [ActorCode.ACT_06] },
 ];
 
 export const IT_SUPPORT_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/it-support', icon: Monitor, allowedActors: [ActorCode.ACT_14] },
-  { label: 'Helpdesk Tickets', href: '/it-support/tickets', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_14] },
-  { label: 'Workstations', href: '/it-support/workstations', icon: Monitor, allowedActors: [ActorCode.ACT_14] },
-  { label: 'Network & Wi-Fi', href: '/it-support/network', icon: Activity, allowedActors: [ActorCode.ACT_14] },
-  { label: 'Account Recovery', href: '/it-support/passwords', icon: KeyRound, allowedActors: [ActorCode.ACT_14] },
-  { label: 'Hardware Inventory', href: '/it-support/hardware', icon: Building, allowedActors: [ActorCode.ACT_14] },
-  { label: 'Software Licenses', href: '/it-support/software', icon: ShieldCheck, allowedActors: [ActorCode.ACT_14] },
-  { label: 'System Telemetry', href: '/it-support/telemetry', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_14] },
+  { label: 'Dashboard', href: '/it-support', icon: Monitor, section: 'Overview', allowedActors: [ActorCode.ACT_14] },
+  { label: 'Helpdesk Tickets', href: '/it-support/tickets', icon: ClipboardList, section: 'Support', allowedActors: [ActorCode.ACT_14] },
+  { label: 'Workstations', href: '/it-support/workstations', icon: Laptop, section: 'Support', allowedActors: [ActorCode.ACT_14] },
+  { label: 'Network & Wi-Fi', href: '/it-support/network', icon: Wifi, section: 'Support', allowedActors: [ActorCode.ACT_14] },
+  { label: 'Account Recovery', href: '/it-support/passwords', icon: KeyRound, section: 'Support', allowedActors: [ActorCode.ACT_14] },
+  { label: 'Hardware Inventory', href: '/it-support/hardware', icon: HardDrive, section: 'Assets & Health', allowedActors: [ActorCode.ACT_14] },
+  { label: 'Software Licenses', href: '/it-support/software', icon: ShieldCheck, section: 'Assets & Health', allowedActors: [ActorCode.ACT_14] },
+  { label: 'System Telemetry', href: '/it-support/telemetry', icon: Gauge, section: 'Assets & Health', allowedActors: [ActorCode.ACT_14] },
 ];
 
 export const PARENT_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/parent', icon: HeartHandshake, allowedActors: [ActorCode.ACT_12] },
-  { label: 'My Wards & Linking', href: '/parent/children', icon: Users, allowedActors: [ActorCode.ACT_12] },
-  { label: 'Ward Attendance', href: '/parent/attendance', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_12] },
-  { label: 'Academic Reports', href: '/parent/results', icon: Award, allowedActors: [ActorCode.ACT_12] },
-  { label: 'Tuition & Fees', href: '/parent/finance', icon: Wallet, allowedActors: [ActorCode.ACT_12] },
-  { label: 'School Circulars', href: '/parent/announcements', icon: BookOpen, allowedActors: [ActorCode.ACT_12] },
-  { label: 'Alerts & Messages', href: '/parent/notifications', icon: Activity, allowedActors: [ActorCode.ACT_12] },
-  { label: 'Requests & Inquiries', href: '/parent/requests', icon: FileSearch, allowedActors: [ActorCode.ACT_12] },
+  { label: 'Dashboard', href: '/parent', icon: HeartHandshake, section: 'Overview', allowedActors: [ActorCode.ACT_12] },
+  { label: 'My Wards & Linking', href: '/parent/children', icon: Users, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Ward Attendance', href: '/parent/attendance', icon: ClipboardList, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Academic Reports', href: '/parent/results', icon: Award, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Tuition & Fees', href: '/parent/finance', icon: Wallet, section: 'Fees & Payments', allowedActors: [ActorCode.ACT_12] },
+  { label: 'School Circulars', href: '/parent/announcements', icon: Megaphone, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Alerts & Messages', href: '/parent/notifications', icon: Bell, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Requests & Inquiries', href: '/parent/requests', icon: MessagesSquare, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
 ];
 
 export const REGISTRAR_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/registrar', icon: UserCheck, allowedActors: [ActorCode.ACT_04] },
-  { label: 'Student Roster', href: '/registrar/students', icon: GraduationCap, allowedActors: [ActorCode.ACT_04] },
-  { label: 'Section Allocations', href: '/registrar/sections', icon: Users, allowedActors: [ActorCode.ACT_04] },
-  { label: 'Transcripts & Results', href: '/registrar/transcripts', icon: Award, allowedActors: [ActorCode.ACT_04] },
-  { label: 'Examinations & Final Approval', href: '/registrar/results', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_04] },
-  { label: 'Digital ID Cards', href: '/registrar/id-cards', icon: ShieldCheck, allowedActors: [ActorCode.ACT_04] },
-  { label: 'Guardian Links', href: '/registrar/guardians', icon: HeartHandshake, allowedActors: [ActorCode.ACT_04] },
-  { label: 'Matriculation Intake', href: '/registrar/admissions', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_04] },
-  { label: 'Previous Schools', href: '/registrar/schools', icon: School, allowedActors: [ActorCode.ACT_04] },
-  { label: 'Academic Requests', href: '/registrar/requests', icon: FileSearch, allowedActors: [ActorCode.ACT_04] },
+  { label: 'Dashboard', href: '/registrar', icon: UserCheck, section: 'Overview', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Student Roster', href: '/registrar/students', icon: GraduationCap, section: 'Students', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Section Allocations', href: '/registrar/sections', icon: Users, section: 'Students', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Transcripts & Results', href: '/registrar/transcripts', icon: Award, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Examinations & Final Approval', href: '/registrar/results', icon: ListChecks, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Digital ID Cards', href: '/registrar/id-cards', icon: IdCard, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Guardian Links', href: '/registrar/guardians', icon: HeartHandshake, section: 'Enrollment', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Matriculation Intake', href: '/registrar/admissions', icon: UserPlus, section: 'Enrollment', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Previous Schools', href: '/registrar/schools', icon: School, section: 'Enrollment', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Academic Requests', href: '/registrar/requests', icon: MessagesSquare, section: 'Enrollment', allowedActors: [ActorCode.ACT_04] },
 ];
 
 export const STUDENT_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/student', icon: GraduationCap, allowedActors: [ActorCode.ACT_11] },
-  { label: 'Timetable', href: '/student/timetable', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_11] },
-  { label: 'Attendance', href: '/student/attendance', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_11] },
-  { label: 'Assignments', href: '/student/assignments', icon: BookOpen, allowedActors: [ActorCode.ACT_11] },
-  { label: 'Examinations', href: '/student/examinations', icon: FileSearch, allowedActors: [ActorCode.ACT_11] },
-  { label: 'Results', href: '/student/results', icon: Award, allowedActors: [ActorCode.ACT_11] },
-  { label: 'Fees & Payments', href: '/student/finance', icon: Wallet, allowedActors: [ActorCode.ACT_11] },
-  { label: 'Announcements', href: '/student/announcements', icon: Activity, allowedActors: [ActorCode.ACT_11] },
-  { label: 'Notifications', href: '/student/notifications', icon: ShieldCheck, allowedActors: [ActorCode.ACT_11] },
-  { label: 'Requests & Complaints', href: '/student/requests', icon: Shield, allowedActors: [ActorCode.ACT_11] },
+  { label: 'Dashboard', href: '/student', icon: GraduationCap, section: 'Overview', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Timetable', href: '/student/timetable', icon: CalendarClock, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Attendance', href: '/student/attendance', icon: ClipboardList, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Assignments', href: '/student/assignments', icon: NotebookPen, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Examinations', href: '/student/examinations', icon: FileText, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Results', href: '/student/results', icon: Award, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Fees & Payments', href: '/student/finance', icon: Wallet, section: 'Fees & Payments', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Announcements', href: '/student/announcements', icon: Megaphone, section: 'Communication', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Notifications', href: '/student/notifications', icon: Bell, section: 'Communication', allowedActors: [ActorCode.ACT_11] },
+  { label: 'Requests & Complaints', href: '/student/requests', icon: MessagesSquare, section: 'Communication', allowedActors: [ActorCode.ACT_11] },
 ];
 
 export const SUPER_ADMIN_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/admin/super', icon: ShieldCheck, allowedActors: [ActorCode.ACT_01] },
-  { label: 'Audit Trail & Forensic Logs', href: '/admin/super/audit', icon: FileSearch, allowedActors: [ActorCode.ACT_01] },
-  { label: 'RBAC Roles & Permissions', href: '/admin/super/roles', icon: KeyRound, allowedActors: [ActorCode.ACT_01] },
-  { label: 'Security & Cryptographic Keys', href: '/admin/super/security', icon: Shield, allowedActors: [ActorCode.ACT_01] },
-  { label: 'Database Backups & Disaster', href: '/admin/super/backups', icon: Building, allowedActors: [ActorCode.ACT_01] },
-  { label: 'Infrastructure Telemetry', href: '/admin/super/telemetry', icon: Activity, allowedActors: [ActorCode.ACT_01] },
-  { label: 'Lockouts & Session Controls', href: '/admin/super/sessions', icon: Monitor, allowedActors: [ActorCode.ACT_01] },
-  { label: 'API Integrations & Webhooks', href: '/admin/super/integrations', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_01] },
+  { label: 'Dashboard', href: '/admin/super', icon: ShieldCheck, section: 'Overview', allowedActors: [ActorCode.ACT_01] },
+  { label: 'Audit Trail & Forensic Logs', href: '/admin/super/audit', icon: History, section: 'Security & Access', allowedActors: [ActorCode.ACT_01] },
+  { label: 'RBAC Roles & Permissions', href: '/admin/super/roles', icon: KeyRound, section: 'Security & Access', allowedActors: [ActorCode.ACT_01] },
+  { label: 'Security & Cryptographic Keys', href: '/admin/super/security', icon: Lock, section: 'Security & Access', allowedActors: [ActorCode.ACT_01] },
+  { label: 'Database Backups & Disaster', href: '/admin/super/backups', icon: Database, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
+  { label: 'Infrastructure Telemetry', href: '/admin/super/telemetry', icon: Gauge, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
+  { label: 'Lockouts & Session Controls', href: '/admin/super/sessions', icon: Monitor, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
+  { label: 'API Integrations & Webhooks', href: '/admin/super/integrations', icon: Plug, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
 ];
 
 export const TEACHER_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/teacher', icon: BookOpen, allowedActors: [ActorCode.ACT_08] },
-  { label: 'Teaching Timetable', href: '/teacher/timetable', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_08] },
-  { label: 'Period Attendance', href: '/teacher/attendance', icon: ClipboardCheck, allowedActors: [ActorCode.ACT_08] },
-  { label: 'Classroom Gradebook', href: '/teacher/gradebook', icon: Award, allowedActors: [ActorCode.ACT_08] },
-  { label: 'Assignments & Tasks', href: '/teacher/assignments', icon: FileSearch, allowedActors: [ActorCode.ACT_08] },
-  { label: 'Submissions Grading', href: '/teacher/submissions', icon: ShieldCheck, allowedActors: [ActorCode.ACT_08] },
-  { label: 'Lesson Plans & Syllabus', href: '/teacher/lessons', icon: BookOpen, allowedActors: [ActorCode.ACT_08] },
-  { label: 'Student Pastoral Notes', href: '/teacher/students', icon: Users, allowedActors: [ActorCode.ACT_08] },
+  { label: 'Dashboard', href: '/teacher', icon: BookOpen, section: 'Overview', allowedActors: [ActorCode.ACT_08] },
+  { label: 'Teaching Timetable', href: '/teacher/timetable', icon: CalendarClock, section: 'Teaching', allowedActors: [ActorCode.ACT_08] },
+  { label: 'Period Attendance', href: '/teacher/attendance', icon: ClipboardList, section: 'Teaching', allowedActors: [ActorCode.ACT_08] },
+  { label: 'Classroom Gradebook', href: '/teacher/gradebook', icon: Award, section: 'Teaching', allowedActors: [ActorCode.ACT_08] },
+  { label: 'Assignments & Tasks', href: '/teacher/assignments', icon: NotebookPen, section: 'Teaching', allowedActors: [ActorCode.ACT_08] },
+  { label: 'Submissions Grading', href: '/teacher/submissions', icon: ListChecks, section: 'Teaching', allowedActors: [ActorCode.ACT_08] },
+  { label: 'Lesson Plans & Syllabus', href: '/teacher/lessons', icon: BookOpen, section: 'Teaching', allowedActors: [ActorCode.ACT_08] },
+  { label: 'Student Pastoral Notes', href: '/teacher/students', icon: Users, section: 'Teaching', allowedActors: [ActorCode.ACT_08] },
 ];
 
 export const AUDITOR_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/auditor', icon: Shield, allowedActors: [ActorCode.ACT_16] },
-  { label: 'Immutable Audit Trail', href: '/audit', icon: FileSearch, allowedActors: [ActorCode.ACT_16] },
+  { label: 'Dashboard', href: '/auditor', icon: Shield, section: 'Overview', allowedActors: [ActorCode.ACT_16] },
+  { label: 'Immutable Audit Trail', href: '/audit', icon: History, section: 'Audit', allowedActors: [ActorCode.ACT_16] },
 ];
 
 export const APPLICANT_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/applicant', icon: FileSearch, allowedActors: [ActorCode.ACT_13] },
+  { label: 'Dashboard', href: '/applicant', icon: FileSearch, section: 'Overview', allowedActors: [ActorCode.ACT_13] },
 ];
 
 const DEDICATED_NAV_BY_ACTOR: Partial<Record<ActorCode, NavItem[]>> = {
@@ -341,6 +384,32 @@ export const PROFILE_NAV_ITEM = { label: 'Profile', href: '/profile' } as const;
 
 const OVERVIEW_ROOTS = new Set(['/admin', '/admin/super', '/teacher', '/teacher/department', '/teacher/grade']);
 
+/** localStorage key for the optional, user-chosen collapsed sidebar on desktop. */
+export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'mafed_sidebar_collapsed';
+
+export interface NavSection {
+  title: string;
+  items: NavItem[];
+}
+
+/** Groups consecutive nav items by their `section` heading, preserving order. */
+export function groupNavItems(items: NavItem[], fallbackTitle = 'Workspace'): NavSection[] {
+  const sections: NavSection[] = [];
+  for (const item of items) {
+    const title = item.section || fallbackTitle;
+    const last = sections[sections.length - 1];
+    if (last && last.title === title) last.items.push(item);
+    else sections.push({ title, items: [item] });
+  }
+  return sections;
+}
+
+interface HoverTip {
+  label: string;
+  top: number;
+  left: number;
+}
+
 export function AuthenticatedLayout({
   user,
   children,
@@ -351,7 +420,31 @@ export function AuthenticatedLayout({
   const pathname = usePathname() || '/dashboard';
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Expanded by default; collapsing is an explicit, remembered user preference (desktop only).
+  const [collapsed, setCollapsed] = useState(false);
+  const [hoverTip, setHoverTip] = useState<HoverTip | null>(null);
   const [unreadCount, setUnreadCount] = useState(0);
+
+  useEffect(() => {
+    try {
+      setCollapsed(localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1');
+    } catch {
+      // Storage unavailable (private mode): stay expanded.
+    }
+  }, []);
+
+  const toggleCollapsed = () => {
+    setHoverTip(null);
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     let active = true;
@@ -371,6 +464,12 @@ export function AuthenticatedLayout({
       active = false;
     };
   }, []);
+
+  // Close the mobile drawer and any tooltip on navigation.
+  useEffect(() => {
+    setSidebarOpen(false);
+    setHoverTip(null);
+  }, [pathname]);
 
   const isAppointmentCurrentlyActive = (apt: NonNullable<AuthenticatedUser['appointments']>[number]) => {
     if (apt.status !== 'Active') return false;
@@ -439,7 +538,27 @@ export function AuthenticatedLayout({
     );
   }, [user.actorCode, effectiveActors]);
 
+  const navSections = useMemo(() => groupNavItems(allowedNavItems), [allowedNavItems]);
+  // Exactly one item is active: the one whose href is the longest match for the current path
+  // (so a dashboard root such as /finance is not also highlighted on /finance/invoices).
+  const activeNavHref = useMemo(() => {
+    let best: string | null = null;
+    for (const item of allowedNavItems) {
+      const matches = pathname === item.href || (!OVERVIEW_ROOTS.has(item.href) && pathname.startsWith(`${item.href}/`));
+      if (matches && (!best || item.href.length > best.length)) best = item.href;
+    }
+    return best;
+  }, [allowedNavItems, pathname]);
+  const navigableLabels = useMemo(() => {
+    const labels: Record<string, string> = { [PROFILE_NAV_ITEM.href]: PROFILE_NAV_ITEM.label };
+    for (const item of allowedNavItems) labels[item.href] = item.label;
+    return labels;
+  }, [allowedNavItems]);
+
   const kelemeEntry = KELEME_NAV_BY_ACTOR[user.actorCode];
+  // The sidebar Keleme card is kept for the Super Admin only (who also governs Keleme);
+  // every actor reaches Keleme through the floating bottom-right assistant.
+  const showSidebarKeleme = Boolean(kelemeEntry) && user.actorCode === ActorCode.ACT_01;
   const kelemeActive = Boolean(kelemeEntry && (pathname === kelemeEntry.href || pathname.startsWith(`${kelemeEntry.href}/`)));
   const profileActive = pathname === PROFILE_NAV_ITEM.href || pathname.startsWith(`${PROFILE_NAV_ITEM.href}/`);
   const roleLabel = describeUserRole(user);
@@ -450,12 +569,33 @@ export function AuthenticatedLayout({
     router.replace('/login');
   };
 
+  // Tooltips are only needed when the desktop sidebar is collapsed to icons.
+  const showTip = (label: string) => (e: React.MouseEvent<HTMLElement> | React.FocusEvent<HTMLElement>) => {
+    if (!collapsed || typeof window === 'undefined' || window.innerWidth < 1024) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    setHoverTip({ label, top: rect.top + rect.height / 2, left: rect.right + 10 });
+  };
+  const hideTip = () => setHoverTip(null);
+
+  // `lg:` variants apply the collapsed look on desktop only; the mobile drawer always shows labels.
+  const hideWhenCollapsed = collapsed ? 'lg:hidden' : '';
+
   const navItemClass = (isActive: boolean) =>
-    `ui-nav-item flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
+    `ui-nav-item group relative flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] leading-5 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-stitch-gold-300/70 ${
+      collapsed ? 'lg:justify-center lg:px-0' : ''
+    } ${
       isActive
-        ? 'bg-white text-stitch-primary shadow-sm border-l-4 border-stitch-crimson'
-        : 'text-slate-200 hover:bg-white/10 hover:text-white'
+        ? 'bg-white/[0.12] text-white font-semibold shadow-[inset_0_0_0_1px_rgba(255,255,255,0.08)]'
+        : 'text-slate-300 font-medium hover:bg-white/[0.07] hover:text-white'
     }`;
+
+  const activeMarker = (isActive: boolean) =>
+    isActive ? (
+      <span aria-hidden="true" className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-r-full bg-stitch-gold-300" />
+    ) : null;
+
+  const iconClass = (isActive: boolean) =>
+    `w-[18px] h-[18px] shrink-0 transition-colors ${isActive ? 'text-stitch-gold-300' : 'text-slate-400 group-hover:text-stitch-gold-300'}`;
 
   return (
     <AuthenticatedUserProvider user={user}>
@@ -468,12 +608,13 @@ export function AuthenticatedLayout({
       )}
 
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-68 bg-stitch-primary text-white flex flex-col transition-transform duration-200 ease-out border-r border-stitch-primary-800 ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
+        data-collapsed={collapsed ? 'true' : 'false'}
+        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-72 max-w-[85vw] bg-stitch-primary text-white flex flex-col shrink-0 transition-[transform,width] duration-200 ease-out border-r border-white/10 ${
+          collapsed ? 'lg:w-[76px]' : 'lg:w-72'
+        } ${sidebarOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'}`}
       >
-        <div className="h-16 px-4 flex items-center justify-between border-b border-white/15 bg-[#07102E] shrink-0">
-          <Link href={primaryHome?.href || '/profile'} className="flex items-center gap-2.5">
+        <div className={`h-16 px-4 flex items-center justify-between gap-2 border-b border-white/10 bg-[#07102E] shrink-0 ${collapsed ? 'lg:px-0 lg:justify-center' : ''}`}>
+          <Link href={primaryHome?.href || '/profile'} className="flex items-center gap-2.5 min-w-0" aria-label="MAFED Academy home">
             <div className="w-9 h-9 rounded-lg bg-white border border-white/25 p-0.5 flex items-center justify-center shrink-0 shadow-xs">
               <img
                 src="/images/mafed-crest.png"
@@ -481,7 +622,7 @@ export function AuthenticatedLayout({
                 className="w-7 h-8 object-contain"
               />
             </div>
-            <div>
+            <div className={`min-w-0 ${hideWhenCollapsed}`}>
               <span className="font-heading font-bold text-sm tracking-tight text-white block leading-none">
                 MAFED ACADEMY
               </span>
@@ -499,108 +640,162 @@ export function AuthenticatedLayout({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-          <div>
-            <span className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-300/75 block mb-2">
+        <div className={`px-4 pt-4 pb-1 shrink-0 ${hideWhenCollapsed}`}>
+          <div className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2">
+            <span className="block text-[10px] font-semibold uppercase tracking-[0.12em] text-stitch-gold-300/90">
               {roleLabel ? `${roleLabel} Workspace` : 'Workspace'}
             </span>
-            <nav className="space-y-1" aria-label="Workspace navigation">
-              {allowedNavItems.map((item) => {
-                const isActive =
-                  pathname === item.href || (!OVERVIEW_ROOTS.has(item.href) && pathname.startsWith(`${item.href}/`));
-                const Icon = item.icon;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setSidebarOpen(false)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={navItemClass(isActive)}
-                  >
-                    <div className="flex items-center gap-2.5 truncate">
-                      <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-stitch-crimson' : 'text-stitch-gold-300'}`} />
-                      <span className="truncate">{item.label}</span>
-                    </div>
-                    {item.badge && !isActive && (
-                      <span className="ml-2 shrink-0 text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-stitch-crimson/60 text-white border border-white/15">
-                        {item.badge}
-                      </span>
-                    )}
-                    {isActive && <ChevronRight className="w-3.5 h-3.5 text-stitch-primary" />}
-                  </Link>
-                );
-              })}
-            </nav>
+            <span className="block text-[11px] text-slate-300 truncate" title={user.scope}>{user.scope}</span>
           </div>
+        </div>
+
+        <div
+          className="flex-1 overflow-y-auto overflow-x-hidden px-3 py-3 space-y-5 [scrollbar-width:thin] [scrollbar-color:rgba(255,255,255,0.18)_transparent]"
+          onScroll={hideTip}
+        >
+          {navSections.map((section) => (
+            <div key={section.title}>
+              <span className={`px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 block mb-1.5 ${hideWhenCollapsed}`}>
+                {section.title}
+              </span>
+              {collapsed && <div aria-hidden="true" className="hidden lg:block mx-3 mb-2 border-t border-white/10" />}
+              <nav className="space-y-0.5" aria-label={`${section.title} navigation`}>
+                {section.items.map((item) => {
+                  const isActive = item.href === activeNavHref;
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setSidebarOpen(false)}
+                      onMouseEnter={showTip(item.label)}
+                      onMouseLeave={hideTip}
+                      onFocus={showTip(item.label)}
+                      onBlur={hideTip}
+                      aria-current={isActive ? 'page' : undefined}
+                      aria-label={collapsed ? item.label : undefined}
+                      className={navItemClass(isActive)}
+                    >
+                      {activeMarker(isActive)}
+                      <Icon className={iconClass(isActive)} aria-hidden="true" />
+                      <span className={`flex-1 min-w-0 truncate ${hideWhenCollapsed}`} title={item.label}>{item.label}</span>
+                      {item.badge && !item.section && !isActive && (
+                        <span className={`ml-2 shrink-0 text-[9px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-stitch-crimson/60 text-white border border-white/15 ${hideWhenCollapsed}`}>
+                          {item.badge}
+                        </span>
+                      )}
+                    </Link>
+                  );
+                })}
+              </nav>
+            </div>
+          ))}
 
           <div>
-            <span className="px-3 text-[10px] font-bold uppercase tracking-wider text-slate-300/75 block mb-2">
+            <span className={`px-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400 block mb-1.5 ${hideWhenCollapsed}`}>
               Account
             </span>
-            <nav className="space-y-1" aria-label="Account navigation">
+            {collapsed && <div aria-hidden="true" className="hidden lg:block mx-3 mb-2 border-t border-white/10" />}
+            <nav className="space-y-0.5" aria-label="Account navigation">
               <Link
                 href={PROFILE_NAV_ITEM.href}
                 onClick={() => setSidebarOpen(false)}
+                onMouseEnter={showTip(PROFILE_NAV_ITEM.label)}
+                onMouseLeave={hideTip}
+                onFocus={showTip(PROFILE_NAV_ITEM.label)}
+                onBlur={hideTip}
                 aria-current={profileActive ? 'page' : undefined}
                 className={navItemClass(profileActive)}
               >
-                <div className="flex items-center gap-2.5 truncate">
-                  <UserCircle className={`w-4 h-4 shrink-0 ${profileActive ? 'text-stitch-crimson' : 'text-stitch-gold-300'}`} />
-                  <span className="truncate">{PROFILE_NAV_ITEM.label}</span>
-                </div>
-                {profileActive && <ChevronRight className="w-3.5 h-3.5 text-stitch-primary" />}
+                {activeMarker(profileActive)}
+                <UserCircle className={iconClass(profileActive)} aria-hidden="true" />
+                <span className={`flex-1 min-w-0 truncate ${hideWhenCollapsed}`}>{PROFILE_NAV_ITEM.label}</span>
               </Link>
             </nav>
           </div>
         </div>
 
-        {kelemeEntry && (
-          <div className="px-3 pb-3 shrink-0">
+        {kelemeEntry && showSidebarKeleme && (
+          <div className={`px-3 pb-3 shrink-0 ${collapsed ? 'lg:px-2' : ''}`}>
             <Link
               href={kelemeEntry.href}
               onClick={() => setSidebarOpen(false)}
+              onMouseEnter={showTip('Keleme AI Assistant')}
+              onMouseLeave={hideTip}
               aria-current={kelemeActive ? 'page' : undefined}
               aria-label={`Keleme AI Assistant: ${kelemeEntry.focus}`}
               data-testid="keleme-nav-entry"
-              className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 transition-colors ${
+              className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl border transition-colors ${
+                collapsed ? 'lg:justify-center lg:px-0' : ''
+              } ${
                 kelemeActive
                   ? 'bg-[#540518] border-[#DFB478] shadow-lg'
-                  : 'bg-[#0B1843] border-[#DFB478]/70 hover:bg-[#540518] hover:border-[#DFB478]'
+                  : 'bg-white/[0.04] border-[#DFB478]/50 hover:bg-[#540518] hover:border-[#DFB478]'
               }`}
             >
-              <span className="relative w-9 h-9 rounded-full bg-[#0B1843] border-2 border-[#DFB478] flex items-center justify-center shrink-0">
+              <span className="relative w-8 h-8 rounded-full bg-[#0B1843] border-2 border-[#DFB478] flex items-center justify-center shrink-0">
                 <MessageSquare className="w-4 h-4 text-[#DFB478] transition-transform duration-300 group-hover:scale-110" />
                 <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-[#540518] border-2 border-[#DFB478] rounded-full" />
               </span>
-              <span className="min-w-0 flex-1">
+              <span className={`min-w-0 flex-1 ${hideWhenCollapsed}`}>
                 <span className="block text-xs font-bold text-white leading-tight">Keleme AI Assistant</span>
                 <span className="block text-[10px] text-[#DFB478] truncate">{kelemeEntry.focus}</span>
               </span>
-              <ChevronRight className="w-3.5 h-3.5 text-[#DFB478] shrink-0" />
             </Link>
           </div>
         )}
 
-        <div className="p-4 border-t border-white/15 bg-[#07102E] shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-stitch-crimson border border-stitch-gold-300/50 flex items-center justify-center font-bold text-xs text-white">
+        <div className={`p-3 border-t border-white/10 bg-[#07102E] shrink-0 ${collapsed ? 'lg:px-2' : ''}`}>
+          <div className={`flex items-center gap-3 ${collapsed ? 'lg:flex-col lg:gap-2' : ''}`}>
+            <div
+              className="w-9 h-9 rounded-full bg-stitch-crimson border border-stitch-gold-300/50 flex items-center justify-center font-bold text-xs text-white shrink-0"
+              onMouseEnter={showTip(user.name)}
+              onMouseLeave={hideTip}
+            >
               {user.avatarInitials || user.name.substring(0, 2).toUpperCase()}
             </div>
-            <div className="flex-1 min-w-0">
+            <div className={`flex-1 min-w-0 ${hideWhenCollapsed}`}>
               <div className="text-xs font-bold text-white truncate">{user.name}</div>
-              <div className="text-[11px] text-slate-300 truncate">{roleLabel}</div>
+              <div className="text-[11px] text-slate-400 truncate">{roleLabel}</div>
             </div>
             <button
               type="button"
               onClick={handleLogout}
+              onMouseEnter={showTip('Log Out')}
+              onMouseLeave={hideTip}
+              aria-label="Log Out"
               className="ui-cta flex items-center gap-1 px-2 py-1 rounded-md border border-transparent text-red-300 hover:text-white hover:bg-red-500/25 hover:border-red-300/40 active:bg-red-500/35 text-[11px] font-semibold cursor-pointer shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="ui-bold-stable" data-label="Log Out">Log Out</span>
+              <span className={`ui-bold-stable ${hideWhenCollapsed}`} data-label="Log Out">Log Out</span>
             </button>
           </div>
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-pressed={collapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onMouseEnter={showTip('Expand sidebar')}
+            onMouseLeave={hideTip}
+            className={`hidden lg:flex mt-2 w-full items-center gap-2 rounded-lg px-3 py-1.5 text-[11px] font-medium text-slate-400 hover:text-white hover:bg-white/[0.07] transition-colors cursor-pointer ${
+              collapsed ? 'justify-center px-0' : ''
+            }`}
+          >
+            {collapsed ? <PanelLeftOpen className="w-4 h-4" aria-hidden="true" /> : <PanelLeftClose className="w-4 h-4" aria-hidden="true" />}
+            {!collapsed && <span>Collapse sidebar</span>}
+          </button>
         </div>
       </aside>
+
+      {hoverTip && (
+        <div
+          role="tooltip"
+          className="hidden lg:block fixed z-[60] -translate-y-1/2 pointer-events-none rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white shadow-lg whitespace-nowrap"
+          style={{ top: hoverTip.top, left: hoverTip.left }}
+        >
+          {hoverTip.label}
+        </div>
+      )}
 
       <div className="flex-1 flex flex-col min-w-0">
         <div className="flex items-center lg:hidden bg-white border-b border-stitch-border px-4 h-14 justify-between sticky top-0 z-30">
@@ -617,10 +812,18 @@ export function AuthenticatedLayout({
 
         <ConsoleHeader user={user} unreadNotificationsCount={unreadCount} onLogout={handleLogout} />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+        {/* Bottom padding keeps the last actions clear of the floating Keleme button. */}
+        <main className="flex-1 px-4 pt-4 pb-24 sm:px-6 sm:pt-6 lg:px-8 lg:pt-8 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
       </div>
+
+      <KelemeDashboardAssistant
+        user={user}
+        fullPageHref={kelemeEntry?.href}
+        focus={kelemeEntry?.focus}
+        navigableLabels={navigableLabels}
+      />
     </div>
     </AuthenticatedUserProvider>
   );

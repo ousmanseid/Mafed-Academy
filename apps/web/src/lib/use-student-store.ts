@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { createSharedRoleStore } from './shared-role-store';
+import { extractApiError } from './api-error';
 import {
   StudentProfile,
   TimetablePeriod,
@@ -58,6 +59,296 @@ function getInitialProfile(): StudentProfile {
   return EMPTY_STUDENT_PROFILE;
 }
 
+// ---------------------------------------------------------------------------------------------------
+// API helpers. Every read and write below goes to the authenticated BFF (/api/v1/*), which proxies to
+// the NestJS API; nothing is invented on the client (no local ids, sizes, file names or success notes).
+// ---------------------------------------------------------------------------------------------------
+
+/** Upload limits enforced by POST /files/upload (FileValidationService defaults). */
+export const STUDENT_UPLOAD_ACCEPT = 'application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png';
+export const STUDENT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+export const STUDENT_UPLOAD_HINT = 'PDF, JPEG or PNG, up to 10 MB';
+
+export function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+/** Arrays come back bare or wrapped as { data } / { success, data }. */
+function unwrapList(body: any, ...keys: string[]): any[] | null {
+  if (Array.isArray(body)) return body;
+  if (Array.isArray(body?.data)) return body.data;
+  for (const key of keys) {
+    if (Array.isArray(body?.[key])) return body[key];
+    if (Array.isArray(body?.data?.[key])) return body.data[key];
+  }
+  return null;
+}
+
+async function getList(url: string, ...keys: string[]): Promise<any[] | null> {
+  const res = await fetch(url, { cache: 'no-store', credentials: 'include' });
+  if (!res.ok) return null;
+  return unwrapList(await res.json().catch(() => null), ...keys);
+}
+
+async function sendJson(url: string, method: 'POST' | 'PUT', payload: unknown, fallback: string): Promise<any> {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(payload ?? {}),
+  });
+  if (!res.ok) throw new Error(await extractApiError(res, fallback));
+  return await res.json().catch(() => null);
+}
+
+/** Stores a file the student picked in private storage (DocumentFile) and returns its id. */
+export async function uploadStudentFile(file: File): Promise<{ id: string; fileName: string; byteSize: number }> {
+  if (!file || file.size === 0) throw new Error('The selected file is empty.');
+  if (file.size > STUDENT_UPLOAD_MAX_BYTES) throw new Error(`"${file.name}" is larger than 10 MB.`);
+  const fileDataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error(`"${file.name}" could not be read.`));
+    reader.readAsDataURL(file);
+  });
+  const body = await sendJson(
+    '/api/v1/files/upload',
+    'POST',
+    { fileDataUrl, mimeType: file.type || 'application/pdf', originalName: file.name },
+    `"${file.name}" could not be uploaded.`,
+  );
+  const id = body?.id || body?.data?.id;
+  if (!id) throw new Error(`"${file.name}" could not be uploaded.`);
+  return { id, fileName: body?.fileName || body?.data?.fileName || file.name, byteSize: Number(body?.byteSize ?? file.size) };
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function mapAttendance(a: any): AttendanceRecordItem {
+  const date = String(a?.attendanceDate || a?.sessionDate || '').slice(0, 10);
+  const parsed = date ? new Date(`${date}T00:00:00`) : null;
+  const explanation = a?.explanation || null;
+  const explanationStatus: AttendanceRecordItem['explanationStatus'] | undefined = explanation
+    ? explanation.status === 'Approved' || explanation.status === 'Rejected'
+      ? explanation.status
+      : 'Submitted'
+    : a?.explanationStatus;
+  return {
+    ...a,
+    id: a?.id,
+    attendanceDate: date,
+    dayOfWeek: a?.dayOfWeek || (parsed && !isNaN(parsed.getTime()) ? WEEKDAYS[parsed.getDay()] : '') || '',
+    sessionType: a?.sessionType || (a?.periodNo ? 'Morning' : 'Full Day'),
+    periodNo: a?.periodNo ?? undefined,
+    status: a?.status,
+    recordedByTeacher: a?.recordedByTeacher || '',
+    explanationSubmitted: Boolean(explanation) || Boolean(a?.explanationSubmitted),
+    explanationText: explanation?.explanationText ?? a?.explanationText,
+    explanationStatus,
+    explanationDate: explanation?.submittedAt ? String(explanation.submittedAt).slice(0, 10) : a?.explanationDate,
+  };
+}
+
+function mapAssignment(a: any): AssignmentItem {
+  const files = (list: any[] | undefined) =>
+    (Array.isArray(list) ? list : []).map((f: any) => ({
+      name: f?.title || f?.name || 'file',
+      size: formatFileSize(Number(f?.byteSize || 0)),
+      url: f?.url || '',
+    }));
+  const sub = a?.submission || null;
+  const subFiles = files(sub?.files);
+  return {
+    id: a.id,
+    subjectName: a.subjectName || '',
+    subjectCode: a.subjectCode || undefined,
+    title: a.title || '',
+    instructions: a.instructions || '',
+    teacherName: a.teacherName || '',
+    assignedDate: String(a.assignedDate || '').slice(0, 10),
+    dueDate: a.dueDate || '',
+    maxScore: Number(a.maxScore || 0),
+    allowLate: Boolean(a.allowLate),
+    status: a.status === 'Closed' ? 'Closed' : 'Published',
+    learningMaterials: files(a.learningMaterials),
+    submission: sub
+      ? {
+          id: sub.id,
+          versionNo: Number(sub.versionNo || 1),
+          submittedAt: sub.submittedAt,
+          isLate: Boolean(sub.isLate),
+          fileName: subFiles.map((f) => f.name).join(', '),
+          fileSize: subFiles.map((f) => f.size).filter(Boolean).join(' + '),
+          notes: sub.notes || undefined,
+          status: sub.status === 'Graded' ? 'Graded' : 'Submitted',
+          score: sub.score ?? undefined,
+          teacherFeedback: sub.teacherFeedback || undefined,
+          gradedAt: sub.gradedAt || undefined,
+          files: subFiles,
+        }
+      : undefined,
+  };
+}
+
+function mapExamination(e: any): ExaminationScheduleItem {
+  const window = [e.windowStart, e.windowEnd].filter(Boolean);
+  const date = window.length === 2 && window[0] !== window[1] ? `${window[0]} – ${window[1]}` : window[0] || '';
+  const paper = String(e.paperTitle || '');
+  const examType: ExaminationScheduleItem['examType'] = /final/i.test(paper)
+    ? 'Final'
+    : /practical|lab/i.test(paper)
+    ? 'Practical'
+    : /model|national/i.test(paper)
+    ? 'National Model'
+    : 'Midterm';
+  return {
+    id: e.id,
+    title: e.title || '',
+    subjectName: e.subjectName || '',
+    subjectCode: e.subjectCode || '',
+    paperTitle: [e.title, paper].filter(Boolean).join(' · '),
+    examType,
+    date,
+    startTime: '',
+    time: '',
+    durationMinutes: 0,
+    classroomVenue: '',
+    hall: '',
+    seatNumber: '',
+    invigilator: '',
+    maxMarks: Number(e.maxMarks || 0),
+    instructions: '',
+    isPublished: e.isPublished !== false,
+    windowStart: e.windowStart || undefined,
+    windowEnd: e.windowEnd || undefined,
+  };
+}
+
+function mapAnnouncement(a: any): StudentAnnouncementItem {
+  const publishedAt = a.publishedAt || a.createdAt || '';
+  const content = String(a.content || a.bodySanitized || '');
+  return {
+    id: a.id,
+    title: a.title || '',
+    category: (a.category || 'General') as StudentAnnouncementItem['category'],
+    publishedAt,
+    publishedDate: publishedAt ? String(publishedAt).slice(0, 10) : '',
+    summary: content.length > 180 ? `${content.slice(0, 177)}...` : content,
+    content,
+    publisherName: 'MAFED Academy',
+    authorName: 'MAFED Academy',
+    authorRole: 'Official announcement',
+    targetAudience: a.targetAudience || a.audienceScope || '',
+    isPinned: Boolean(a.pinned),
+  };
+}
+
+function notificationCategory(raw: string, title: string): StudentNotificationItem['category'] {
+  const text = `${raw} ${title}`.toLowerCase();
+  if (/attend|absen/.test(text)) return 'ATTENDANCE';
+  if (/financ|fee|payment|invoice/.test(text)) return 'FINANCE';
+  if (/exam/.test(text)) return 'EXAMINATION';
+  if (/result|grade|mark/.test(text)) return 'RESULT';
+  if (/assign|coursework|academic/.test(text)) return 'ASSIGNMENT';
+  return 'SERVICE';
+}
+
+const NOTIFICATION_LINKS: Record<StudentNotificationItem['category'], string> = {
+  ASSIGNMENT: '/student/assignments',
+  ATTENDANCE: '/student/attendance',
+  EXAMINATION: '/student/examinations',
+  RESULT: '/student/results',
+  FINANCE: '/student/finance',
+  SERVICE: '/student/requests',
+};
+
+function mapNotification(n: any): StudentNotificationItem {
+  const category = notificationCategory(String(n.category || ''), String(n.title || ''));
+  const created = n.createdAt ? new Date(n.createdAt) : null;
+  return {
+    id: n.id,
+    title: n.title || '',
+    message: n.body || n.message || '',
+    category,
+    timestamp: created && !isNaN(created.getTime()) ? created.toLocaleString() : '',
+    isRead: Boolean(n.readAt) || n.isRead === true,
+    actionUrl: NOTIFICATION_LINKS[category],
+  };
+}
+
+// Requests carry no subject column, so the portal writes "[<portal category>] <subject>" as the first line
+// of the opening message and reads it back here.
+const REQUEST_CATEGORY_TO_API: Record<string, string> = {
+  'Academic Inquiry': 'AcademicInquiry',
+  'Attendance Correction': 'AcademicInquiry',
+  'Document Request': 'DocumentIssue',
+  'Fee Clarification': 'FeeClarification',
+  'General Support': 'Complaint',
+  'General Inquiry': 'Complaint',
+};
+const REQUEST_CATEGORY_FROM_API: Record<string, ServiceRequestItem['category']> = {
+  AcademicInquiry: 'Academic Inquiry',
+  DocumentIssue: 'Document Request',
+  FeeClarification: 'Fee Clarification',
+  Complaint: 'General Support',
+};
+const REQUEST_OFFICE: Record<string, string> = {
+  AcademicInquiry: 'Academic office',
+  DocumentIssue: 'Registrar office',
+  FeeClarification: 'Finance office',
+  Complaint: 'Student services',
+};
+const REQUEST_STATUS: Record<string, ServiceRequestItem['status']> = {
+  Submitted: 'Submitted',
+  Assigned: 'Assigned',
+  InProgress: 'In Progress',
+  PendingUserResponse: 'In Progress',
+  Resolved: 'Resolved',
+  Closed: 'Closed',
+  Rejected: 'Closed',
+};
+
+function composeRequestMessage(category: string, subject: string, description: string): string {
+  return `[${category}] ${subject.trim()}\n\n${description.trim()}`;
+}
+
+function mapRequest(r: any): ServiceRequestItem {
+  const comments: any[] = Array.isArray(r.comments) ? r.comments : [];
+  const first = String(comments[0]?.bodySanitized || '');
+  const header = first.match(/^\[([^\]\n]+)\]\s*([^\n]*)\n*([\s\S]*)$/);
+  const portalCategory = header?.[1] && REQUEST_CATEGORY_TO_API[header[1]] ? header[1] : null;
+  const category = ((portalCategory === 'General Inquiry' ? 'General Support' : portalCategory) ||
+    REQUEST_CATEGORY_FROM_API[r.category] ||
+    'General Support') as ServiceRequestItem['category'];
+  const subject = header?.[2]?.trim() || `${category} request`;
+  const description = header ? (header[3] || '').trim() : first;
+  return {
+    id: r.id,
+    ticketNumber: r.ticketNumber || '',
+    category,
+    priority: (['LOW', 'MEDIUM', 'HIGH', 'URGENT'].includes(r.priority) ? r.priority : 'MEDIUM') as ServiceRequestItem['priority'],
+    subject,
+    description,
+    status: REQUEST_STATUS[r.status] || 'Submitted',
+    assignedOffice: REQUEST_OFFICE[r.category] || 'Student services',
+    submittedAt: r.createdAt || '',
+    updatedAt: r.updatedAt || r.createdAt || '',
+    comments: comments.map((c: any, idx: number) => {
+      const mine = c.authorUserId && c.authorUserId === r.submittedByUserId;
+      return {
+        id: c.id,
+        authorName: mine ? 'You' : 'School staff',
+        authorRole: mine ? 'Student' : 'Staff',
+        body: idx === 0 && header ? description : String(c.bodySanitized || ''),
+        createdAt: c.createdAt || '',
+      };
+    }),
+  };
+}
+
 function useStudentStoreState(enabled = true) {
   const [profile, setProfileState] = useState<StudentProfile>(getInitialProfile);
   const [timetable, setTimetableState] = useState<TimetablePeriod[]>(() =>
@@ -106,6 +397,12 @@ function useStudentStoreState(enabled = true) {
   const [feeTotals, setFeeTotals] = useState<{ outstandingEtb: number; paidEtb: number } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
+  const reloadRef = useRef<{
+    assignments: () => Promise<void>;
+    notifications: () => Promise<void>;
+    requests: () => Promise<void>;
+    profile?: () => Promise<void>;
+  } | null>(null);
 
   // Authenticated Student Session & Live PostgreSQL Synchronization
   useEffect(() => {
@@ -135,7 +432,7 @@ function useStudentStoreState(enabled = true) {
             setMustChangePassword(Boolean(profilePayload.mustChangePassword));
           }
           const attendanceList = json.attendance || payload.attendance;
-          if (Array.isArray(attendanceList)) setAttendanceState(attendanceList);
+          if (Array.isArray(attendanceList)) setAttendanceState(attendanceList.map(mapAttendance));
 
           const resultsList = json.results || payload.results || payload.publishedResults;
           if (Array.isArray(resultsList)) setResultsState(resultsList);
@@ -211,15 +508,49 @@ function useStudentStoreState(enabled = true) {
         })
         .catch(() => {});
 
+    // Timetable, coursework, exam schedule, announcements, notifications and requests each come from their
+    // own endpoint. A failed read keeps what is already shown (never replaced by invented rows).
+    const loadInto = <T,>(url: string, map: (row: any) => T, set: (rows: T[]) => void, ...keys: string[]) =>
+      getList(url, ...keys)
+        .then((rows) => {
+          if (active && rows) set(rows.map(map));
+        })
+        .catch(() => {});
+    const loadTimetable = () => loadInto('/api/v1/students/me/timetable', (p) => p as TimetablePeriod, setTimetableState);
+    const loadAssignments = () => loadInto('/api/v1/students/me/assignments', mapAssignment, setAssignmentsState);
+    const loadExaminations = () =>
+      loadInto('/api/v1/students/me/examinations', mapExamination, setExaminationsState);
+    const loadAnnouncements = () =>
+      loadInto('/api/v1/communications/announcements/feed', mapAnnouncement, setAnnouncementsState, 'announcements');
+    const loadNotifications = () =>
+      loadInto('/api/v1/notifications', mapNotification, setNotificationsState, 'notifications');
+    const loadRequests = () =>
+      loadInto('/api/v1/communications/requests/my-requests', mapRequest, setRequestsState, 'requests');
+    reloadRef.current = {
+      assignments: loadAssignments,
+      notifications: loadNotifications,
+      requests: loadRequests,
+      profile: () => fetchMyStudentProfile().then(() => undefined),
+    };
+
     fetchMyStudentProfile().finally(() => {
       if (active) setIsLoading(false);
     });
     void fetchFeeTotals();
+    void loadTimetable();
+    void loadAssignments();
+    void loadExaminations();
+    void loadAnnouncements();
+    void loadNotifications();
+    void loadRequests();
 
     const syncInterval = window.setInterval(() => {
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         void fetchMyStudentProfile();
         void fetchFeeTotals();
+        void loadAssignments();
+        void loadNotifications();
+        void loadRequests();
       }
     }, 60000);
     return () => {
@@ -293,230 +624,150 @@ function useStudentStoreState(enabled = true) {
     });
   }, []);
 
-  // 1. Update Contact Information (Allowed fields only: phone, address)
+  const reload = useCallback(async (...keys: Array<'assignments' | 'notifications' | 'requests' | 'profile'>) => {
+    const loaders = reloadRef.current;
+    if (!loaders) return;
+    await Promise.all(keys.map((k) => loaders[k]?.()));
+  }, []);
+
+  // 1. Update Contact Information. Only the phone number can be changed by the student (PUT /profile ->
+  // /staff/me/contact, the self-service contact endpoint of every account). The home address is kept by
+  // the Registrar; no endpoint lets a student change it, so an address change is refused, never faked.
   const updateContactInfo = useCallback(
-    (phone: string, addressSubcity: string, addressCity: string) => {
-      setProfile((prev) => ({
-        ...prev,
-        phone,
-        addressSubcity,
-        addressCity,
-      }));
+    async (phone: string, addressSubcity: string, addressCity: string) => {
+      if (
+        (addressSubcity ?? '') !== (profile.addressSubcity ?? '') ||
+        (addressCity ?? '') !== (profile.addressCity ?? '')
+      ) {
+        throw new Error('Address changes are not available online. Please ask the Registrar office to update your address.');
+      }
+      if ((phone ?? '').trim() === (profile.phone ?? '').trim()) return;
+      await sendJson('/api/v1/profile', 'PUT', { phone: phone.trim() }, 'Your phone number could not be saved.');
+      setProfile((prev) => ({ ...prev, phone: phone.trim() }));
+      await reload('profile');
     },
-    [setProfile]
+    [profile.addressSubcity, profile.addressCity, profile.phone, setProfile, reload]
   );
 
-  // 2. Submit Absence Explanation
+  // 2. Submit Absence Explanation (POST /attendance/explanations, optional evidence file uploaded first)
   const submitAbsenceExplanation = useCallback(
-    (attendanceId: string, explanationText: string, evidenceFileName?: string) => {
-      const now = new Date().toISOString().split('T')[0] as string;
+    async (attendanceId: string, explanationText: string, evidenceFile?: File | null) => {
+      if (!attendanceId) throw new Error('Select the absent session to explain.');
+      if (!explanationText.trim()) throw new Error('Explanation text cannot be empty.');
+      const evidence = evidenceFile ? await uploadStudentFile(evidenceFile) : null;
+      const saved = await sendJson(
+        '/api/v1/attendance/explanations',
+        'POST',
+        {
+          attendanceRecordId: attendanceId,
+          explanationText: explanationText.trim(),
+          ...(evidence ? { evidenceFileId: evidence.id } : {}),
+        },
+        'Your absence explanation could not be submitted.',
+      );
       setAttendance((prev) =>
         prev.map((item) =>
           item.id === attendanceId
             ? {
                 ...item,
                 explanationSubmitted: true,
-                explanationText,
-                explanationStatus: 'Under Review',
-                explanationDate: now,
-                evidenceFileName,
+                explanationText: saved?.explanationText ?? explanationText.trim(),
+                explanationStatus: 'Submitted',
+                explanationDate: String(saved?.createdAt || '').slice(0, 10) || item.explanationDate,
+                evidenceFileName: evidence?.fileName,
               }
             : item
         )
       );
-
-      // Add a notification confirmation
-      setNotifications((prev) => [
-        {
-          id: `notif-${Date.now()}`,
-          title: 'Absence Explanation Submitted',
-          message: `Your explanation for ${now} has been delivered to the Registrar for review.`,
-          category: 'ATTENDANCE',
-          timestamp: 'Just now',
-          isRead: false,
-          actionUrl: '/student/attendance',
-        },
-        ...prev,
-      ]);
+      await reload('profile', 'notifications');
     },
-    [setAttendance, setNotifications]
+    [setAttendance, reload]
   );
 
-  // 3. Submit Assignment
+  // 3. Submit Assignment: upload the chosen files, then record a versioned submission.
   const submitAssignment = useCallback(
-    (assignmentId: string, fileName: string, fileSize: string, notes?: string) => {
-      const nowIso = new Date().toISOString();
-      const assignment = assignments.find((a) => a.id === assignmentId);
-      const isLate = assignment ? new Date(nowIso) > new Date(assignment.dueDate) : false;
-      const currentVersion = assignment?.submission?.versionNo || 0;
-
-      setAssignments((prev) =>
-        prev.map((item) =>
-          item.id === assignmentId
-            ? {
-                ...item,
-                submission: {
-                  versionNo: currentVersion + 1,
-                  submittedAt: nowIso,
-                  isLate,
-                  fileName,
-                  fileSize,
-                  notes,
-                  status: 'Submitted',
-                },
-              }
-            : item
-        )
+    async (assignmentId: string, files: File | File[], notes?: string) => {
+      const list = (Array.isArray(files) ? files : [files]).filter(Boolean);
+      if (list.length === 0) throw new Error('Choose the file to submit.');
+      const uploaded: Array<{ id: string }> = [];
+      for (const file of list) uploaded.push(await uploadStudentFile(file));
+      const body = await sendJson(
+        `/api/v1/students/me/assignments/${encodeURIComponent(assignmentId)}/submissions`,
+        'POST',
+        { documentFileIds: uploaded.map((u) => u.id), ...(notes?.trim() ? { notes: notes.trim() } : {}) },
+        'Your submission could not be recorded.',
       );
-
-      setNotifications((prev) => [
-        {
-          id: `notif-${Date.now()}`,
-          title: 'Assignment Submitted',
-          message: `Successfully uploaded ${fileName} for ${assignment?.subjectName || 'coursework'} (Version ${currentVersion + 1}${isLate ? ' - Marked Late' : ''}).`,
-          category: 'ASSIGNMENT',
-          timestamp: 'Just now',
-          isRead: false,
-          actionUrl: '/student/assignments',
-        },
-        ...prev,
-      ]);
+      await reload('assignments', 'notifications');
+      const data = body?.data || body;
+      return { versionNo: Number(data?.versionNo || 0), isLate: Boolean(data?.isLate) };
     },
-    [assignments, setAssignments, setNotifications]
+    [reload]
   );
 
-  // 4. Request Result Correction (Appeal)
-  const submitResultCorrectionRequest = useCallback(
-    (subjectName: string, subjectCode: string, reason: string) => {
-      const ticketNumber = `TKT-${Math.floor(1000 + Math.random() * 9000)}`;
-      setRequests((prev) => [
-        {
-          id: `req-${Date.now()}`,
-          ticketNumber,
-          category: 'Academic Inquiry',
-          priority: 'MEDIUM',
-          subject: `Result Review Appeal: ${subjectName} (${subjectCode})`,
-          description: reason,
-          status: 'Submitted',
-          assignedOffice: 'Academic Dept Head · Moderation Committee',
-          submittedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          comments: [
-            {
-              id: `c-${Date.now()}`,
-              authorName: profile.fullName,
-              authorRole: 'Student',
-              body: reason,
-              createdAt: new Date().toISOString(),
-            },
-          ],
-        },
-        ...prev,
-      ]);
-
-      setNotifications((prev) => [
-        {
-          id: `notif-${Date.now()}`,
-          title: 'Grade Review Request Lodged',
-          message: `Appeal for ${subjectName} submitted under ticket ${ticketNumber}.`,
-          category: 'RESULT',
-          timestamp: 'Just now',
-          isRead: false,
-          actionUrl: '/student/requests',
-        },
-        ...prev,
-      ]);
-    },
-    [profile.fullName, setRequests, setNotifications]
-  );
-
-  // 6. Create Service Request Ticket
+  // 6. Create Service Request Ticket (POST /communications/requests; the API assigns the ticket number)
   const createServiceRequest = useCallback(
-    (category: ServiceRequestItem['category'], priority: ServiceRequestItem['priority'], subject: string, description: string) => {
-      const ticketNumber = `REQ-2026-${Math.floor(1000 + Math.random() * 9000)}`;
-      const assignedOffice =
-        category === 'Academic Inquiry'
-          ? 'Academic Directorate'
-          : category === 'Attendance Correction'
-          ? 'Discipline & Attendance Office'
-          : category === 'Document Request'
-          ? 'Registrar Office'
-          : category === 'Fee Clarification'
-          ? 'Finance & Bursar Office'
-          : 'General Student Services';
-
-      const newRequest: ServiceRequestItem = {
-        id: `req-${Date.now()}`,
-        ticketNumber,
-        category,
-        priority,
-        subject,
-        description,
-        status: 'Submitted',
-        assignedOffice,
-        submittedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        comments: [
-          {
-            id: `c-${Date.now()}`,
-            authorName: profile.fullName,
-            authorRole: 'Student',
-            body: description,
-            createdAt: new Date().toISOString(),
-          },
-        ],
-      };
-
-      setRequests((prev) => [newRequest, ...prev]);
-
-      setNotifications((prev) => [
+    async (
+      category: ServiceRequestItem['category'] | 'General Inquiry',
+      priority: ServiceRequestItem['priority'],
+      subject: string,
+      description: string,
+    ): Promise<string> => {
+      if (!subject.trim() || !description.trim()) throw new Error('Enter a subject and a description.');
+      const created = await sendJson(
+        '/api/v1/communications/requests',
+        'POST',
         {
-          id: `notif-${Date.now()}`,
-          title: 'Service Request Created',
-          message: `Your request "${subject}" was logged under ${ticketNumber}.`,
-          category: 'SERVICE',
-          timestamp: 'Just now',
-          isRead: false,
-          actionUrl: '/student/requests',
+          category: REQUEST_CATEGORY_TO_API[category] || 'Complaint',
+          priority,
+          initialMessage: composeRequestMessage(category, subject, description),
+          ...(profile.id ? { studentId: profile.id } : {}),
         },
-        ...prev,
-      ]);
-
+        'Your request could not be submitted.',
+      );
+      await reload('requests', 'notifications');
+      const ticketNumber = created?.ticketNumber || created?.data?.ticketNumber;
+      if (!ticketNumber) throw new Error('The request was not confirmed by the server.');
       return ticketNumber;
     },
-    [profile.fullName, setRequests, setNotifications]
+    [profile.id, reload]
   );
 
-  // 7. Add Comment to Service Request
+  // 4. Request Result Correction (Appeal), sent as a real Academic Inquiry request.
+  const submitResultCorrectionRequest = useCallback(
+    (subjectName: string, subjectCode: string, reason: string): Promise<string> =>
+      createServiceRequest(
+        'Academic Inquiry',
+        'MEDIUM',
+        `Result Review Appeal: ${subjectName}${subjectCode ? ` (${subjectCode})` : ''}`,
+        reason,
+      ),
+    [createServiceRequest]
+  );
+
+  // 7. Add Comment to Service Request (POST /communications/requests/:id/comments)
   const addRequestComment = useCallback(
-    (requestId: string, body: string) => {
-      setRequests((prev) =>
-        prev.map((req) =>
-          req.id === requestId
-            ? {
-                ...req,
-                updatedAt: new Date().toISOString(),
-                comments: [
-                  ...req.comments,
-                  {
-                    id: `c-${Date.now()}`,
-                    authorName: profile.fullName,
-                    authorRole: 'Student',
-                    body,
-                    createdAt: new Date().toISOString(),
-                  },
-                ],
-              }
-            : req
-        )
+    async (requestId: string, body: string) => {
+      if (!body.trim()) throw new Error('Write a reply first.');
+      await sendJson(
+        `/api/v1/communications/requests/${encodeURIComponent(requestId)}/comments`,
+        'POST',
+        { body: body.trim() },
+        'Your reply could not be sent.',
       );
+      await reload('requests');
     },
-    [profile.fullName, setRequests]
+    [reload]
   );
 
-  // 8. Notifications read tracking
+  // 8. Notifications read tracking (POST /notifications/:id/read and POST /notifications = read-all)
   const markNotificationAsRead = useCallback(
-    (notificationId: string) => {
+    async (notificationId: string) => {
+      await sendJson(
+        `/api/v1/notifications/${encodeURIComponent(notificationId)}/read`,
+        'POST',
+        {},
+        'The notification could not be marked as read.',
+      );
       setNotifications((prev) =>
         prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n))
       );
@@ -524,7 +775,8 @@ function useStudentStoreState(enabled = true) {
     [setNotifications]
   );
 
-  const markAllNotificationsAsRead = useCallback(() => {
+  const markAllNotificationsAsRead = useCallback(async () => {
+    await sendJson('/api/v1/notifications', 'POST', {}, 'Notifications could not be marked as read.');
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
   }, [setNotifications]);
 

@@ -37,10 +37,12 @@ export default function StudentExaminationsPage() {
             <span>Official Examination Timetable & Seating · FR-014</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Midterm Examination Schedule
+            Examination Schedule
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Semester I (2017 E.C.) · Grade {profile.grade} · Section {profile.section} · Stream: {profile.stream}
+            {[profile.academicYear, profile.grade && `Grade ${profile.grade}`, profile.section && `Section ${profile.section}`, profile.stream && `Stream: ${profile.stream}`]
+              .filter(Boolean)
+              .join(' · ')}
           </p>
         </div>
 
@@ -111,31 +113,39 @@ export default function StudentExaminationsPage() {
                     <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
                       Date & Time
                     </span>
-                    <span className="font-semibold text-slate-900 mt-0.5 block">{exam.date}</span>
-                    <span className="text-[11px] font-mono text-slate-600 block">{exam.time}</span>
+                    <span className="font-semibold text-slate-900 mt-0.5 block">{exam.date || 'To be announced'}</span>
+                    {exam.time ? <span className="text-[11px] font-mono text-slate-600 block">{exam.time}</span> : null}
                   </div>
 
                   <div>
                     <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
                       Hall & Seat Allocation
                     </span>
-                    <span className="font-bold text-stitch-primary mt-0.5 block">{exam.hall}</span>
-                    <span className="text-[11px] font-mono font-bold text-slate-800 block">
-                      Assigned Seat #{exam.seatNumber}
-                    </span>
+                    <span className="font-bold text-stitch-primary mt-0.5 block">{exam.hall || 'Not yet assigned'}</span>
+                    {exam.seatNumber ? (
+                      <span className="text-[11px] font-mono font-bold text-slate-800 block">
+                        Assigned Seat #{exam.seatNumber}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
 
-                <div className="text-xs space-y-1 pt-1 border-t border-slate-100">
-                  <div className="flex items-center gap-1.5 text-slate-600">
-                    <User className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Chief Invigilator: {exam.invigilator}</span>
+                {(exam.invigilator || (exam.allowedAids && exam.allowedAids.length > 0)) && (
+                  <div className="text-xs space-y-1 pt-1 border-t border-slate-100">
+                    {exam.invigilator ? (
+                      <div className="flex items-center gap-1.5 text-slate-600">
+                        <User className="w-3.5 h-3.5 text-slate-400" />
+                        <span>Chief Invigilator: {exam.invigilator}</span>
+                      </div>
+                    ) : null}
+                    {exam.allowedAids && exam.allowedAids.length > 0 ? (
+                      <div className="flex items-start gap-1.5 text-slate-600">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                        <span>Allowed Aids: {exam.allowedAids.join(', ')}</span>
+                      </div>
+                    ) : null}
                   </div>
-                  <div className="flex items-start gap-1.5 text-slate-600">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
-                    <span>Allowed Aids: {exam.allowedAids}</span>
-                  </div>
-                </div>
+                )}
               </Card>
             ))}
           </div>
@@ -147,12 +157,9 @@ export default function StudentExaminationsPage() {
                 <FileCheck className="w-5 h-5 text-stitch-primary" />
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">Official Exam Admission Ticket</h3>
-                  <p className="text-xs text-slate-500">Dual-stamped by Bole Bulbula Campus Examination Board</p>
+                  <p className="text-xs text-slate-500">Candidate details from your enrollment record</p>
                 </div>
               </div>
-              <span className="text-xs font-mono font-bold text-slate-700 bg-white border border-slate-300 px-3 py-1 rounded-lg">
-                TKT-EXAM-2026-4419
-              </span>
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 text-xs">
@@ -166,7 +173,10 @@ export default function StudentExaminationsPage() {
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Class & Stream</span>
-                <span className="font-bold text-slate-900">{profile.grade}-{profile.section} · STEM</span>
+                <span className="font-bold text-slate-900">
+                  {[profile.grade, profile.section].filter(Boolean).join('-')}
+                  {profile.stream ? ` · ${profile.stream}` : ''}
+                </span>
               </div>
               <div>
                 <span className="text-[10px] text-slate-400 uppercase font-bold block">Campus Center</span>

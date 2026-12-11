@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Optional,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -26,6 +27,7 @@ import type { SmisSession } from '../auth/session.service.js';
 import { EnrollmentWorkflowService } from './enrollment-workflow.service.js';
 import { AcademicRecordsService } from './academic-records.service.js';
 import { StudentAcademicResultsService } from './student-academic-results.service.js';
+import { StudentPortalService } from './student-portal.service.js';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 
 /** Registrar edits store the student's phone in international form; an empty value clears it. */
@@ -528,11 +530,17 @@ export class StudentWorkflowController {
   constructor(
     private readonly workflow: EnrollmentWorkflowService,
     @Optional() private readonly academicResults?: StudentAcademicResultsService,
+    @Optional() private readonly studentPortal?: StudentPortalService,
   ) {}
 
   private get results(): StudentAcademicResultsService {
     if (!this.academicResults) throw Errors.internal('Student academic results service unavailable.');
     return this.academicResults;
+  }
+
+  private get portal(): StudentPortalService {
+    if (!this.studentPortal) throw Errors.internal('Student portal service unavailable.');
+    return this.studentPortal;
   }
 
   /** One connected table: registered courses with Registrar-approved S1/S2 marks, yearly averages, ranks. */
@@ -554,6 +562,39 @@ export class StudentWorkflowController {
   ) {
     const id = await this.results.resolveStudentForSession(session, studentId);
     return { success: true, data: await this.results.getAcademicHistory(id) };
+  }
+
+  /** The signed-in student's published class timetable. */
+  @Get('me/timetable')
+  @RequireActor(ActorCode.ACT_11)
+  async getMyTimetable(@CurrentSession() session: SmisSession) {
+    return { success: true, data: await this.portal.getMyTimetable(session) };
+  }
+
+  /** Coursework of the signed-in student's class with the student's own latest submission. */
+  @Get('me/assignments')
+  @RequireActor(ActorCode.ACT_11)
+  async getMyAssignments(@CurrentSession() session: SmisSession) {
+    return { success: true, data: await this.portal.getMyAssignments(session) };
+  }
+
+  /** Submits a new version of the student's work: `{ documentFileIds: string[], notes?: string }`. */
+  @Post('me/assignments/:assignmentId/submissions')
+  @RequireActor(ActorCode.ACT_11)
+  @HttpCode(HttpStatus.CREATED)
+  async submitMyAssignment(
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Body() body: { documentFileIds?: unknown; notes?: unknown },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return { success: true, data: await this.portal.submitMyAssignment(session, assignmentId, body) };
+  }
+
+  /** Examinations (non-draft) of the signed-in student's grade and academic year. */
+  @Get('me/examinations')
+  @RequireActor(ActorCode.ACT_11)
+  async getMyExaminations(@CurrentSession() session: SmisSession) {
+    return { success: true, data: await this.portal.getMyExaminations(session) };
   }
 
   @Get('me')

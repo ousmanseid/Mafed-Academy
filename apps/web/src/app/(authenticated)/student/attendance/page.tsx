@@ -17,7 +17,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-import { useStudentStore } from '@/lib/use-student-store';
+import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
 export default function StudentAttendancePage() {
   const {
@@ -33,14 +33,18 @@ export default function StudentAttendancePage() {
   const [explanationModalOpen, setExplanationModalOpen] = useState(false);
   const [selectedRecordId, setSelectedRecordId] = useState<string>('');
   const [explanationReason, setExplanationReason] = useState<string>('');
-  const [evidenceFileName, setEvidenceFileName] = useState<string>('Medical_Excuse_Certificate.pdf');
+  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
   const [explanationSuccess, setExplanationSuccess] = useState(false);
+  const [explanationSubmitting, setExplanationSubmitting] = useState(false);
+  const [explanationError, setExplanationError] = useState<string | null>(null);
 
   // Discrepancy Ticket Modal State
   const [discrepancyModalOpen, setDiscrepancyModalOpen] = useState(false);
   const [discrepancyDate, setDiscrepancyDate] = useState('');
   const [discrepancyNotes, setDiscrepancyNotes] = useState('');
   const [ticketSuccess, setTicketSuccess] = useState<string | null>(null);
+  const [ticketSubmitting, setTicketSubmitting] = useState(false);
+  const [ticketError, setTicketError] = useState<string | null>(null);
 
   // Computed counts
   const totalSessions = attendance.length;
@@ -54,38 +58,62 @@ export default function StudentAttendancePage() {
       ? attendance
       : attendance.filter((a) => a.status === selectedStatusFilter);
 
+  // Only absences without an explanation on file can be explained (one explanation per record).
   const absentRecords = attendance.filter(
-    (a) => a.status === 'AbsentExcused' || a.status === 'AbsentUnexcused'
+    (a) => (a.status === 'AbsentExcused' || a.status === 'AbsentUnexcused') && !a.explanationSubmitted
   );
 
-  const handleExplanationSubmit = (e: React.FormEvent) => {
+  const handleExplanationSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedRecordId || !explanationReason) return;
-    submitAbsenceExplanation(selectedRecordId, explanationReason, evidenceFileName);
-    setExplanationSuccess(true);
-    setTimeout(() => {
-      setExplanationSuccess(false);
-      setExplanationModalOpen(false);
+    if (!selectedRecordId || !explanationReason.trim() || explanationSubmitting) return;
+    setExplanationSubmitting(true);
+    setExplanationError(null);
+    try {
+      await submitAbsenceExplanation(selectedRecordId, explanationReason, evidenceFile);
+      setExplanationSuccess(true);
       setExplanationReason('');
-    }, 1800);
+      setEvidenceFile(null);
+    } catch (err) {
+      setExplanationError(err instanceof Error ? err.message : 'Your absence explanation could not be submitted.');
+    } finally {
+      setExplanationSubmitting(false);
+    }
   };
 
-  const handleDiscrepancySubmit = (e: React.FormEvent) => {
+  const closeExplanationModal = () => {
+    if (explanationSubmitting) return;
+    setExplanationModalOpen(false);
+    setExplanationSuccess(false);
+    setExplanationError(null);
+  };
+
+  const handleDiscrepancySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!discrepancyDate || !discrepancyNotes) return;
-    const ticketNo = createServiceRequest(
-      'Attendance Correction',
-      'HIGH',
-      `Attendance Mark Discrepancy on ${discrepancyDate}`,
-      discrepancyNotes
-    );
-    setTicketSuccess(ticketNo);
-    setTimeout(() => {
-      setTicketSuccess(null);
-      setDiscrepancyModalOpen(false);
+    if (!discrepancyDate || !discrepancyNotes.trim() || ticketSubmitting) return;
+    setTicketSubmitting(true);
+    setTicketError(null);
+    try {
+      const ticketNo = await createServiceRequest(
+        'Attendance Correction',
+        'HIGH',
+        `Attendance Mark Discrepancy on ${discrepancyDate}`,
+        discrepancyNotes
+      );
+      setTicketSuccess(ticketNo);
       setDiscrepancyNotes('');
       setDiscrepancyDate('');
-    }, 2000);
+    } catch (err) {
+      setTicketError(err instanceof Error ? err.message : 'Your request could not be submitted.');
+    } finally {
+      setTicketSubmitting(false);
+    }
+  };
+
+  const closeDiscrepancyModal = () => {
+    if (ticketSubmitting) return;
+    setDiscrepancyModalOpen(false);
+    setTicketSuccess(null);
+    setTicketError(null);
   };
 
   return (
@@ -108,9 +136,10 @@ export default function StudentAttendancePage() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             onClick={() => {
-              if (absentRecords.length > 0 && absentRecords[0]) {
-                setSelectedRecordId(absentRecords[0].id);
-              }
+              setSelectedRecordId(absentRecords[0]?.id || '');
+              setExplanationSuccess(false);
+              setExplanationError(null);
+              setEvidenceFile(null);
               setExplanationModalOpen(true);
             }}
             className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs"
@@ -120,7 +149,11 @@ export default function StudentAttendancePage() {
           </Button>
 
           <Button
-            onClick={() => setDiscrepancyModalOpen(true)}
+            onClick={() => {
+              setTicketSuccess(null);
+              setTicketError(null);
+              setDiscrepancyModalOpen(true);
+            }}
             variant="outline"
             className="text-xs font-bold border-slate-300"
           >
@@ -262,7 +295,7 @@ export default function StudentAttendancePage() {
                       </span>
                     </td>
                     <td className="py-3 px-3 font-medium text-slate-800">{rec.subjectName || 'Homeroom'}</td>
-                    <td className="py-3 px-3 text-slate-600">{rec.recordedByTeacher}</td>
+                    <td className="py-3 px-3 text-slate-600">{rec.recordedByTeacher || '—'}</td>
                     <td className="py-3 px-3">
                       <span
                         className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
@@ -308,6 +341,9 @@ export default function StudentAttendancePage() {
                           size="sm"
                           onClick={() => {
                             setSelectedRecordId(rec.id);
+                            setExplanationSuccess(false);
+                            setExplanationError(null);
+                            setEvidenceFile(null);
                             setExplanationModalOpen(true);
                           }}
                           className="text-[11px] h-7 px-2.5 bg-stitch-primary text-white hover:bg-stitch-primary-700"
@@ -334,7 +370,7 @@ export default function StudentAttendancePage() {
                 <h3 className="text-base font-bold text-slate-900">Submit Absence Explanation</h3>
               </div>
               <button
-                onClick={() => setExplanationModalOpen(false)}
+                onClick={closeExplanationModal}
                 className="text-slate-400 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
@@ -344,10 +380,13 @@ export default function StudentAttendancePage() {
             {explanationSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Explanation Logged!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Explanation submitted</h4>
                 <p className="text-xs text-slate-500">
-                  Your documentation has been received and routed to the Registrar and Homeroom Teacher for excuse verification.
+                  Your explanation was saved and is waiting for review. Its status is shown in the attendance table.
                 </p>
+                <Button onClick={closeExplanationModal} className="bg-stitch-primary text-white text-xs font-bold mt-2">
+                  Close
+                </Button>
               </div>
             ) : (
               <form onSubmit={handleExplanationSubmit} className="space-y-4 mt-4">
@@ -394,30 +433,41 @@ export default function StudentAttendancePage() {
                   <div className="p-3 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-6 h-6 text-stitch-primary mx-auto mb-1" />
                     <input
-                      type="text"
-                      value={evidenceFileName}
-                      onChange={(e) => setEvidenceFileName(e.target.value)}
-                      placeholder="Doctor_Note_Certificate.pdf"
-                      className="w-full text-xs font-mono text-center p-1 border border-slate-200 rounded bg-white mt-1"
+                      type="file"
+                      accept={STUDENT_UPLOAD_ACCEPT}
+                      onChange={(e) => setEvidenceFile(e.target.files?.[0] || null)}
+                      disabled={explanationSubmitting}
+                      className="w-full text-xs p-1 border border-slate-200 rounded bg-white mt-1"
                     />
-                    <p className="text-[10px] text-slate-400 mt-1">Hospital certificate, parent note, or official slip</p>
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      Optional: hospital certificate, parent note, or official slip ({STUDENT_UPLOAD_HINT})
+                    </p>
                   </div>
                 </div>
+
+                {explanationError && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{explanationError}</span>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setExplanationModalOpen(false)}
+                    onClick={closeExplanationModal}
+                    disabled={explanationSubmitting}
                     className="text-xs"
                   >
                     Cancel
                   </Button>
                   <Button
                     type="submit"
+                    disabled={explanationSubmitting || !selectedRecordId}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    Submit Explanation
+                    {explanationSubmitting ? 'Submitting...' : 'Submit Explanation'}
                   </Button>
                 </div>
               </form>
@@ -436,7 +486,7 @@ export default function StudentAttendancePage() {
                 <h3 className="text-base font-bold text-slate-900">Report Attendance Discrepancy</h3>
               </div>
               <button
-                onClick={() => setDiscrepancyModalOpen(false)}
+                onClick={closeDiscrepancyModal}
                 className="text-slate-400 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
@@ -446,10 +496,14 @@ export default function StudentAttendancePage() {
             {ticketSuccess ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Discrepancy Ticket Created!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Discrepancy request created</h4>
                 <p className="text-xs text-slate-500">
-                  Ticket <strong className="font-mono text-slate-800">{ticketSuccess}</strong> has been routed to the Discipline & Attendance Office.
+                  Request <strong className="font-mono text-slate-800">{ticketSuccess}</strong> was submitted. You can follow it under
+                  Requests &amp; Complaints.
                 </p>
+                <Button onClick={closeDiscrepancyModal} className="bg-stitch-primary text-white text-xs font-bold mt-2">
+                  Close
+                </Button>
               </div>
             ) : (
               <form onSubmit={handleDiscrepancySubmit} className="space-y-4 mt-4">
@@ -480,20 +534,29 @@ export default function StudentAttendancePage() {
                   />
                 </div>
 
+                {ticketError && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{ticketError}</span>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setDiscrepancyModalOpen(false)}
+                    onClick={closeDiscrepancyModal}
+                    disabled={ticketSubmitting}
                     className="text-xs"
                   >
                     Cancel
                   </Button>
                   <Button
                     type="submit"
+                    disabled={ticketSubmitting}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    Submit Report
+                    {ticketSubmitting ? 'Submitting...' : 'Submit Report'}
                   </Button>
                 </div>
               </form>

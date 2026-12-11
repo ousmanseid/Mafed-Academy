@@ -5287,7 +5287,16 @@ export class EnrollmentWorkflowService {
               ${
                 enrollmentIds.length
                   ? Prisma.sql`(
-                      SELECT json_agg(json_build_object('id', ar.id, 'attendanceDate', ar.attendance_date, 'status', ar.status, 'periodNo', ar.period_no) ORDER BY ar.attendance_date DESC)
+                      SELECT json_agg(json_build_object(
+                        'id', ar.id, 'attendanceDate', ar.attendance_date, 'status', ar.status, 'periodNo', ar.period_no,
+                        'explanation', (
+                          SELECT json_build_object('id', ae.id, 'status', ae.status, 'explanationText', ae.explanation_text, 'submittedAt', ae.created_at)
+                            FROM absence_explanation ae
+                           WHERE ae.attendance_record_id = ar.id
+                           ORDER BY ae.created_at DESC
+                           LIMIT 1
+                        )
+                      ) ORDER BY ar.attendance_date DESC)
                       FROM (SELECT id, attendance_date, status, period_no FROM attendance_record WHERE student_enrollment_id = ANY(${enrollmentIds}::uuid[]) ORDER BY attendance_date DESC LIMIT 60) ar
                     )`
                   : Prisma.sql`'[]'::json`
@@ -5885,6 +5894,7 @@ export class EnrollmentWorkflowService {
           sessionDate: a.attendanceDate,
           status: a.status,
           periodNo: a.periodNo ?? null,
+          explanation: a.explanation ?? null,
         })),
         finance: {
           invoices: invoices.map((inv: any) => ({

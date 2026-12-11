@@ -19,7 +19,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
-import { useStudentStore } from '@/lib/use-student-store';
+import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 import { AssignmentItem } from '@/lib/student-data';
 
 export default function StudentAssignmentsPage() {
@@ -29,9 +29,11 @@ export default function StudentAssignmentsPage() {
   // Submit Modal state
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [targetAssignment, setTargetAssignment] = useState<AssignmentItem | null>(null);
-  const [fileName, setFileName] = useState('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [notes, setNotes] = useState('');
-  const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedVersion, setSubmittedVersion] = useState<{ versionNo: number; isLate: boolean } | null>(null);
 
   // Feedback details modal state
   const [feedbackAssignment, setFeedbackAssignment] = useState<AssignmentItem | null>(null);
@@ -57,25 +59,33 @@ export default function StudentAssignmentsPage() {
 
   const handleOpenSubmit = (assignment: AssignmentItem) => {
     setTargetAssignment(assignment);
-    const defaultName = `${assignment.subjectName.replace(/\s+/g, '_')}_Assignment_v${
-      (assignment.submission?.versionNo || 0) + 1
-    }.pdf`;
-    setFileName(defaultName);
+    setSelectedFile(null);
     setNotes('');
+    setSubmitError(null);
+    setSubmittedVersion(null);
     setSubmitModalOpen(true);
   };
 
-  const handleSubmitForm = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!targetAssignment || !fileName) return;
+  const closeSubmitModal = () => {
+    if (submitting) return;
+    setSubmitModalOpen(false);
+    setTargetAssignment(null);
+    setSubmittedVersion(null);
+  };
 
-    submitAssignment(targetAssignment.id, fileName, '3.2 MB', notes);
-    setSubmitSuccess(true);
-    setTimeout(() => {
-      setSubmitSuccess(false);
-      setSubmitModalOpen(false);
-      setTargetAssignment(null);
-    }, 1800);
+  const handleSubmitForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!targetAssignment || !selectedFile || submitting) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const result = await submitAssignment(targetAssignment.id, selectedFile, notes);
+      setSubmittedVersion(result);
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Your submission could not be recorded.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -158,6 +168,9 @@ export default function StudentAssignmentsPage() {
           const isGraded = submission?.status === 'Graded';
           const isSubmitted = submission?.status === 'Submitted';
           const isPending = !submission || submission?.status === 'ResubmissionRequested';
+          const dueAt = new Date(assignment.dueDate);
+          const pastDue = !isNaN(dueAt.getTime()) && Date.now() > dueAt.getTime();
+          const acceptsSubmissions = assignment.status === 'Published' && (!pastDue || assignment.allowLate);
 
           return (
             <Card
@@ -203,7 +216,7 @@ export default function StudentAssignmentsPage() {
                   <div className="flex flex-wrap items-center gap-4 text-xs text-slate-500 pt-1">
                     <span className="flex items-center gap-1">
                       <User className="w-3.5 h-3.5 text-slate-400" />
-                      <span>Instructor: {assignment.teacherName}</span>
+                      <span>Instructor: {assignment.teacherName || 'Not assigned'}</span>
                     </span>
                     <span>·</span>
                     <span className="flex items-center gap-1">
@@ -213,18 +226,55 @@ export default function StudentAssignmentsPage() {
                     <span>·</span>
                     <span className="flex items-center gap-1 font-semibold text-amber-800">
                       <Clock className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Due: {assignment.dueDate}</span>
+                      <span>
+                        Due: {isNaN(dueAt.getTime()) ? assignment.dueDate : dueAt.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                      </span>
                     </span>
                   </div>
+
+                  {assignment.learningMaterials && assignment.learningMaterials.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 text-xs pt-1">
+                      <Download className="w-3.5 h-3.5 text-slate-400" />
+                      {assignment.learningMaterials.map((m, idx) =>
+                        m.url ? (
+                          <a key={idx} href={m.url} target="_blank" rel="noreferrer" className="text-stitch-primary font-semibold hover:underline">
+                            {m.name}
+                          </a>
+                        ) : (
+                          <span key={idx} className="text-slate-600">{m.name}</span>
+                        ),
+                      )}
+                    </div>
+                  )}
 
                   {/* Submission metadata if exists */}
                   {submission && (
                     <div className="mt-3 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="space-y-0.5">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <FileText className="w-4 h-4 text-stitch-primary" />
-                          <span className="font-mono font-bold text-slate-800">{submission.fileName}</span>
-                          <span className="text-slate-400">({submission.fileSize})</span>
+                          {(submission.files && submission.files.length > 0
+                            ? submission.files
+                            : [{ name: submission.fileName, size: submission.fileSize, url: '' }]
+                          ).map((f, idx) =>
+                            f.url ? (
+                              <a
+                                key={idx}
+                                href={f.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-mono font-bold text-stitch-primary hover:underline"
+                              >
+                                {f.name}
+                                {f.size ? <span className="text-slate-400 font-normal"> ({f.size})</span> : null}
+                              </a>
+                            ) : (
+                              <span key={idx} className="font-mono font-bold text-slate-800">
+                                {f.name}
+                                {f.size ? <span className="text-slate-400 font-normal"> ({f.size})</span> : null}
+                              </span>
+                            ),
+                          )}
                           <span className="text-[10px] font-bold bg-slate-200 px-1.5 py-0.5 rounded">
                             Version {submission.versionNo}
                           </span>
@@ -254,7 +304,7 @@ export default function StudentAssignmentsPage() {
 
                 {/* Right Action */}
                 <div className="flex flex-col sm:flex-row lg:flex-col items-end gap-2 shrink-0">
-                  {isPending && (
+                  {isPending && acceptsSubmissions && (
                     <Button
                       onClick={() => handleOpenSubmit(assignment)}
                       className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs w-full sm:w-auto"
@@ -264,7 +314,13 @@ export default function StudentAssignmentsPage() {
                     </Button>
                   )}
 
-                  {isSubmitted && (
+                  {isPending && !acceptsSubmissions && (
+                    <span className="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-1 rounded-lg">
+                      {assignment.status === 'Closed' ? 'Closed for submissions' : 'Deadline passed'}
+                    </span>
+                  )}
+
+                  {isSubmitted && acceptsSubmissions && (
                     <Button
                       onClick={() => handleOpenSubmit(assignment)}
                       variant="outline"
@@ -294,21 +350,30 @@ export default function StudentAssignmentsPage() {
                 </div>
               </div>
               <button
-                onClick={() => setSubmitModalOpen(false)}
+                onClick={closeSubmitModal}
                 className="text-slate-400 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
               </button>
             </div>
 
-            {submitSuccess ? (
+            {submittedVersion ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Work Successfully Submitted!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Work submitted</h4>
                 <p className="text-xs text-slate-500">
-                  Version {(targetAssignment.submission?.versionNo || 0) + 1} has been delivered to instructor{' '}
-                  <strong>{targetAssignment.teacherName}</strong>.
+                  Version {submittedVersion.versionNo} was recorded
+                  {submittedVersion.isLate ? ' as a late submission' : ''}
+                  {targetAssignment.teacherName ? (
+                    <>
+                      {' '}for <strong>{targetAssignment.teacherName}</strong>
+                    </>
+                  ) : null}
+                  .
                 </p>
+                <Button onClick={closeSubmitModal} className="bg-stitch-primary text-white text-xs font-bold mt-2">
+                  Close
+                </Button>
               </div>
             ) : (
               <form onSubmit={handleSubmitForm} className="space-y-4 mt-4">
@@ -319,14 +384,14 @@ export default function StudentAssignmentsPage() {
                   <div className="p-4 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-8 h-8 text-stitch-primary mx-auto mb-1" />
                     <input
-                      type="text"
-                      value={fileName}
-                      onChange={(e) => setFileName(e.target.value)}
+                      type="file"
+                      accept={STUDENT_UPLOAD_ACCEPT}
+                      onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
                       required
-                      placeholder="e.g. Physics_Lab_Report_v1.pdf"
-                      className="w-full text-xs font-mono text-center p-1.5 border border-slate-200 rounded-lg bg-white mt-1"
+                      disabled={submitting}
+                      className="w-full text-xs p-1.5 border border-slate-200 rounded-lg bg-white mt-1"
                     />
-                    <p className="text-[10px] text-slate-400 mt-1">Accepted formats: PDF, DOCX, ZIP (Max 15MB)</p>
+                    <p className="text-[10px] text-slate-400 mt-1">Accepted formats: {STUDENT_UPLOAD_HINT}</p>
                   </div>
                 </div>
 
@@ -343,20 +408,29 @@ export default function StudentAssignmentsPage() {
                   />
                 </div>
 
+                {submitError && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{submitError}</span>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setSubmitModalOpen(false)}
+                    onClick={closeSubmitModal}
+                    disabled={submitting}
                     className="text-xs"
                   >
                     Cancel
                   </Button>
                   <Button
                     type="submit"
+                    disabled={submitting || !selectedFile}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    Confirm & Submit
+                    {submitting ? 'Uploading...' : 'Confirm & Submit'}
                   </Button>
                 </div>
               </form>

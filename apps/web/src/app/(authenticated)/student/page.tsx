@@ -23,7 +23,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DashboardWelcome } from '@/components/layout/dashboard-welcome';
-import { useStudentStore } from '@/lib/use-student-store';
+import { useStudentStore, STUDENT_UPLOAD_ACCEPT, STUDENT_UPLOAD_HINT } from '@/lib/use-student-store';
 
 export default function StudentDashboardPage() {
   const {
@@ -65,10 +65,35 @@ export default function StudentDashboardPage() {
     : 'Awaiting Cohort Ranking';
 
   const [quickUploadModalOpen, setQuickUploadModalOpen] = useState(false);
-  const [selectedAssignmentId, setSelectedAssignmentId] = useState(assignments[0]?.id || '');
-  const [uploadFileName, setUploadFileName] = useState('Physics_Lab_Report_v1.pdf');
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadNote, setUploadNote] = useState('');
-  const [submitSuccess, setSubmitSuccess] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [submittedVersion, setSubmittedVersion] = useState<number | null>(null);
+
+  // Coursework that still accepts a submission: published, not graded, and before the due date unless late work is allowed.
+  const submittableAssignments = assignments.filter((a) => {
+    if (a.status !== 'Published' || a.submission?.status === 'Graded') return false;
+    const due = new Date(a.dueDate).getTime();
+    return a.allowLate || isNaN(due) || Date.now() <= due;
+  });
+  const effectiveAssignmentId = selectedAssignmentId || submittableAssignments[0]?.id || '';
+
+  const openQuickUpload = (assignmentId?: string) => {
+    setSelectedAssignmentId(assignmentId || '');
+    setUploadFile(null);
+    setUploadNote('');
+    setUploadError(null);
+    setSubmittedVersion(null);
+    setQuickUploadModalOpen(true);
+  };
+
+  const closeQuickUpload = () => {
+    if (uploading) return;
+    setQuickUploadModalOpen(false);
+    setSubmittedVersion(null);
+  };
 
   // Today's timetable periods (by the device's current weekday)
   const currentDay = new Date().toLocaleDateString('en-US', { weekday: 'long' });
@@ -83,16 +108,19 @@ export default function StudentDashboardPage() {
   const upcomingExams = examinations.slice(0, 3);
   const recentAnnouncements = announcements.slice(0, 2);
 
-  const handleQuickSubmit = (e: React.FormEvent) => {
+  const handleQuickSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedAssignmentId) return;
-    submitAssignment(selectedAssignmentId, uploadFileName, '2.4 MB', uploadNote);
-    setSubmitSuccess(true);
-    setTimeout(() => {
-      setSubmitSuccess(false);
-      setQuickUploadModalOpen(false);
-      setUploadNote('');
-    }, 1500);
+    if (!effectiveAssignmentId || !uploadFile || uploading) return;
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const result = await submitAssignment(effectiveAssignmentId, uploadFile, uploadNote);
+      setSubmittedVersion(result.versionNo);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Your submission could not be recorded.');
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
@@ -114,8 +142,8 @@ export default function StudentDashboardPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
             <Link
-              href={profile.studentIdNumber ? `/verify/id-card/${encodeURIComponent(profile.studentIdNumber)}` : '/profile'}
-              target={profile.studentIdNumber ? '_blank' : undefined}
+              href={profile.cardSerial ? `/verify/id-card/${encodeURIComponent(profile.cardSerial)}` : '/profile'}
+              target={profile.cardSerial ? '_blank' : undefined}
               className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-stitch-surface border border-stitch-border text-slate-800 text-xs font-bold hover:bg-slate-100 transition-colors shadow-2xs"
             >
               <QrCode className="w-4 h-4 text-stitch-gold-700" />
@@ -123,7 +151,7 @@ export default function StudentDashboardPage() {
             </Link>
 
             <Button
-              onClick={() => setQuickUploadModalOpen(true)}
+              onClick={() => openQuickUpload()}
               className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 transition-colors shadow-xs"
             >
               <Send className="w-4 h-4" />
@@ -364,10 +392,7 @@ export default function StudentDashboardPage() {
                     <div className="flex items-center gap-2 self-start sm:self-center shrink-0">
                       <Button
                         size="sm"
-                        onClick={() => {
-                          setSelectedAssignmentId(a.id);
-                          setQuickUploadModalOpen(true);
-                        }}
+                        onClick={() => openQuickUpload(a.id)}
                         className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                       >
                         Submit Work
@@ -399,13 +424,17 @@ export default function StudentDashboardPage() {
                 <div key={exam.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50/70">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-slate-900">{exam.subjectName}</span>
-                    <span className="text-[10px] font-bold text-stitch-primary bg-white border border-stitch-border px-1.5 py-0.5 rounded">
-                      {exam.hall}
-                    </span>
+                    {exam.hall ? (
+                      <span className="text-[10px] font-bold text-stitch-primary bg-white border border-stitch-border px-1.5 py-0.5 rounded">
+                        {exam.hall}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-semibold text-slate-500">{exam.paperTitle}</span>
+                    )}
                   </div>
                   <div className="flex items-center justify-between mt-1 text-[11px] text-slate-600">
-                    <span>{exam.date} · {exam.time}</span>
-                    <span className="font-mono text-slate-500">Seat #{exam.seatNumber}</span>
+                    <span>{[exam.date, exam.time].filter(Boolean).join(' · ')}</span>
+                    {exam.seatNumber ? <span className="font-mono text-slate-500">Seat #{exam.seatNumber}</span> : null}
                   </div>
                 </div>
               ))}
@@ -497,20 +526,23 @@ export default function StudentDashboardPage() {
                 <h3 className="text-base font-bold text-slate-900">Upload Coursework Deliverable</h3>
               </div>
               <button
-                onClick={() => setQuickUploadModalOpen(false)}
+                onClick={closeQuickUpload}
                 className="text-slate-400 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
               </button>
             </div>
 
-            {submitSuccess ? (
+            {submittedVersion !== null ? (
               <div className="py-8 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Assignment Uploaded Successfully!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Assignment submitted</h4>
                 <p className="text-xs text-slate-500">
-                  Your submission has been archived and sent to the subject instructor for continuous assessment grading.
+                  Version {submittedVersion} was recorded and is now visible to your subject teacher.
                 </p>
+                <Button onClick={closeQuickUpload} className="bg-stitch-primary text-white text-xs font-bold mt-2">
+                  Close
+                </Button>
               </div>
             ) : (
               <form onSubmit={handleQuickSubmit} className="space-y-4 mt-4">
@@ -519,15 +551,21 @@ export default function StudentDashboardPage() {
                     Select Target Assignment
                   </label>
                   <select
-                    value={selectedAssignmentId}
+                    value={effectiveAssignmentId}
                     onChange={(e) => setSelectedAssignmentId(e.target.value)}
+                    required
+                    disabled={uploading}
                     className="w-full text-xs p-2.5 rounded-lg border border-slate-300 bg-white font-medium focus:ring-2 focus:ring-stitch-primary focus:border-stitch-primary outline-hidden"
                   >
-                    {assignments.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.subjectName}: {a.title} (Due {a.dueDate})
-                      </option>
-                    ))}
+                    {submittableAssignments.length === 0 ? (
+                      <option value="">No coursework is open for submission</option>
+                    ) : (
+                      submittableAssignments.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.subjectName}: {a.title} (Due {new Date(a.dueDate).toLocaleDateString()})
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
 
@@ -538,14 +576,14 @@ export default function StudentDashboardPage() {
                   <div className="p-4 border-2 border-dashed border-slate-300 rounded-xl bg-slate-50 text-center">
                     <FileText className="w-8 h-8 text-stitch-primary mx-auto mb-1" />
                     <input
-                      type="text"
-                      value={uploadFileName}
-                      onChange={(e) => setUploadFileName(e.target.value)}
-                      className="w-full text-xs font-mono text-center p-1 border border-slate-200 rounded bg-white mt-1"
-                      placeholder="e.g. Physics_Lab_Report.pdf"
+                      type="file"
+                      accept={STUDENT_UPLOAD_ACCEPT}
+                      onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                      className="w-full text-xs p-1 border border-slate-200 rounded bg-white mt-1"
                       required
+                      disabled={uploading}
                     />
-                    <p className="text-[10px] text-slate-400 mt-1">Accepted formats: PDF, DOCX, ZIP (Max 15MB)</p>
+                    <p className="text-[10px] text-slate-400 mt-1">Accepted formats: {STUDENT_UPLOAD_HINT}</p>
                   </div>
                 </div>
 
@@ -562,20 +600,29 @@ export default function StudentDashboardPage() {
                   />
                 </div>
 
+                {uploadError && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{uploadError}</span>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setQuickUploadModalOpen(false)}
+                    onClick={closeQuickUpload}
+                    disabled={uploading}
                     className="text-xs"
                   >
                     Cancel
                   </Button>
                   <Button
                     type="submit"
+                    disabled={uploading || !uploadFile || !effectiveAssignmentId}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    Confirm & Submit
+                    {uploading ? 'Uploading...' : 'Confirm & Submit'}
                   </Button>
                 </div>
               </form>

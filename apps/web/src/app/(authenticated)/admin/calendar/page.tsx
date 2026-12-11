@@ -1,33 +1,21 @@
 'use client';
 
-import React, { useState } from 'react';
-import {
-  Calendar,
-  Clock,
-  CheckCircle,
-  AlertCircle,
-  Plus,
-  Flag,
-  CalendarDays,
-} from 'lucide-react';
+import React from 'react';
+import { Calendar, CalendarDays } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore } from '@/lib/use-admin-store';
 
-interface CalendarEventItem {
-  id: string;
-  date: string;
-  ethiopianDate: string;
-  eventTitle: string;
-  category: 'EXAMINATION' | 'PUBLIC_HOLIDAY' | 'TERM_MILESTONE' | 'STAFF_DEVELOPMENT';
-  impact: string;
+const STATUS_LABEL = { CURRENT: 'In session', UPCOMING: 'Upcoming', CONCLUDED: 'Concluded' } as const;
+
+function weeksBetween(start: string, end: string): number | null {
+  if (!start || !end) return null;
+  const ms = new Date(`${end}T00:00:00`).getTime() - new Date(`${start}T00:00:00`).getTime();
+  return ms >= 0 ? Math.ceil((ms / 86_400_000 + 1) / 7) : null;
 }
 
-// ZERO-MOCK: replaced fabricated fixture with empty state; live data hydration pending.
-const INITIAL_CALENDAR_EVENTS: CalendarEventItem[] = [];
-
 export default function AcademicCalendarPage() {
-  const { terms, metrics } = useAdminStore();
-  const [events, setEvents] = useState<CalendarEventItem[]>(INITIAL_CALENDAR_EVENTS);
+  const { terms, profile, metrics, loadError, isLoaded } = useAdminStore();
+  const yearName = profile.academicYear;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -35,124 +23,90 @@ export default function AcademicCalendarPage() {
       <div>
         <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
           <Calendar className="w-4 h-4" />
-          <span>MOD-01 · Institutional Academic Calendar & Term Configuration</span>
+          <span>MOD-01 · Academic Calendar & Terms</span>
         </div>
         <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-          Academic Year 2017 E.C. (2025/2026) Calendar Architecture
+          {yearName ? `Academic Year ${yearName}` : 'Academic Calendar'}
         </h1>
-        <p className="text-xs text-slate-500 mt-1">
-          Bimodal Ethiopic/Gregorian calendar synchronization, examination windows, and official institutional milestones
-        </p>
+        <p className="text-xs text-slate-500 mt-1">Terms of the current academic year as configured in the system</p>
       </div>
+
+      {loadError && (
+        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">{loadError}</div>
+      )}
+
+      {isLoaded && terms.length === 0 && !loadError && (
+        <Card className="p-5 bg-white border-stitch-border text-xs text-slate-500">
+          No terms are configured for the current academic year.
+        </Card>
+      )}
 
       {/* Term Status Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {terms.map((term) => (
-          <Card key={term.id} className="p-6 bg-white border-stitch-border">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div>
-                <span className="text-xs font-bold text-stitch-gold-700">{term.termCode}</span>
-                <h3 className="text-base font-bold text-slate-900">{term.termName}</h3>
-              </div>
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-bold ${
-                  term.status === 'CURRENT_ACTIVE'
-                    ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                    : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                {term.status === 'CURRENT_ACTIVE' ? 'Active Session' : 'Upcoming Session'}
-              </span>
-            </div>
-
-            <div className="mt-4 space-y-2.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Academic Year:</span>
-                <span className="font-bold text-slate-800">
-                  {term.academicYearEthiopic} ({term.academicYearGregorian})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Term Duration:</span>
-                <span className="font-medium text-slate-700">
-                  {term.startDate} to {term.endDate} ({term.totalWeeks} Weeks)
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Examination Window:</span>
-                <span className="font-bold text-stitch-primary">
-                  {term.examStartDate} to {term.examEndDate}
-                </span>
-              </div>
-
-              {term.status === 'CURRENT_ACTIVE' && (
-                <div className="pt-2">
-                  <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                    <span>Term Progress</span>
-                    <span>Week {term.currentWeek} of {term.totalWeeks} ({Math.round((term.currentWeek / term.totalWeeks) * 100)}%)</span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                    <div
-                      className="bg-stitch-primary h-full rounded-full"
-                      style={{ width: `${(term.currentWeek / term.totalWeeks) * 100}%` }}
-                    />
-                  </div>
+        {terms.map((term) => {
+          const totalWeeks = weeksBetween(term.startDate, term.endDate);
+          const week = term.status === 'CURRENT' ? metrics.currentTermWeek : null;
+          return (
+            <Card key={term.id} className="p-6 bg-white border-stitch-border">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <div>
+                  <span className="text-xs font-bold text-stitch-gold-700">Term {term.sequenceNo}</span>
+                  <h3 className="text-base font-bold text-slate-900">{term.name}</h3>
                 </div>
-              )}
-            </div>
-          </Card>
-        ))}
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-bold ${
+                    term.status === 'CURRENT'
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {STATUS_LABEL[term.status]}
+                </span>
+              </div>
+
+              <div className="mt-4 space-y-2.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Academic year:</span>
+                  <span className="font-bold text-slate-800">{term.academicYear || '—'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Term dates:</span>
+                  <span className="font-medium text-slate-700">
+                    {term.startDate || '—'} to {term.endDate || '—'}
+                    {totalWeeks ? ` (${totalWeeks} weeks)` : ''}
+                  </span>
+                </div>
+                {week && totalWeeks && (
+                  <div className="pt-2">
+                    <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                      <span>Term progress</span>
+                      <span>
+                        Week {Math.min(week, totalWeeks)} of {totalWeeks}
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-stitch-primary h-full rounded-full"
+                        style={{ width: `${Math.min(100, (week / totalWeeks) * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </Card>
+          );
+        })}
       </div>
 
-      {/* Official Calendar Events Table */}
-      <Card className="bg-white border-stitch-border overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <CalendarDays className="w-4 h-4 text-stitch-gold-700" />
-              <span>Official Institutional Milestone & Holiday Schedule</span>
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Ethiopian Ministry of Education (MOE) aligned calendar checkpoints
-            </p>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase text-[10px] tracking-wider">
-                <th className="p-3.5">Gregorian Date</th>
-                <th className="p-3.5">Ethiopic Date (2017)</th>
-                <th className="p-3.5">Event Milestone</th>
-                <th className="p-3.5">Category</th>
-                <th className="p-3.5">Operational Impact</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {events.map((evt) => (
-                <tr key={evt.id} className="hover:bg-slate-50/80 transition-colors">
-                  <td className="p-3.5 font-mono font-bold text-slate-800">{evt.date}</td>
-                  <td className="p-3.5 font-bold text-stitch-gold-800">{evt.ethiopianDate}</td>
-                  <td className="p-3.5 font-bold text-slate-900">{evt.eventTitle}</td>
-                  <td className="p-3.5">
-                    <span
-                      className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                        evt.category === 'EXAMINATION'
-                          ? 'bg-purple-100 text-purple-800'
-                          : evt.category === 'PUBLIC_HOLIDAY'
-                          ? 'bg-red-100 text-red-800'
-                          : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {evt.category}
-                    </span>
-                  </td>
-                  <td className="p-3.5 text-slate-600">{evt.impact}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/* Calendar events */}
+      <Card className="p-5 bg-white border-stitch-border text-xs text-slate-600 flex items-start gap-2">
+        <CalendarDays className="w-4 h-4 text-stitch-gold-700 shrink-0 mt-0.5" />
+        <div>
+          <p className="font-bold text-slate-900">Holidays, exam windows and milestones</p>
+          <p className="mt-0.5">
+            The system does not yet expose calendar events (holidays, examination periods, staff development days), so
+            none are listed here. Term dates above come from the current academic year.
+          </p>
         </div>
       </Card>
     </div>

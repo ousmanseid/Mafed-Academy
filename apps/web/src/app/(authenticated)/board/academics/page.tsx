@@ -56,15 +56,17 @@ export default function BoardAcademicsPage() {
             <div>
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                 <span className="font-mono text-[10px] text-slate-400 font-bold">{bm.metricId}</span>
-                <span
-                  className={
-                    bm.status === 'EXCEEDED'
-                      ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200'
-                      : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200'
-                  }
-                >
-                  {bm.status}
-                </span>
+                {bm.status && (
+                  <span
+                    className={
+                      bm.status === 'EXCEEDED'
+                        ? 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200'
+                    }
+                  >
+                    {bm.status}
+                  </span>
+                )}
               </div>
 
               <h3 className="font-bold text-slate-900 text-sm mt-3">{bm.title}</h3>
@@ -74,13 +76,13 @@ export default function BoardAcademicsPage() {
                   {bm.currentValue}
                 </span>
                 <span className="text-xs text-slate-500">
-                  Target: <strong className="text-slate-700">{bm.targetValue}</strong>
+                  Target: <strong className="text-slate-700">{bm.targetValue || '—'}</strong>
                 </span>
               </div>
 
               <div className="mt-3 p-2.5 rounded-lg bg-slate-50 border border-slate-100 text-xs text-slate-600 space-y-1">
                 <span className="text-[10px] uppercase font-bold text-slate-400 block">External Benchmark:</span>
-                <p className="font-medium text-slate-700">{bm.benchmarkStandard}</p>
+                <p className="font-medium text-slate-700">{bm.benchmarkStandard || 'No external benchmark on record'}</p>
               </div>
 
               <p className="text-xs text-slate-500 mt-2 leading-relaxed">{bm.notes}</p>
@@ -108,19 +110,19 @@ export default function BoardAcademicsPage() {
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <span className="text-slate-500 font-bold uppercase text-[10px] block mb-1">Student-Faculty Ratio</span>
             <span className="text-xl font-extrabold text-slate-900">N/A</span>
-            <p className="text-slate-500 text-[11px] mt-1">Exceeds national independent standard (1:25 max)</p>
+            <p className="text-slate-500 text-[11px] mt-1">Not computed by the system yet</p>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <span className="text-slate-500 font-bold uppercase text-[10px] block mb-1">Laboratory Practical Hours</span>
             <span className="text-xl font-extrabold text-stitch-primary">N/A</span>
-            <p className="text-slate-500 text-[11px] mt-1">Dedicated hands-on STEM lab periods per senior section</p>
+            <p className="text-slate-500 text-[11px] mt-1">Not computed by the system yet</p>
           </div>
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
             <span className="text-slate-500 font-bold uppercase text-[10px] block mb-1">English Medium Instruction</span>
             <span className="text-xl font-extrabold text-slate-500">N/A</span>
-            <p className="text-slate-500 text-[11px] mt-1">Plus Amharic Language & Literature electives</p>
+            <p className="text-slate-500 text-[11px] mt-1">Not computed by the system yet</p>
           </div>
         </div>
       </Card>

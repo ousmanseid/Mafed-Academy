@@ -6,6 +6,7 @@ import {
   Optional,
   Param,
   Post,
+  Query,
   Req,
   UseGuards,
   HttpCode,
@@ -36,6 +37,7 @@ import { SeatReservationService } from './seat-reservation.service.js';
 import { OfferAcceptanceService } from './offer-acceptance.service.js';
 import { EnrollmentWorkflowService } from '../portals/enrollment-workflow.service.js';
 import { EntranceAssessmentService } from './entrance-assessment.service.js';
+import { PrismaService } from '../database/prisma.service.js';
 
 @Controller('admissions')
 @UseGuards(SmisAuthzGuard)
@@ -49,7 +51,69 @@ export class AdmissionsController {
     private readonly offerAcceptanceService: OfferAcceptanceService,
     @Optional() private readonly workflowService?: EnrollmentWorkflowService,
     @Optional() private readonly entranceAssessment?: EntranceAssessmentService,
+    @Optional() private readonly prisma?: PrismaService,
   ) {}
+
+  /**
+   * Inquiries sent through the public website contact form (POST /public/contact), newest first.
+   * Read-only: the form already e-mails each inquiry to the school inbox with reply-to set to the
+   * sender, so replies are written from that mailbox. Search covers reference, name, e-mail and subject.
+   */
+  @Get('inquiries')
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async listContactInquiries(
+    @Query('q') q?: string,
+    @Query('take') takeRaw?: string,
+    @Query('skip') skipRaw?: string,
+  ) {
+    if (!this.prisma) {
+      throw Errors.illegalState('Inquiry records are unavailable.', 'INQUIRIES_UNAVAILABLE');
+    }
+    const pageSize = Math.min(Math.max(Number(takeRaw) || 25, 1), 100);
+    const skip = Math.max(Number(skipRaw) || 0, 0);
+    const term = typeof q === 'string' ? q.trim().slice(0, 80) : '';
+    const where = {
+      category: 'ContactInquiries',
+      key: { startsWith: 'contact.inquiry.' },
+      ...(term
+        ? {
+            OR: [
+              { key: { contains: term.toUpperCase() } },
+              ...(['senderName', 'senderEmail', 'subject'] as const).map((field) => ({
+                valueJson: { path: [field], string_contains: term },
+              })),
+            ],
+          }
+        : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.systemConfig.count({ where }),
+      this.prisma.systemConfig.findMany({
+        where,
+        select: { key: true, valueJson: true, updatedAt: true },
+        orderBy: { updatedAt: 'desc' },
+        take: pageSize,
+        skip,
+      }),
+    ]);
+    return {
+      total,
+      rows: rows.map((r) => {
+        const v = (r.valueJson ?? {}) as Record<string, unknown>;
+        const str = (x: unknown) => (typeof x === 'string' ? x : '');
+        return {
+          referenceId: str(v.referenceId) || r.key.replace('contact.inquiry.', ''),
+          senderName: str(v.senderName),
+          senderEmail: str(v.senderEmail),
+          subject: str(v.subject),
+          message: str(v.message),
+          deliveryStatus: str(v.status),
+          destinationEmail: str(v.destinationEmail),
+          submittedAt: str(v.submittedAt) || r.updatedAt.toISOString(),
+        };
+      }),
+    };
+  }
 
   /**
    * List all admission campaigns for Admissions/Registrar/Admin/Director management

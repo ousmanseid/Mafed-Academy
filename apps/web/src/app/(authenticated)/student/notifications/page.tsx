@@ -29,6 +29,21 @@ export default function StudentNotificationsPage() {
   } = useStudentStore();
 
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const runAction = async (action: () => Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      await action();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'The notification could not be updated.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const filteredNotifications =
     categoryFilter === 'ALL'
@@ -70,7 +85,8 @@ export default function StudentNotificationsPage() {
         <div className="flex items-center gap-2">
           {unreadNotificationsCount > 0 && (
             <Button
-              onClick={markAllNotificationsAsRead}
+              onClick={() => runAction(markAllNotificationsAsRead)}
+              disabled={busy}
               className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700 shadow-xs"
             >
               <CheckCheck className="w-4 h-4 mr-1.5" />
@@ -84,6 +100,10 @@ export default function StudentNotificationsPage() {
         actorCode={ActorCode.ACT_11}
         customNotice="Notification Delivery Service: Notifications are pushed automatically upon grade publication, attendance recording, assignment release, and receipt verification."
       />
+
+      {actionError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{actionError}</div>
+      )}
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
@@ -162,7 +182,8 @@ export default function StudentNotificationsPage() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    onClick={() => markNotificationAsRead(n.id)}
+                    onClick={() => runAction(() => markNotificationAsRead(n.id))}
+                    disabled={busy}
                     className="text-[11px] text-slate-500 hover:text-slate-800 shrink-0"
                   >
                     Mark Read

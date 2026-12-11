@@ -1,24 +1,61 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
-import {
-  FileText,
-  ArrowLeft,
-  CheckCircle,
-  AlertTriangle,
-  Vote,
-  Users,
-  Calendar,
-  Download,
-  Scale,
-} from 'lucide-react';
+import { ArrowLeft, Vote, Download, Plus } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { useBoardStore } from '@/lib/use-board-store';
+import { useBoardStore, type GovernanceDecisionType } from '@/lib/use-board-store';
+
+const DECISION_TYPE_LABELS: Record<string, string> = {
+  General: 'General resolution',
+  PolicyApproval: 'Policy approval',
+  AccountRestriction: 'Account restriction',
+  Expulsion: 'Expulsion determination',
+};
 
 export default function BoardGovernancePage() {
-  const { resolutions, voteResolution, exportBoardPack, feedbackNotice, setFeedbackNotice } = useBoardStore();
+  const {
+    resolutions,
+    recordDecision,
+    exportBoardPack,
+    feedbackNotice,
+    feedbackIsError,
+    setFeedbackNotice,
+    loadError,
+    isLoaded,
+  } = useBoardStore();
+
+  const [showForm, setShowForm] = useState(false);
+  const [decisionNumber, setDecisionNumber] = useState('');
+  const [decisionType, setDecisionType] = useState<GovernanceDecisionType>('General');
+  const [summary, setSummary] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    if (!decisionNumber.trim()) {
+      setFormError('A decision number is required.');
+      return;
+    }
+    if (summary.trim().length < 10) {
+      setFormError('The decision summary must be at least 10 characters.');
+      return;
+    }
+    setSubmitting(true);
+    const result = await recordDecision({ decisionNumber, decisionType, summary });
+    setSubmitting(false);
+    if (!result.ok) {
+      setFormError(result.error || 'Decision could not be recorded.');
+      return;
+    }
+    setFeedbackNotice(`Decision ${decisionNumber.trim()} recorded.`);
+    setShowForm(false);
+    setDecisionNumber('');
+    setSummary('');
+    setDecisionType('General');
+  };
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -33,127 +70,151 @@ export default function BoardGovernancePage() {
             <span>/</span>
             <span>Governance & Trustees</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Board Resolutions & Formal Meeting Minutes
-          </h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Board Resolutions & Decisions Register</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Statutory governance resolutions, trustee voting tallies, quorum validation, and official minutes register
+            Governance decisions recorded on the institutional register, with their decision numbers and dates
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => exportBoardPack()}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs self-start md:self-center"
-        >
-          <Download className="w-4 h-4 text-stitch-gold" />
-          <span>Export Minutes Archive</span>
-        </button>
+        <div className="flex items-center gap-2 self-start md:self-center">
+          <button
+            type="button"
+            onClick={() => setShowForm((v) => !v)}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-stitch-border bg-white text-slate-800 text-xs font-bold hover:bg-slate-50 transition-colors"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Record Decision</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void exportBoardPack()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs"
+          >
+            <Download className="w-4 h-4 text-stitch-gold" />
+            <span>Generate Board Pack</span>
+          </button>
+        </div>
       </div>
 
       {feedbackNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
+            feedbackIsError ? 'bg-red-50 border-red-200 text-red-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
           <span>{feedbackNotice}</span>
-          <button onClick={() => setFeedbackNotice(null)} className="text-emerald-700 font-bold hover:underline">
+          <button onClick={() => setFeedbackNotice(null)} className="font-bold hover:underline">
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Quorum & Trustee Panel Status */}
-      <Card className="p-5 bg-stitch-surface border border-stitch-border flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-stitch-gold" />
-            <span className="font-bold text-slate-900 text-sm">Board of Trustees Quorum: Awaiting live attendance data</span>
-            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-bold text-[10px]">
-              NO LIVE QUORUM DATA
-            </span>
-          </div>
-          <p className="text-slate-600">
-            The presiding officer is awaiting assignment. Minimum 5 votes required to adopt ordinary resolutions; 6 votes for capital allocations.
-          </p>
-        </div>
-        <span className="text-slate-400 font-mono text-[11px] shrink-0">Meeting Schedule: Bi-Monthly Ordinary Session</span>
-      </Card>
+      {loadError && (
+        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">{loadError}</div>
+      )}
 
-      {/* Resolutions Docket */}
+      {showForm && (
+        <Card className="p-6 bg-white border-stitch-border">
+          <h3 className="text-sm font-bold text-slate-900 mb-1">Record a governance decision</h3>
+          <p className="text-[11px] text-slate-500 mb-4">
+            Record a decision the board has already adopted. The register stores the decision number, type, summary and
+            date; vote tallies are not captured by the system.
+          </p>
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Decision number *</label>
+              <input
+                type="text"
+                required
+                maxLength={40}
+                value={decisionNumber}
+                onChange={(e) => setDecisionNumber(e.target.value)}
+                placeholder="e.g. BRD-2026-014"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-slate-700 mb-1">Decision type</label>
+              <select
+                value={decisionType}
+                onChange={(e) => setDecisionType(e.target.value as GovernanceDecisionType)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+              >
+                <option value="General">General resolution</option>
+                <option value="PolicyApproval">Policy approval</option>
+              </select>
+            </div>
+            <div className="md:col-span-3">
+              <label className="block font-bold text-slate-700 mb-1">Decision summary * (min. 10 characters)</label>
+              <textarea
+                rows={3}
+                required
+                value={summary}
+                onChange={(e) => setSummary(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+              />
+            </div>
+            {formError && <div className="md:col-span-3 text-red-700 font-bold">{formError}</div>}
+            <div className="md:col-span-3 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="px-3 py-1.5 border border-slate-300 text-slate-700 rounded-lg font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="px-3 py-1.5 bg-stitch-primary text-white rounded-lg hover:bg-stitch-primary-600 font-bold disabled:opacity-60"
+              >
+                {submitting ? 'Recording…' : 'Record Decision'}
+              </button>
+            </div>
+          </form>
+        </Card>
+      )}
+
+      {/* Decisions register */}
       <Card className="p-6 bg-white border-stitch-border">
         <div className="flex items-center justify-between pb-4 border-b border-slate-100">
           <div className="flex items-center gap-2">
             <Vote className="w-4 h-4 text-stitch-gold-700" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Board Resolutions & Legislative Docket ({resolutions.length} Items)
-            </h3>
+            <h3 className="text-sm font-bold text-slate-900">Recorded Decisions ({resolutions.length})</h3>
           </div>
-          <span className="text-xs text-slate-500">Charter Year 2017 E.C.</span>
         </div>
+
+        {isLoaded && resolutions.length === 0 && !loadError && (
+          <p className="mt-4 text-xs text-slate-500">No governance decisions have been recorded yet.</p>
+        )}
 
         <div className="mt-4 divide-y divide-slate-100">
           {resolutions.map((r) => (
-            <div key={r.id} className="py-4 space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono font-bold text-slate-800 text-xs px-2 py-0.5 rounded bg-slate-100">
-                    {r.id}
-                  </span>
-                  <h4 className="font-bold text-slate-900 text-sm">{r.title}</h4>
-                  <span
-                    className={
-                      r.status === 'RATIFIED'
-                        ? 'px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-200'
-                        : 'px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 text-[10px] font-bold border border-amber-200'
-                    }
-                  >
-                    {r.status}
-                  </span>
-                  <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-mono">
-                    {r.category}
-                  </span>
-                </div>
-
-                <div className="text-xs font-bold text-slate-700">
-                  <span className="text-emerald-700">{r.votesInFavor} For</span> ·{' '}
-                  <span className="text-red-700">{r.votesAgainst} Against</span> ·{' '}
-                  <span className="text-slate-500">{r.abstentions} Abstain</span>
-                </div>
+            <div key={r.id} className="py-4 space-y-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-mono font-bold text-slate-800 text-xs px-2 py-0.5 rounded bg-slate-100">
+                  {r.decisionNumber || '—'}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 text-[10px] font-bold">
+                  {DECISION_TYPE_LABELS[r.decisionType] || r.decisionType || '—'}
+                </span>
               </div>
-
-              <p className="text-xs text-slate-600 leading-relaxed">{r.summary}</p>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-50 text-[11px] text-slate-500">
-                <div className="flex items-center gap-3">
-                  <span>Sponsor: <strong className="text-slate-700">{r.sponsor}</strong></span>
-                  <span>•</span>
-                  <span>Proposed: <span className="text-slate-600">{r.dateProposed}</span></span>
-                  <span>•</span>
-                  <span>Effective: <strong className="text-slate-700">{r.effectiveDate}</strong></span>
-                </div>
-
-                {r.status !== 'RATIFIED' && (
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => voteResolution(r.id, 'FOR')}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-bold text-xs"
-                    >
-                      Vote For
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => voteResolution(r.id, 'AGAINST')}
-                      className="px-2.5 py-1 rounded-lg bg-red-600 text-white hover:bg-red-700 font-bold text-xs"
-                    >
-                      Vote Against
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => voteResolution(r.id, 'ABSTAIN')}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 font-bold text-xs"
-                    >
-                      Abstain
-                    </button>
-                  </div>
+              <p className="text-xs text-slate-700 leading-relaxed">{r.summary}</p>
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                <span>
+                  Decided: <strong className="text-slate-700">{r.decidedAt || '—'}</strong>
+                </span>
+                <span>•</span>
+                <span>
+                  Scope: <strong className="text-slate-700">{r.targetEntityType || '—'}</strong>
+                </span>
+                {r.meetingCode && (
+                  <>
+                    <span>•</span>
+                    <span>
+                      Meeting: <strong className="text-slate-700">{r.meetingCode}</strong>
+                    </span>
+                  </>
                 )}
               </div>
             </div>
