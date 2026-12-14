@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 
 const CAMPUS_ADDRESS = 'Bole Bulbula, Addis Ababa, Ethiopia';
-const OFFICIAL_EMAIL = 'mafedacademyteam@gmail.com';
+const OFFICIAL_EMAIL = 'mafedacademysupport@gmail.com';
 const CAMPUS_COORDINATES = { lat: 8.950631, lng: 38.79088 };
 
 export const CampusLocationContent: React.FC = () => {
@@ -84,15 +84,15 @@ export const CampusLocationContent: React.FC = () => {
         setIsSubmitted(false);
         setSubmitError(
           data?.message ||
-            data?.error?.message ||
-            `Your message could not be delivered right now. Please try again or email ${OFFICIAL_EMAIL}.`,
+          data?.error?.message ||
+          `Your message could not be delivered right now. Please try again or email ${OFFICIAL_EMAIL}.`,
         );
         return;
       }
       setIsSubmitted(true);
       setSubmitFeedback(
         data.message ||
-          `Your inquiry has been delivered to ${OFFICIAL_EMAIL} and recorded by MAFED Academy.`,
+        `Your inquiry has been delivered to ${OFFICIAL_EMAIL} and recorded by MAFED Academy.`,
       );
       setFormData({ name: '', email: '', subject: '', message: '', website: '' });
     } catch {

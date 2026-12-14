@@ -237,7 +237,7 @@ class EmailService {
               if (key === 'SMTP_FROM_EMAIL' && !isPlaceholder) from = val;
             }
           }
-        } catch {}
+        } catch { }
       }
     }
 
@@ -246,7 +246,7 @@ class EmailService {
       smtpPort: port || 587,
       smtpUser: user || undefined,
       smtpPass: pass || undefined,
-      fromEmail: from || 'mafedacademyteam@gmail.com',
+      fromEmail: from || 'mafedacademysupport@gmail.com',
     };
   }
 
@@ -427,7 +427,7 @@ Administration Office`;
       <p style="font-weight: bold; color: #0B1843; margin-bottom: 0;">Administration Office</p>
 
       <p style="font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
-        Mafed Academy · Bole Bulbula, Addis Ababa, Ethiopia · mafedacademyteam@gmail.com
+        Mafed Academy · Bole Bulbula, Addis Ababa, Ethiopia · mafedacademysupport@gmail.com
       </p>
     </div>
   </div>
@@ -499,7 +499,7 @@ Administration Office`;
 
       <p style="font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
         MAFED Academy · Bole Bulbula, Addis Ababa, Ethiopia<br/>
-        Email: mafedacademyteam@gmail.com | Phone: +251 11 629 8899
+        Email: mafedacademysupport@gmail.com | Phone: +251 11 629 8899
       </p>
     </div>
   </div>
@@ -587,8 +587,8 @@ Administration Office`;
     const statusLabel = isApproved
       ? 'Application Approved — Next Step: Finance Clearance'
       : isWaitlisted
-      ? 'Application Placed on Waiting List'
-      : 'Application Decision: Not Accepted';
+        ? 'Application Placed on Waiting List'
+        : 'Application Decision: Not Accepted';
 
     const headerColor = isApproved ? '#0B1843' : isWaitlisted ? '#0284c7' : '#dc2626';
     const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
@@ -606,12 +606,11 @@ Administration Office`;
       <p>Dear ${data.guardianFullName},</p>
       <p>This is an official communication regarding application <strong>${data.applicationNumber}</strong> for <strong>${data.studentFullName}</strong> (${data.targetGrade}).</p>
       
-      ${
-        isApproved
-          ? `<div style="background: #ecfdf5; border-left: 4px solid #10b981; padding: 16px; border-radius: 8px; margin: 20px 0; color: #065f46;">
+      ${isApproved
+        ? `<div style="background: #ecfdf5; border-left: 4px solid #10b981; padding: 16px; border-radius: 8px; margin: 20px 0; color: #065f46;">
               <strong>Congratulations!</strong> The candidate's application and verified academic documents have been officially approved by the Admission Committee. The dossier has now been automatically forwarded to the Finance Office for payment clearance.
             </div>`
-          : isWaitlisted
+        : isWaitlisted
           ? `<div style="background: #f0f9ff; border-left: 4px solid #0284c7; padding: 16px; border-radius: 8px; margin: 20px 0; color: #075985;">
               The candidate has met preliminary admission benchmarks and has been placed on the <strong>Official Waiting List</strong> for ${data.targetGrade}. Our Admission Office will notify you immediately as capacity opens.
             </div>`
@@ -702,7 +701,7 @@ Administration Office`;
       </p>
 
       <p style="font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; padding-top: 16px; margin-top: 24px;">
-        Mafed Academy Registrar Office · Addis Ababa, Ethiopia · mafedacademyteam@gmail.com
+        Mafed Academy Registrar Office · Addis Ababa, Ethiopia · mafedacademysupport@gmail.com
       </p>
     </div>
   </div>
