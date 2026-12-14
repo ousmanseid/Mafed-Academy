@@ -91,7 +91,7 @@ export default function ParentResultsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_12}
-        customNotice="MAFED Numerical Grading Standard: Guardian Portal displays strictly numerical scores, variable maximum marks, percentages, totals, averages, and cohort ranks (no letter grades or GPA)."
+        customNotice="MAFED Numerical Grading Standard: Guardian Portal displays Test, Assignment and Final Examination (out of 60) marks, course totals, the semester average and one overall semester rank within the grade (no letter grades or course ranks)."
       />
 
       <Card className="p-6 bg-white border-stitch-border">

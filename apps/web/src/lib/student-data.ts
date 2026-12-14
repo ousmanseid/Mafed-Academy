@@ -107,7 +107,7 @@ export interface ExaminationScheduleItem {
   id: string;
   title: string;
   subjectName: string;
-  examType: 'Midterm' | 'Final' | 'National Model' | 'Practical';
+  examType: 'Test' | 'Final' | 'National Model' | 'Practical';
   date: string;
   startTime: string;
   durationMinutes: number;

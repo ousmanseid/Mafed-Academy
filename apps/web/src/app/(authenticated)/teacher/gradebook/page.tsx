@@ -439,7 +439,7 @@ export default function TeacherGradebookPage() {
                           {pubResult ? (
                             <div className="inline-flex flex-col items-end gap-1">
                               <span className="font-mono font-bold text-slate-800">
-                                {pubResult.finalScore}% ({pubResult.letterGrade || '-'})
+                                {pubResult.finalScore} / 100
                               </span>
                               <button
                                 type="button"

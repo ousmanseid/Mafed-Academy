@@ -1,5 +1,7 @@
 'use client';
 
+import { cachedJsonFetch } from './client-cache';
+
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createSharedRoleStore } from './shared-role-store';
 import { extractApiError } from './api-error';
@@ -87,10 +89,12 @@ function unwrapList(body: any, ...keys: string[]): any[] | null {
   return null;
 }
 
+// Always a fresh read (force), but one that joins an identical request the layout started a moment ago
+// (e.g. /notifications for the unread badge) instead of sending a second one.
 async function getList(url: string, ...keys: string[]): Promise<any[] | null> {
-  const res = await fetch(url, { cache: 'no-store', credentials: 'include' });
+  const res = await cachedJsonFetch<unknown>(url, { force: true });
   if (!res.ok) return null;
-  return unwrapList(await res.json().catch(() => null), ...keys);
+  return unwrapList(res.data, ...keys);
 }
 
 async function sendJson(url: string, method: 'POST' | 'PUT', payload: unknown, fallback: string): Promise<any> {
@@ -203,7 +207,7 @@ function mapExamination(e: any): ExaminationScheduleItem {
     ? 'Practical'
     : /model|national/i.test(paper)
     ? 'National Model'
-    : 'Midterm';
+    : 'Test';
   return {
     id: e.id,
     title: e.title || '',

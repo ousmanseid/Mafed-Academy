@@ -125,20 +125,34 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     }
   };
 
+  // The reference (years, grades) loads once; it picks the current year, and the year then drives one
+  // tariffs request. Previously setting ref/yearId inside load() changed load() itself, so the effect
+  // re-ran and every visit fetched the tariffs twice.
+  useEffect(() => {
+    let cancelled = false;
+    billingGet<BillingReference>('reference')
+      .then((r) => {
+        if (cancelled) return;
+        setRef(r);
+        setYearId((cur) => cur || r.academicYears.find((a) => a.isCurrent)?.id || r.academicYears[0]?.id || '');
+      })
+      .catch((e: any) => !cancelled && setMessage({ tone: 'error', text: e.message }));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const load = useCallback(async () => {
+    if (!yearId) return;
     setLoading(true);
     try {
-      const r = ref ?? (await billingGet<BillingReference>('reference'));
-      if (!ref) setRef(r);
-      const y = yearId || r.academicYears.find((a) => a.isCurrent)?.id || r.academicYears[0]?.id || '';
-      if (!yearId && y) setYearId(y);
-      setTariffs(y ? await billingGet<Tariff[]>('tariffs', { academicYearId: y }) : []);
+      setTariffs(await billingGet<Tariff[]>('tariffs', { academicYearId: yearId }));
     } catch (e: any) {
       setMessage({ tone: 'error', text: e.message });
     } finally {
       setLoading(false);
     }
-  }, [ref, yearId]);
+  }, [yearId]);
 
   useEffect(() => {
     void load();

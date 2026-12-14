@@ -73,7 +73,7 @@ export function StudentRecordsModal({
             Numerical Academic Records — {history?.student.fullName || 'Loading...'}
           </h3>
           <p className="text-[11px] text-slate-500">
-            Strictly numerical scores, totals, averages, and cohort ranks (Semester 1, Semester 2 &amp; Annual Combined).
+            Test, Assignment and Final Examination (out of 60) per course, totals, the semester average and one overall semester rank within the grade.
           </p>
         </div>
         <div className="flex items-center gap-2">

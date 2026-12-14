@@ -19,7 +19,16 @@ interface CacheEntry {
 interface InFlightEntry {
   path: string;
   promise: Promise<CachedJsonResult<unknown>>;
+  startedAt: number;
+  version: number;
 }
+
+/**
+ * A forced fetch joins an identical request that started this recently (and after the last
+ * invalidation): that request's answer is already fresh. Without this, navigation in the role stores
+ * issued refresh(false) and refresh(true) back to back and every slice was requested twice.
+ */
+const FORCE_JOIN_WINDOW_MS = 1_500;
 
 const DEFAULT_TTL_MS = 15_000;
 const cache = new Map<string, CacheEntry>();
@@ -117,6 +126,15 @@ export async function cachedJsonFetch<T>(
 
     const pending = inFlight.get(key);
     if (pending) return pending.promise as Promise<CachedJsonResult<T>>;
+  } else if (key) {
+    const pending = inFlight.get(key);
+    if (
+      pending &&
+      pending.version === invalidationVersion &&
+      Date.now() - pending.startedAt < FORCE_JOIN_WINDOW_MS
+    ) {
+      return pending.promise as Promise<CachedJsonResult<T>>;
+    }
   }
 
   const requestVersion = invalidationVersion;
@@ -198,6 +216,8 @@ export async function cachedJsonFetch<T>(
     inFlight.set(key, {
       path,
       promise: promise as Promise<CachedJsonResult<unknown>>,
+      startedAt: Date.now(),
+      version: requestVersion,
     });
   }
 
@@ -234,6 +254,11 @@ export function invalidateClientCache(urlPrefix: string): void {
   for (const [key, entry] of inFlight) {
     if (matchesPrefix(entry.path, prefix)) inFlight.delete(key);
   }
+}
+
+/** Called for every same-origin write: forced refreshes after it never join reads started before it. */
+export function markClientCacheWrite(): void {
+  invalidationVersion += 1;
 }
 
 export function clearAllClientCaches(): void {

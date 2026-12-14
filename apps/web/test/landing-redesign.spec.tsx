@@ -11,11 +11,14 @@ import { CampusLocationSection } from '../src/components/landing/campus-location
 import ContactPage from '../src/app/(public)/contact/page';
 
 describe('MAFED Academy Redesign & Brand Identity Verification', () => {
-  it('renders a clean header with crest, navigation and login, without the contact/location top bar', () => {
+  it('renders the two-level header: contact top bar, crest, navigation and login', () => {
     const html = renderToStaticMarkup(React.createElement(PublicHeader, { currentLang: 'en' }));
     // Contact details now live only on the contact page and footer.
-    expect(html).not.toContain('mafedacademyteam@gmail.com');
-    expect(html).not.toContain('Bole Bulbula');
+    expect(html).toContain('href="mailto:mafedacademyteam@gmail.com"');
+    expect(html).toContain('href="tel:+251912344908"');
+    expect(html).toContain('Addis Ababa, Bole Bulbula');
+    expect(html).toContain('News &amp; Events');
+    expect(html).toContain('href="/vacancies/track"');
     expect(html).toContain('MAFED Academy Crest');
     expect(html).toContain('Main Navigation');
     expect(html).toContain('ACADEMICS');
@@ -67,7 +70,8 @@ describe('MAFED Academy Redesign & Brand Identity Verification', () => {
     for (const html of [sectionHtml, pageHtml]) {
       expect(html).toContain('Find Our Campus');
       expect(html).toContain('Bole Bulbula');
-      expect(html).toContain('mafedacademyteam@gmail.com');
+      // The contact section uses the support inbox (changed on 2026-12-11).
+      expect(html).toContain('mafedacademysupport@gmail.com');
       expect(html).not.toContain('Find Our Campuses');
       expect(html).not.toContain('Saris');
       expect(html).not.toContain('XQ2R+79X');

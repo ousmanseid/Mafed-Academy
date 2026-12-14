@@ -4,6 +4,12 @@ import { PrismaService } from '../database/prisma.service.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { EXTERNAL_RECORD_SOURCES, MINISTRY_EXAM_TERM } from './academic-records.service.js';
+import {
+  COURSE_TOTAL_MAX,
+  FINAL_EXAM_MAX,
+  componentCategory,
+  type AssessmentCategory,
+} from '../examinations/assessment-structure.js';
 
 type Semester = 'Semester 1' | 'Semester 2';
 type RankingScope = 'Section' | 'Grade';
@@ -415,6 +421,290 @@ export class StudentAcademicResultsService {
         academicYear: year?.name || year?.code || null,
       })),
       summary: report.summary,
+    };
+  }
+
+  /**
+   * One semester's published results for a student (the Results page):
+   *   - each registered/published course with Test, Assignment, Final Examination (/60) and Total;
+   *   - a summary (subjects, marks obtained, maximum, average) and ONE overall semester rank.
+   *
+   * Only current Registrar publications count (the Teacher → Department Head → Head of Grade → Registrar
+   * chain ends there). Course total = the published final score, which under the marking policy is
+   * exactly Test + Assignment + Final. The rank compares the semester average with every student of the
+   * same grade and academic year whose results for that semester are complete; equal averages share a
+   * rank (1, 2, 2, 4). No course ranks, no letter grades.
+   */
+  async getSemesterResults(studentId: string, opts: { academicYearId?: string; semester?: string } = {}) {
+    const student = await this.prisma.student.findUnique({
+      where: { id: studentId },
+      select: {
+        id: true,
+        enrollments: {
+          orderBy: { enrolledAt: 'desc' },
+          select: { id: true, status: true, academicYearId: true, gradeId: true, sectionId: true },
+        },
+      },
+    });
+    if (!student) throw Errors.notFound('Student not found.');
+
+    const relevant = student.enrollments.filter((e) => [...ACTIVE_ENROLLMENT, 'Completed'].includes(e.status));
+    const enrollments = relevant.length > 0 ? relevant : student.enrollments;
+
+    const requested = String(opts.semester ?? '').trim();
+    const requestedSemester: Semester | null =
+      requested === '1' || /semester\s*1$/i.test(requested) ? 'Semester 1'
+        : requested === '2' || /semester\s*2$/i.test(requested) ? 'Semester 2'
+          : null;
+    if (requested && !requestedSemester) throw Errors.validation('semester must be 1 or 2.');
+
+    const enrollment =
+      (opts.academicYearId && enrollments.find((e) => e.academicYearId === opts.academicYearId)) ||
+      enrollments.find((e) => ACTIVE_ENROLLMENT.includes(e.status)) ||
+      enrollments[0];
+    if (opts.academicYearId && enrollment && enrollment.academicYearId !== opts.academicYearId) {
+      throw Errors.notFound('The student has no enrollment in that academic year.');
+    }
+
+    // Everything that depends only on the selected enrollment runs in one round trip.
+    const [years, grades, terms, publications, cohort] = await Promise.all([
+      this.prisma.academicYear.findMany({
+        where: { id: { in: enrollments.map((e) => e.academicYearId) } },
+        select: { id: true, code: true, name: true, startDate: true },
+      }),
+      this.prisma.grade.findMany({
+        where: { id: { in: enrollments.map((e) => e.gradeId) } },
+        select: { id: true, name: true },
+      }),
+      enrollment
+        ? this.prisma.term.findMany({
+          where: { academicYearId: enrollment.academicYearId },
+          select: { id: true, name: true, sequenceNo: true },
+        })
+        : Promise.resolve([]),
+      // Current (Registrar-published) publications for the enrollment's year and grade.
+      enrollment
+        ? this.prisma.resultPublication.findMany({
+          where: {
+            isCurrent: true,
+            gradeId: enrollment.gradeId,
+            examination: { academicYearId: enrollment.academicYearId },
+          },
+          select: { id: true, examinationId: true, examination: { select: { termId: true } } },
+        })
+        : Promise.resolve([]),
+      enrollment
+        ? this.prisma.studentEnrollment.findMany({
+          where: {
+            academicYearId: enrollment.academicYearId,
+            gradeId: enrollment.gradeId,
+            status: { in: [...ACTIVE_ENROLLMENT, 'Completed'] },
+          },
+          select: { id: true },
+        })
+        : Promise.resolve([]),
+    ]);
+    const yearById = new Map(years.map((y) => [y.id, y]));
+    const gradeById = new Map(grades.map((g) => [g.id, g]));
+    const options = enrollments
+      .map((e) => ({
+        academicYearId: e.academicYearId,
+        academicYear: yearById.get(e.academicYearId)?.name || yearById.get(e.academicYearId)?.code || '',
+        gradeName: gradeById.get(e.gradeId)?.name ?? null,
+        isCurrent: ACTIVE_ENROLLMENT.includes(e.status),
+        sortKey: yearById.get(e.academicYearId)?.startDate?.getTime() ?? 0,
+      }))
+      .sort((a, b) => b.sortKey - a.sortKey)
+      .map(({ sortKey: _s, ...o }) => o);
+
+    if (!enrollment) {
+      return { studentId, options, selection: null, summary: null, courses: [] };
+    }
+
+    const pubSemester = new Map<string, Semester>();
+    for (const p of publications) {
+      const term = terms.find((t) => t.id === p.examination.termId);
+      const s = semesterForTerm(term);
+      if (s) pubSemester.set(p.id, s);
+    }
+
+    const cohortIds = [...new Set([enrollment.id, ...cohort.map((c) => c.id)])];
+
+    // Without an explicit choice: the latest semester with published results for this student, else Semester 1.
+    let semester: Semester = requestedSemester ?? 'Semester 1';
+    if (!requestedSemester && pubSemester.size > 0) {
+      const ownPubs = await this.prisma.publishedResult.findMany({
+        where: { studentEnrollmentId: enrollment.id, resultPublicationId: { in: [...pubSemester.keys()] } },
+        select: { resultPublicationId: true },
+        distinct: ['resultPublicationId'],
+      });
+      if (ownPubs.some((r) => pubSemester.get(r.resultPublicationId) === 'Semester 2')) semester = 'Semester 2';
+    }
+    const semesterPubIds = [...pubSemester.entries()].filter(([, s]) => s === semester).map(([id]) => id);
+
+    const [cohortResults, ownResults, cohortRegs] = await Promise.all([
+      semesterPubIds.length
+        ? this.prisma.publishedResult.findMany({
+          where: { studentEnrollmentId: { in: cohortIds }, resultPublicationId: { in: semesterPubIds } },
+          select: { studentEnrollmentId: true, subjectId: true, finalScore: true, resultPublicationId: true, publishedAt: true },
+        })
+        : Promise.resolve([]),
+      semesterPubIds.length
+        ? this.prisma.publishedResult.findMany({
+          where: { studentEnrollmentId: enrollment.id, resultPublicationId: { in: semesterPubIds } },
+          select: { subjectId: true, finalScore: true, componentSnapshotJson: true, resultPublicationId: true, publishedAt: true },
+        })
+        : Promise.resolve([]),
+      this.prisma.studentCourseRegistration.findMany({
+        where: { studentEnrollmentId: { in: cohortIds }, semester, status: { not: 'Dropped' } },
+        select: { studentEnrollmentId: true, subjectId: true },
+      }),
+    ]);
+
+    // Course total per (enrollment, subject): latest row per publication, mean across the semester's examinations.
+    const totals = new Map<string, Map<string, number>>();
+    {
+      const latest = new Map<string, (typeof cohortResults)[number]>();
+      for (const r of cohortResults) {
+        const k = `${r.studentEnrollmentId}|${r.subjectId}|${r.resultPublicationId}`;
+        const prev = latest.get(k);
+        if (!prev || prev.publishedAt < r.publishedAt) latest.set(k, r);
+      }
+      const acc = new Map<string, number[]>();
+      for (const r of latest.values()) {
+        const k = `${r.studentEnrollmentId}|${r.subjectId}`;
+        acc.set(k, [...(acc.get(k) ?? []), Number(r.finalScore)]);
+      }
+      for (const [k, scores] of acc) {
+        const [e, s] = k.split('|') as [string, string];
+        const m = totals.get(e) ?? new Map<string, number>();
+        m.set(s, mean(scores)!);
+        totals.set(e, m);
+      }
+    }
+    const registered = new Map<string, Set<string>>();
+    for (const r of cohortRegs) {
+      const set = registered.get(r.studentEnrollmentId) ?? new Set<string>();
+      set.add(r.subjectId);
+      registered.set(r.studentEnrollmentId, set);
+    }
+    // A semester is complete when every registered course has a published total (or, without
+    // registrations, when anything is published). Only complete semesters are averaged and ranked.
+    const semesterAverage = (enrollmentId: string): number | null => {
+      const subjectTotals = totals.get(enrollmentId);
+      if (!subjectTotals || subjectTotals.size === 0) return null;
+      const expected = registered.get(enrollmentId);
+      if (expected && [...expected].some((s) => !subjectTotals.has(s))) return null;
+      return mean([...subjectTotals.values()]);
+    };
+    const averages = new Map<string, number>();
+    for (const id of cohortIds) {
+      const avg = semesterAverage(id);
+      if (avg !== null) averages.set(id, avg);
+    }
+    const ranks = competitionRanks(averages);
+
+    // The student's own rows: components from the published snapshot.
+    const own = new Map<string, { test: number[]; assignment: number[]; final: number[]; max: number[]; consistent: boolean }>();
+    {
+      const latest = new Map<string, (typeof ownResults)[number]>();
+      for (const r of ownResults) {
+        const k = `${r.subjectId}|${r.resultPublicationId}`;
+        const prev = latest.get(k);
+        if (!prev || prev.publishedAt < r.publishedAt) latest.set(k, r);
+      }
+      for (const r of latest.values()) {
+        const entry = own.get(r.subjectId) ?? { test: [], assignment: [], final: [], max: [], consistent: true };
+        const parts = r.componentSnapshotJson && typeof r.componentSnapshotJson === 'object'
+          ? Object.values(r.componentSnapshotJson as Record<string, any>)
+          : [];
+        let rawSum = 0;
+        let maxSum = 0;
+        const seen = { test: 0, assignment: 0, final: 0 } as Record<AssessmentCategory, number>;
+        for (const p of parts) {
+          const category = componentCategory(p?.name);
+          const raw = Number(p?.rawScore);
+          const max = Number(p?.maxScore);
+          if (Number.isFinite(max)) maxSum += max;
+          if (!category || !Number.isFinite(raw)) {
+            entry.consistent = false;
+            continue;
+          }
+          rawSum += raw;
+          seen[category] += raw;
+          if (Number.isFinite(Number(p?.weight)) && Math.abs(Number(p.weight) - max) > 0.001) entry.consistent = false;
+        }
+        entry.test.push(seen.test);
+        entry.assignment.push(seen.assignment);
+        entry.final.push(seen.final);
+        entry.max.push(maxSum > 0 ? maxSum : COURSE_TOTAL_MAX);
+        if (Math.abs(rawSum - Number(r.finalScore)) > 0.01) entry.consistent = false;
+        own.set(r.subjectId, entry);
+      }
+    }
+
+    const ownTotals = totals.get(enrollment.id) ?? new Map<string, number>();
+    const subjectIds = [...new Set([...(registered.get(enrollment.id) ?? []), ...ownTotals.keys()])];
+    const subjects = subjectIds.length
+      ? await this.prisma.subject.findMany({ where: { id: { in: subjectIds } }, select: { id: true, code: true, name: true } })
+      : [];
+    const subjectById = new Map(subjects.map((s) => [s.id, s]));
+    const courses = subjectIds
+      .map((id) => {
+        const subject = subjectById.get(id);
+        const parts = own.get(id);
+        const total = ownTotals.get(id);
+        const published = total !== undefined;
+        return {
+          subjectId: id,
+          courseCode: subject?.code ?? '',
+          subjectName: subject?.name ?? 'Unknown subject',
+          published,
+          test: published && parts ? mean(parts.test) : null,
+          assignment: published && parts ? mean(parts.assignment) : null,
+          finalExam: published && parts ? mean(parts.final) : null,
+          finalExamMax: FINAL_EXAM_MAX,
+          total: published ? total! : null,
+          maxTotal: parts ? mean(parts.max)! : COURSE_TOTAL_MAX,
+          componentsMatchTotal: parts ? parts.consistent : true,
+        };
+      })
+      .sort((a, b) => a.subjectName.localeCompare(b.subjectName))
+      .map((c, i) => ({ no: i + 1, ...c }));
+
+    const publishedCourses = courses.filter((c) => c.published);
+    const totalObtained = round2(publishedCourses.reduce((s, c) => s + (c.total ?? 0), 0));
+    const maxPossible = round2(publishedCourses.reduce((s, c) => s + c.maxTotal, 0));
+    const ownAverage = averages.get(enrollment.id) ?? null;
+    const year = yearById.get(enrollment.academicYearId);
+
+    return {
+      studentId,
+      options,
+      selection: {
+        academicYearId: enrollment.academicYearId,
+        academicYear: year?.name || year?.code || '',
+        gradeName: gradeById.get(enrollment.gradeId)?.name ?? null,
+        semester,
+        semesters: (['Semester 1', 'Semester 2'] as Semester[]).map((s) => ({
+          semester: s,
+          hasPublishedResults: [...pubSemester.values()].includes(s),
+        })),
+      },
+      summary: {
+        academicYear: year?.name || year?.code || '',
+        semester,
+        totalSubjects: courses.length,
+        publishedSubjects: publishedCourses.length,
+        totalMarksObtained: publishedCourses.length ? totalObtained : null,
+        maximumPossibleMarks: publishedCourses.length ? maxPossible : null,
+        semesterAverage: ownAverage,
+        isComplete: ownAverage !== null,
+        overallRank: ranks.get(enrollment.id) ?? null,
+        rankedStudents: averages.size,
+        rankingScope: 'Grade' as const,
+      },
+      courses,
     };
   }
 

@@ -146,9 +146,11 @@ export default function RegistrarGuardiansPage() {
     }
   }, [debouncedSearch, listLimit]);
 
+  // The full student list is only needed by the Link Builder and the create-guardian form; the
+  // Verification and Directory tabs (the default) no longer download it on every visit.
+  const needsStudents = activeTab === 'LINK_BUILDER' || createGuardianOpen;
   useEffect(() => {
-    if (activeTab !== 'LINK_BUILDER' && students.length > 0) return;
-    if (students.length > 0) return;
+    if (!needsStudents || students.length > 0) return;
     cachedJsonFetch<any>('/api/v1/registrar/students', { ttlMs: 30_000 })
       .then((sOut) => {
         if (sOut.ok && sOut.data?.success) {
@@ -156,7 +158,7 @@ export default function RegistrarGuardiansPage() {
         }
       })
       .catch(() => {});
-  }, [activeTab, students.length]);
+  }, [needsStudents, students.length]);
 
   useEffect(() => {
     void loadData();

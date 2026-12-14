@@ -157,4 +157,36 @@ describe('shared client API cache', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(getCachedSnapshot('/api/v1/finance/applications')).toEqual({ version: 2 });
   });
+
+  it('a forced request joins an identical request that has only just started', async () => {
+    setSession('director-user');
+    let resolve!: (r: Response) => void;
+    const fetchMock = vi.fn().mockImplementationOnce(() => new Promise<Response>((r) => { resolve = r; }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = cachedJsonFetch('/api/v1/director/overview');
+    const forced = cachedJsonFetch('/api/v1/director/overview', { force: true });
+    resolve(jsonResponse({ version: 1 }));
+
+    expect(await forced).toEqual({ ok: true, data: { version: 1 } });
+    expect(await first).toEqual({ ok: true, data: { version: 1 } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('a forced request after an invalidation does not join the older request', async () => {
+    setSession('director-user');
+    const resolvers: Array<(r: Response) => void> = [];
+    const fetchMock = vi.fn().mockImplementation(() => new Promise<Response>((r) => resolvers.push(r)));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = cachedJsonFetch('/api/v1/director/overview');
+    invalidateClientCache('/api/v1/director/');
+    const forced = cachedJsonFetch<{ version: number }>('/api/v1/director/overview', { force: true });
+    resolvers[0]!(jsonResponse({ version: 1 }));
+    resolvers[1]!(jsonResponse({ version: 2 }));
+
+    expect(await forced).toEqual({ ok: true, data: { version: 2 } });
+    await first;
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

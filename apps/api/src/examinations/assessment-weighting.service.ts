@@ -3,13 +3,20 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import {
+  COURSE_TOTAL_MAX,
+  FINAL_EXAM_MAX,
+  canonicalComponentName,
+  componentCategory,
+} from './assessment-structure.js';
 
 export interface CreateAssessmentComponentDto {
   examinationId: string;
   subjectId: string;
-  name: string; // Midterm, FinalExam, Quiz, Project, Continuous Assessment
+  name: string; // Test, Assignment or Final Examination (aliases such as "FinalExam" are normalised)
   maxScore: number;
-  weightPercent: number;
+  /** Ignored: a component's weight always equals its maximum mark (face-value marking). */
+  weightPercent?: number;
 }
 
 export interface UpdateAssessmentComponentDto {
@@ -41,13 +48,31 @@ export class AssessmentWeightingService {
    * Create an assessment component for an examination subject
    */
   async createComponent(dto: CreateAssessmentComponentDto, userId: string) {
-    if (dto.maxScore <= 0) {
+    const maxScore = Number(dto.maxScore);
+    if (!Number.isFinite(maxScore) || maxScore <= 0) {
       throw Errors.validation('Assessment component maxScore must be greater than zero.');
     }
 
-    if (dto.weightPercent <= 0 || dto.weightPercent > 100) {
-      throw Errors.validation('Assessment component weightPercent must be between 0.01 and 100.00.');
+    // MAFED marking policy: only Test, Assignment and Final Examination (out of 60), counted at face value.
+    const name = canonicalComponentName(dto.name);
+    if (!name) {
+      throw Errors.validation(
+        'Assessment components are Test, Assignment and Final Examination only.',
+        undefined,
+        'ASSESSMENT_COMPONENT_NOT_ALLOWED',
+      );
     }
+    const category = componentCategory(name)!;
+    if (category === 'final' && maxScore !== FINAL_EXAM_MAX) {
+      throw Errors.validation(`The Final Examination is out of ${FINAL_EXAM_MAX} marks.`, undefined, 'FINAL_EXAM_MAX');
+    }
+    if (category !== 'final' && maxScore > COURSE_TOTAL_MAX - FINAL_EXAM_MAX) {
+      throw Errors.validation(
+        `${name} cannot exceed ${COURSE_TOTAL_MAX - FINAL_EXAM_MAX} marks: Test and Assignment share the ${COURSE_TOTAL_MAX - FINAL_EXAM_MAX} marks outside the Final Examination.`,
+      );
+    }
+    // Weight equals the maximum mark, so the course total is exactly Test + Assignment + Final.
+    dto = { ...dto, name, maxScore, weightPercent: maxScore };
 
     const exam = await this.prisma.examination.findUnique({
       where: { id: dto.examinationId },
@@ -107,14 +132,18 @@ export class AssessmentWeightingService {
       },
     });
 
+    if (existingComponents.some((c) => componentCategory(c.name) === category)) {
+      throw Errors.conflict(`${subject.name} already has a ${name} component for this examination.`);
+    }
+
     const currentWeight = existingComponents.reduce(
       (sum, c) => sum + Number(c.weightPercent),
       0,
     );
 
-    if (currentWeight + dto.weightPercent > 100.0) {
+    if (currentWeight + maxScore > 100.0) {
       throw Errors.validation(
-        `Total weight percent exceeds 100%. Current total: ${currentWeight}%, attempted addition: ${dto.weightPercent}%.`,
+        `The course total would exceed ${COURSE_TOTAL_MAX} marks: ${currentWeight} already configured, ${maxScore} more requested.`,
       );
     }
 
@@ -124,8 +153,8 @@ export class AssessmentWeightingService {
           examinationId: dto.examinationId,
           subjectId: dto.subjectId,
           name: dto.name.trim(),
-          maxScore: new Prisma.Decimal(dto.maxScore),
-          weightPercent: new Prisma.Decimal(dto.weightPercent),
+          maxScore: new Prisma.Decimal(maxScore),
+          weightPercent: new Prisma.Decimal(maxScore),
         },
       });
 
@@ -139,8 +168,8 @@ export class AssessmentWeightingService {
             examinationId: dto.examinationId,
             subjectId: dto.subjectId,
             name: dto.name,
-            maxScore: dto.maxScore,
-            weightPercent: dto.weightPercent,
+            maxScore: maxScore,
+            weightPercent: maxScore,
           },
         },
         tx,

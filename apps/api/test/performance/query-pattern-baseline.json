@@ -52,7 +52,7 @@
     "portals/academic-records.service.ts": 13,
     "portals/enrollment-workflow.service.ts": 37,
     "portals/operations-portal.service.ts": 27,
-    "portals/student-academic-results.service.ts": 15,
+    "portals/student-academic-results.service.ts": 25,
     "reports/institutional-metrics.service.ts": 4,
     "reports/school-board-pack.service.ts": 3,
     "staff/employment-contract.service.ts": 2,

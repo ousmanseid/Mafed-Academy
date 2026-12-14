@@ -554,6 +554,25 @@ export class StudentWorkflowController {
     return { success: true, data: await this.results.getRegisteredCourses(id) };
   }
 
+  /**
+   * One semester's published results: Test, Assignment, Final Examination (/60) and Total per course,
+   * a summary and one overall semester rank within the grade. `?academicYearId=&semester=1|2`.
+   */
+  @Get('me/semester-results')
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
+  async getMySemesterResults(
+    @CurrentSession() session: SmisSession,
+    @Query('studentId') studentId?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('semester') semester?: string,
+  ) {
+    const id = await this.results.resolveStudentForSession(session, studentId);
+    if (academicYearId && !/^[0-9a-f-]{36}$/i.test(academicYearId)) {
+      throw Errors.validation('academicYearId must be a UUID.');
+    }
+    return { success: true, data: await this.results.getSemesterResults(id, { academicYearId, semester }) };
+  }
+
   @Get('me/academic-history')
   @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
   async getMyAcademicHistory(

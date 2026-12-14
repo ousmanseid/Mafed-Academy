@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
+import { useSemesterResults } from '@/components/academics/semester-results-view';
 import Link from 'next/link';
 import {
   GraduationCap,
@@ -37,7 +38,6 @@ export default function StudentDashboardPage() {
     feeObligations,
     announcements,
     notifications,
-    overallAveragePct,
     attendanceRate,
     outstandingBalanceEtb,
     totalPaidEtb,
@@ -47,7 +47,6 @@ export default function StudentDashboardPage() {
     latestPublishedResult,
     submitAssignment,
     priorAcademicTranscripts,
-    academicHistory,
     enrolledSubjects,
     historicalCourses,
     currentAcademicYear,
@@ -55,14 +54,12 @@ export default function StudentDashboardPage() {
   } = useStudentStore();
 
   const effectiveSubjects = enrolledSubjects || [];
-  const latestGroup = Array.isArray(academicHistory) && academicHistory.length > 0 ? academicHistory[0] : null;
-  const latestRankText = latestGroup?.annual?.annualRank
-    ? `Annual Rank #${latestGroup.annual.annualRank} / ${latestGroup.annual.cohortSize}`
-    : latestGroup?.semester2?.rank
-    ? `Sem 2 Rank #${latestGroup.semester2.rank} / ${latestGroup.semester2.cohortSize}`
-    : latestGroup?.semester1?.rank
-    ? `Sem 1 Rank #${latestGroup.semester1.rank} / ${latestGroup.semester1.cohortSize}`
-    : 'Awaiting Cohort Ranking';
+  // The average and the one overall rank come from the same published semester results as the Results page.
+  const { data: semesterResults } = useSemesterResults();
+  const semesterSummary = semesterResults?.summary ?? null;
+  const latestRankText = semesterSummary?.overallRank
+    ? `${semesterSummary.semester} rank ${semesterSummary.overallRank} / ${semesterSummary.rankedStudents}`
+    : 'Rank appears when results are published';
 
   const [quickUploadModalOpen, setQuickUploadModalOpen] = useState(false);
   const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
@@ -180,16 +177,20 @@ export default function StudentDashboardPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Cumulative Average</span>
+            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Semester Average</span>
             <Award className="w-4 h-4 text-stitch-gold-700" />
           </div>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-3xl font-extrabold text-slate-900 font-heading">
-              {`${Number(overallAveragePct || 0).toFixed(1)}%`}
+              {semesterSummary?.semesterAverage !== null && semesterSummary?.semesterAverage !== undefined
+                ? `${Number(semesterSummary.semesterAverage).toFixed(1)}%`
+                : '—'}
             </span>
-            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-              {Number(overallAveragePct) >= 50 ? 'Passing' : 'Numerical Scale'}
-            </span>
+            {semesterSummary && (
+              <span className="text-xs font-bold text-slate-600 bg-slate-50 px-2.5 py-0.5 rounded-full border border-slate-200">
+                {semesterSummary.semester}
+              </span>
+            )}
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
             <span>{latestRankText}</span>
@@ -412,7 +413,7 @@ export default function StudentDashboardPage() {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Clock className="w-4 h-4 text-stitch-gold-700" />
-                <h3 className="text-sm font-bold text-slate-900">Upcoming Midterms</h3>
+                <h3 className="text-sm font-bold text-slate-900">Upcoming Examinations</h3>
               </div>
               <Link href="/student/examinations" className="text-xs font-bold text-stitch-primary hover:underline">
                 View All
