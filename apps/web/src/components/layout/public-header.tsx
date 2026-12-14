@@ -4,7 +4,9 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import {
+  Mail,
   MapPin,
+  Phone,
   Search,
   ChevronDown,
   Menu,
@@ -36,6 +38,11 @@ interface NavItem {
   href: string;
   dropdown?: DropdownLink[];
 }
+
+const CONTACT_LOCATION = 'Addis Ababa, Bole Bulbula';
+const CONTACT_PHONE_DISPLAY = '+251 912 344 908';
+const CONTACT_PHONE_TEL = '+251912344908';
+const CONTACT_EMAIL = 'mafedacademyteam@gmail.com';
 
 const NAV_ITEMS: NavItem[] = [
   {
@@ -370,10 +377,30 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
       {/* 1. TOP UTILITY STRIP (Crest Navy #07102E with Crimson Accent Line) */}
       <div className="bg-[#07102E] text-white text-xs py-2 px-4 sm:px-6 lg:px-10 border-b-2 border-[#540518] hidden md:block">
         <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-6">
-          {/* Location Left */}
-          <div className="flex items-center gap-1.5 text-[12px] font-medium tracking-wide text-white/85">
-            <MapPin className="w-3.5 h-3.5 text-[#DFB478] stroke-[2] shrink-0" aria-hidden="true" />
-            <span>Addis Ababa, Bole Bulbula</span>
+          {/* Contact Details Left: Location | Phone | Email */}
+          <div className="flex items-center gap-4 xl:gap-5 text-[12px] font-medium tracking-wide text-white/85 whitespace-nowrap min-w-0">
+            <span className="hidden xl:flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-[#DFB478] stroke-[2] shrink-0" aria-hidden="true" />
+              <span>{CONTACT_LOCATION}</span>
+            </span>
+            <span className="hidden xl:block h-3.5 w-px bg-white/20" aria-hidden="true" />
+            <a
+              href={`tel:${CONTACT_PHONE_TEL}`}
+              className="flex items-center gap-1.5 hover:text-[#DFB478] transition-colors"
+            >
+              <Phone className="w-3.5 h-3.5 text-[#DFB478] stroke-[2] shrink-0" aria-hidden="true" />
+              <span>{CONTACT_PHONE_DISPLAY}</span>
+            </a>
+            <span className="h-3.5 w-px bg-white/20" aria-hidden="true" />
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              className="flex items-center gap-1.5 hover:text-[#DFB478] transition-colors"
+              aria-label={`Email ${CONTACT_EMAIL}`}
+              title={CONTACT_EMAIL}
+            >
+              <Mail className="w-3.5 h-3.5 text-[#DFB478] stroke-[2] shrink-0" aria-hidden="true" />
+              <span className="hidden lg:inline">{CONTACT_EMAIL}</span>
+            </a>
           </div>
 
           {/* Utility Links Right: News & Events | Career | Login | ADMISSIONS OPEN */}
@@ -474,7 +501,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
 
       {/* 2. MAIN NAVBAR - Pure White */}
       <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 border-b border-slate-100">
-        <div className="flex items-center justify-between h-[80px] gap-6">
+        <div className="flex items-center justify-between h-[72px] sm:h-[84px] gap-6">
           {/* FAR LEFT: Official School Crest & Wordmark */}
           <Link
             href="/"
@@ -482,40 +509,36 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               setActiveNavId('home');
               updateIndicatorPosition('home');
             }}
-            className="flex items-center gap-3 shrink-0 group focus:outline-none"
+            className="flex items-center gap-3 sm:gap-3.5 shrink-0 min-w-0 rounded-md focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFB478]/70 focus-visible:ring-offset-2"
             aria-label="MAFED Academy Home"
           >
-            <div className="w-11 h-12 lg:w-12 lg:h-[53px] rounded-lg border border-[#D4DCF0] bg-white p-0.5 shadow-xs flex items-center justify-center shrink-0">
-              <Image
-                src="/images/mafed-crest.png"
-                alt="MAFED Academy Crest"
-                width={44}
-                height={48}
-                className="object-contain"
-                priority
-              />
-            </div>
-            <div className="flex flex-col justify-center">
-              <span className="text-[24px] lg:text-[26px] font-serif font-bold tracking-wider text-[#0B1843] leading-none">
-                MAFED
-              </span>
-              <span className="text-[10px] font-extrabold uppercase tracking-[0.28em] text-[#540518] leading-tight mt-1">
-                ACADEMY
-              </span>
-            </div>
+            {/* Official crest (336x414): height fixed, width follows its aspect ratio */}
+            <Image
+              src="/images/mafed-crest.png"
+              alt="MAFED Academy Crest"
+              width={336}
+              height={414}
+              sizes="56px"
+              className="h-12 sm:h-[58px] w-auto shrink-0 object-contain"
+              priority
+            />
+            <span className="font-serif font-bold uppercase leading-none whitespace-nowrap tracking-[0.06em] text-[18px] sm:text-[21px] xl:text-[23px]">
+              <span className="text-[#0B1843]">Mafed</span>{' '}
+              <span className="text-[#540518]">Academy</span>
+            </span>
           </Link>
 
           {/* RIGHT: Navigation Links with Dynamic Sliding Indicator + Search */}
-          <div className="hidden lg:flex items-center space-x-6 xl:space-x-8">
+          <div className="hidden xl:flex items-center h-full">
             <nav
               ref={navContainerRef}
               onMouseLeave={handleNavMouseLeave}
-              className="flex items-center space-x-6 xl:space-x-7 text-[12.5px] font-bold tracking-wider text-slate-700 uppercase whitespace-nowrap relative h-[80px]"
+              className="flex items-center gap-x-7 2xl:gap-x-9 text-[12.5px] font-bold tracking-[0.08em] text-slate-700 uppercase whitespace-nowrap relative h-full"
               aria-label="Main Navigation"
             >
               {/* Dynamic Sliding Crimson-Navy Underline Indicator */}
               <span
-                className="absolute bottom-5 h-[2.5px] bg-[#540518] rounded-full transition-all duration-300 ease-out pointer-events-none"
+                className="absolute bottom-6 h-[2.5px] bg-[#540518] rounded-full transition-all duration-300 ease-out pointer-events-none"
                 style={{
                   left: `${indicatorStyle.left}px`,
                   width: `${indicatorStyle.width}px`,
@@ -549,9 +572,12 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
                     >
                       <button
                         type="button"
+                        aria-haspopup="true"
+                        aria-expanded={isDropdownOpen}
                         onClick={() => {
                           setActiveNavId(item.id);
                           updateIndicatorPosition(item.id);
+                          setActiveDropdown(isDropdownOpen ? null : item.id);
                         }}
                         className={`flex items-center gap-1 py-2 font-bold tracking-wider transition-colors duration-200 cursor-pointer focus:outline-none ${isHighlighted ? 'text-[#0B1843]' : 'text-slate-700 hover:text-[#0B1843]'
                           }`}
@@ -567,7 +593,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
 
                       {/* Dropdown Menu */}
                       {isDropdownOpen && (
-                        <div className="absolute top-[72px] left-0 w-64 bg-white rounded-lg shadow-xl border border-[#D4DCF0] py-2 px-1.5 z-50 normal-case animate-in fade-in slide-in-from-top-1 duration-150">
+                        <div className="absolute top-full -mt-4 -left-3 w-64 bg-white rounded-lg shadow-xl border border-[#D4DCF0] py-2 px-1.5 z-50 normal-case animate-in fade-in slide-in-from-top-1 duration-150">
                           {item.dropdown.map((sub, sIdx) => {
                             const subLabel = currentLang === 'am' ? sub.labelAm : sub.labelEn;
                             return (
@@ -630,19 +656,21 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
               })}
             </nav>
 
-            {/* Search Icon on the Far Right */}
+            {/* Search Icon on the Far Right, set apart by a hairline divider */}
+            <span className="ml-7 2xl:ml-9 mr-4 h-6 w-px bg-slate-200" aria-hidden="true" />
             <button
               type="button"
               onClick={() => setSearchOpen(!searchOpen)}
-              className="text-slate-600 hover:text-[#0B1843] p-1.5 transition-colors focus:outline-none cursor-pointer"
+              className="p-2 -mr-2 rounded-full text-slate-600 hover:text-[#0B1843] hover:bg-[#F2F4FA] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#DFB478]/70 cursor-pointer"
               aria-label="Search"
+              aria-expanded={searchOpen}
             >
               <Search className="w-4 h-4 stroke-[2.2]" />
             </button>
           </div>
 
           {/* Mobile Right Controls: Search & Hamburger Menu */}
-          <div className="flex lg:hidden items-center space-x-2 shrink-0">
+          <div className="flex xl:hidden items-center space-x-1 shrink-0">
             <button
               type="button"
               onClick={() => setSearchOpen(!searchOpen)}
@@ -713,7 +741,7 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
 
       {/* 4. RESPONSIVE MOBILE MENU DRAWER */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-slate-200 bg-white px-5 pt-4 pb-6 space-y-4 shadow-xl max-h-[calc(100dvh-5rem)] md:max-h-[calc(100dvh-8rem)] overflow-y-auto overscroll-contain">
+        <div className="xl:hidden border-t border-slate-200 bg-white px-5 sm:px-6 lg:px-10 pt-4 pb-6 space-y-4 shadow-xl max-h-[calc(100dvh-4.5rem)] sm:max-h-[calc(100dvh-5.25rem)] md:max-h-[calc(100dvh-8.5rem)] overflow-y-auto overscroll-contain">
           <nav className="flex flex-col space-y-2 font-semibold text-sm text-slate-800">
             {NAV_ITEMS.map((item) => {
               const label = currentLang === 'am' ? item.labelAm : item.labelEn;
@@ -787,9 +815,26 @@ export const PublicHeader: React.FC<PublicHeaderProps> = ({
             </Link>
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500 md:hidden">
-            <MapPin className="w-3.5 h-3.5 text-[#540518] shrink-0" aria-hidden="true" />
-            <span>Addis Ababa, Bole Bulbula</span>
+          {/* Contact Details */}
+          <div className="rounded-lg bg-[#F7F8FC] border border-slate-100 px-4 py-3 space-y-2.5 text-[13px] font-medium text-slate-600">
+            <div className="flex items-center gap-2.5">
+              <MapPin className="w-4 h-4 text-[#540518] shrink-0" aria-hidden="true" />
+              <span>{CONTACT_LOCATION}</span>
+            </div>
+            <a
+              href={`tel:${CONTACT_PHONE_TEL}`}
+              className="flex items-center gap-2.5 hover:text-[#0B1843] transition-colors"
+            >
+              <Phone className="w-4 h-4 text-[#540518] shrink-0" aria-hidden="true" />
+              <span>{CONTACT_PHONE_DISPLAY}</span>
+            </a>
+            <a
+              href={`mailto:${CONTACT_EMAIL}`}
+              className="flex items-center gap-2.5 hover:text-[#0B1843] transition-colors break-all"
+            >
+              <Mail className="w-4 h-4 text-[#540518] shrink-0" aria-hidden="true" />
+              <span>{CONTACT_EMAIL}</span>
+            </a>
           </div>
 
           {/* Quick Mobile Action Links */}
