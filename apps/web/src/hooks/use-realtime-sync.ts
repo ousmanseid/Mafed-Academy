@@ -10,7 +10,11 @@ export type RealtimeSyncDomain =
   | 'students'
   | 'parents'
   | 'results'
-  | 'director';
+  | 'director'
+  /** Sent only to the recipients of a new notification. */
+  | 'notifications'
+  /** Sent only to the members of a conversation that changed. */
+  | 'messages';
 
 type Listener = (domain: string | null) => void;
 
@@ -36,6 +40,17 @@ function openSharedStream() {
         domain = null;
       }
       for (const l of [...listeners]) l(domain);
+    });
+    // The browser reconnects by itself after a dropped connection; events sent while it was down are not
+    // replayed, so after a reconnect every subscriber reloads once (the database is the source of truth).
+    let dropped = false;
+    sharedSource.addEventListener('error', () => {
+      dropped = true;
+    });
+    sharedSource.addEventListener('open', () => {
+      if (!dropped) return;
+      dropped = false;
+      for (const l of [...listeners]) l(null);
     });
   } catch {
     sharedSource = null; // Fallback to focus/visibility refresh when SSE is unavailable in test/SSR

@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
-import { FeeVersionService } from './fee-version.service.js';
+import { FeeVersionService, tariffDeleteBlocker } from './fee-version.service.js';
 import { FeeItemService } from './fee-item.service.js';
 import { BILLABLE_ENROLLMENT_STATUSES, MonthlyObligationService } from './monthly-obligation.service.js';
 import {
@@ -249,7 +249,7 @@ export class FeeBillingService {
     }
   }
 
-  /** Deletes a Draft or Rejected tariff that no invoice uses (see FeeVersionService.deleteUnusedFeeVersion). */
+  /** Permanently deletes a tariff no invoice uses and that is not billing now (see FeeVersionService.deleteUnusedFeeVersion). */
   deleteTariff(feeVersionId: string, userId: string) {
     return this.feeVersions.deleteUnusedFeeVersion(feeVersionId, userId);
   }
@@ -410,8 +410,11 @@ export class FeeBillingService {
       rejectionReason: rejected?.reason ?? null,
       createdAt: v.createdAt,
       invoiceCount: v._count.invoices,
-      /** A Draft or Rejected tariff never used for an invoice can be deleted. */
-      deletable: ['Draft', 'Rejected'].includes(v.status) && v._count.invoices === 0,
+      /** Any tariff never used for an invoice and not billing now can be deleted permanently. */
+      deletable: tariffDeleteBlocker(v.status, v._count.invoices) === null,
+      deleteBlockedReason: tariffDeleteBlocker(v.status, v._count.invoices),
+      /** Replaced or withdrawn: shown under Archive, never billed again. */
+      archived: ['Superseded', 'Deactivated'].includes(v.status),
       money: money.get(v.id) ?? { liveInvoices: 0, billedEtb: 0, paidEtb: 0, outstandingEtb: 0 },
       /** Lines that repeat another fee of this tariff (older tariffs): never billed; a revision merges them. */
       duplicateFeeItemIds: dedupeFeeItems(v.feeItems).duplicates.map((d) => d.id),

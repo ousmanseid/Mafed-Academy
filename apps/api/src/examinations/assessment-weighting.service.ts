@@ -4,6 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 import {
+  ASSESSMENT_COMPONENTS,
   COURSE_TOTAL_MAX,
   FINAL_EXAM_MAX,
   canonicalComponentName,
@@ -35,6 +36,21 @@ export interface UpdateAssessmentComponentDto {
  * - Total assessment component weights for any subject in an examination must strictly equal 100.00%
  * - Once mark submissions exist in non-Draft status, assessment components cannot be altered
  */
+/**
+ * What is missing from a subject's assessment set-up (Test + Assignment + Final Examination = 100), e.g.
+ * "Test is not set up. Assignment 10 + Final Examination 60 = 70 of 100 marks."
+ */
+export function describeStructureProblem(components: Array<{ name: string; maxScore: unknown }>): string {
+  const present = components.map((c) => ({ category: componentCategory(c.name), name: canonicalComponentName(c.name) ?? c.name, max: Number(c.maxScore) }));
+  const missing = ASSESSMENT_COMPONENTS.filter((p) => !present.some((c) => c.category === p.category)).map((p) => p.name);
+  const total = Math.round(present.reduce((s, c) => s + c.max, 0) * 100) / 100;
+  const parts = present.map((c) => `${c.name} ${c.max}`).join(' + ');
+  const who = 'The Registrar or the Department Head sets up the assessments.';
+  if (components.length === 0) return `No assessments are set up for this subject in this examination yet. ${who}`;
+  const missingText = missing.length ? `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not set up. ` : '';
+  return `${missingText}${parts} = ${total} of ${COURSE_TOTAL_MAX} marks; Test and Assignment must total ${COURSE_TOTAL_MAX - FINAL_EXAM_MAX}. ${who}`;
+}
+
 @Injectable()
 export class AssessmentWeightingService {
   private readonly logger = new Logger(AssessmentWeightingService.name);
@@ -141,6 +157,34 @@ export class AssessmentWeightingService {
       0,
     );
 
+    // The Final Examination always takes 60 of the 100 marks, so Test and Assignment together may use at most
+    // 40: otherwise the Final could no longer be added and the course could never total 100.
+    const shared = COURSE_TOTAL_MAX - FINAL_EXAM_MAX;
+    if (category !== 'final') {
+      const otherNonFinal = existingComponents
+        .filter((c) => componentCategory(c.name) !== 'final')
+        .reduce((sum, c) => sum + Number(c.maxScore), 0);
+      if (otherNonFinal + maxScore > shared) {
+        throw Errors.validation(
+          `Test and Assignment share ${shared} marks: ${otherNonFinal} already set up, so ${name} can be at most ${Math.max(0, shared - otherNonFinal)}.`,
+          undefined,
+          'ASSESSMENT_SHARE_EXCEEDED',
+        );
+      }
+      // The second of Test / Assignment completes the shared marks, or the course could never total 100.
+      const otherExists = existingComponents.some((c) => {
+        const cat = componentCategory(c.name);
+        return cat !== 'final' && cat !== category;
+      });
+      if (otherExists && otherNonFinal + maxScore !== shared) {
+        throw Errors.validation(
+          `Test and Assignment must total ${shared} marks: ${otherNonFinal} is already set up, so ${name} must be ${shared - otherNonFinal}.`,
+          undefined,
+          'ASSESSMENT_SHARE_INCOMPLETE',
+        );
+      }
+    }
+
     if (currentWeight + maxScore > 100.0) {
       throw Errors.validation(
         `The course total would exceed ${COURSE_TOTAL_MAX} marks: ${currentWeight} already configured, ${maxScore} more requested.`,
@@ -204,6 +248,8 @@ export class AssessmentWeightingService {
       componentCount: components.length,
       totalWeight: Math.round(totalWeight * 100) / 100,
       isValid: isComplete,
+      /** Why the marks cannot be submitted yet, in words the teacher can act on (null when complete). */
+      problem: isComplete ? null : describeStructureProblem(components),
       components,
     };
   }

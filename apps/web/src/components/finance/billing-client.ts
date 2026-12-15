@@ -107,8 +107,12 @@ export interface Tariff {
   effectiveTo?: string | null;
   createdAt: string;
   invoiceCount: number;
-  /** Draft or Rejected and never used for an invoice: Finance may delete it. */
+  /** Never used for an invoice and not billing now: Finance may delete it permanently. */
   deletable?: boolean;
+  /** Why it cannot be deleted (invoices issued, or billing now). */
+  deleteBlockedReason?: string | null;
+  /** Superseded or Deactivated: listed under Archive. */
+  archived?: boolean;
   /** Money on the tariff's live invoices. */
   money?: { liveInvoices: number; billedEtb: number; paidEtb: number; outstandingEtb: number };
   /** Lines repeating another fee of this tariff (older data): never billed; a revision merges them. */

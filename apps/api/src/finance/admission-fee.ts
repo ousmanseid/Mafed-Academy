@@ -93,45 +93,47 @@ export function findApplicationInvoice(db: Pick<Tx, 'invoice'>, applicationId: s
  * the match is on identity, not on a login account). Such a student is not a new applicant: they continue
  * through the returning-student enrollment and never pay the registration fee.
  */
-export async function applicantIsExistingStudent(db: Pick<Tx, 'application' | 'person' | 'student'>, applicationId: string): Promise<boolean> {
-  const app = await db.application.findUnique({
-    where: { id: applicationId },
-    select: { applicantPersonId: true, enrolledStudentId: true },
-  });
-  if (!app) return false;
-  const person = await db.person.findUnique({
-    where: { id: app.applicantPersonId },
-    select: { firstName: true, lastName: true, dateOfBirth: true },
-  });
-  if (!person?.firstName?.trim() || !person.lastName?.trim() || !person.dateOfBirth) return false;
-  const match = await db.student.findFirst({
-    where: {
-      ...(app.enrolledStudentId ? { id: { not: app.enrolledStudentId } } : {}),
-      personId: { not: app.applicantPersonId },
-      enrollments: { some: {} },
-      person: {
-        firstName: { equals: person.firstName.trim(), mode: 'insensitive' },
-        lastName: { equals: person.lastName.trim(), mode: 'insensitive' },
-        dateOfBirth: person.dateOfBirth,
-      },
-    },
-    select: { id: true },
-  });
-  return !!match;
+export async function applicantIsExistingStudent(db: Pick<Tx, '$queryRaw'>, applicationId: string): Promise<boolean> {
+  // One statement (was three sequential reads): same rule, the applicant's trimmed first and last name compared
+  // case-insensitively and the same date of birth, against another person who is a student with an enrollment.
+  const rows = await db.$queryRaw<Array<{ found: boolean }>>`
+    SELECT EXISTS (
+      SELECT 1
+      FROM application a
+      JOIN person ap ON ap.id = a.applicant_person_id
+      JOIN person sp ON lower(sp.first_name) = lower(btrim(ap.first_name))
+                    AND lower(sp.last_name) = lower(btrim(ap.last_name))
+                    AND sp.date_of_birth = ap.date_of_birth
+      JOIN student s ON s.person_id = sp.id
+      WHERE a.id = ${applicationId}::uuid
+        AND btrim(ap.first_name) <> '' AND btrim(ap.last_name) <> '' AND ap.date_of_birth IS NOT NULL
+        AND sp.id <> a.applicant_person_id
+        AND (a.enrolled_student_id IS NULL OR s.id <> a.enrolled_student_id)
+        AND EXISTS (SELECT 1 FROM student_enrollment se WHERE se.student_id = s.id)
+    ) AS found`;
+  return rows[0]?.found === true;
 }
 
 export const EXISTING_STUDENT_MESSAGE =
   'Our records show this student is already registered at Mafed Academy. The registration fee is for new applicants only: returning students re-enroll through the Registrar and are not charged it.';
 
-export async function ensureApplicationInvoiceTx(tx: Tx, app: FeeApplication) {
+export async function ensureApplicationInvoiceTx(
+  tx: Tx,
+  app: FeeApplication,
+  /**
+   * For callers that already read these just before the transaction (the checkout, which reads them together
+   * with its other checks): the approved fee, and that the applicant is not an existing student.
+   */
+  known: { fee?: ApplicationFee | null; notExistingStudent?: boolean } = {},
+) {
   await lockInvoicing(tx);
   const existing = await findApplicationInvoice(tx, app.id);
   if (existing) return { ...existing, created: false };
   // New applicants only: an enrolled or previously enrolled student is never billed the registration fee.
-  if (await applicantIsExistingStudent(tx, app.id)) {
+  if (!known.notExistingStudent && (await applicantIsExistingStudent(tx, app.id))) {
     throw Errors.conflict(EXISTING_STUDENT_MESSAGE, 'REGISTRATION_FEE_NOT_FOR_STUDENTS');
   }
-  const fee = await applicationFeeFor(tx, app);
+  const fee = known.fee !== undefined ? known.fee : await applicationFeeFor(tx, app);
   if (!fee) {
     throw Errors.illegalState(
       'The registration fee is not set: no approved tariff for this admission year has a Registration fee. Finance must add it and the School Director approve the tariff.',

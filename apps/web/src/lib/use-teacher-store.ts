@@ -232,15 +232,30 @@ export interface TeacherGradebookData {
   employeeId: string;
   activeAssignment?: TeacherAssignmentSummary;
   assignments: TeacherAssignmentSummary[];
-  examinations: { id: string; name: string; status: string; gradeId: string }[];
+  examinations: {
+    id: string;
+    name: string;
+    status: string;
+    gradeId: string;
+    termName?: string | null;
+    semester?: string | null;
+  }[];
   activeExaminationId: string | null;
+  /** The examination's semester (the roster is the students registered in the course for it). */
+  semester?: string | null;
+  /** Marks can be entered only while the Registrar has the examination open. */
+  marksOpen?: boolean;
+  /** Why marks cannot be submitted because of the assessment set-up, or null. */
+  structureProblem?: string | null;
   components: { id: string; name: string; maxScore: number; weightPercent: number }[];
   roster: {
     studentEnrollmentId: string;
     studentCode: string;
     studentName: string;
-    scoresByComponent: Record<string, { rawScore: number; status: string }>;
+    /** rawScore null = not entered yet. */
+    scoresByComponent: Record<string, { rawScore: number | null; status: string }>;
     weightedTotal: number;
+    complete?: boolean;
   }[];
   latestStatus?: string;
   isLocked?: boolean;
@@ -343,7 +358,7 @@ function useTeacherStoreState(enabled = true) {
   } | null>(null);
 
   const refresh = useCallback(
-    async (force = false) => {
+    async (force = false, quiet = false) => {
       if (!enabled) return;
       if (force) {
         loadedSlicesRef.current.clear();
@@ -357,7 +372,7 @@ function useTeacherStoreState(enabled = true) {
         return;
       }
 
-      setLoading(true);
+      if (!quiet) setLoading(true); // a live refresh keeps the current data on screen
       setError(null);
       const failedSections: string[] = [];
       try {
@@ -580,6 +595,28 @@ function useTeacherStoreState(enabled = true) {
     [],
   );
 
+  /** Saves every cell of the gradebook at once; a null rawScore clears a mark that was not entered. */
+  const saveAllDraftMarks = useCallback(
+    async (payload: {
+      examinationId: string;
+      sectionId: string;
+      subjectId: string;
+      entries: { studentEnrollmentId: string; assessmentComponentId: string; rawScore: number | null }[];
+    }): Promise<{ saved: number; cleared: number; students: number }> => {
+      const res = await fetch('/api/v1/teacher/marks/all', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Unable to save the marks.'));
+      }
+      return await res.json();
+    },
+    [],
+  );
+
   const submitMarks = useCallback(
     async (payload: { examinationId: string; sectionId: string; subjectId: string }) => {
       const res = await fetch('/api/v1/teacher/marks/submit', {
@@ -749,6 +786,7 @@ function useTeacherStoreState(enabled = true) {
     profile,
     loadGradebook,
     saveDraftMarks,
+    saveAllDraftMarks,
     submitMarks,
     requestCorrection,
     createAssignment,
@@ -765,6 +803,9 @@ function useTeacherStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedTeacherStore = createSharedRoleStore(useTeacherStoreState, (store) => void store.refresh(true));
+const sharedTeacherStore = createSharedRoleStore(useTeacherStoreState, (store) => void store.refresh(true), {
+  domains: ['notifications'],
+  refresh: (store) => void store.refresh(true, true),
+});
 export const TeacherStoreProvider = sharedTeacherStore.Provider;
 export const useTeacherStore = sharedTeacherStore.useStore;

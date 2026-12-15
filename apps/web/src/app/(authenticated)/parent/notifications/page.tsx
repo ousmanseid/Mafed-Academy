@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { notifyNotificationsChanged } from '@/lib/notification-badge';
 import Link from 'next/link';
 import {
   Bell,
@@ -101,6 +103,7 @@ export default function ParentNotificationsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+  useRealtimeSync(['notifications'], () => void load());
 
   const feed: FeedItem[] = useMemo(
     () => [
@@ -130,6 +133,7 @@ export default function ParentNotificationsPage() {
     }).catch(() => null);
     if (res?.ok) {
       setRows((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+      notifyNotificationsChanged();
     } else {
       setError('The notification could not be marked as read. Try again.');
     }
@@ -144,6 +148,7 @@ export default function ParentNotificationsPage() {
     }).catch(() => null);
     if (res?.ok) {
       setRows((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      notifyNotificationsChanged();
     } else {
       setError('Your notifications could not be marked as read. Try again.');
     }

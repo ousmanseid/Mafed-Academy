@@ -70,6 +70,13 @@ export class AcademicOperationsController {
     return this.teacherOps.saveDraftMarksForTeacher(body, session);
   }
 
+  /** Saves the whole gradebook (every component and student) in one call; a blank cell is "not entered". */
+  @Post('teacher/gradebook/draft-all')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  saveAllTeacherDraftMarks(@Body() body: any, @CurrentSession() session: SmisSession) {
+    return this.teacherOps.saveAllDraftMarksForTeacher(body, session);
+  }
+
   @Post('teacher/gradebook/submit')
   @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
   submitTeacherMarks(@Body() body: any, @CurrentSession() session: SmisSession) {
@@ -328,6 +335,25 @@ export class AcademicOperationsController {
   @RequireAppointment('HeadOfGrade')
   getGradeAcademics(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
     return this.leadershipOps.getGradeAcademics(session, req.activeAppointment);
+  }
+
+  @Get('gradehead/academics/submissions/:id/lines')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeSubmissionLines(@Param('id') id: string, @CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
+    return this.leadershipOps.getGradeSubmissionLines(session, id, req.activeAppointment);
+  }
+
+  /** Provisional semester ranking of the grade (Department Head-approved sheets) for the Head of Grade to review. */
+  @Get('gradehead/rank-preview')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeRankPreview(
+    @Query('examinationId') examinationId: string,
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.getGradeRankPreview(String(examinationId ?? ''), session, req.activeAppointment);
   }
 
   @Post('gradehead/moderation')

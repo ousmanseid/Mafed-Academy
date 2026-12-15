@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { FeeVersionService } from '../../src/finance/fee-version.service.js';
+import { FeeVersionService, tariffDeleteBlocker } from '../../src/finance/fee-version.service.js';
 import { PrismaService } from '../../src/database/prisma.service.js';
 import { AuditLogService } from '../../src/audit/audit-log.service.js';
 import { OutboxService } from '../../src/events/outbox.service.js';
@@ -343,6 +343,57 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
       await service.deactivateFeeVersion('fv-2', directorUserId, 'Replacement withdrawn by the board');
 
       expect(mockPrisma.feeVersion.updateMany).toHaveBeenLastCalledWith({ where: { id: { in: ['fv-1'] } }, data: { effectiveTo: null } });
+    });
+  });
+
+  describe('deleteUnusedFeeVersion (permanent delete of an unused tariff)', () => {
+    const tariff = (status: string, invoices: number) => ({
+      id: 'fv-9',
+      name: 'School Fee',
+      versionNo: 11,
+      status,
+      academicYearId,
+      feeItems: [{ category: 'Registration', description: null, gradeId: null, amountEtb: 500 }],
+      _count: { invoices },
+    });
+    beforeEach(() => {
+      mockPrisma.feeVersion.delete = vi.fn().mockResolvedValue({});
+    });
+
+    it.each(['Draft', 'Rejected', 'Proposed', 'Superseded', 'Deactivated'])('deletes a %s tariff that no invoice uses, with an audit entry', async (status) => {
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue(tariff(status, 0));
+      const out = await service.deleteUnusedFeeVersion('fv-9', accountantUserId);
+      expect(out).toMatchObject({ deleted: true, id: 'fv-9', versionNo: 11 });
+      expect(mockPrisma.feeVersion.delete).toHaveBeenCalledWith({ where: { id: 'fv-9' } });
+      expect(mockAudit.log.mock.calls.at(-1)[0]).toMatchObject({
+        action: 'FEE_VERSION_DELETED',
+        entityId: 'fv-9',
+        details: { status, feeItems: [{ category: 'Registration', amountEtb: 500 }] },
+      });
+    });
+
+    it.each(['Active', 'Approved'])('refuses to delete the %s tariff that is billing now', async (status) => {
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue(tariff(status, 0));
+      await expect(service.deleteUnusedFeeVersion('fv-9', accountantUserId)).rejects.toMatchObject({ subCode: 'TARIFF_NOT_DELETABLE' });
+      expect(mockPrisma.feeVersion.delete).not.toHaveBeenCalled();
+    });
+
+    it.each(['Superseded', 'Deactivated', 'Active'])('keeps a %s tariff that invoices were issued from', async (status) => {
+      mockPrisma.feeVersion.findUniqueOrThrow.mockResolvedValue(tariff(status, 3));
+      await expect(service.deleteUnusedFeeVersion('fv-9', accountantUserId)).rejects.toThrow(/3 invoices were issued/);
+      expect(mockPrisma.feeVersion.delete).not.toHaveBeenCalled();
+    });
+
+    it('locks the tariff row first and reports a missing tariff', async () => {
+      mockPrisma.$queryRaw.mockResolvedValueOnce([]);
+      await expect(service.deleteUnusedFeeVersion('fv-missing', accountantUserId)).rejects.toThrow(/not found/i);
+    });
+
+    it('the list and the delete action use the same rule', () => {
+      expect(tariffDeleteBlocker('Superseded', 0)).toBeNull();
+      expect(tariffDeleteBlocker('Deactivated', 0)).toBeNull();
+      expect(tariffDeleteBlocker('Active', 0)).toMatch(/billing now/);
+      expect(tariffDeleteBlocker('Draft', 1)).toMatch(/1 invoice was issued/);
     });
   });
 });

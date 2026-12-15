@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, type Appointment } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { MarkVerificationService } from '../examinations/mark-verification.service.js';
@@ -10,6 +11,8 @@ import { AttendanceAbsenceThresholdService } from '../attendance/attendance-abse
 import { TeacherSubjectAssignmentService } from '../staff/teacher-subject-assignment.service.js';
 import { parseStringList } from '../staff/recruitment-helpers.js';
 import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
+import { semesterForTerm } from '../academics/course-enrollment.js';
+import { competitionRanks } from '../portals/student-academic-results.service.js';
 
 @Injectable()
 export class LeadershipOpsService {
@@ -20,6 +23,7 @@ export class LeadershipOpsService {
     private readonly disciplinary: DisciplinaryCaseService,
     private readonly absenceThreshold: AttendanceAbsenceThresholdService,
     @Optional() private readonly teacherAssignment?: TeacherSubjectAssignmentService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   private async resolveActiveAppointment(
@@ -1527,6 +1531,21 @@ export class LeadershipOpsService {
     };
   }
 
+  /**
+   * The grade's current students in one query with only the columns the pages show (it used to be three
+   * chained queries loading every column of enrollment, student and person for ~900 students).
+   */
+  private gradeRoster(gradeId: string) {
+    return this.prisma.$queryRaw<
+      Array<{ id: string; student_id: string; student_code: string; first_name: string | null; last_name: string | null; gender: string | null; section_id: string | null }>
+    >`
+      SELECT se.id::text, se.student_id::text, st.student_code, p.first_name, p.last_name, p.gender::text, se.section_id::text
+      FROM student_enrollment se
+      JOIN student st ON st.id = se.student_id
+      JOIN person p ON p.id = st.person_id
+      WHERE se.grade_id = ${gradeId}::uuid AND se.status IN ('Active', 'Repeating')`;
+  }
+
   async listGradeCases(session: SmisSession, activeAppointment?: Appointment) {
     const appointment = await this.resolveActiveAppointment(
       session.personId,
@@ -1540,13 +1559,10 @@ export class LeadershipOpsService {
         where: {
           student: { enrollments: { some: { gradeId: appointment.gradeId } } },
         },
-        include: { student: { include: { person: true } } },
+        include: { student: { select: { studentCode: true, person: { select: { firstName: true, lastName: true } } } } },
         orderBy: { createdAt: 'desc' },
       }),
-      this.prisma.studentEnrollment.findMany({
-        where: { gradeId: appointment.gradeId, status: { in: ['Active', 'Repeating'] } },
-        include: { student: { include: { person: true } } },
-      }),
+      this.gradeRoster(appointment.gradeId),
       this.prisma.academicYear.findMany({ orderBy: { startDate: 'desc' } }),
     ]);
 
@@ -1562,10 +1578,10 @@ export class LeadershipOpsService {
         createdAt: c.createdAt.toISOString(),
       })),
       students: enrollments.map((e) => ({
-        studentId: e.studentId,
+        studentId: e.student_id,
         studentEnrollmentId: e.id,
-        studentCode: e.student.studentCode,
-        studentName: `${e.student.person.firstName} ${e.student.person.lastName}`.trim(),
+        studentCode: e.student_code,
+        studentName: `${e.first_name ?? ''} ${e.last_name ?? ''}`.trim(),
       })),
       academicYears,
     };
@@ -1631,6 +1647,43 @@ export class LeadershipOpsService {
     );
   }
 
+  /** One submission's student lines, for the Head of Grade's own grade only (loaded when the row is expanded). */
+  async getGradeSubmissionLines(session: SmisSession, submissionId: string, activeAppointment?: Appointment) {
+    const appointment = await this.resolveActiveAppointment(session.personId, 'HeadOfGrade', activeAppointment);
+    if (!appointment.gradeId || !/^[0-9a-f-]{36}$/i.test(submissionId)) throw Errors.notFound('Submission not found.');
+    const rows = await this.prisma.$queryRaw<
+      Array<{ id: string; enrollment_id: string; student_code: string | null; name: string | null; score: number }>
+    >`
+      SELECT l.id::text, l.student_enrollment_id::text AS enrollment_id, st.student_code,
+             trim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')) AS name,
+             l.total_weighted_score::float8 AS score
+      FROM mark_submission ms
+      JOIN section sec ON sec.id = ms.section_id AND sec.grade_id = ${appointment.gradeId}::uuid
+      JOIN mark_submission_line l ON l.mark_submission_id = ms.id
+      LEFT JOIN student_enrollment se ON se.id = l.student_enrollment_id
+      LEFT JOIN student st ON st.id = se.student_id
+      LEFT JOIN person p ON p.id = st.person_id
+      WHERE ms.id = ${submissionId}::uuid
+      ORDER BY p.first_name, p.last_name`;
+    if (rows.length === 0) {
+      // An empty sheet of this grade, or a submission outside it (answered the same way: not found).
+      const own = await this.prisma.$queryRaw<Array<{ ok: number }>>`
+        SELECT 1 AS ok FROM mark_submission ms JOIN section sec ON sec.id = ms.section_id
+        WHERE ms.id = ${submissionId}::uuid AND sec.grade_id = ${appointment.gradeId}::uuid`;
+      if (own.length === 0) throw Errors.notFound('Submission not found.');
+    }
+    return {
+      submissionId,
+      lines: rows.map((r) => ({
+        id: r.id,
+        studentEnrollmentId: r.enrollment_id,
+        studentCode: r.student_code || r.enrollment_id,
+        studentName: r.name || 'Student',
+        totalWeightedScore: Number(r.score),
+      })),
+    };
+  }
+
   async getGradeAcademics(session: SmisSession, activeAppointment?: Appointment) {
     const appointment = await this.resolveActiveAppointment(
       session.personId,
@@ -1651,15 +1704,10 @@ export class LeadershipOpsService {
       sectionIds.length > 0
         ? this.prisma.markSubmission.findMany({
             where: { sectionId: { in: sectionIds } },
+            // Lines are not sent here (they were most of a 0.5 MB response): the page loads one submission's
+            // lines when it is expanded (getGradeSubmissionLines). Count and average come from one SQL query.
             include: {
-              examination: true,
-              markSubmissionLines: {
-                include: {
-                  studentEnrollment: {
-                    include: { student: { include: { person: true } } },
-                  },
-                },
-              },
+              examination: { select: { name: true } },
               markApprovals: { orderBy: { createdAt: 'desc' } },
             },
             orderBy: { createdAt: 'desc' },
@@ -1687,13 +1735,22 @@ export class LeadershipOpsService {
         ...submissions.flatMap((s) => s.markApprovals.map((a) => a.approverUserId)),
       ]),
     ];
-    const users =
+    const submissionIds = submissions.map((s) => s.id);
+    const [users, lineStats] = await Promise.all([
       userIds.length > 0
-        ? await this.prisma.userAccount.findMany({
+        ? this.prisma.userAccount.findMany({
             where: { id: { in: userIds } },
-            include: { person: true },
+            select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
           })
-        : [];
+        : Promise.resolve([]),
+      submissionIds.length > 0
+        ? this.prisma.$queryRaw<Array<{ id: string; n: number; avg: number | null }>>`
+            SELECT mark_submission_id::text AS id, count(*)::int AS n, avg(total_weighted_score)::float8 AS avg
+            FROM mark_submission_line WHERE mark_submission_id = ANY(${submissionIds}::uuid[])
+            GROUP BY mark_submission_id`
+        : Promise.resolve([] as Array<{ id: string; n: number; avg: number | null }>),
+    ]);
+    const statsById = new Map(lineStats.map((r) => [r.id, r]));
     const userMap = new Map(
       users.map((u) => [
         u.id,
@@ -1713,11 +1770,9 @@ export class LeadershipOpsService {
     }
 
     const formattedSubmissions = submissions.map((s) => {
-      const scores = s.markSubmissionLines.map((l) => Number(l.totalWeightedScore));
-      const averageScore =
-        scores.length > 0
-          ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 10) / 10
-          : 0;
+      const stat = statsById.get(s.id);
+      const studentCount = stat?.n ?? 0;
+      const averageScore = studentCount > 0 && stat?.avg != null ? Math.round(stat.avg * 10) / 10 : 0;
       return {
         id: s.id,
         versionNo: versionById.get(s.id) || 1,
@@ -1729,23 +1784,10 @@ export class LeadershipOpsService {
         subjectName: subjectMap.get(s.subjectId) || s.subjectId,
         submittedByName: userMap.get(s.submittedByUserId) || 'Teacher',
         status: s.status,
-        studentCount: scores.length,
+        studentCount,
         averageScore,
         isSelfSubmission: s.submittedByUserId === session.userId,
         submittedAt: (s.submittedAt || s.createdAt).toISOString(),
-        lines: s.markSubmissionLines.map((l) => {
-          const stu = l.studentEnrollment?.student;
-          return {
-            id: l.id,
-            studentEnrollmentId: l.studentEnrollmentId,
-            studentCode: stu?.studentCode || l.studentEnrollmentId,
-            studentName: stu
-              ? [stu.person.firstName, stu.person.lastName].filter(Boolean).join(' ')
-              : 'Student',
-            totalWeightedScore: Number(l.totalWeightedScore),
-            componentBreakdown: l.componentBreakdown,
-          };
-        }),
         approvals: s.markApprovals.map((a) => ({
           id: a.id,
           approvalStage: a.approvalStage,
@@ -1863,6 +1905,111 @@ export class LeadershipOpsService {
         uncoveredSlots: coverageMatrix.filter((c) => !c.isCovered),
       },
       approvalHistory,
+    };
+  }
+
+  /**
+   * Head of Grade review of the semester ranking before forwarding to the Registrar. Uses the same rule as
+   * published results: students of this grade, year and semester; the average over every course the student
+   * is registered in for the semester; ties share a rank (1, 2, 2, 4); only students with every course
+   * approved are ranked. Built from mark sheets the Department Head has approved (or later), so it is a
+   * provisional rank until the Registrar publishes.
+   */
+  async getGradeRankPreview(examinationId: string, session: SmisSession, activeAppointment?: Appointment) {
+    const appointment = await this.resolveActiveAppointment(session.personId, 'HeadOfGrade', activeAppointment);
+    if (!appointment.gradeId) throw Errors.forbidden('You have no grade assigned.');
+    if (!examinationId) throw Errors.validation('Choose an examination.');
+    const exam = await this.prisma.examination.findUnique({
+      where: { id: examinationId },
+      select: { id: true, name: true, gradeId: true, academicYearId: true, termId: true },
+    });
+    if (!exam || exam.gradeId !== appointment.gradeId) throw Errors.notFound('Examination not found for your grade.');
+    const term = await this.prisma.term.findUnique({ where: { id: exam.termId }, select: { name: true, sequenceNo: true } });
+    const semester = semesterForTerm(term);
+    if (!semester) throw Errors.validation('The examination term is not a semester.');
+
+    const [lines, expected, sheets] = await Promise.all([
+      this.prisma.$queryRaw<Array<{ enrollment_id: string; subject_id: string; total: string }>>`
+        WITH latest AS (
+          SELECT DISTINCT ON (ms.section_id, ms.subject_id) ms.id, ms.status
+          FROM mark_submission ms JOIN section sec ON sec.id = ms.section_id
+          WHERE ms.examination_id = ${exam.id}::uuid AND sec.grade_id = ${exam.gradeId}::uuid
+          ORDER BY ms.section_id, ms.subject_id, ms.created_at DESC
+        )
+        SELECT l.student_enrollment_id::text AS enrollment_id, ms.subject_id::text AS subject_id,
+               l.total_weighted_score::text AS total
+        FROM latest JOIN mark_submission ms ON ms.id = latest.id
+        JOIN mark_submission_line l ON l.mark_submission_id = latest.id
+        WHERE latest.status IN ('SubjectApproved', 'GradeApproved', 'Published')`,
+      this.prisma.$queryRaw<
+        Array<{ enrollment_id: string; courses: number; student_code: string; first_name: string | null; last_name: string | null; section_name: string | null }>
+      >`
+        SELECT se.id::text AS enrollment_id, count(*)::int AS courses, st.student_code,
+               p.first_name, p.last_name, sec.name AS section_name
+        FROM course_registration cr
+        JOIN student_enrollment se ON se.id = cr.student_enrollment_id
+        JOIN student st ON st.id = se.student_id
+        JOIN person p ON p.id = st.person_id
+        LEFT JOIN section sec ON sec.id = se.section_id
+        WHERE cr.academic_year_id = ${exam.academicYearId}::uuid AND cr.grade_id = ${exam.gradeId}::uuid
+          AND cr.semester = ${semester} AND cr.status = 'Registered'
+          AND se.status IN ('Active', 'Repeating')
+        GROUP BY se.id, st.student_code, p.first_name, p.last_name, sec.name`,
+      this.prisma.$queryRaw<Array<{ status: string; n: number }>>`
+        WITH latest AS (
+          SELECT DISTINCT ON (ms.section_id, ms.subject_id) ms.status
+          FROM mark_submission ms JOIN section sec ON sec.id = ms.section_id
+          WHERE ms.examination_id = ${exam.id}::uuid AND sec.grade_id = ${exam.gradeId}::uuid
+          ORDER BY ms.section_id, ms.subject_id, ms.created_at DESC
+        )
+        SELECT status, count(*)::int AS n FROM latest GROUP BY status`,
+    ]);
+
+    const totals = new Map<string, { sum: number; count: number }>();
+    for (const l of lines) {
+      const t = totals.get(l.enrollment_id) ?? { sum: 0, count: 0 };
+      t.sum += Number(l.total);
+      t.count += 1;
+      totals.set(l.enrollment_id, t);
+    }
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const averages = new Map<string, number>();
+    for (const e of expected) {
+      const t = totals.get(e.enrollment_id);
+      if (t && e.courses > 0 && t.count >= e.courses) averages.set(e.enrollment_id, round2(t.sum / e.courses));
+    }
+    const ranks = competitionRanks(averages);
+    const students = expected
+      .map((e) => {
+        const t = totals.get(e.enrollment_id);
+        return {
+          studentEnrollmentId: e.enrollment_id,
+          studentCode: e.student_code,
+          studentName: [e.first_name, e.last_name].filter(Boolean).join(' ') || 'Student',
+          sectionName: e.section_name,
+          coursesRegistered: e.courses,
+          coursesApproved: t?.count ?? 0,
+          totalMarks: t ? round2(t.sum) : null,
+          average: averages.get(e.enrollment_id) ?? null,
+          rank: ranks.get(e.enrollment_id) ?? null,
+        };
+      })
+      .sort((a, b) => (a.rank ?? 1e9) - (b.rank ?? 1e9) || a.studentName.localeCompare(b.studentName));
+    const sheetCount = (st: string[]) => sheets.filter((x) => st.includes(x.status)).reduce((n, x) => n + x.n, 0);
+
+    return {
+      examinationId: exam.id,
+      examinationName: exam.name,
+      semester,
+      provisional: true,
+      sheets: {
+        approved: sheetCount(['SubjectApproved', 'GradeApproved', 'Published']),
+        waitingForDepartment: sheetCount(['Submitted']),
+        withTeachers: sheetCount(['Draft', 'ReturnedToTeacher', 'ReturnedToDeptHead']),
+      },
+      studentsInGrade: expected.length,
+      rankedStudents: averages.size,
+      students,
     };
   }
 
@@ -2122,10 +2269,7 @@ export class LeadershipOpsService {
         include: { grade: true, stream: true, classroom: true },
         orderBy: { name: 'asc' },
       }),
-      this.prisma.studentEnrollment.findMany({
-        where: { gradeId: appointment.gradeId, status: { in: ['Active', 'Repeating'] } },
-        include: { student: { include: { person: true } } },
-      }),
+      this.gradeRoster(appointment.gradeId),
     ]);
 
     const countBySection = new Map<string, number>();
@@ -2133,12 +2277,14 @@ export class LeadershipOpsService {
     const femaleBySection = new Map<string, number>();
 
     for (const e of enrollments) {
-      if (!e.sectionId) continue;
-      countBySection.set(e.sectionId, (countBySection.get(e.sectionId) || 0) + 1);
-      if (e.student.person.gender === 'MALE') {
-        maleBySection.set(e.sectionId, (maleBySection.get(e.sectionId) || 0) + 1);
-      } else {
-        femaleBySection.set(e.sectionId, (femaleBySection.get(e.sectionId) || 0) + 1);
+      if (!e.section_id) continue;
+      countBySection.set(e.section_id, (countBySection.get(e.section_id) || 0) + 1);
+      // Stored as 'Male' / 'Female' / 'UNSPECIFIED'; this used to compare with 'MALE', so every student counted as female.
+      const g = (e.gender ?? '').toUpperCase();
+      if (g === 'MALE') {
+        maleBySection.set(e.section_id, (maleBySection.get(e.section_id) || 0) + 1);
+      } else if (g === 'FEMALE') {
+        femaleBySection.set(e.section_id, (femaleBySection.get(e.section_id) || 0) + 1);
       }
     }
 
@@ -2156,10 +2302,10 @@ export class LeadershipOpsService {
       })),
       enrollments: enrollments.map((e) => ({
         id: e.id,
-        studentCode: e.student.studentCode,
-        studentName: `${e.student.person.firstName} ${e.student.person.lastName}`.trim(),
-        gender: e.student.person.gender,
-        sectionId: e.sectionId,
+        studentCode: e.student_code,
+        studentName: `${e.first_name ?? ''} ${e.last_name ?? ''}`.trim(),
+        gender: e.gender,
+        sectionId: e.section_id,
       })),
     };
   }
@@ -2422,6 +2568,7 @@ export class LeadershipOpsService {
           body: `A grade conference has been scheduled for ${proposedSlot.toLocaleString()}.`,
         },
       });
+      this.realtime?.pushNotifications([parentUser.id]);
     }
 
     await this.audit.log({

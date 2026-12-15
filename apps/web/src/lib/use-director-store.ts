@@ -201,7 +201,7 @@ function useDirectorStoreState(enabled = true) {
   } | null>(null);
 
   const refresh = useCallback(
-    async (force = false) => {
+    async (force = false, quiet = false) => {
       if (!enabled) return;
       if (force) {
         loadedSlicesRef.current.clear();
@@ -215,7 +215,7 @@ function useDirectorStoreState(enabled = true) {
         return;
       }
 
-      setLoading(true);
+      if (!quiet) setLoading(true); // a live refresh keeps the current data on screen
       setError(null);
       const failedSections: string[] = [];
       try {
@@ -415,6 +415,9 @@ function useDirectorStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedDirectorStore = createSharedRoleStore(useDirectorStoreState, (store) => void store.refresh(true));
+const sharedDirectorStore = createSharedRoleStore(useDirectorStoreState, (store) => void store.refresh(true), {
+  domains: ['director', 'notifications'],
+  refresh: (store) => void store.refresh(true, true),
+});
 export const DirectorStoreProvider = sharedDirectorStore.Provider;
 export const useDirectorStore = sharedDirectorStore.useStore;

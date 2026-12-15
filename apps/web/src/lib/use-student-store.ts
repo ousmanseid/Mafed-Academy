@@ -1,6 +1,8 @@
 'use client';
 
 import { cachedJsonFetch } from './client-cache';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { notifyNotificationsChanged } from '@/lib/notification-badge';
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createSharedRoleStore } from './shared-role-store';
@@ -633,6 +635,8 @@ function useStudentStoreState(enabled = true) {
     if (!loaders) return;
     await Promise.all(keys.map((k) => loaders[k]?.()));
   }, []);
+  // A new notification for this student appears without a page refresh.
+  useRealtimeSync(['notifications'], () => void reload('notifications'));
 
   // 1. Update Contact Information. Only the phone number can be changed by the student (PUT /profile ->
   // /staff/me/contact, the self-service contact endpoint of every account). The home address is kept by
@@ -775,6 +779,7 @@ function useStudentStoreState(enabled = true) {
       setNotifications((prev) =>
         prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n))
       );
+      notifyNotificationsChanged();
     },
     [setNotifications]
   );
@@ -782,6 +787,7 @@ function useStudentStoreState(enabled = true) {
   const markAllNotificationsAsRead = useCallback(async () => {
     await sendJson('/api/v1/notifications', 'POST', {}, 'Notifications could not be marked as read.');
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    notifyNotificationsChanged();
   }, [setNotifications]);
 
   // Derived statistics (calculated strictly from database items)

@@ -38,6 +38,20 @@ export interface ApproveFeeVersionDto {
  *   version's effectiveFrom, then ends. Issued invoices keep their amounts; only new invoices use the new version.
  * - Emits EV-09 (fee_version.approved)
  */
+/**
+ * Why a tariff cannot be deleted, or null when it can: it is billing now (Active or Approved), or invoices were
+ * issued from it. One rule for the delete action and for the tariff list's "deletable" flag.
+ */
+export function tariffDeleteBlocker(status: string, invoiceCount: number): string | null {
+  if (invoiceCount > 0) {
+    return `${invoiceCount} invoice${invoiceCount === 1 ? ' was' : 's were'} issued from this tariff, so it is kept for the financial record. It stays in the archive and is never billed again.`;
+  }
+  if (['Active', 'Approved'].includes(status)) {
+    return 'This tariff is billing now. Publish a replacement or deactivate it first, then delete it.';
+  }
+  return null;
+}
+
 @Injectable()
 export class FeeVersionService {
   private readonly logger = new Logger(FeeVersionService.name);
@@ -323,8 +337,10 @@ export class FeeVersionService {
   }
 
   /**
-   * Finance deletes a tariff that was never used: a Draft or Rejected version with no invoice. Its fees go with
-   * it; the audit log keeps what it contained. A published or submitted tariff is never deleted.
+   * Finance permanently deletes a tariff no invoice was ever issued from, whatever its status (Draft, Rejected,
+   * awaiting approval, Superseded or Deactivated). Its fees go with it; the audit log keeps what it contained.
+   * The tariff billing now (Active or Approved) must be replaced or deactivated first, and a tariff with invoices
+   * is kept for the financial record (the database refuses it too: invoices restrict deletion).
    */
   async deleteUnusedFeeVersion(feeVersionId: string, userId: string) {
     return await this.prisma.$transaction(async (tx) => {
@@ -342,15 +358,8 @@ export class FeeVersionService {
           _count: { select: { invoices: true } },
         },
       });
-      if (!['Draft', 'Rejected'].includes(version.status)) {
-        throw Errors.conflict(
-          `A ${version.status} tariff cannot be deleted. Deactivate a published tariff instead; its invoices and payments are kept.`,
-          'TARIFF_NOT_DELETABLE',
-        );
-      }
-      if (version._count.invoices > 0) {
-        throw Errors.conflict('Invoices were issued from this tariff, so it is kept for the record.', 'TARIFF_NOT_DELETABLE');
-      }
+      const blocked = tariffDeleteBlocker(version.status, version._count.invoices);
+      if (blocked) throw Errors.conflict(blocked, 'TARIFF_NOT_DELETABLE');
       await tx.feeVersion.delete({ where: { id: feeVersionId } });
       await this.audit.log(
         {

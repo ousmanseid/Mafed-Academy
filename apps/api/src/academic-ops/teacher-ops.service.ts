@@ -1,10 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { MarkEntryService } from '../examinations/mark-entry.service.js';
+import { describeStructureProblem } from '../examinations/assessment-weighting.service.js';
+import { semesterForTerm } from '../academics/course-enrollment.js';
 import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 
 @Injectable()
@@ -13,6 +16,7 @@ export class TeacherOpsService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly markEntry: MarkEntryService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   async getEmployeeByPersonId(personId: string) {
@@ -228,91 +232,95 @@ export class TeacherOpsService {
         endTime: s.endTime.toISOString().slice(11, 16),
       }));
 
-    let departmentLeadership: {
+    // The two leadership summaries are independent: load them at the same time, not one after the other.
+    const loadDepartmentLeadership = async (): Promise<{
       appointmentId: string;
       departmentId: string;
       departmentName: string;
       pendingMarkSubmissions: number;
       pendingLessonReviews: number;
-    } | null = null;
+    } | null> => {
+      if (deptHeadAppointment?.departmentId) {
+        const [dept, deptSubjects] = await Promise.all([
+          this.prisma.department.findUnique({ where: { id: deptHeadAppointment.departmentId } }),
+          this.prisma.subject.findMany({
+            where: { departmentId: deptHeadAppointment.departmentId },
+            select: { id: true },
+          }),
+        ]);
+        const subjectIds = deptSubjects.map((s) => s.id);
+        const [pendingMarkSubmissions, pendingLessonReviews] =
+          subjectIds.length > 0
+            ? await Promise.all([
+                this.prisma.markSubmission.count({
+                  where: { subjectId: { in: subjectIds }, status: 'Submitted' },
+                }),
+                this.prisma.lessonPlan.count({
+                  where: {
+                    status: 'Submitted',
+                    teacherAssignment: { subjectId: { in: subjectIds } },
+                  },
+                }),
+              ])
+            : [0, 0];
 
-    if (deptHeadAppointment?.departmentId) {
-      const [dept, deptSubjects] = await Promise.all([
-        this.prisma.department.findUnique({ where: { id: deptHeadAppointment.departmentId } }),
-        this.prisma.subject.findMany({
-          where: { departmentId: deptHeadAppointment.departmentId },
-          select: { id: true },
-        }),
-      ]);
-      const subjectIds = deptSubjects.map((s) => s.id);
-      const [pendingMarkSubmissions, pendingLessonReviews] =
-        subjectIds.length > 0
-          ? await Promise.all([
-              this.prisma.markSubmission.count({
-                where: { subjectId: { in: subjectIds }, status: 'Submitted' },
-              }),
-              this.prisma.lessonPlan.count({
-                where: {
-                  status: 'Submitted',
-                  teacherAssignment: { subjectId: { in: subjectIds } },
-                },
-              }),
-            ])
-          : [0, 0];
+        return {
+          appointmentId: deptHeadAppointment.id,
+          departmentId: deptHeadAppointment.departmentId,
+          departmentName: dept?.name || 'Academic Department',
+          pendingMarkSubmissions,
+          pendingLessonReviews,
+        };
+      }
 
-      departmentLeadership = {
-        appointmentId: deptHeadAppointment.id,
-        departmentId: deptHeadAppointment.departmentId,
-        departmentName: dept?.name || 'Academic Department',
-        pendingMarkSubmissions,
-        pendingLessonReviews,
-      };
-    }
-
-    let gradeLeadership: {
+      return null;
+    };
+    const loadGradeLeadership = async (): Promise<{
       appointmentId: string;
       gradeId: string;
       gradeName: string;
       openDisciplinaryCases: number;
       pendingGradeMarkReviews: number;
       activeProbationCases: number;
-    } | null = null;
+    } | null> => {
+      if (gradeHeadAppointment?.gradeId) {
+        const [grade, gradeSections] = await Promise.all([
+          this.prisma.grade.findUnique({ where: { id: gradeHeadAppointment.gradeId } }),
+          this.prisma.section.findMany({
+            where: { gradeId: gradeHeadAppointment.gradeId },
+            select: { id: true },
+          }),
+        ]);
+        const sectionIds = gradeSections.map((s) => s.id);
+        const [openDisciplinaryCases, pendingGradeMarkReviews, activeProbationCases] = await Promise.all([
+          this.prisma.disciplinaryCase.count({
+            where: {
+              status: { in: ['Open', 'Investigating', 'HearingScheduled'] },
+              student: { enrollments: { some: { gradeId: gradeHeadAppointment.gradeId } } },
+            },
+          }),
+          sectionIds.length > 0
+            ? this.prisma.markSubmission.count({
+                where: { sectionId: { in: sectionIds }, status: 'SubjectApproved' },
+              })
+            : Promise.resolve(0),
+          this.prisma.academicProbationCase.count({
+            where: { gradeId: gradeHeadAppointment.gradeId, status: { in: ['Active', 'Monitoring'] } },
+          }),
+        ]);
 
-    if (gradeHeadAppointment?.gradeId) {
-      const [grade, gradeSections] = await Promise.all([
-        this.prisma.grade.findUnique({ where: { id: gradeHeadAppointment.gradeId } }),
-        this.prisma.section.findMany({
-          where: { gradeId: gradeHeadAppointment.gradeId },
-          select: { id: true },
-        }),
-      ]);
-      const sectionIds = gradeSections.map((s) => s.id);
-      const [openDisciplinaryCases, pendingGradeMarkReviews, activeProbationCases] = await Promise.all([
-        this.prisma.disciplinaryCase.count({
-          where: {
-            status: { in: ['Open', 'Investigating', 'HearingScheduled'] },
-            student: { enrollments: { some: { gradeId: gradeHeadAppointment.gradeId } } },
-          },
-        }),
-        sectionIds.length > 0
-          ? this.prisma.markSubmission.count({
-              where: { sectionId: { in: sectionIds }, status: 'SubjectApproved' },
-            })
-          : Promise.resolve(0),
-        this.prisma.academicProbationCase.count({
-          where: { gradeId: gradeHeadAppointment.gradeId, status: { in: ['Active', 'Monitoring'] } },
-        }),
-      ]);
-
-      gradeLeadership = {
-        appointmentId: gradeHeadAppointment.id,
-        gradeId: gradeHeadAppointment.gradeId,
-        gradeName: grade?.name || 'Grade Cohort',
-        openDisciplinaryCases,
-        pendingGradeMarkReviews,
-        activeProbationCases,
-      };
-    }
+        return {
+          appointmentId: gradeHeadAppointment.id,
+          gradeId: gradeHeadAppointment.gradeId,
+          gradeName: grade?.name || 'Grade Cohort',
+          openDisciplinaryCases,
+          pendingGradeMarkReviews,
+          activeProbationCases,
+        };
+      }
+      return null;
+    };
+    const [departmentLeadership, gradeLeadership] = await Promise.all([loadDepartmentLeadership(), loadGradeLeadership()]);
 
     // Own profile, employment and account state (always shown, including while awaiting assignment).
     const [account, employeeDept, activeContract] = await Promise.all([
@@ -437,30 +445,46 @@ export class TeacherOpsService {
           (!filters?.subjectId || a.subjectId === filters.subjectId),
       ) || assignments[0]!;
 
+    // Examinations the Registrar has opened (Active) or finished; a Draft examination is not ready for marks.
     const examinations = await this.prisma.examination.findMany({
       where: {
         academicYearId: activeAssignment.academicYearId,
         ...(activeAssignment.gradeId ? { gradeId: activeAssignment.gradeId } : {}),
+        status: { not: 'Draft' },
       },
       orderBy: { examWindowStart: 'desc' },
     });
+    const examTerms = examinations.length
+      ? await this.prisma.term.findMany({
+          where: { id: { in: [...new Set(examinations.map((e) => e.termId))] } },
+          select: { id: true, name: true, sequenceNo: true },
+        })
+      : [];
+    const termById = new Map(examTerms.map((t) => [t.id, t]));
 
     const activeExam =
       (filters?.examinationId && examinations.find((e) => e.id === filters.examinationId)) ||
+      examinations.find((e) => e.status === 'Active') ||
       examinations[0] ||
       null;
 
+    // Roster = students registered in this course for the examination's semester (the rule marks are saved by).
+    const roster$ = activeExam
+      ? this.markEntry.gradebookRosterWhere(activeExam, activeAssignment.sectionId, activeAssignment.subjectId)
+      : Promise.resolve({
+          semester: null,
+          where: {
+            academicYearId: activeAssignment.academicYearId,
+            sectionId: activeAssignment.sectionId,
+            status: { in: ['Active', 'Repeating'] },
+            courseRegistrations: { some: { subjectId: activeAssignment.subjectId, status: 'Registered' } },
+          },
+        });
+    const { semester: examSemester, where: rosterWhere } = await roster$;
+
     const [enrollments, components, submissions] = await Promise.all([
       this.prisma.studentEnrollment.findMany({
-        where: {
-          academicYearId: activeAssignment.academicYearId,
-          sectionId: activeAssignment.sectionId,
-          status: { in: ['Active', 'Repeating'] },
-          // Only students actually registered in this course (curriculum course enrollment)
-          courseRegistrations: {
-            some: { subjectId: activeAssignment.subjectId, status: 'Registered' },
-          },
-        },
+        where: rosterWhere,
         include: {
           student: {
             select: {
@@ -511,20 +535,23 @@ export class TeacherOpsService {
     const roster = enrollments
       .map((e) => {
         const person = e.student.person;
-        const scoresByComponent: Record<string, { rawScore: number; status: string }> = {};
+        // rawScore null = not entered yet (never shown or counted as 0).
+        const scoresByComponent: Record<string, { rawScore: number | null; status: string }> = {};
         let weightedTotal = 0;
+        let entered = 0;
 
         for (const comp of components) {
           const mark = markMap.get(`${e.id}:${comp.id}`);
-          const rawScore = mark ? Number(mark.rawScore) : 0;
+          const rawScore = mark ? Number(mark.rawScore) : null;
           scoresByComponent[comp.id] = {
             rawScore,
-            status: mark?.status || 'Draft',
+            status: mark?.status || 'NotEntered',
           };
           const max = Number(comp.maxScore);
           const weight = Number(comp.weightPercent);
-          if (max > 0) {
+          if (rawScore !== null && max > 0) {
             weightedTotal += (rawScore / max) * weight;
+            entered += 1;
           }
         }
 
@@ -534,6 +561,7 @@ export class TeacherOpsService {
           studentName: [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' '),
           scoresByComponent,
           weightedTotal: Math.round(weightedTotal * 100) / 100,
+          complete: components.length > 0 && entered === components.length,
         };
       })
       .sort((a, b) => a.studentCode.localeCompare(b.studentCode));
@@ -547,8 +575,18 @@ export class TeacherOpsService {
         name: ex.name,
         status: ex.status,
         gradeId: ex.gradeId,
+        termName: termById.get(ex.termId)?.name ?? null,
+        semester: semesterForTerm(termById.get(ex.termId)),
       })),
       activeExaminationId: activeExam?.id || null,
+      semester: examSemester,
+      /** Marks can be entered only while the Registrar has the examination open. */
+      marksOpen: activeExam?.status === 'Active',
+      /** Why marks cannot be submitted yet because of the assessment set-up (null when Test + Assignment + Final = 100). */
+      structureProblem:
+        activeExam && Math.abs(components.reduce((s, c) => s + Number(c.weightPercent), 0) - 100) >= 0.001
+          ? describeStructureProblem(components)
+          : null,
       components: components.map((c) => ({
         id: c.id,
         name: c.name,
@@ -579,6 +617,29 @@ export class TeacherOpsService {
     return await this.markEntry.saveDraftMarks(
       {
         ...body,
+        employeeId: employee.id,
+      },
+      session.userId,
+    );
+  }
+
+  /** Saves every cell of the teacher's gradebook in one call (all components, blanks = not entered). */
+  async saveAllDraftMarksForTeacher(
+    body: {
+      examinationId: string;
+      sectionId: string;
+      subjectId: string;
+      entries: { studentEnrollmentId: string; assessmentComponentId: string; rawScore: number | null }[];
+    },
+    session: SmisSession,
+  ) {
+    const employee = await this.getEmployeeByPersonId(session.personId);
+    return await this.markEntry.saveDraftMarksBulk(
+      {
+        examinationId: String(body?.examinationId ?? ''),
+        sectionId: String(body?.sectionId ?? ''),
+        subjectId: String(body?.subjectId ?? ''),
+        entries: Array.isArray(body?.entries) ? body.entries : [],
         employeeId: employee.id,
       },
       session.userId,
@@ -1035,6 +1096,7 @@ export class TeacherOpsService {
       select: { id: true },
     });
 
+    const notified: string[] = [];
     const feedback = await this.prisma.$transaction(async (tx) => {
       const fb = await tx.feedback.create({
         data: {
@@ -1046,6 +1108,7 @@ export class TeacherOpsService {
       });
 
       if (studentUser && (await allowsNotification(this.prisma, studentUser.id, 'Academic'))) {
+        notified.push(studentUser.id);
         await tx.notification.create({
           data: {
             recipientUserId: studentUser.id,
@@ -1072,6 +1135,7 @@ export class TeacherOpsService {
 
       return fb;
     });
+    this.realtime?.pushNotifications(notified); // after commit
 
     return feedback;
   }

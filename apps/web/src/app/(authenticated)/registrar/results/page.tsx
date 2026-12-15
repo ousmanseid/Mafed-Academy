@@ -262,7 +262,7 @@ export default function RegistrarResultsPage() {
                     </Button>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500">Each subject has three components: Test, Assignment and Final Examination (out of 60). Together they must total 100 marks before teachers can submit marks.</p>
+                <p className="text-[11px] text-slate-500">Each subject has three components: Test, Assignment and Final Examination (60). Test and Assignment share the other 40 marks; the school decides the split.</p>
                 <table className="w-full">
                   <thead className="text-[10px] uppercase text-slate-500">
                     <tr><th className="text-left py-1">Subject</th><th className="text-left py-1">Components</th><th className="text-right py-1">Total marks</th></tr>
@@ -324,7 +324,20 @@ export default function RegistrarResultsPage() {
                       <option value="">Subject…</option>
                       {subjects.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                     </select>
-                    <select required value={comp.name} onChange={(e) => setComp({ ...comp, name: e.target.value, maxScore: e.target.value === 'Final Examination' ? '60' : '' })} className={input}>
+                    <select
+                      required
+                      value={comp.name}
+                      onChange={(e) => {
+                        const name = e.target.value;
+                        // Test and Assignment share 40 marks: the second one takes exactly what is left.
+                        const other = exam.components.find(
+                          (c) => c.subjectId === comp.subjectId && ['Test', 'Assignment'].includes(c.name) && c.name !== name,
+                        );
+                        const maxScore = name === 'Final Examination' ? '60' : other ? String(40 - Number(other.maxScore)) : '';
+                        setComp({ ...comp, name, maxScore });
+                      }}
+                      className={input}
+                    >
                       <option value="">Component…</option>
                       {['Test', 'Assignment', 'Final Examination'].map((n) => {
                         const taken = exam.components.some((c) => c.subjectId === comp.subjectId && c.name === n);
@@ -337,7 +350,12 @@ export default function RegistrarResultsPage() {
                       min="1"
                       max={comp.name === 'Final Examination' ? 60 : 40}
                       value={comp.maxScore}
-                      disabled={comp.name === 'Final Examination'}
+                      disabled={
+                        comp.name === 'Final Examination' ||
+                        exam.components.some(
+                          (c) => c.subjectId === comp.subjectId && ['Test', 'Assignment'].includes(c.name) && c.name !== comp.name,
+                        )
+                      }
                       onChange={(e) => setComp({ ...comp, maxScore: e.target.value })}
                       placeholder="Out of (marks)"
                       className={`${input} sm:col-span-2`}

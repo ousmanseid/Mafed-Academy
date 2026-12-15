@@ -184,10 +184,12 @@ export class StudentAcademicResultsService {
       orderBy: [{ subject: { name: 'asc' } }, { semester: 'asc' }],
     });
 
-    const cohortWhere =
-      policy.rankingScope === 'Section' && enrollment.sectionId
-        ? { academicYearId: enrollment.academicYearId, sectionId: enrollment.sectionId }
-        : { academicYearId: enrollment.academicYearId, gradeId: enrollment.gradeId };
+    // MAFED policy: one overall rank per semester among all students of the same grade and academic year
+    // (never per section, never per subject).
+    const cohortWhere: { academicYearId: string; gradeId: string; sectionId?: string } = {
+      academicYearId: enrollment.academicYearId,
+      gradeId: enrollment.gradeId,
+    };
     const cohort = await this.prisma.studentEnrollment.findMany({
       where: { ...cohortWhere, status: { in: [...ACTIVE_ENROLLMENT, 'Completed'] } },
       select: { id: true },
@@ -335,13 +337,6 @@ export class StudentAcademicResultsService {
         semester2Registered: s2Registered,
         yearlyAverage: yearly,
         passMark,
-        subjectRank: rankAmong((id) => yearlyFor(id, row.subjectId)),
-        semester1Rank: s1Registered
-          ? rankAmong((id) => byEnrollment.get(id)?.get(row.subjectId)?.['Semester 1'] ?? null)
-          : null,
-        semester2Rank: s2Registered
-          ? rankAmong((id) => byEnrollment.get(id)?.get(row.subjectId)?.['Semester 2'] ?? null)
-          : null,
         status,
       };
     });
@@ -467,7 +462,7 @@ export class StudentAcademicResultsService {
     }
 
     // Everything that depends only on the selected enrollment runs in one round trip.
-    const [years, grades, terms, publications, cohort] = await Promise.all([
+    const [years, grades, terms, publications, cohort, section] = await Promise.all([
       this.prisma.academicYear.findMany({
         where: { id: { in: enrollments.map((e) => e.academicYearId) } },
         select: { id: true, code: true, name: true, startDate: true },
@@ -503,6 +498,9 @@ export class StudentAcademicResultsService {
           select: { id: true },
         })
         : Promise.resolve([]),
+      enrollment?.sectionId
+        ? this.prisma.section.findUnique({ where: { id: enrollment.sectionId }, select: { name: true } })
+        : Promise.resolve(null),
     ]);
     const yearById = new Map(years.map((y) => [y.id, y]));
     const gradeById = new Map(grades.map((g) => [g.id, g]));
@@ -685,6 +683,7 @@ export class StudentAcademicResultsService {
         academicYearId: enrollment.academicYearId,
         academicYear: year?.name || year?.code || '',
         gradeName: gradeById.get(enrollment.gradeId)?.name ?? null,
+        sectionName: section?.name ?? null,
         semester,
         semesters: (['Semester 1', 'Semester 2'] as Semester[]).map((s) => ({
           semester: s,
@@ -696,6 +695,13 @@ export class StudentAcademicResultsService {
         semester,
         totalSubjects: courses.length,
         publishedSubjects: publishedCourses.length,
+        /** Published = every registered course published by the Registrar; Partly = some; NotPublished = none. */
+        publicationStatus:
+          courses.length > 0 && publishedCourses.length === courses.length
+            ? ('Published' as const)
+            : publishedCourses.length > 0
+              ? ('PartlyPublished' as const)
+              : ('NotPublished' as const),
         totalMarksObtained: publishedCourses.length ? totalObtained : null,
         maximumPossibleMarks: publishedCourses.length ? maxPossible : null,
         semesterAverage: ownAverage,
@@ -755,7 +761,7 @@ export class StudentAcademicResultsService {
           semester1: c.semester1,
           semester2: c.semester2,
           yearlyAverage: c.yearlyAverage,
-          rank: c.subjectRank.rank,
+          rank: null, // no subject ranks
           maxMarks: c.maxMarks,
         })),
         semester1: { average: report.summary.semester1.value, rank: report.summary.semester1.rank, cohortSize: report.summary.semester1.cohortSize },
@@ -803,7 +809,7 @@ export class StudentAcademicResultsService {
         };
         row[field] = s.score !== undefined && s.score !== null ? Number(s.score) : null;
         if (s.yearlyAverage !== undefined && s.yearlyAverage !== null) row.yearlyAverage = Number(s.yearlyAverage);
-        if (s.rank !== undefined && s.rank !== null && row.rank === null) row.rank = s.rank;
+        // Subject ranks are not shown (one overall semester rank only).
         subjectMap.set(k, row);
       };
       subjectsOf(s1).forEach((s) => put(s, 'semester1'));

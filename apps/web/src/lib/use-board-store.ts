@@ -115,7 +115,7 @@ function useBoardStoreState(enabled = true) {
   }, []);
 
   const refresh = useCallback(
-    async (force = false) => {
+    async (force = false, _quiet = false) => {
       if (!enabled) return;
       if (force) {
         loadedSlicesRef.current.clear();
@@ -380,7 +380,10 @@ function useBoardStoreState(enabled = true) {
   };
 }
 
-const sharedBoardStore = createSharedRoleStore(useBoardStoreState, (store) => void store.refresh(true));
+const sharedBoardStore = createSharedRoleStore(useBoardStoreState, (store) => void store.refresh(true), {
+  domains: ['director', 'notifications'],
+  refresh: (store) => void store.refresh(true, true),
+});
 
 export const BoardStoreProvider = sharedBoardStore.Provider;
 export const useBoardStore = sharedBoardStore.useStore;

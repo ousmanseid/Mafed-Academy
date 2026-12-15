@@ -137,7 +137,7 @@ function useAdminStoreState(enabled = true) {
   const loadedSlicesRef = useRef<Set<string>>(new Set());
 
   const refresh = useCallback(
-    async (force = false) => {
+    async (force = false, _quiet = false) => {
       if (!enabled) return;
       if (force) {
         loadedSlicesRef.current.clear();
@@ -427,7 +427,10 @@ function useAdminStoreState(enabled = true) {
   };
 }
 
-const sharedAdminStore = createSharedRoleStore(useAdminStoreState, (store) => void (store as any).refresh?.(true));
+const sharedAdminStore = createSharedRoleStore(useAdminStoreState, (store) => void (store as any).refresh?.(true), {
+  domains: ['notifications'],
+  refresh: (store) => void (store as any).refresh?.(true, true),
+});
 
 export const AdminStoreProvider = sharedAdminStore.Provider;
 export const useAdminStore = sharedAdminStore.useStore;

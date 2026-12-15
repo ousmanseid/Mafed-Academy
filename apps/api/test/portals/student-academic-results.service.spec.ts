@@ -88,7 +88,9 @@ describe('StudentAcademicResultsService.getRegisteredCourses', () => {
     const math = out.courses[0]!;
     // The re-published (corrected) 80 supersedes the earlier 70 for the same exam.
     expect([math.semester1, math.semester2, math.yearlyAverage, math.status]).toEqual([80, 90, 85, 'Passed']);
-    expect(math.subjectRank).toEqual({ value: 85, rank: 2, cohortSize: 2 });
+    // No subject ranks: only one overall rank per semester (and the yearly one), within the grade.
+    expect(math).not.toHaveProperty('subjectRank');
+    expect(math).not.toHaveProperty('semester1Rank');
     expect(out.summary!.yearly).toEqual({ value: 85, rank: 2, cohortSize: 2 });
   });
 });

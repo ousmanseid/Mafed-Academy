@@ -399,8 +399,7 @@ export default function ParentPortalPage() {
                           <th className="py-2 px-3">Subject</th>
                           <th className="py-2 px-3">Score</th>
                           <th className="py-2 px-3">Max Marks</th>
-                          <th className="py-2 px-3">Percentage</th>
-                          <th className="py-2 px-3 text-right">Subject Rank</th>
+                          <th className="py-2 px-3 text-right">Percentage</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -412,8 +411,7 @@ export default function ParentPortalPage() {
                               <td className="py-2.5 px-3 font-bold text-slate-900">{s.subjectName}</td>
                               <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{s.score}</td>
                               <td className="py-2.5 px-3 font-mono text-slate-600">{maxM}</td>
-                              <td className="py-2.5 px-3 font-mono text-[#0B1843] font-bold">{pct.toFixed(1)}%</td>
-                              <td className="py-2.5 px-3 font-mono text-right">{s.rank ? `#${s.rank}` : '—'}</td>
+                              <td className="py-2.5 px-3 font-mono text-[#0B1843] font-bold text-right">{pct.toFixed(1)}%</td>
                             </tr>
                           );
                         })}

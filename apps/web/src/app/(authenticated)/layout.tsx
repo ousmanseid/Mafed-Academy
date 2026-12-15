@@ -54,6 +54,7 @@ const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
   { pathPrefix: '/auditor', allowedActors: [ActorCode.ACT_16], title: 'Auditor & Inspector Oversight' },
   { pathPrefix: '/dashboard', allowedActors: Object.values(ActorCode), title: 'Workspace Router' },
   { pathPrefix: '/profile', allowedActors: Object.values(ActorCode), title: 'Account Profile' },
+  { pathPrefix: '/messages', allowedActors: Object.values(ActorCode), title: 'Messages' },
 ];
 
 export default function AuthenticatedGroupLayout({

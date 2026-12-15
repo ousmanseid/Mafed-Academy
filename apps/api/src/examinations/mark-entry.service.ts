@@ -23,6 +23,21 @@ export interface SaveDraftMarksDto {
   scores: StudentScoreEntry[];
 }
 
+/** One cell of the gradebook: a student's mark for one component; null clears a mark not entered yet. */
+export interface GradebookCellEntry {
+  studentEnrollmentId: string;
+  assessmentComponentId: string;
+  rawScore: number | null;
+}
+
+export interface SaveAllDraftMarksDto {
+  examinationId: string;
+  sectionId: string;
+  subjectId: string;
+  employeeId: string;
+  entries: GradebookCellEntry[];
+}
+
 export interface SubmitMarksForReviewDto {
   examinationId: string;
   sectionId: string;
@@ -52,6 +67,40 @@ export class MarkEntryService {
     private readonly assessmentWeighting: AssessmentWeightingService,
     @Optional() private readonly notifier?: MarksWorkflowNotifierService,
   ) {}
+
+  /**
+   * Marks are entered only while the Registrar has the examination open (Active): not before it is opened
+   * (Draft) and not after it is completed or closed.
+   */
+  private assertMarksOpen(exam: { status: string; name?: string | null }, action: 'enter' | 'submit') {
+    if (exam.status === 'Active') return;
+    if (exam.status === 'Draft') {
+      throw Errors.conflict(
+        `${exam.name ?? 'This examination'} is not open for marks yet. The Registrar opens it before marks can be ${action === 'enter' ? 'entered' : 'submitted'}.`,
+        'EXAM_NOT_OPEN',
+      );
+    }
+    throw Errors.conflict(`Cannot ${action} marks for ${exam.status} examination.`, 'EXAM_NOT_OPEN');
+  }
+
+  /** "Abebe Kebede (MAF-0012)" for enrollment ids, in one query, for error messages that name students. */
+  private async studentLabels(enrollmentIds: string[]): Promise<Map<string, string>> {
+    if (enrollmentIds.length === 0) return new Map();
+    const rows = await this.prisma.studentEnrollment.findMany({
+      where: { id: { in: enrollmentIds } },
+      select: { id: true, student: { select: { studentCode: true, person: { select: { firstName: true, lastName: true } } } } },
+    });
+    return new Map(
+      rows.map((r) => [
+        r.id,
+        `${[r.student?.person?.firstName, r.student?.person?.lastName].filter(Boolean).join(' ') || 'Student'}${r.student?.studentCode ? ` (${r.student.studentCode})` : ''}`,
+      ]),
+    );
+  }
+
+  private static listNames(names: string[], max = 5, sep = ', ') {
+    return names.length <= max ? names.join(sep) : `${names.slice(0, max).join(sep)} and ${names.length - max} more`;
+  }
 
   /**
    * Validates that the section belongs to the examination's academic year and grade, and resolves
@@ -106,6 +155,19 @@ export class MarkEntryService {
   }
 
   /**
+   * The students whose marks belong on this gradebook: active in the examination's year and section and
+   * registered in the course for the examination's semester. The same rule the save and submit checks use.
+   */
+  async gradebookRosterWhere(
+    exam: { id: string; academicYearId: string; gradeId?: string | null; termId?: string | null },
+    sectionId: string,
+    subjectId: string,
+  ) {
+    const { semester } = await this.resolveExamCourseContext(exam, sectionId);
+    return { semester, where: this.courseEligibilityWhere(exam, sectionId, subjectId, semester) };
+  }
+
+  /**
    * Save draft marks for a component (TC-032, TC-034)
    */
   async saveDraftMarks(dto: SaveDraftMarksDto, userId: string) {
@@ -117,9 +179,7 @@ export class MarkEntryService {
       throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
     }
 
-    if (exam.status === 'Closed' || exam.status === 'Completed') {
-      throw Errors.conflict(`Cannot enter marks for ${exam.status} examination.`);
-    }
+    this.assertMarksOpen(exam, 'enter');
 
     // Verify teacher assignment (BR-017)
     const isAssigned = await this.teacherAssignment.isTeacherAssigned(
@@ -130,9 +190,7 @@ export class MarkEntryService {
     );
 
     if (!isAssigned) {
-      throw Errors.forbidden(
-        `Teacher ${dto.employeeId} is not assigned to teach subject ${dto.subjectId} in section ${dto.sectionId}.`,
-      );
+      throw Errors.forbidden('You are not assigned to teach this subject in this section.');
     }
 
     const component = await this.prisma.assessmentComponent.findUnique({
@@ -287,6 +345,119 @@ export class MarkEntryService {
   }
 
   /**
+   * Saves the whole gradebook of one class and subject at once: every component, every student. A blank cell
+   * (null) is "not entered": it clears a draft mark instead of recording 0. All cells are validated first and
+   * the errors name the students; nothing is saved unless every cell is valid. One transaction.
+   */
+  async saveDraftMarksBulk(dto: SaveAllDraftMarksDto, userId: string) {
+    const entries = Array.isArray(dto.entries) ? dto.entries : [];
+    if (entries.length === 0) throw Errors.validation('There are no marks to save.');
+    if (entries.length > 5000) throw Errors.validation('Too many marks in one save.');
+
+    const exam = await this.prisma.examination.findUnique({ where: { id: dto.examinationId } });
+    if (!exam) throw Errors.notFound('Examination not found.');
+    this.assertMarksOpen(exam, 'enter');
+
+    const [isAssigned, components, latest, { semester }] = await Promise.all([
+      this.teacherAssignment.isTeacherAssigned(dto.employeeId, dto.sectionId, dto.subjectId, exam.academicYearId),
+      this.prisma.assessmentComponent.findMany({
+        where: { examinationId: dto.examinationId, subjectId: dto.subjectId },
+        select: { id: true, name: true, maxScore: true },
+      }),
+      this.prisma.markSubmission.findFirst({
+        where: { examinationId: dto.examinationId, sectionId: dto.sectionId, subjectId: dto.subjectId },
+        orderBy: { createdAt: 'desc' },
+        select: { status: true },
+      }),
+      this.resolveExamCourseContext(exam, dto.sectionId),
+    ]);
+    if (!isAssigned) throw Errors.forbidden('You are not assigned to teach this subject in this section.');
+    if (latest && !['Draft', 'ReturnedToTeacher'].includes(latest.status)) {
+      throw Errors.conflict(
+        `These marks are ${latest.status === 'Submitted' ? 'with the Department Head' : `already ${latest.status}`} and cannot be changed now.`,
+        'MARKS_LOCKED',
+      );
+    }
+    const componentById = new Map(components.map((c) => [c.id, { name: c.name, max: Number(c.maxScore) }]));
+
+    // Every cell once, for a component of this examination and subject, within 0..max (half marks allowed).
+    const seen = new Set<string>();
+    const outOfRange: Array<{ enrollmentId: string; component: string; max: number; value: number }> = [];
+    for (const e of entries) {
+      const comp = componentById.get(e.assessmentComponentId);
+      if (!comp) throw Errors.validation('A mark was sent for an assessment that is not set up for this subject and examination.');
+      const key = `${e.studentEnrollmentId}:${e.assessmentComponentId}`;
+      if (seen.has(key)) throw Errors.validation('Each student may have only one mark per assessment.');
+      seen.add(key);
+      if (e.rawScore === null || e.rawScore === undefined) continue;
+      const v = Number(e.rawScore);
+      if (!Number.isFinite(v) || v < 0 || v > comp.max) {
+        outOfRange.push({ enrollmentId: e.studentEnrollmentId, component: comp.name, max: comp.max, value: v });
+      }
+    }
+
+    const enrollmentIds = [...new Set(entries.map((e) => e.studentEnrollmentId))];
+    const eligible = await this.prisma.studentEnrollment.findMany({
+      where: { id: { in: enrollmentIds }, ...this.courseEligibilityWhere(exam, dto.sectionId, dto.subjectId, semester) },
+      select: { id: true },
+    });
+    const eligibleSet = new Set(eligible.map((e) => e.id));
+    const notRegistered = enrollmentIds.filter((id) => !eligibleSet.has(id));
+
+    if (outOfRange.length > 0 || notRegistered.length > 0) {
+      const labels = await this.studentLabels([...new Set([...outOfRange.map((o) => o.enrollmentId), ...notRegistered])]);
+      if (notRegistered.length > 0) {
+        throw Errors.forbidden(
+          `Not registered in this course${semester ? ` for ${semester}` : ''} in this section: ${MarkEntryService.listNames(notRegistered.map((id) => labels.get(id) ?? 'a student'))}. Nothing was saved.`,
+          'STUDENT_NOT_ENROLLED_IN_COURSE',
+        );
+      }
+      throw Errors.validation(
+        `Marks out of range: ${MarkEntryService.listNames(outOfRange.map((o) => `${labels.get(o.enrollmentId) ?? 'a student'} — ${o.component} ${o.value} (max ${o.max})`), 5, '; ')}. Nothing was saved.`,
+        undefined,
+        'MARK_OUT_OF_RANGE',
+      );
+    }
+
+    const toSave = entries.filter((e) => e.rawScore !== null && e.rawScore !== undefined);
+    const toClear = entries.filter((e) => e.rawScore === null || e.rawScore === undefined);
+    return await this.prisma.$transaction(async (tx) => {
+      let saved = 0;
+      let cleared = 0;
+      if (toSave.length > 0) {
+        saved = await tx.$executeRaw`
+          INSERT INTO student_mark (id, assessment_component_id, student_enrollment_id, raw_score, entered_by_user_id, status, updated_at)
+          SELECT gen_random_uuid(), u.comp_id::uuid, u.enr_id::uuid, u.raw_score::numeric(6,2), ${userId}::uuid, 'Draft', NOW()
+          FROM UNNEST(
+            ${toSave.map((e) => e.assessmentComponentId)}::text[],
+            ${toSave.map((e) => e.studentEnrollmentId)}::text[],
+            ${toSave.map((e) => Number(e.rawScore))}::double precision[]
+          ) AS u(comp_id, enr_id, raw_score)
+          ON CONFLICT (assessment_component_id, student_enrollment_id)
+          DO UPDATE SET raw_score = EXCLUDED.raw_score, entered_by_user_id = EXCLUDED.entered_by_user_id, status = 'Draft', updated_at = NOW()`;
+      }
+      if (toClear.length > 0) {
+        // Only draft marks are cleared; a mark locked in a submission is never touched here.
+        cleared = await tx.$executeRaw`
+          DELETE FROM student_mark m
+          USING UNNEST(${toClear.map((e) => e.assessmentComponentId)}::text[], ${toClear.map((e) => e.studentEnrollmentId)}::text[]) AS u(comp_id, enr_id)
+          WHERE m.assessment_component_id = u.comp_id::uuid AND m.student_enrollment_id = u.enr_id::uuid AND m.status = 'Draft'`;
+      }
+      await this.audit.log(
+        {
+          actorUserId: userId,
+          action: 'DRAFT_MARKS_SAVED',
+          entityType: 'MarkSheet',
+          entityId: dto.examinationId,
+          details: { examinationId: dto.examinationId, sectionId: dto.sectionId, subjectId: dto.subjectId, saved, cleared, components: components.length },
+        },
+        tx,
+      );
+      return { saved, cleared, students: enrollmentIds.length };
+    });
+  }
+
+  /**
    * Submit marks for Department Head review (WF-07, EV-05)
    */
   async submitMarksForReview(dto: SubmitMarksForReviewDto, userId: string) {
@@ -298,20 +469,16 @@ export class MarkEntryService {
       throw Errors.notFound(`Examination ${dto.examinationId} not found.`);
     }
 
-    if (exam.status === 'Closed' || exam.status === 'Completed') {
-      throw Errors.conflict(`Cannot submit marks for ${exam.status} examination.`);
-    }
+    this.assertMarksOpen(exam, 'submit');
 
-    // Validate 100% component weighting before submission (BR-004)
+    // The course must be set up as Test + Assignment + Final Examination = 100 marks (BR-004).
     const weightingCheck = await this.assessmentWeighting.validateSubjectWeighting(
       dto.examinationId,
       dto.subjectId,
     );
 
     if (!weightingCheck.isValid) {
-      throw Errors.validation(
-        `Cannot submit marks: Total assessment component weight is ${weightingCheck.totalWeight}%, must equal exactly 100.00%.`,
-      );
+      throw Errors.validation(weightingCheck.problem ?? 'The assessment components of this subject do not total 100 marks.', undefined, 'ASSESSMENT_STRUCTURE_INCOMPLETE');
     }
 
     // Verify teacher assignment (BR-017)
@@ -409,6 +576,7 @@ export class MarkEntryService {
         componentBreakdown: Record<string, any>;
       }> = [];
       const lockedMarkIds: string[] = [];
+      const missingByEnrollment = new Map<string, string[]>();
       for (const enrollment of enrollments) {
         let studentWeightedTotal = 0;
         const breakdown: Record<string, any> = {};
@@ -440,9 +608,8 @@ export class MarkEntryService {
         }
 
         if (missingComponents.length > 0) {
-          throw Errors.validation(
-            `Missing marks for ${enrollment.id}: ${missingComponents.join(', ')}.`,
-          );
+          missingByEnrollment.set(enrollment.id, missingComponents);
+          continue;
         }
 
         const totalScore = Math.round(studentWeightedTotal * 100) / 100;
@@ -452,6 +619,17 @@ export class MarkEntryService {
           totalWeightedScore: new Prisma.Decimal(totalScore),
           componentBreakdown: breakdown,
         });
+      }
+
+      if (missingByEnrollment.size > 0) {
+        // Every student and every missing component at once, by name, so the teacher can fix them in one pass.
+        const labels = await this.studentLabels([...missingByEnrollment.keys()]);
+        const items = [...missingByEnrollment.entries()].map(([id, comps]) => `${labels.get(id) ?? 'A student'}: ${comps.join(', ')}`);
+        throw Errors.validation(
+          `Marks are missing for ${missingByEnrollment.size} student${missingByEnrollment.size === 1 ? '' : 's'}: ${MarkEntryService.listNames(items, 8, '; ')}.`,
+          undefined,
+          'MARKS_MISSING',
+        );
       }
 
       let submissionLines: any[] = [];

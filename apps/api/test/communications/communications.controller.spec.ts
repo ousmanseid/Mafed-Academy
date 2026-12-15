@@ -3,6 +3,7 @@ import { CommunicationsController } from '../../src/communications/communication
 import type { SmisSession } from '../../src/auth/session.service.js';
 
 describe('CommunicationsController (MOD-13, UC-35..UC-38)', () => {
+  let mockMessagingPolicy: any;
   let controller: CommunicationsController;
   let mockAnnouncementService: any;
   let mockRequestService: any;
@@ -50,10 +51,15 @@ describe('CommunicationsController (MOD-13, UC-35..UC-38)', () => {
       markAllAsRead: vi.fn().mockResolvedValue({ count: 3 }),
     };
 
+    mockMessagingPolicy = {
+      profile: vi.fn().mockResolvedValue({ userId: 'u', personId: 'p', roles: ['ACT-04'], kind: 'staff' }),
+      assertCanContact: vi.fn().mockResolvedValue({ contact: {}, studentContextId: null }),
+    };
     controller = new CommunicationsController(
       mockAnnouncementService,
       mockRequestService,
       mockNotificationDispatcher,
+      mockMessagingPolicy,
     );
   });
 
@@ -94,6 +100,17 @@ describe('CommunicationsController (MOD-13, UC-35..UC-38)', () => {
     expect(assignRes.status).toBe('Assigned');
   });
 
+  it('refuses a free-text notice to someone the sender may not contact', async () => {
+    mockMessagingPolicy.assertCanContact.mockRejectedValueOnce(new Error('You are not allowed to contact this person.'));
+    await expect(
+      controller.dispatchNotification(
+        { recipientUserId: '00000000-0000-0000-0000-000000000009', category: 'Academic', title: 'x', body: 'y' },
+        mockSession,
+      ),
+    ).rejects.toThrow('not allowed');
+    expect(mockNotificationDispatcher.dispatchNotification).not.toHaveBeenCalled();
+  });
+
   it('delegates notification dispatching and read status management (UC-37, TC-053)', async () => {
     const notifRes = await controller.dispatchNotification(
       {
@@ -105,6 +122,11 @@ describe('CommunicationsController (MOD-13, UC-35..UC-38)', () => {
       mockSession,
     );
     expect(notifRes.notificationId).toBe('notif-1');
+    expect(mockMessagingPolicy.assertCanContact).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'staff' }),
+      '00000000-0000-0000-0000-000000000002',
+      null,
+    );
 
     const markRes = await controller.markNotificationAsRead(
       '00000000-0000-0000-0000-000000000001',

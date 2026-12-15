@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ActorCode } from '@mafed/shared';
@@ -72,8 +72,9 @@ import {
 } from 'lucide-react';
 import { ConsoleHeader } from './console-header';
 import { AuthenticatedUserProvider, describeUserRole } from './authenticated-user-context';
-import { cachedJsonFetch } from '@/lib/client-cache';
 import { performServerLogoutAndCleanup } from '@/lib/logout-cleanup';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { NOTIFICATIONS_CHANGED_EVENT } from '@/lib/notification-badge';
 import { KelemeDashboardAssistant } from '../keleme/keleme-dashboard-assistant';
 
 export interface ActiveAppointmentClient {
@@ -381,6 +382,8 @@ export const KELEME_NAV_BY_ACTOR: Partial<Record<ActorCode, KelemeNavEntry>> = {
 
 /** Single account entry shared by every actor: the unified profile page (info, settings, password, security, notifications). */
 export const PROFILE_NAV_ITEM = { label: 'Profile', href: '/profile' } as const;
+/** Messages between authorized users: one page shared by every actor. */
+export const MESSAGES_NAV_ITEM = { label: 'Messages', href: '/messages' } as const;
 
 const OVERVIEW_ROOTS = new Set(['/admin', '/admin/super', '/teacher', '/teacher/department', '/teacher/grade']);
 
@@ -446,24 +449,44 @@ export function AuthenticatedLayout({
     });
   };
 
-  useEffect(() => {
-    let active = true;
-    cachedJsonFetch<{ unreadCount?: number; notifications?: any[] }>('/api/v1/notifications', {
-      ttlMs: 30_000,
-    })
-      .then(({ ok, data }) => {
-        if (!active || !ok || !data) return;
-        if (typeof data.unreadCount === 'number') {
-          setUnreadCount(data.unreadCount);
-        } else if (Array.isArray(data.notifications)) {
-          setUnreadCount(data.notifications.filter((n: any) => !n.readAt).length);
-        }
+  // Unread count for the bell: one indexed count query. It is re-read when a notification arrives for this
+  // user (live stream) or this tab marks notifications as read; never cached, so it is never stale.
+  const unreadSeq = useRef(0);
+  const loadUnreadCount = useCallback(() => {
+    const seq = ++unreadSeq.current;
+    fetch('/api/v1/notifications/unread-count', { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (seq !== unreadSeq.current || !data) return;
+        const count = typeof data.unreadCount === 'number' ? data.unreadCount : data?.data?.unreadCount;
+        if (typeof count === 'number') setUnreadCount(count);
       })
       .catch(() => {});
-    return () => {
-      active = false;
-    };
   }, []);
+  useEffect(() => {
+    loadUnreadCount();
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, loadUnreadCount);
+    return () => window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, loadUnreadCount);
+  }, [loadUnreadCount]);
+  useRealtimeSync(['notifications'], loadUnreadCount);
+
+  // Unread messages for the sidebar: re-read when a conversation of this user changes (new message, read).
+  const [unreadMessages, setUnreadMessages] = useState(0);
+  const messagesSeq = useRef(0);
+  const loadUnreadMessages = useCallback(() => {
+    const seq = ++messagesSeq.current;
+    fetch('/api/v1/messaging/unread-count', { cache: 'no-store', credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const count = typeof data?.unreadCount === 'number' ? data.unreadCount : data?.data?.unreadCount;
+        if (seq === messagesSeq.current && typeof count === 'number') setUnreadMessages(count);
+      })
+      .catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadUnreadMessages();
+  }, [loadUnreadMessages]);
+  useRealtimeSync(['messages'], loadUnreadMessages);
 
   // Close the mobile drawer and any tooltip on navigation.
   useEffect(() => {
@@ -550,7 +573,10 @@ export function AuthenticatedLayout({
     return best;
   }, [allowedNavItems, pathname]);
   const navigableLabels = useMemo(() => {
-    const labels: Record<string, string> = { [PROFILE_NAV_ITEM.href]: PROFILE_NAV_ITEM.label };
+    const labels: Record<string, string> = {
+      [PROFILE_NAV_ITEM.href]: PROFILE_NAV_ITEM.label,
+      [MESSAGES_NAV_ITEM.href]: MESSAGES_NAV_ITEM.label,
+    };
     for (const item of allowedNavItems) labels[item.href] = item.label;
     return labels;
   }, [allowedNavItems]);
@@ -561,6 +587,7 @@ export function AuthenticatedLayout({
   const showSidebarKeleme = Boolean(kelemeEntry) && user.actorCode === ActorCode.ACT_01;
   const kelemeActive = Boolean(kelemeEntry && (pathname === kelemeEntry.href || pathname.startsWith(`${kelemeEntry.href}/`)));
   const profileActive = pathname === PROFILE_NAV_ITEM.href || pathname.startsWith(`${PROFILE_NAV_ITEM.href}/`);
+  const messagesActive = pathname === MESSAGES_NAV_ITEM.href || pathname.startsWith(`${MESSAGES_NAV_ITEM.href}/`);
   const roleLabel = describeUserRole(user);
   const primaryHome = WORKSPACE_HOME_BY_ACTOR[user.actorCode];
 
@@ -697,6 +724,27 @@ export function AuthenticatedLayout({
             </span>
             {collapsed && <div aria-hidden="true" className="hidden lg:block mx-3 mb-2 border-t border-white/10" />}
             <nav className="space-y-0.5" aria-label="Account navigation">
+              <Link
+                href={MESSAGES_NAV_ITEM.href}
+                onClick={() => setSidebarOpen(false)}
+                onMouseEnter={showTip(MESSAGES_NAV_ITEM.label)}
+                onMouseLeave={hideTip}
+                onFocus={showTip(MESSAGES_NAV_ITEM.label)}
+                onBlur={hideTip}
+                aria-current={messagesActive ? 'page' : undefined}
+                aria-label={unreadMessages > 0 ? `Messages, ${unreadMessages} unread` : undefined}
+                className={navItemClass(messagesActive)}
+                data-testid="messages-nav-entry"
+              >
+                {activeMarker(messagesActive)}
+                <MessageSquare className={iconClass(messagesActive)} aria-hidden="true" />
+                <span className={`flex-1 min-w-0 truncate ${hideWhenCollapsed}`}>{MESSAGES_NAV_ITEM.label}</span>
+                {unreadMessages > 0 && (
+                  <span className="min-w-[1.25rem] h-5 px-1.5 rounded-full bg-stitch-crimson text-white text-[10px] font-bold flex items-center justify-center">
+                    {unreadMessages > 99 ? '99+' : unreadMessages}
+                  </span>
+                )}
+              </Link>
               <Link
                 href={PROFILE_NAV_ITEM.href}
                 onClick={() => setSidebarOpen(false)}

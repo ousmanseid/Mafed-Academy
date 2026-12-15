@@ -1367,6 +1367,7 @@ export class EnrollmentWorkflowService {
           body: lines.join(' '),
         },
       });
+      this.realtime?.pushNotifications([acct.id]);
       if (acct.email && acct.status === 'Active') {
         await this.mailer.sendGuardianNotice({
           toEmail: acct.email,
@@ -1451,6 +1452,7 @@ export class EnrollmentWorkflowService {
           body: `${studentName || 'An applicant'} submitted an application for ${gradeLevel || 'admission'} after paying the registration fee. It is ready for review.`,
         })),
       });
+      this.realtime?.pushNotifications(recipients);
     } catch (err) {
       // The application is submitted either way; the officer queue shows it.
       this.logger.warn(`Admission officer notification for ${applicationNumber} failed: ${(err as Error).message}`);

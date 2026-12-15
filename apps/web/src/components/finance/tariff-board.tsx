@@ -110,6 +110,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [rejectFor, setRejectFor] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [historyFor, setHistoryFor] = useState<string | null>(null);
+  const [showArchive, setShowArchive] = useState(false);
   const [invoicesFor, setInvoicesFor] = useState<string | null>(null);
   const [tariffInvoices, setTariffInvoices] = useState<{ total: number; rows: InvoiceRow[] } | null>(null);
 
@@ -331,6 +332,9 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     },
     [tariffs, mode],
   );
+  // Replaced or withdrawn tariffs are kept for the record under Archive, out of the working list.
+  const archivedCount = byStatus.filter((t) => t.archived).length;
+  const shown = byStatus.filter((t) => Boolean(t.archived) === showArchive);
 
   return (
     <div className="space-y-5">
@@ -482,11 +486,25 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         </Card>
       )}
 
-      {byStatus.length === 0 && !loading && (
-        <Card className="p-8 text-center text-sm text-slate-400 border-slate-200 bg-white">No tariffs for this academic year yet.</Card>
+      {(archivedCount > 0 || showArchive) && (
+        <div className="flex items-center gap-2" role="tablist" aria-label="Tariff list">
+          <Button variant={showArchive ? 'ghost' : 'outline'} size="sm" className="text-xs" role="tab" aria-selected={!showArchive} onClick={() => setShowArchive(false)}>
+            Current
+          </Button>
+          <Button variant={showArchive ? 'outline' : 'ghost'} size="sm" className="text-xs" role="tab" aria-selected={showArchive} onClick={() => setShowArchive(true)}>
+            Archive ({archivedCount})
+          </Button>
+          {showArchive && <span className="text-[11px] text-slate-500">Replaced or deactivated. Never billed again.</span>}
+        </div>
       )}
 
-      {byStatus.map((t) => (
+      {shown.length === 0 && !loading && (
+        <Card className="p-8 text-center text-sm text-slate-400 border-slate-200 bg-white">
+          {showArchive ? 'No archived tariffs for this academic year.' : 'No tariffs for this academic year yet.'}
+        </Card>
+      )}
+
+      {shown.map((t) => (
         <Card key={t.id} className="p-5 border-slate-200 bg-white" data-testid={`tariff-${t.id}`}>
           <div className="flex flex-col md:flex-row md:items-start justify-between gap-3 pb-3 border-b border-slate-100">
             <div>
@@ -561,13 +579,16 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   className="text-xs text-rose-700 border-rose-200"
                   disabled={busy === `delete-${t.id}`}
                   onClick={() => {
-                    if (window.confirm(`Delete ${t.name} (v${t.versionNo})? It was never used for an invoice.`)) {
+                    if (window.confirm(`Delete ${t.name} (v${t.versionNo}) permanently? No invoice was issued from it. This cannot be undone.`)) {
                       void run(`delete-${t.id}`, () => billingPost(`tariffs/${t.id}/delete`, {}), `${t.name} (v${t.versionNo}) deleted.`);
                     }
                   }}
                 >
                   <Trash2 className="w-3.5 h-3.5 mr-1" /> Delete
                 </Button>
+              )}
+              {mode === 'finance' && t.archived && !t.deletable && t.deleteBlockedReason && (
+                <span className="text-[11px] text-slate-500 max-w-xs">{t.deleteBlockedReason}</span>
               )}
               {mode === 'finance' && t.editable && (
                 <Button

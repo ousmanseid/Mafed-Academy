@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { FileValidationService } from '../storage/file-validation.service.js';
@@ -50,6 +51,7 @@ export class HrWorkflowService {
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly accountService?: AccountService,
     @Optional() private readonly passwordService?: PasswordService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   private catalogCache: {
@@ -2416,6 +2418,7 @@ export class HrWorkflowService {
       select: { userId: true },
     });
 
+    const notified: string[] = [];
     const updated = await this.prisma.$transaction(async (tx) => {
       const nextApp = await tx.recruitmentApplication.update({
         where: { id: applicationId },
@@ -2438,6 +2441,7 @@ export class HrWorkflowService {
       );
       for (const dir of directors) {
         if (!notifiedDirectors.has(dir.userId)) continue;
+        notified.push(dir.userId);
         await tx.notification.create({
           data: {
             recipientUserId: dir.userId,
@@ -2464,6 +2468,7 @@ export class HrWorkflowService {
 
       return nextApp;
     });
+    this.realtime?.pushNotifications(notified); // after commit
 
     const email = app.candidate?.person?.primaryEmail;
     if (this.mailer && email) {
@@ -2535,6 +2540,7 @@ export class HrWorkflowService {
     });
 
     const nextStatus = dto.decision === 'Approved' ? 'Approved' : 'Rejected';
+    const notified: string[] = [];
     const result = await this.prisma.$transaction(async (tx) => {
       const decisionRecord = await tx.hiringDecision.create({
         data: {
@@ -2571,6 +2577,7 @@ export class HrWorkflowService {
       );
       for (const hr of hrUsers) {
         if (!notifiedHr.has(hr.userId)) continue;
+        notified.push(hr.userId);
         await tx.notification.create({
           data: {
             recipientUserId: hr.userId,
@@ -2601,6 +2608,7 @@ export class HrWorkflowService {
 
       return { decision: decisionRecord, application: updatedApp };
     });
+    this.realtime?.pushNotifications(notified); // after commit
 
     let emailDelivery = buildEmailDeliverySummary(undefined, this.mailer?.isConfigured() ?? false);
     const email = app.candidate?.person?.primaryEmail;
@@ -3762,7 +3770,8 @@ export class HrWorkflowService {
       }
     }
 
-    return await this.prisma.$transaction(async (tx) => {
+    const notified: string[] = [];
+    const txResult = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.leaveRequest.update({
         where: { id: leaveId },
         data: {
@@ -3776,6 +3785,7 @@ export class HrWorkflowService {
 
       const recipientUserId = leave.employee.person.userAccount?.id;
       if (recipientUserId && (await allowsNotification(this.prisma, recipientUserId, 'Academic'))) {
+        notified.push(recipientUserId);
         await tx.notification.create({
           data: {
             recipientUserId,
@@ -3817,6 +3827,8 @@ export class HrWorkflowService {
 
       return updated;
     });
+    this.realtime?.pushNotifications(notified); // after commit
+    return txResult;
   }
 
   async listCredentials() {

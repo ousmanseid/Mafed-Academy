@@ -250,10 +250,12 @@ export class MarksLockService {
         publication,
         publishedCount: publishedResults.length,
         enrollmentIds: Array.from(new Set(publishedResults.map((r) => r.studentEnrollmentId))),
+        submissionIds,
       };
     });
 
     await this.notifier?.notifyPublished(result.enrollmentIds, exam.name);
+    await this.notifier?.notifyTeachersPublished(result.submissionIds, exam.name);
 
     if (
       this.mailer &&

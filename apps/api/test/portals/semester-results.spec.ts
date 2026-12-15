@@ -43,6 +43,7 @@ function build(results: ReturnType<typeof row>[], registrations: Array<{ student
     },
     academicYear: { findMany: vi.fn().mockResolvedValue([{ id: YEAR, code: '2026/27', name: '2026/2027', startDate: new Date() }]) },
     grade: { findMany: vi.fn().mockResolvedValue([{ id: GRADE, name: 'Grade 9' }]) },
+    section: { findUnique: vi.fn().mockResolvedValue({ name: 'A' }) },
     term: {
       findMany: vi.fn().mockResolvedValue([
         { id: T1, name: 'Semester 1', sequenceNo: 1 },
@@ -120,7 +121,9 @@ describe('StudentAcademicResultsService.getSemesterResults', () => {
       overallRank: 2,
       rankedStudents: 3,
       rankingScope: 'Grade',
+      publicationStatus: 'Published',
     });
+    expect(out.selection).toMatchObject({ gradeName: 'Grade 9', sectionName: 'A' });
   });
 
   it('gives equal averages the same rank (1, 1, 3)', async () => {
@@ -148,7 +151,7 @@ describe('StudentAcademicResultsService.getSemesterResults', () => {
     );
     const out = await service.getSemesterResults('stu-a', { semester: '1' });
 
-    expect(out.summary).toMatchObject({ semesterAverage: null, isComplete: false, overallRank: null, rankedStudents: 1, publishedSubjects: 1 });
+    expect(out.summary).toMatchObject({ semesterAverage: null, isComplete: false, overallRank: null, rankedStudents: 1, publishedSubjects: 1, publicationStatus: 'PartlyPublished' });
     const eng = out.courses.find((c) => c.subjectId === ENG)!;
     expect(eng).toMatchObject({ published: false, total: null, test: null, finalExam: null });
   });

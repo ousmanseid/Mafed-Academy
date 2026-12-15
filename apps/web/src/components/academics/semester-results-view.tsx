@@ -27,6 +27,7 @@ export interface SemesterResultsData {
     academicYearId: string;
     academicYear: string;
     gradeName: string | null;
+    sectionName?: string | null;
     semester: 'Semester 1' | 'Semester 2';
     semesters: Array<{ semester: 'Semester 1' | 'Semester 2'; hasPublishedResults: boolean }>;
   } | null;
@@ -35,6 +36,7 @@ export interface SemesterResultsData {
     semester: string;
     totalSubjects: number;
     publishedSubjects: number;
+    publicationStatus?: 'Published' | 'PartlyPublished' | 'NotPublished';
     totalMarksObtained: number | null;
     maximumPossibleMarks: number | null;
     semesterAverage: number | null;
@@ -203,6 +205,21 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
       )}
 
       <div className={`space-y-4 transition-opacity ${isLoading ? 'opacity-60' : ''}`}>
+        {summary && sel && (
+          <p className="text-xs text-slate-600">
+            {sel.gradeName ?? 'Grade'}
+            {sel.sectionName ? ` · Section ${sel.sectionName}` : ''} ·{' '}
+            <span
+              className={`font-bold ${summary.publicationStatus === 'Published' ? 'text-emerald-700' : summary.publicationStatus === 'PartlyPublished' ? 'text-amber-700' : 'text-slate-500'}`}
+            >
+              {summary.publicationStatus === 'Published'
+                ? 'Published'
+                : summary.publicationStatus === 'PartlyPublished'
+                  ? `Published for ${summary.publishedSubjects} of ${summary.totalSubjects} subjects`
+                  : 'Not published yet'}
+            </span>
+          </p>
+        )}
         {summary && (
           <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2">
             <SummaryTile label="Academic year" value={<span className="text-sm">{summary.academicYear || '—'}</span>} />
@@ -241,6 +258,11 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
                     <td className="px-3 py-2">
                       <span className="font-semibold text-slate-900">{c.subjectName}</span>
                       {c.courseCode && <span className="ml-2 font-mono text-[10px] text-slate-400">{c.courseCode}</span>}
+                      {c.published && !c.componentsMatchTotal && (
+                        <span className="block text-[10px] text-amber-700">
+                          Includes an earlier examination marked before Test and Assignment were used, so the parts do not add up to the total.
+                        </span>
+                      )}
                     </td>
                     {c.published ? (
                       <>

@@ -119,7 +119,7 @@ function useSuperAdminStoreState(enabled = true) {
   const loadedSlicesRef = useRef<Set<string>>(new Set());
 
   const refresh = useCallback(
-    async (force = false) => {
+    async (force = false, _quiet = false) => {
       if (!enabled) return;
       if (force) {
         loadedSlicesRef.current.clear();
@@ -306,6 +306,7 @@ function useSuperAdminStoreState(enabled = true) {
 const sharedSuperAdminStore = createSharedRoleStore(
   useSuperAdminStoreState,
   (store) => void store.refresh(true),
+  { domains: ['notifications'], refresh: (store) => void store.refresh(true, true) },
 );
 
 export const SuperAdminStoreProvider = sharedSuperAdminStore.Provider;

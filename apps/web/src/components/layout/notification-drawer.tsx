@@ -1,7 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Bell, X, CheckCheck, Shield, AlertCircle, Info } from 'lucide-react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { notifyNotificationsChanged } from '@/lib/notification-badge';
 
 interface NotificationItem {
   id: string;
@@ -21,8 +23,7 @@ export function NotificationDrawer({
 }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
-  useEffect(() => {
-    if (!isOpen) return;
+  const load = useCallback(() => {
     fetch('/api/v1/notifications', { cache: 'no-store', credentials: 'include' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -33,17 +34,37 @@ export function NotificationDrawer({
         }
       })
       .catch(() => {});
-  }, [isOpen]);
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) load();
+  }, [isOpen, load]);
+  // A notification that arrives while the drawer is open appears without reopening it.
+  useRealtimeSync(['notifications'], load, isOpen);
 
   const handleMarkAllRead = async () => {
     try {
-      await fetch('/api/v1/notifications', {
+      const res = await fetch('/api/v1/notifications', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({}),
         credentials: 'include',
       });
-      setNotifications((prev) => prev.map((n) => ({ ...n, readAt: new Date().toISOString() })));
+      if (!res.ok) return;
+      setNotifications((prev) => prev.map((n) => ({ ...n, readAt: n.readAt ?? new Date().toISOString() })));
+      notifyNotificationsChanged();
+    } catch {}
+  };
+
+  const markOneRead = async (id: string) => {
+    try {
+      const res = await fetch(`/api/v1/notifications/${encodeURIComponent(id)}/read`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (!res.ok) return;
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, readAt: new Date().toISOString() } : n)));
+      notifyNotificationsChanged();
     } catch {}
   };
 
@@ -58,7 +79,7 @@ export function NotificationDrawer({
             <h3 className="text-sm font-bold text-slate-900">Notifications</h3>
           </div>
           <div className="flex items-center gap-2">
-            {notifications.length > 0 && (
+            {notifications.some((n) => !n.readAt) && (
               <button
                 onClick={handleMarkAllRead}
                 className="text-xs font-semibold text-stitch-primary hover:underline flex items-center gap-1 cursor-pointer"
@@ -82,8 +103,22 @@ export function NotificationDrawer({
             notifications.map((n) => (
               <div
                 key={n.id}
+                role={n.readAt ? undefined : 'button'}
+                tabIndex={n.readAt ? undefined : 0}
+                aria-label={n.readAt ? undefined : `Mark "${n.title}" as read`}
+                onClick={n.readAt ? undefined : () => void markOneRead(n.id)}
+                onKeyDown={
+                  n.readAt
+                    ? undefined
+                    : (e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          void markOneRead(n.id);
+                        }
+                      }
+                }
                 className={`p-3.5 rounded-xl border text-xs ${
-                  n.readAt ? 'bg-white border-slate-100' : 'bg-stitch-primary-50/70 border-stitch-primary-200'
+                  n.readAt ? 'bg-white border-slate-100' : 'bg-stitch-primary-50/70 border-stitch-primary-200 cursor-pointer'
                 }`}
               >
                 <div className="flex items-center justify-between mb-1">

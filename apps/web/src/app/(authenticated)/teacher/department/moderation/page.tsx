@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   ClipboardCheck,
   CheckCircle2,
@@ -19,7 +20,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function TeacherDepartmentModerationPage() {
-  const { moderationBatches, loading, error, reviewModerationBatch } = useDeptHeadStore();
+  const { moderationBatches, loading, error, reviewModerationBatch, refresh } = useDeptHeadStore();
+  // Teacher submissions and later reviewers' returns appear here without a page reload.
+  useRealtimeSync(['academics'], () => void refresh(true));
   const [returningId, setReturningId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [comments, setComments] = useState('');

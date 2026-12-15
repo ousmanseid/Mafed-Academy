@@ -467,14 +467,54 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  /**
+   * What a checkout of this invoice charges now (the whole balance, or the first N unpaid periods) and the open
+   * attempt that can be reused for it. Throws when the invoice cannot be paid.
+   */
+  private payable(fresh: Awaited<ReturnType<typeof loadInvoiceSnapshots>>[number] | undefined, periods: number | undefined) {
+    if (!fresh || fresh.status === 'Cancelled') throw Errors.notFound('Invoice not found.');
+    // The registration fee is for new applicants (paid on the application); an enrolled student is never
+    // asked to pay it.
+    if (
+      !fresh.applicationId &&
+      fresh.invoiceItems.length > 0 &&
+      fresh.invoiceItems.every((i) => ADMISSION_ONLY_CATEGORIES.has(String(i.feeItem?.category ?? '').toLowerCase()))
+    ) {
+      throw Errors.conflict('The registration fee is for new applicants only; it is not charged to enrolled students.', 'REGISTRATION_FEE_NOT_FOR_STUDENTS');
+    }
+    const { remaining: outstanding } = this.computeBalance(fresh);
+    if (outstanding <= 0) throw Errors.conflict('This invoice has no outstanding balance.', 'INVOICE_ALREADY_PAID');
+    let remaining = outstanding;
+    if (periods !== undefined) {
+      const open = this.openPeriods(fresh);
+      if (open.length > 0 && periods < open.length) {
+        remaining = round2(open.slice(0, periods).reduce((sum, o) => sum + o.remainingEtb, 0));
+      }
+    }
+    const reusable = fresh.payments.find(
+      (p) => (p.status === 'Pending' || p.status === 'Initiated') && p.checkoutUrl && Date.now() - p.createdAt.getTime() < CHECKOUT_REUSE_MS,
+    );
+    if (reusable && round2(Number(reusable.amount)) !== remaining) {
+      // Opening a second checkout while one is still payable could charge the payer twice.
+      throw Errors.conflict(
+        `A checkout for ${round2(Number(reusable.amount)).toFixed(2)} ETB is already open for this invoice. Finish or check it before starting another.`,
+        'CHECKOUT_IN_PROGRESS',
+      );
+    }
+    return { fresh, outstanding, remaining, reusable };
+  }
+
   private async openCheckout(req: CheckoutRequest): Promise<{ txRef: string; checkoutUrl: string; amountEtb: number; reused: boolean }> {
     const { invoiceId, periods, method } = req;
+    // One read of the whole invoice (balance and Chapa attempts). Pay pressed again while a checkout is open
+    // returns that checkout straight away: nothing is written, so no lock or transaction is needed.
+    const [snapshot] = await loadInvoiceSnapshots(this.prisma, CHAPA_PROVIDER, { invoiceIds: [invoiceId] });
+    const early = this.payable(snapshot, periods);
+    if (early.reusable) {
+      return { txRef: early.reusable.providerReference!, checkoutUrl: early.reusable.checkoutUrl!, amountEtb: Number(early.reusable.amount), reused: true };
+    }
     // Settle anything Chapa has already processed for this invoice before opening a new attempt.
-    const stale = await this.prisma.payment.findMany({
-      where: { invoiceId, provider: CHAPA_PROVIDER, status: { in: ['Initiated', 'Pending'] } },
-      select: { providerReference: true, createdAt: true },
-      take: 10,
-    });
+    const stale = early.fresh.payments.filter((p) => p.status === 'Initiated' || p.status === 'Pending');
     // Checked with Chapa together and for a bounded time: a slow gateway must not hold the payer's checkout.
     // Anything not settled in time is still caught by the row-locked checks below and by the sweep.
     const expired = stale.filter((s) => s.providerReference && Date.now() - s.createdAt.getTime() >= CHECKOUT_REUSE_MS);
@@ -485,96 +525,16 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       ]);
     }
 
-    const prepared = await this.prisma.$transaction(async (tx) => {
-      // Serialise concurrent checkouts for the same invoice.
-      await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${invoiceId}::uuid FOR UPDATE`;
-      // The whole invoice (items, periods, adjustments, payments) in one statement while the row is locked.
-      const [fresh] = await loadInvoiceSnapshots(tx, CHAPA_PROVIDER, { invoiceIds: [invoiceId] });
-      if (!fresh || fresh.status === 'Cancelled') throw Errors.notFound('Invoice not found.');
-      // The registration fee is for new applicants (paid on the application); an enrolled student is never
-      // asked to pay it.
-      if (
-        !fresh.applicationId &&
-        fresh.invoiceItems.length > 0 &&
-        fresh.invoiceItems.every((i) => ADMISSION_ONLY_CATEGORIES.has(String(i.feeItem?.category ?? '').toLowerCase()))
-      ) {
-        throw Errors.conflict('The registration fee is for new applicants only; it is not charged to enrolled students.', 'REGISTRATION_FEE_NOT_FOR_STUDENTS');
-      }
-      const { remaining: outstanding } = this.computeBalance(fresh);
-      if (outstanding <= 0) throw Errors.conflict('This invoice has no outstanding balance.', 'INVOICE_ALREADY_PAID');
-      // The amount is computed here from the invoice: the whole outstanding balance, or the first N unpaid
-      // periods when the payer pays part of a monthly invoice.
-      let remaining = outstanding;
-      if (periods !== undefined) {
-        const open = this.openPeriods(fresh);
-        if (open.length > 0 && periods < open.length) {
-          remaining = round2(open.slice(0, periods).reduce((sum, o) => sum + o.remainingEtb, 0));
-        }
-      }
-      const reusable = fresh.payments.find(
-        (p) => (p.status === 'Pending' || p.status === 'Initiated') && p.checkoutUrl && Date.now() - p.createdAt.getTime() < CHECKOUT_REUSE_MS,
-      );
-      if (reusable) {
-        if (round2(Number(reusable.amount)) !== remaining) {
-          // Opening a second checkout while one is still payable could charge the payer twice.
-          throw Errors.conflict(
-            `A checkout for ${round2(Number(reusable.amount)).toFixed(2)} ETB is already open for this invoice. Finish or check it before starting another.`,
-            'CHECKOUT_IN_PROGRESS',
-          );
-        }
-        return { reused: true as const, txRef: reusable.providerReference!, checkoutUrl: reusable.checkoutUrl!, amountEtb: Number(reusable.amount) };
-      }
-      // Another request created an attempt and is still asking Chapa for its checkout link: wait for that
-      // one rather than opening a second, double-chargeable transaction.
-      const starting = fresh.payments.find(
-        (p) => p.status === 'Initiated' && !p.checkoutUrl && p.providerReference && Date.now() - p.createdAt.getTime() < CHECKOUT_START_WAIT_MS,
-      );
-      if (starting) return { reused: 'wait' as const, waitFor: starting.providerReference! };
+    const prepared = await this.prisma.$transaction((tx) => this.prepareAttemptTx(tx, req));
+    return this.completeCheckout(prepared, req);
+  }
 
-      const txRef = generateMerchantReference();
-      const payment = await tx.payment.create({
-        data: {
-          payerUserId: req.payerUserId,
-          studentId: req.studentId,
-          applicationId: req.applicationId,
-          invoiceId,
-          provider: CHAPA_PROVIDER,
-          providerReference: txRef,
-          amount: new Prisma.Decimal(remaining.toFixed(2)),
-          currency: 'ETB',
-          status: 'Initiated',
-        },
-      });
-      await tx.paymentEvent.create({
-        data: {
-          paymentId: payment.id,
-          fromStatus: null,
-          toStatus: 'Initiated',
-          actorUserId: req.payerUserId,
-          metadataJson: { provider: CHAPA_PROVIDER, txRef, amount: remaining, outstanding, periods: periods ?? null, currency: 'ETB', invoiceNumber: fresh.invoiceNumber },
-        },
-      });
-      await this.audit.log(
-        {
-          actorUserId: req.payerUserId ?? undefined,
-          actorCode: req.actorCode,
-          action: 'CHAPA_CHECKOUT_INITIATED',
-          entityType: 'Payment',
-          entityId: payment.id,
-          details: {
-            txRef,
-            invoiceId,
-            invoiceNumber: fresh.invoiceNumber,
-            applicationId: req.applicationId,
-            amountEtb: remaining,
-            outstandingEtb: outstanding,
-            periods: periods ?? null,
-          },
-        },
-        tx,
-      );
-      return { reused: false as const, txRef, paymentId: payment.id, amountEtb: remaining, invoiceNumber: fresh.invoiceNumber };
-    });
+  /** Asks Chapa for the checkout link of a prepared attempt and records it (or the refusal). */
+  private async completeCheckout(
+    prepared: Awaited<ReturnType<ChapaPaymentService['prepareAttemptTx']>>,
+    req: CheckoutRequest,
+  ): Promise<{ txRef: string; checkoutUrl: string; amountEtb: number; reused: boolean }> {
+    const { method } = req;
 
     if (prepared.reused === 'wait') return this.awaitStartingCheckout(prepared.waitFor);
     if (prepared.reused) return prepared;
@@ -596,18 +556,16 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         description: `Invoice ${prepared.invoiceNumber}`,
         invoiceNumber: prepared.invoiceNumber,
       });
-      await this.prisma.$transaction([
-        this.prisma.payment.update({ where: { id: prepared.paymentId }, data: { status: 'Pending', checkoutUrl } }),
-        this.prisma.paymentEvent.create({
-          data: {
-            paymentId: prepared.paymentId,
-            fromStatus: 'Initiated',
-            toStatus: 'Pending',
-            actorUserId: req.payerUserId,
-            metadataJson: { provider: CHAPA_PROVIDER, txRef: prepared.txRef, chapaReference, preferredMethod: method, step: 'checkout_created' },
-          },
-        }),
-      ]);
+      // The link and its event in one statement (one round trip, atomic): only an attempt still Initiated moves.
+      const pendingMeta = JSON.stringify({ provider: CHAPA_PROVIDER, txRef: prepared.txRef, chapaReference, preferredMethod: method, step: 'checkout_created' });
+      await this.prisma.$executeRaw`
+        WITH moved AS (
+          UPDATE payment SET status = 'Pending', checkout_url = ${checkoutUrl}, updated_at = now()
+          WHERE id = ${prepared.paymentId}::uuid AND status = 'Initiated'
+          RETURNING id
+        )
+        INSERT INTO payment_event (id, payment_id, from_status, to_status, actor_user_id, metadata_json, created_at)
+        SELECT gen_random_uuid(), moved.id, 'Initiated', 'Pending', ${req.payerUserId ?? null}::uuid, ${pendingMeta}::jsonb, now() FROM moved`;
       // Only the payer's own screens (and Finance) need to refresh, not every signed-in student and guardian.
       this.realtime?.publish({
         domain: 'finance',
@@ -632,6 +590,73 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       ]);
       throw err;
     }
+  }
+
+  /**
+   * Creates the checkout attempt for an invoice inside the caller's transaction: locks the invoice row, re-checks
+   * the amount from the invoice, and returns an open attempt to reuse, one to wait for, or the new attempt.
+   */
+  private async prepareAttemptTx(tx: Prisma.TransactionClient, req: CheckoutRequest) {
+    const { invoiceId, periods } = req;
+    // Serialise concurrent checkouts for the same invoice.
+    await tx.$queryRaw`SELECT id FROM invoice WHERE id = ${invoiceId}::uuid FOR UPDATE`;
+    // The whole invoice (items, periods, adjustments, payments) in one statement while the row is locked.
+    // Checked again under the lock: the amount is computed here from the invoice, never taken from the caller.
+    const [locked] = await loadInvoiceSnapshots(tx, CHAPA_PROVIDER, { invoiceIds: [invoiceId] });
+    const { fresh, outstanding, remaining, reusable } = this.payable(locked, periods);
+    if (reusable) {
+      return { reused: true as const, txRef: reusable.providerReference!, checkoutUrl: reusable.checkoutUrl!, amountEtb: Number(reusable.amount) };
+    }
+    // Another request created an attempt and is still asking Chapa for its checkout link: wait for that
+    // one rather than opening a second, double-chargeable transaction.
+    const starting = fresh.payments.find(
+      (p) => p.status === 'Initiated' && !p.checkoutUrl && p.providerReference && Date.now() - p.createdAt.getTime() < CHECKOUT_START_WAIT_MS,
+    );
+    if (starting) return { reused: 'wait' as const, waitFor: starting.providerReference! };
+
+    const txRef = generateMerchantReference();
+    const payment = await tx.payment.create({
+      data: {
+        payerUserId: req.payerUserId,
+        studentId: req.studentId,
+        applicationId: req.applicationId,
+        invoiceId,
+        provider: CHAPA_PROVIDER,
+        providerReference: txRef,
+        amount: new Prisma.Decimal(remaining.toFixed(2)),
+        currency: 'ETB',
+        status: 'Initiated',
+      },
+    });
+    await tx.paymentEvent.create({
+      data: {
+        paymentId: payment.id,
+        fromStatus: null,
+        toStatus: 'Initiated',
+        actorUserId: req.payerUserId,
+        metadataJson: { provider: CHAPA_PROVIDER, txRef, amount: remaining, outstanding, periods: periods ?? null, currency: 'ETB', invoiceNumber: fresh.invoiceNumber },
+      },
+    });
+    await this.audit.log(
+      {
+        actorUserId: req.payerUserId ?? undefined,
+        actorCode: req.actorCode,
+        action: 'CHAPA_CHECKOUT_INITIATED',
+        entityType: 'Payment',
+        entityId: payment.id,
+        details: {
+          txRef,
+          invoiceId,
+          invoiceNumber: fresh.invoiceNumber,
+          applicationId: req.applicationId,
+          amountEtb: remaining,
+          outstandingEtb: outstanding,
+          periods: periods ?? null,
+        },
+      },
+      tx,
+    );
+    return { reused: false as const, txRef, paymentId: payment.id, amountEtb: remaining, invoiceNumber: fresh.invoiceNumber };
   }
 
   // ------------------------------------------------------------------
@@ -666,6 +691,37 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
 
   /** Why a stage cannot be paid online now, or null when it can. */
   private async applicantBlocker(app: ApplicantApplication, stage: ApplicantStage): Promise<string | null> {
+    return (await this.applicantChecks(app, stage)).blocker;
+  }
+
+  /**
+   * The blocker for a stage plus the application's registration-fee invoice when one exists (the checkout reuses
+   * it instead of opening an invoicing transaction). The database reads are independent and run together.
+   */
+  private async applicantChecks(
+    app: ApplicantApplication,
+    stage: ApplicantStage,
+  ): Promise<{ blocker: string | null; invoice: Awaited<ReturnType<typeof findApplicationInvoice>> }> {
+    const statusBlocker = this.applicantStatusBlocker(app, stage);
+    if (statusBlocker) return { blocker: statusBlocker, invoice: null };
+    const [invoice, existingStudent, manual] = await Promise.all([
+      stage === 'application' ? findApplicationInvoice(this.prisma, app.id) : Promise.resolve(null),
+      // New applicants only: no registration fee for someone who is already a Mafed Academy student.
+      stage === 'application' ? applicantIsExistingStudent(this.prisma, app.id) : Promise.resolve(false),
+      // A bank or mobile-money reference the applicant submitted is waiting for Finance: paying again online
+      // could charge twice. Finance verifies or rejects it first.
+      this.prisma.payment.findFirst({
+        where: { applicationId: app.id, provider: { not: CHAPA_PROVIDER }, status: 'Pending' },
+        select: { id: true },
+      }),
+    ]);
+    if (stage === 'application' && !invoice && existingStudent) return { blocker: EXISTING_STUDENT_MESSAGE, invoice };
+    if (manual) return { blocker: 'A payment reference you submitted is waiting for the Finance Office to verify it.', invoice };
+    return { blocker: null, invoice };
+  }
+
+  /** The part of the blocker decided by the application's own status (no database read). */
+  private applicantStatusBlocker(app: ApplicantApplication, stage: ApplicantStage): string | null {
     if (stage === 'application') {
       if (app.financeStatus === 'Verified' || ['PaymentVerified', 'RegistrationProcessing', 'Enrolled'].includes(app.status)) {
         return 'The registration fee is already paid.';
@@ -673,9 +729,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       if (!APPLICATION_FEE_PAYABLE_STATUSES.includes(app.status)) {
         return 'The registration fee cannot be paid for this application (it was rejected or withdrawn).';
       }
-      // New applicants only: no registration fee for someone who is already a Mafed Academy student.
-      const invoice = await findApplicationInvoice(this.prisma, app.id);
-      if (!invoice && (await applicantIsExistingStudent(this.prisma, app.id))) return EXISTING_STUDENT_MESSAGE;
     } else {
       if (app.enrolledStudentId || ['RegistrationProcessing', 'Enrolled'].includes(app.status)) {
         return 'The student is registered; remaining fees are paid from the student portal.';
@@ -686,13 +739,6 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
           : 'The enrollment fees are payable once the registration fee is verified.';
       }
     }
-    // A bank or mobile-money reference the applicant submitted is waiting for Finance: paying again online
-    // could charge twice. Finance verifies or rejects it first.
-    const manual = await this.prisma.payment.findFirst({
-      where: { applicationId: app.id, provider: { not: CHAPA_PROVIDER }, status: 'Pending' },
-      select: { id: true },
-    });
-    if (manual) return 'A payment reference you submitted is waiting for the Finance Office to verify it.';
     return null;
   }
 
@@ -867,17 +913,16 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         : APPLICATION_FEE_PAYABLE_STATUSES.includes(app.status) && app.financeStatus !== 'Verified'
           ? 'application'
           : 'registration';
-    const blocker = await this.applicantBlocker(app, stage);
-    if (blocker) throw Errors.conflict(blocker, 'APPLICATION_NOT_PAYABLE');
     if (!this.client.status().configured) throw Errors.featureDisabled('chapa_payments');
-    const method = await this.resolveMethod(preferredMethod);
-    const invoice = await this.prisma.$transaction((tx) =>
-      stage === 'application' ? ensureApplicationInvoiceTx(tx, app) : ensureRegistrationInvoiceTx(tx, app),
-    );
-    if (!invoice) throw Errors.conflict('No registration fees apply to this application.', 'NOTHING_TO_PAY');
+    // The checks, the payment method and the approved fee are independent reads: they start together. The fee
+    // is only needed when the invoice does not exist yet, so Pay pressed again never waits for it.
+    const feeP = stage === 'application' ? applicationFeeFor(this.prisma, app) : Promise.resolve(undefined);
+    feeP.catch(() => undefined);
+    const [checks, method] = await Promise.all([this.applicantChecks(app, stage), this.resolveMethod(preferredMethod)]);
+    if (checks.blocker) throw Errors.conflict(checks.blocker, 'APPLICATION_NOT_PAYABLE');
     const [firstName, ...rest] = String(app.studentName ?? '').trim().split(/\s+/);
-    const out = await this.openCheckout({
-      invoiceId: invoice.id,
+    const request = (invoiceId: string): CheckoutRequest => ({
+      invoiceId,
       payerUserId: session?.actorCode === ActorCode.ACT_13 ? session.userId : null,
       studentId: null,
       applicationId: app.id,
@@ -892,7 +937,26 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       returnParams: { application: app.applicationNumber },
       actorCode: session?.actorCode ?? ActorCode.ACT_13,
     });
-    return { ...out, invoiceNumber: invoice.invoiceNumber, stage };
+    if (checks.invoice) {
+      // Pay again: the invoice exists, so only its checkout is opened or reused.
+      const out = await this.openCheckout(request(checks.invoice.id));
+      return { ...out, invoiceNumber: checks.invoice.invoiceNumber, stage };
+    }
+    if (stage === 'registration') {
+      const invoice = await this.prisma.$transaction((tx) => ensureRegistrationInvoiceTx(tx, app));
+      if (!invoice) throw Errors.conflict('No registration fees apply to this application.', 'NOTHING_TO_PAY');
+      const out = await this.openCheckout(request(invoice.id));
+      return { ...out, invoiceNumber: invoice.invoiceNumber, stage };
+    }
+    // First Pay: the invoice and its checkout attempt are created in one transaction (the invoicing lock keeps a
+    // concurrent first Pay from creating a second invoice; it then reuses or waits for this attempt).
+    const fee = await feeP;
+    const first = await this.prisma.$transaction(async (tx) => {
+      const invoice = await ensureApplicationInvoiceTx(tx, app, { fee, notExistingStudent: true });
+      return { invoice, prepared: await this.prepareAttemptTx(tx, request(invoice.id)) };
+    });
+    const out = await this.completeCheckout(first.prepared, request(first.invoice.id));
+    return { ...out, invoiceNumber: first.invoice.invoiceNumber, stage };
   }
 
   /** Status of one of the application's attempts; re-verifies with Chapa while it is still open. */

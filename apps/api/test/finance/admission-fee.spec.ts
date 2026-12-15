@@ -120,14 +120,46 @@ describe('Application invoice', () => {
     expect(tx.application.update.mock.calls[0][0].data.paymentInfoJson).toMatchObject({ requiredAmountEtb: 650, method: 'chapa' });
   });
 
+  it('the checkout passes the fee and the student check it already read: no second read inside the lock', async () => {
+    const tx = txWith(null, []);
+    const fee = {
+      feeVersionId: 'fv-7',
+      periodCount: 10,
+      effectiveFrom: new Date('2026-09-01'),
+      amountEtb: 950,
+      dueDate: null,
+      items: [{ feeItemId: 'fi-reg', category: 'Registration', description: null, amountEtb: 950, dueDate: null }],
+    };
+    const out = await ensureApplicationInvoiceTx(tx as any, app, { fee: fee as any, notExistingStudent: true });
+    expect(out.created).toBe(true);
+    expect(Number(tx.invoice.create.mock.calls[0][0].data.totalAmountEtb)).toBe(950);
+    expect(tx.invoice.create.mock.calls[0][0].data).toMatchObject({ feeVersionId: 'fv-7', applicationId: 'app-1' });
+    expect(tx.feeVersion.findMany).not.toHaveBeenCalled();
+    expect(tx.admissionCampaign.findUnique).not.toHaveBeenCalled();
+    const studentCheck = tx.$queryRaw.mock.calls.filter((c: any[]) => Array.isArray(c[0]) && c[0].join('').includes('student_enrollment'));
+    expect(studentCheck).toHaveLength(0);
+  });
+
+  it('a fee passed as "none published" still refuses, as when it is read inside', async () => {
+    const tx = txWith(null, []);
+    await expect(ensureApplicationInvoiceTx(tx as any, app, { fee: null, notExistingStudent: true })).rejects.toThrow(/registration fee is not set/);
+  });
+
   it('never bills the registration fee to someone already enrolled at Mafed (they re-enroll instead)', async () => {
     const tx = txWith(null, [version({ feeItems: [item({ id: 'fi-app', amountEtb: 650 })] })]);
-    tx.student.findFirst.mockResolvedValue({ id: 'stu-9' });
+    // One statement decides it: another person with the same name (case-insensitive) and date of birth who is a
+    // student with an enrollment.
+    const sqlOf = (call: unknown[]) => (Array.isArray(call[0]) ? (call[0] as string[]).join('?') : String(call[0]));
+    tx.$queryRaw.mockImplementation(async (...call: unknown[]) => (sqlOf(call).includes('student_enrollment') ? [{ found: true }] : [{ n: 0 }]));
     await expect(ensureApplicationInvoiceTx(tx as any, app)).rejects.toThrow(/already registered at Mafed Academy/);
     expect(tx.invoice.create).not.toHaveBeenCalled();
-    const where = tx.student.findFirst.mock.calls[0][0].where;
-    expect(where).toMatchObject({ personId: { not: 'p-1' }, enrollments: { some: {} } });
-    expect(where.person).toMatchObject({ firstName: { equals: 'Hana', mode: 'insensitive' }, lastName: { equals: 'Bekele', mode: 'insensitive' } });
+    const check = tx.$queryRaw.mock.calls.find((c: unknown[]) => sqlOf(c).includes('student_enrollment'))!;
+    const sql = sqlOf(check).replace(/\s+/g, ' ');
+    expect(check).toContain(app.id);
+    expect(sql).toContain('lower(sp.first_name) = lower(btrim(ap.first_name))');
+    expect(sql).toContain('lower(sp.last_name) = lower(btrim(ap.last_name))');
+    expect(sql).toContain('sp.date_of_birth = ap.date_of_birth');
+    expect(sql).toContain('sp.id <> a.applicant_person_id');
   });
 
   it('refuses when no approved tariff sets the application fee', async () => {

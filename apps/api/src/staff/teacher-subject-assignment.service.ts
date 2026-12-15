@@ -1,5 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import { parseStringList } from './recruitment-helpers.js';
@@ -52,6 +53,7 @@ export class TeacherSubjectAssignmentService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     @Optional() private readonly mailer?: IamMailerService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   /**
@@ -112,6 +114,7 @@ export class TeacherSubjectAssignmentService {
             body: change === 'Assigned' ? `You have been assigned to ${label}.` : `Your assignment to ${label} was removed.`,
           },
         });
+        this.realtime?.pushNotifications([account.id]);
       }
       const email = account?.email || employee.person.primaryEmail;
       if (this.mailer && email) {
