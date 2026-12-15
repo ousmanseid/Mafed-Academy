@@ -1597,6 +1597,14 @@ export class EnrollmentWorkflowService {
     }
 
     const mapped = this.mapApplicationRow(found, payments);
+    // The amount saved on the application dates from when it was saved; until it is paid, show what is owed now:
+    // its invoice, or (not billed yet) the fee of the approved tariff in force. Same source as the payment page.
+    if (!mapped.paymentVerified) {
+      const invoice = await findApplicationInvoice(this.prisma, found.id);
+      const fee = invoice ? null : await applicationFeeFor(this.prisma, found);
+      const owed = invoice ? Number(invoice.totalAmountEtb) : fee?.amountEtb;
+      if (owed != null && owed > 0) mapped.paymentRequiredEtb = owed;
+    }
     if (!isOwner && !isStaff) {
       return {
         success: true,

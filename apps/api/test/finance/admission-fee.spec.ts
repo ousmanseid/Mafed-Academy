@@ -92,7 +92,10 @@ describe('Application invoice', () => {
     admissionCampaign: { findUnique: vi.fn().mockResolvedValue({ academicYearId: 'ay-1' }) },
     academicYear: { findFirst: vi.fn() },
     feeVersion: { findMany: vi.fn().mockResolvedValue(versions) },
-    application: { update: vi.fn() },
+    application: { update: vi.fn(), findUnique: vi.fn().mockResolvedValue({ applicantPersonId: 'p-1', enrolledStudentId: null }) },
+    // Is the applicant already a Mafed student (same name and date of birth, with an enrollment)? No, by default.
+    person: { findUnique: vi.fn().mockResolvedValue({ firstName: 'Hana', lastName: 'Bekele', dateOfBirth: new Date('2012-03-04') }) },
+    student: { findFirst: vi.fn().mockResolvedValue(null) },
   });
 
   it('reuses the existing application invoice instead of creating a second one', async () => {
@@ -115,6 +118,16 @@ describe('Application invoice', () => {
     expect(ob).toHaveLength(1);
     expect(ob[0]).toMatchObject({ periodLabel: 'Application fee' });
     expect(tx.application.update.mock.calls[0][0].data.paymentInfoJson).toMatchObject({ requiredAmountEtb: 650, method: 'chapa' });
+  });
+
+  it('never bills the registration fee to someone already enrolled at Mafed (they re-enroll instead)', async () => {
+    const tx = txWith(null, [version({ feeItems: [item({ id: 'fi-app', amountEtb: 650 })] })]);
+    tx.student.findFirst.mockResolvedValue({ id: 'stu-9' });
+    await expect(ensureApplicationInvoiceTx(tx as any, app)).rejects.toThrow(/already registered at Mafed Academy/);
+    expect(tx.invoice.create).not.toHaveBeenCalled();
+    const where = tx.student.findFirst.mock.calls[0][0].where;
+    expect(where).toMatchObject({ personId: { not: 'p-1' }, enrollments: { some: {} } });
+    expect(where.person).toMatchObject({ firstName: { equals: 'Hana', mode: 'insensitive' }, lastName: { equals: 'Bekele', mode: 'insensitive' } });
   });
 
   it('refuses when no approved tariff sets the application fee', async () => {

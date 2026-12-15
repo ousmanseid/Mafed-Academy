@@ -87,10 +87,50 @@ export function findApplicationInvoice(db: Pick<Tx, 'invoice'>, applicationId: s
  * Returns the application's invoice, creating it from the approved tariff when it does not exist yet.
  * Must run inside a transaction; takes the invoicing lock, so two requests cannot create two invoices.
  */
+/**
+ * True when the person on this application is already a Mafed Academy student: a student record with an
+ * enrollment whose person has the same name and date of birth (an application always creates a new person, so
+ * the match is on identity, not on a login account). Such a student is not a new applicant: they continue
+ * through the returning-student enrollment and never pay the registration fee.
+ */
+export async function applicantIsExistingStudent(db: Pick<Tx, 'application' | 'person' | 'student'>, applicationId: string): Promise<boolean> {
+  const app = await db.application.findUnique({
+    where: { id: applicationId },
+    select: { applicantPersonId: true, enrolledStudentId: true },
+  });
+  if (!app) return false;
+  const person = await db.person.findUnique({
+    where: { id: app.applicantPersonId },
+    select: { firstName: true, lastName: true, dateOfBirth: true },
+  });
+  if (!person?.firstName?.trim() || !person.lastName?.trim() || !person.dateOfBirth) return false;
+  const match = await db.student.findFirst({
+    where: {
+      ...(app.enrolledStudentId ? { id: { not: app.enrolledStudentId } } : {}),
+      personId: { not: app.applicantPersonId },
+      enrollments: { some: {} },
+      person: {
+        firstName: { equals: person.firstName.trim(), mode: 'insensitive' },
+        lastName: { equals: person.lastName.trim(), mode: 'insensitive' },
+        dateOfBirth: person.dateOfBirth,
+      },
+    },
+    select: { id: true },
+  });
+  return !!match;
+}
+
+export const EXISTING_STUDENT_MESSAGE =
+  'Our records show this student is already registered at Mafed Academy. The registration fee is for new applicants only: returning students re-enroll through the Registrar and are not charged it.';
+
 export async function ensureApplicationInvoiceTx(tx: Tx, app: FeeApplication) {
   await lockInvoicing(tx);
   const existing = await findApplicationInvoice(tx, app.id);
   if (existing) return { ...existing, created: false };
+  // New applicants only: an enrolled or previously enrolled student is never billed the registration fee.
+  if (await applicantIsExistingStudent(tx, app.id)) {
+    throw Errors.conflict(EXISTING_STUDENT_MESSAGE, 'REGISTRATION_FEE_NOT_FOR_STUDENTS');
+  }
   const fee = await applicationFeeFor(tx, app);
   if (!fee) {
     throw Errors.illegalState(

@@ -34,9 +34,48 @@ export const ADMISSION_REGISTRATION_CATEGORIES: ReadonlySet<string> = new Set(['
 /** Fee categories that only applicants pay, never billed on an enrolled student's invoice. */
 export const ADMISSION_ONLY_CATEGORIES: ReadonlySet<string> = APPLICANT_FEE_CATEGORIES;
 
-/** Same fee across tariff versions: category, label and grade. */
-export const feeKey = (i: { category: string; description?: string | null; gradeId?: string | null }) =>
-  `${String(i.category).toLowerCase()}|${(i.description ?? '').trim().toLowerCase()}|${i.gradeId ?? ''}`;
+/**
+ * The identity of a fee, the same in every tariff version: its category and the grade it applies to (all grades
+ * when none). A tariff holds at most one fee per identity, so changing a fee's amount, name, deadline or billing
+ * revises that fee instead of adding a second charge. Only category Other is told apart by its name ("Uniform",
+ * "Field trip"), because it groups unrelated fees.
+ */
+export const feeKey = (i: { category: string; description?: string | null; gradeId?: string | null }) => {
+  const category = String(i.category).trim().toLowerCase();
+  const name = category === 'other' ? (i.description ?? '').trim().toLowerCase() : '';
+  return `${category}|${name}|${i.gradeId ?? ''}`;
+};
+
+type FeeLine = { id: string; category: string; description?: string | null; gradeId?: string | null; dueDate?: Date | null; createdAt?: Date };
+
+/**
+ * One fee per identity (feeKey). A tariff published before this rule may hold two lines for one fee (for example
+ * two "Registration" lines after a fee was renamed by posting it again); only one of them is a real charge.
+ * The kept line is the one Finance edited last: the named one, else the one with a deadline, else the newest.
+ */
+export function dedupeFeeItems<T extends FeeLine>(items: T[]): { items: T[]; duplicates: T[] } {
+  const rank = (i: T) => [i.description?.trim() ? 1 : 0, i.dueDate ? 1 : 0, i.createdAt ? new Date(i.createdAt).getTime() : 0];
+  const better = (a: T, b: T) => {
+    const ra = rank(a);
+    const rb = rank(b);
+    for (let k = 0; k < ra.length; k++) if (ra[k] !== rb[k]) return ra[k]! > rb[k]!;
+    return a.id > b.id;
+  };
+  const kept = new Map<string, T>();
+  const duplicates: T[] = [];
+  for (const item of items) {
+    const key = feeKey(item);
+    const current = kept.get(key);
+    if (!current) kept.set(key, item);
+    else if (better(item, current)) {
+      duplicates.push(current);
+      kept.set(key, item);
+    } else duplicates.push(item);
+  }
+  // Keep the tariff's order.
+  const keep = new Set([...kept.values()].map((i) => i.id));
+  return { items: items.filter((i) => keep.has(i.id)), duplicates };
+}
 
 /** Tariff statuses whose fee items may be billed. Approval sets Active; Approved is accepted from older data. */
 export const BILLABLE_FEE_VERSION_STATUSES = ['Active', 'Approved'];
@@ -171,7 +210,11 @@ export async function loadEffectiveFeeVersion(
     orderBy: { versionNo: 'desc' },
     take: 50,
   });
-  return pickEffectiveFeeVersion(versions, asOf);
+  const version = pickEffectiveFeeVersion(versions, asOf);
+  if (!version) return null;
+  // Every billing path reads the tariff here: a duplicated line of an older tariff is never billed twice.
+  const { items, duplicates } = dedupeFeeItems(version.feeItems);
+  return { ...version, feeItems: items, duplicateFeeItemIds: duplicates.map((d) => d.id) };
 }
 
 export interface ApplicationFeeLine {

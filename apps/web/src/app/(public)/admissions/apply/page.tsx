@@ -392,7 +392,10 @@ export default function ApplyPage() {
           applicationNumber={submittedApp.applicationNumber}
           email={payEmail}
           onEmailConfirmed={(v) => setPayEmail(v)}
-          onSubmitted={(status, guardianInvitation) => update({ status, guardianInvitation, submittedAt: new Date().toISOString() })}
+          onSubmitted={(status, guardianInvitation) =>
+            // The API accepts a submission only once the fee is verified with Chapa, so the tracker shows it paid.
+            update({ status, guardianInvitation, financeStatus: 'Verified', submittedAt: new Date().toISOString() })
+          }
           onDiscarded={() => {
             localStorage.removeItem('mafed_submitted_application');
             clearAdmissionDraft();

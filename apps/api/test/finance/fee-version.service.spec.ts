@@ -37,6 +37,8 @@ describe('FeeVersionService (MOD-10, WF-14, BR-023, PR-04, TC-040)', () => {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findUniqueOrThrow: vi.fn(),
       },
+      // Row locks (SELECT ... FOR UPDATE) taken inside the transaction.
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'locked' }]),
       $transaction: vi.fn(async (cb) => cb(mockPrisma)),
     };
 

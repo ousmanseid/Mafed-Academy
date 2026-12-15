@@ -154,7 +154,12 @@ describe('Finance posts one fee for Director approval', () => {
         findMany: vi.fn().mockResolvedValue([{ ...TARIFF, status: 'Active', effectiveTo: null }]),
         deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       },
-      feeItem: { deleteMany: vi.fn().mockResolvedValue({ count: 3 }) },
+      // The revision's copies of the published fees.
+      feeItem: {
+        findMany: vi.fn().mockResolvedValue(
+          TARIFF.feeItems.map((f) => ({ id: `copy-${f.id}`, category: f.category, description: f.description, gradeId: f.gradeId })),
+        ),
+      },
     };
     const feeVersions: any = {
       proposeFeeVersion: vi.fn().mockResolvedValue({ id: 'fv-4' }),
@@ -164,38 +169,60 @@ describe('Finance posts one fee for Director approval', () => {
       createFeeItem: over.createFails
         ? vi.fn().mockRejectedValue(new Error('Amount must be positive'))
         : vi.fn().mockResolvedValue({ id: 'fi-new' }),
+      updateFeeItem: vi.fn().mockResolvedValue({ id: 'copy-fi-reg' }),
     };
     const svc = new FeeBillingService(prisma, { log: vi.fn() } as any, feeVersions, feeItems, {} as any);
     return { svc, prisma, feeVersions, feeItems };
   };
-  const dto = { category: 'Registration', description: 'Registration fee', amountEtb: 800 };
 
-  it('adds the fee to a revision that keeps every published fee and submits it', async () => {
+  it('adds a new fee to a revision that keeps every published fee and submits it', async () => {
     const { svc, feeVersions, feeItems } = make();
-    const out = await svc.postFee({ ...dto, description: 'Registration 2027' }, 'finance-1');
+    const out = await svc.postFee({ category: 'Other', description: 'Uniform', amountEtb: 400 }, 'finance-1');
     expect(feeVersions.proposeFeeVersion).toHaveBeenCalledWith(
       expect.objectContaining({ academicYearId: 'ay', copyFromFeeVersionId: 'fv-3', name: 'School fees', periodCount: 10 }),
       'finance-1',
     );
-    expect(feeItems.createFeeItem).toHaveBeenCalledWith(expect.objectContaining({ feeVersionId: 'fv-4', category: 'Registration', amountEtb: 800 }), 'finance-1');
+    expect(feeItems.createFeeItem).toHaveBeenCalledWith(expect.objectContaining({ feeVersionId: 'fv-4', category: 'Other', amountEtb: 400 }), 'finance-1');
+    expect(feeItems.updateFeeItem).not.toHaveBeenCalled();
     expect(feeVersions.submitFeeVersion).toHaveBeenCalledWith('fv-4', 'finance-1');
-    expect(out.basedOn).toEqual({ id: 'fv-3', name: 'School fees', versionNo: 3 });
+    expect(out).toMatchObject({ action: 'added', basedOn: { id: 'fv-3', name: 'School fees', versionNo: 3 } });
   });
 
-  it('refuses while another tariff waits for the Director, and refuses a fee that is already published', async () => {
-    await expect(make({ proposed: { name: 'School fees', versionNo: 4 } }).svc.postFee(dto, 'f')).rejects.toMatchObject({
+  it('revises the published fee of the same category and grade instead of adding a second one', async () => {
+    const { svc, feeItems, feeVersions } = make();
+    // The duplicate-registration bug: the same Registration fee posted again under a new name and deadline.
+    const out = await svc.postFee({ category: 'Registration', description: 'Registration Fee For Applicant', amountEtb: 800, dueDate: '2026-12-24' }, 'finance-1');
+    expect(feeItems.createFeeItem).not.toHaveBeenCalled();
+    expect(feeItems.updateFeeItem).toHaveBeenCalledWith(
+      'copy-fi-reg',
+      expect.objectContaining({ amountEtb: 800, description: 'Registration Fee For Applicant', dueDate: '2026-12-24' }),
+      'finance-1',
+    );
+    expect(feeVersions.submitFeeVersion).toHaveBeenCalledWith('fv-4', 'finance-1');
+    expect(out.action).toBe('revised');
+  });
+
+  it('a new amount replaces the old one (600, never 500 + 600)', async () => {
+    const { svc, feeItems } = make();
+    const out = await svc.postFee({ category: 'Registration', amountEtb: 950 }, 'finance-1');
+    expect(feeItems.createFeeItem).not.toHaveBeenCalled();
+    expect(feeItems.updateFeeItem).toHaveBeenCalledWith('copy-fi-reg', expect.objectContaining({ amountEtb: 950 }), 'finance-1');
+    expect(out).toMatchObject({ action: 'revised' });
+  });
+
+  it('refuses while another tariff waits for the Director, and refuses a fee that is already published as is', async () => {
+    await expect(make({ proposed: { name: 'School fees', versionNo: 4 } }).svc.postFee({ category: 'Other', description: 'Uniform', amountEtb: 400 }, 'f')).rejects.toMatchObject({
       code: expect.anything(),
       message: expect.stringContaining("waiting for the School Director's decision"),
     });
-    await expect(make().svc.postFee({ category: 'Lab', description: 'Science kit', gradeId: 'g9', amountEtb: 900 }, 'f')).rejects.toThrow(
-      /already published/,
-    );
+    const { svc, prisma } = make();
+    await expect(svc.postFee({ category: 'Lab', description: 'Science kit', gradeId: 'g9', amountEtb: 700 }, 'f')).rejects.toThrow(/already published/);
+    expect(prisma.feeVersion.deleteMany).toHaveBeenCalledWith({ where: { id: 'fv-4', status: 'Draft' } });
   });
 
   it('removes the revision it created when the fee is refused', async () => {
     const { svc, prisma, feeVersions } = make({ createFails: true });
-    await expect(svc.postFee(dto, 'f')).rejects.toThrow('Amount must be positive');
-    expect(prisma.feeItem.deleteMany).toHaveBeenCalledWith({ where: { feeVersionId: 'fv-4' } });
+    await expect(svc.postFee({ category: 'Other', description: 'Uniform', amountEtb: -1 }, 'f')).rejects.toThrow('Amount must be positive');
     expect(prisma.feeVersion.deleteMany).toHaveBeenCalledWith({ where: { id: 'fv-4', status: 'Draft' } });
     expect(feeVersions.submitFeeVersion).not.toHaveBeenCalled();
   });

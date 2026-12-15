@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle, Plus, RefreshCw, Trash2, Lock, AlertCircle, Send, XCircle, History, Pencil, Ban, Copy } from 'lucide-react';
+import { CheckCircle, Plus, RefreshCw, Trash2, Lock, AlertCircle, Send, XCircle, History, Pencil, Ban, Copy, FileText } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { billingGet, billingPost, ETB, type BillingReference, type Tariff, type TariffHistoryEntry } from './billing-client';
+import { billingGet, billingPost, ETB, type BillingReference, type InvoiceRow, type Tariff, type TariffHistoryEntry } from './billing-client';
 import { PostFeeCard } from './post-fee-card';
+import { FeeIntegrityCard } from './fee-integrity-card';
 
 const STATUS_STYLE: Record<string, string> = {
   Proposed: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -109,6 +110,22 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [rejectFor, setRejectFor] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [historyFor, setHistoryFor] = useState<string | null>(null);
+  const [invoicesFor, setInvoicesFor] = useState<string | null>(null);
+  const [tariffInvoices, setTariffInvoices] = useState<{ total: number; rows: InvoiceRow[] } | null>(null);
+
+  const toggleInvoices = async (id: string) => {
+    if (invoicesFor === id) {
+      setInvoicesFor(null);
+      return;
+    }
+    setInvoicesFor(id);
+    setTariffInvoices(null);
+    try {
+      setTariffInvoices(await billingGet<{ total: number; rows: InvoiceRow[] }>(`invoices?feeVersionId=${id}&take=50`));
+    } catch (e: any) {
+      setMessage({ tone: 'error', text: e.message });
+    }
+  };
   const [history, setHistory] = useState<TariffHistoryEntry[]>([]);
 
   const toggleHistory = async (id: string) => {
@@ -161,6 +178,9 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
 
   const year = ref?.academicYears.find((a) => a.id === yearId);
   const active = tariffs.find((t) => t.billable);
+  const waiting = tariffs.find((t) => t.status === 'Proposed');
+  /** Finance changes fees of a draft directly, and of the published tariff through a revision (one at a time). */
+  const canChange = (t: Tariff) => mode === 'finance' && (t.editable || (t.billable && !waiting));
 
   const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
     setBusy(key);
@@ -237,19 +257,37 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     if (done) setItem((s) => ({ ...s, description: '', amountEtb: '', dueDate: '' }));
   };
 
-  const saveEdit = async (e: React.FormEvent, feeItemId: string) => {
+  /**
+   * Draft/Rejected tariff: the fee is edited in place. Published tariff: a revision with this same fee changed is
+   * sent to the School Director (never a second fee); invoices already issued keep their amounts.
+   */
+  const saveEdit = async (e: React.FormEvent, feeItemId: string, published: boolean) => {
     e.preventDefault();
+    const body = { amountEtb: Number(edit.amountEtb), description: edit.description.trim() || null, dueDate: edit.dueDate || null };
+    let out: { feeVersion?: { versionNo?: number } } = {};
     const done = await run(
       `edit-${feeItemId}`,
-      () =>
-        billingPost(`fee-items/${feeItemId}/update`, {
-          amountEtb: Number(edit.amountEtb),
-          description: edit.description.trim() || null,
-          dueDate: edit.dueDate || null,
-        }),
+      async () => {
+        out = await billingPost(published ? `fee-items/${feeItemId}/revise` : `fee-items/${feeItemId}/update`, body);
+      },
       'Fee updated.',
     );
-    if (done) setEditFor(null);
+    if (done) {
+      setEditFor(null);
+      if (published) {
+        setMessage({ tone: 'ok', text: `Change sent to the School Director as revision v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.` });
+      }
+    }
+  };
+
+  /** Removes a fee: from a draft directly, from the published tariff through a revision for the Director. */
+  const removeFee = async (feeItemId: string, label: string, published: boolean) => {
+    if (published && !window.confirm(`Remove ${label} from the published tariff? A revision is sent to the School Director; issued invoices are not changed.`)) return;
+    await run(
+      `del-${feeItemId}`,
+      () => billingPost(published ? `fee-items/${feeItemId}/withdraw` : `fee-items/${feeItemId}/delete`, {}),
+      published ? 'Removal sent to the School Director for approval.' : 'Fee removed.',
+    );
   };
 
   /** Director: publish a submitted tariff and report how many students were billed from it. */
@@ -336,11 +374,8 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         </div>
       </Card>
 
-      <p className="text-[11px] text-slate-500 leading-relaxed" data-testid="tariff-policy-note">
-        A tariff is defined once for the whole school: fee category, amount, grade and payment deadline. When the School
-        Director approves it, it is <strong>published</strong> and applies automatically to every eligible applicant and student,
-        who see it in their portals and pay it online with Chapa. To change an amount, revise the tariff as a new version;
-        invoices already issued keep the amounts they were issued with, and the change history is kept below each tariff.
+      <p className="text-[11px] text-slate-500" data-testid="tariff-policy-note">
+        One fee per category and grade. Changes to a published tariff go to the School Director as a revision; issued invoices keep their amounts.
       </p>
 
       {message && (
@@ -353,6 +388,8 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
           {message.text}
         </div>
       )}
+
+      {mode === 'finance' && <FeeIntegrityCard onResolved={load} />}
 
       {mode === 'finance' && (
         <PostFeeCard
@@ -369,9 +406,10 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
           onPosted={async (out, label) => {
             setMessage({
               tone: 'ok',
-              text: `${label} was sent to the School Director for approval as ${out.feeVersion?.name ?? 'a tariff revision'} (v${out.feeVersion?.versionNo ?? '?'})${
-                out.basedOn ? `, with every fee already published` : ''
-              }. Students and applicants see it once the Director approves it.`,
+              text:
+                out.action === 'revised'
+                  ? `${label}: the published fee is revised (not added again). Sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}.`
+                  : `${label} sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.`,
             });
             await load();
           }}
@@ -382,9 +420,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         <Card className="p-5 border-slate-200 bg-white">
           <h2 className="text-sm font-bold text-slate-900 mb-1">New tariff (draft) for {year?.name}</h2>
           <p className="text-xs text-slate-500 mb-3" data-testid="tariff-scope-note">
-            A tariff holds <strong>all</strong> of the year&apos;s fees: application, registration, tuition and any other fee.
-            Publishing a new tariff replaces the published one, so to add a fee (for example a Registration fee) start from the
-            published tariff&apos;s fees, add the new fee, and submit it.
+            A tariff holds all of the year&apos;s fees. Start from the published fees so none is dropped.
           </p>
           <form onSubmit={propose} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
             <label className="flex flex-col gap-1">
@@ -465,8 +501,26 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                 {t.academicYear} · {t.periodCount} billing periods · from {String(t.effectiveFrom).slice(0, 10)}
                 {t.effectiveTo ? ` to ${String(t.effectiveTo).slice(0, 10)}` : ''} · created by {t.proposedBy ?? 'unknown'}
                 {t.submittedBy ? ` · submitted by ${t.submittedBy}` : ''}
-                {t.approvedBy ? ` · published by ${t.approvedBy}` : ''} · {t.invoiceCount} invoice(s)
+                {t.approvedBy ? ` · published by ${t.approvedBy}` : ''}
               </p>
+              {t.invoiceCount > 0 && (
+                <p className="text-xs text-slate-600 mt-1 flex flex-wrap gap-x-3" data-testid="tariff-money">
+                  <span>{t.invoiceCount} invoice(s)</span>
+                  {t.money && (
+                    <>
+                      <span>Billed {ETB(t.money.billedEtb)}</span>
+                      <span className="text-emerald-700">Paid {ETB(t.money.paidEtb)}</span>
+                      <span className="text-amber-700">Outstanding {ETB(t.money.outstandingEtb)}</span>
+                    </>
+                  )}
+                </p>
+              )}
+              {(t.duplicateFeeItemIds?.length ?? 0) > 0 && (
+                <p className="text-xs text-amber-800 mt-1 flex items-center gap-1" role="note">
+                  <AlertCircle className="w-3.5 h-3.5" /> This tariff repeats a fee. The repeated line is not billed
+                  {mode === 'finance' && t.billable ? '; revise the tariff to remove it.' : '.'}
+                </p>
+              )}
               {t.status === 'Deactivated' && (
                 <p className="text-xs text-slate-600 mt-1" role="note">
                   Deactivated{t.deactivatedBy ? ` by ${t.deactivatedBy}` : ''}
@@ -495,6 +549,26 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
               <Button variant="ghost" size="sm" className="text-xs" onClick={() => void toggleHistory(t.id)}>
                 <History className="w-3.5 h-3.5 mr-1" /> History
               </Button>
+              {t.invoiceCount > 0 && (
+                <Button variant="ghost" size="sm" className="text-xs" onClick={() => void toggleInvoices(t.id)}>
+                  <FileText className="w-3.5 h-3.5 mr-1" /> Invoices
+                </Button>
+              )}
+              {mode === 'finance' && t.deletable && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-xs text-rose-700 border-rose-200"
+                  disabled={busy === `delete-${t.id}`}
+                  onClick={() => {
+                    if (window.confirm(`Delete ${t.name} (v${t.versionNo})? It was never used for an invoice.`)) {
+                      void run(`delete-${t.id}`, () => billingPost(`tariffs/${t.id}/delete`, {}), `${t.name} (v${t.versionNo}) deleted.`);
+                    }
+                  }}
+                >
+                  <Trash2 className="w-3.5 h-3.5 mr-1" /> Delete
+                </Button>
+              )}
               {mode === 'finance' && t.editable && (
                 <Button
                   size="sm"
@@ -748,7 +822,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                   <th className="py-2 px-3 text-right">Amount</th>
                   <th className="py-2 px-3 text-right">Per year</th>
                   <th className="py-2 px-3">Payment deadline</th>
-                  {mode === 'finance' && t.editable && <th className="py-2 px-3" />}
+                  {canChange(t) && <th className="py-2 px-3" />}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -763,7 +837,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                     editFor === i.id ? (
                       <tr key={i.id} className="bg-slate-50">
                         <td colSpan={7} className="py-2 px-3">
-                          <form onSubmit={(e) => void saveEdit(e, i.id)} className="flex flex-wrap items-end gap-2 text-xs">
+                          <form onSubmit={(e) => void saveEdit(e, i.id, !t.editable)} className="flex flex-wrap items-end gap-2 text-xs">
                             <span className="font-semibold text-slate-800 self-center">
                               {i.category} · {i.grade ?? 'All grades'}
                             </span>
@@ -799,7 +873,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                               />
                             </label>
                             <Button type="submit" size="sm" disabled={busy === `edit-${i.id}`}>
-                              Save
+                              {t.editable ? 'Save' : 'Send for approval'}
                             </Button>
                             <Button type="button" variant="ghost" size="sm" onClick={() => setEditFor(null)}>
                               Cancel
@@ -813,7 +887,10 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                         {i.category}
                         {i.description ? `: ${i.description}` : ''}
                         {i.admissionOnly && (
-                          <span className="ml-2 text-[10px] font-normal text-slate-400">paid by applicants at admission</span>
+                          <span className="ml-2 text-[10px] font-normal text-slate-400">new applicants only</span>
+                        )}
+                        {t.duplicateFeeItemIds?.includes(i.id) && (
+                          <span className="ml-2 text-[10px] font-semibold text-amber-700">Repeated · not billed</span>
                         )}
                       </td>
                       <td className="py-2 px-3">{i.grade ?? 'All grades'}</td>
@@ -821,28 +898,34 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
                       <td className="py-2 px-3 text-right font-mono">{ETB(i.amountEtb)}</td>
                       <td className="py-2 px-3 text-right font-mono font-semibold text-slate-900">{ETB(i.annualAmountEtb)}</td>
                       <td className="py-2 px-3">{i.dueDate ? day(i.dueDate) : <span className="text-slate-400">Not set</span>}</td>
-                      {mode === 'finance' && t.editable && (
+                      {canChange(t) && (
                         <td className="py-2 px-3 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            aria-label={`Change ${i.label}`}
-                            className="text-slate-600 hover:text-slate-900 mr-2"
-                            onClick={() => {
-                              setEditFor(i.id);
-                              setEdit({ amountEtb: String(i.amountEtb), description: i.description ?? '', dueDate: day(i.dueDate) });
-                            }}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Remove ${i.label}`}
-                            className="text-rose-600 hover:text-rose-800"
-                            disabled={busy === `del-${i.id}`}
-                            onClick={() => void run(`del-${i.id}`, () => billingPost(`fee-items/${i.id}/delete`, {}), 'Fee removed.')}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!(t.duplicateFeeItemIds?.includes(i.id) && !t.editable) && (
+                            <>
+                              <button
+                                type="button"
+                                aria-label={`Change ${i.label}`}
+                                title={t.editable ? 'Change' : 'Change (sent to the School Director)'}
+                                className="text-slate-600 hover:text-slate-900 mr-2"
+                                onClick={() => {
+                                  setEditFor(i.id);
+                                  setEdit({ amountEtb: String(i.amountEtb), description: i.description ?? '', dueDate: day(i.dueDate) });
+                                }}
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`Remove ${i.label}`}
+                                title={t.editable ? 'Remove' : 'Remove (sent to the School Director)'}
+                                className="text-rose-600 hover:text-rose-800"
+                                disabled={busy === `del-${i.id}`}
+                                onClick={() => void removeFee(i.id, i.label, !t.editable)}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                         </td>
                       )}
                     </tr>
@@ -852,6 +935,48 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
               </tbody>
             </table>
           </div>
+          {invoicesFor === t.id && (
+            <div className="mt-3 overflow-x-auto" data-testid={`tariff-invoices-${t.id}`}>
+              {!tariffInvoices ? (
+                <p className="text-xs text-slate-400">Loading invoices…</p>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-left text-[10px] uppercase tracking-wider text-slate-500 border-b border-slate-100">
+                      <th className="py-1.5 pr-3">Invoice</th>
+                      <th className="py-1.5 pr-3">Payer</th>
+                      <th className="py-1.5 pr-3 text-right">Amount</th>
+                      <th className="py-1.5 pr-3 text-right">Paid</th>
+                      <th className="py-1.5 pr-3 text-right">Outstanding</th>
+                      <th className="py-1.5">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {tariffInvoices.rows.map((r) => (
+                      <tr key={r.invoiceId} className="border-b border-slate-50">
+                        <td className="py-1.5 pr-3 font-mono text-[11px]">{r.invoiceNumber}</td>
+                        <td className="py-1.5 pr-3">
+                          {r.studentName}
+                          <span className="text-slate-400"> · {r.applicationNumber ?? r.studentCode}</span>
+                        </td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.originalAmountEtb)}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.amountPaidEtb)}</td>
+                        <td className="py-1.5 pr-3 text-right tabular-nums">{ETB(r.outstandingEtb)}</td>
+                        <td className="py-1.5">{r.status}</td>
+                      </tr>
+                    ))}
+                    {tariffInvoices.total > tariffInvoices.rows.length && (
+                      <tr>
+                        <td colSpan={6} className="py-1.5 text-slate-400">
+                          Showing {tariffInvoices.rows.length} of {tariffInvoices.total}. See Invoices for the full list.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
           {mode === 'finance' && t.status === 'Proposed' && (
             <p className="mt-2 text-[11px] text-slate-500 flex items-center gap-1">
               <Lock className="w-3.5 h-3.5" /> Submitted: locked while the School Director reviews it.

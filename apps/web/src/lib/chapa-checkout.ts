@@ -4,9 +4,9 @@
  * - The browser never sends an amount; the server computes it from the invoice and reuses an open attempt, so
  *   pressing Pay again, refreshing or retrying after a timeout continues the same transaction.
  * - The request has a time limit: a slow gateway or network shows a clear message instead of an endless spinner.
- * - No blank tab is opened in advance. When Chapa can send the payer back to this site (production), the same
- *   tab goes to Chapa. When it cannot (no public HTTPS return address, e.g. local development), the payer goes to
- *   the status page, which offers a link to open the checkout.
+ * - The payer always goes straight to Chapa's hosted checkout in the same tab. When Chapa can send them back
+ *   (a public HTTPS return address), it returns them to the status page; otherwise the payment screen checks the
+ *   open payment with Chapa as soon as they come back, and the server's sweep settles it in any case.
  */
 
 export const CHAPA_CHECKOUT_TIMEOUT_MS = 45_000;
@@ -71,18 +71,34 @@ export async function startChapaCheckout(
   }
 }
 
-/** Leaves for Chapa (same tab) or, when Chapa cannot return here, for the status page with a checkout link. */
-export function goToChapaCheckout(out: ChapaCheckoutStart, statusPage: string): void {
-  if (out.returnsToSite === false) {
-    try {
-      sessionStorage.setItem(CHECKOUT_KEY(out.txRef), out.checkoutUrl);
-    } catch {
-      // Private mode: the status page still verifies the payment; it just cannot offer the link.
-    }
-    window.location.assign(statusPage);
-    return;
+/** Leaves for Chapa's hosted checkout in the same tab. */
+export function goToChapaCheckout(out: ChapaCheckoutStart, _statusPage?: string): void {
+  try {
+    sessionStorage.setItem(CHECKOUT_KEY(out.txRef), out.checkoutUrl);
+  } catch {
+    // Private mode: nothing else depends on it.
   }
   window.location.assign(out.checkoutUrl);
+}
+
+/**
+ * Asks the server to check an open payment with Chapa (the payer came back without Chapa's redirect).
+ * Resolves with the payment's status, or null when it could not be checked; never throws.
+ */
+export async function checkChapaPayment(statusUrl: string, headers: Record<string, string> = {}): Promise<string | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const res = await fetch(statusUrl, { credentials: 'include', cache: 'no-store', headers, signal: controller.signal });
+    if (!res.ok) return null;
+    const body = await res.json().catch(() => null);
+    const out = unwrap(body);
+    return typeof out?.status === 'string' ? out.status : null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The checkout link remembered for an attempt that cannot return to this site (only http(s) links). */

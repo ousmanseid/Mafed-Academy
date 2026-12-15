@@ -11,6 +11,8 @@ import * as crypto from 'crypto';
 import { ChapaClient, generateMerchantReference, type ChapaVerification } from './chapa.client.js';
 import { ADMISSION_ONLY_CATEGORIES, derivedInvoiceStatus, invoiceFigures } from '../invoice-builder.js';
 import {
+  applicantIsExistingStudent,
+  EXISTING_STUDENT_MESSAGE,
   APPLICATION_FEE_PAYABLE_STATUSES,
   applicationFeeFor,
   ensureApplicationInvoiceTx,
@@ -31,7 +33,7 @@ const CHECKOUT_REUSE_MS = 30 * 60 * 1000;
 const CHECKOUT_START_WAIT_MS = 20_000;
 /** Longest a new checkout waits for Chapa to report on the invoice's older, expired attempts. */
 const STALE_CHECK_BUDGET_MS = 6_000;
-/** An attempt Chapa still does not know after this long is closed as Timeout (it can still be verified later). */
+/** An attempt not completed after this long is closed as Timeout (it can still be verified later). */
 const ATTEMPT_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 const OPEN_STATUSES = ['Initiated', 'Pending', 'Timeout'];
@@ -671,6 +673,9 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       if (!APPLICATION_FEE_PAYABLE_STATUSES.includes(app.status)) {
         return 'The registration fee cannot be paid for this application (it was rejected or withdrawn).';
       }
+      // New applicants only: no registration fee for someone who is already a Mafed Academy student.
+      const invoice = await findApplicationInvoice(this.prisma, app.id);
+      if (!invoice && (await applicantIsExistingStudent(this.prisma, app.id))) return EXISTING_STUDENT_MESSAGE;
     } else {
       if (app.enrolledStudentId || ['RegistrationProcessing', 'Enrolled'].includes(app.status)) {
         return 'The student is registered; remaining fees are paid from the student portal.';
@@ -1047,7 +1052,10 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       return { status: 'Failed' };
     }
 
-    if (!v.found && payment.status !== 'Timeout' && Date.now() - payment.createdAt.getTime() > ATTEMPT_TIMEOUT_MS) {
+    // A checkout nobody completed: Chapa does not know it, or still reports it as pending, a day later. It is
+    // closed as Timeout so it no longer holds the invoice (a new checkout or a cancellation can proceed). A
+    // Timeout attempt is still verified on request, so a late success is never lost.
+    if (payment.status !== 'Timeout' && Date.now() - payment.createdAt.getTime() > ATTEMPT_TIMEOUT_MS) {
       await this.transition(payment.id, ['Initiated', 'Pending'], 'Timeout', v, trigger);
       return { status: 'Timeout' };
     }
