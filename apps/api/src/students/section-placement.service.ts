@@ -1,6 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
+import { syncMissingCurriculumForEnrollment } from '../academics/course-enrollment.js';
 import { ActorCode, Errors } from '@mafed/shared';
 
 export interface AssignSectionParams {
@@ -30,6 +33,7 @@ export class SectionPlacementService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   /**
@@ -123,6 +127,21 @@ export class SectionPlacementService {
         data: { sectionId },
       });
 
+      const syncedMissingCourses = ['Active', 'Repeating'].includes(updatedEnrollment.status)
+        ? await syncMissingCurriculumForEnrollment(
+            tx,
+            {
+              id: updatedEnrollment.id,
+              studentId: updatedEnrollment.studentId,
+              academicYearId: updatedEnrollment.academicYearId,
+              gradeId: updatedEnrollment.gradeId,
+              streamId: updatedEnrollment.streamId,
+              sectionId,
+            },
+            assignedByUserId,
+          )
+        : 0;
+
       // Write Audit Log (SC-21)
       await this.audit.log(
         {
@@ -137,6 +156,7 @@ export class SectionPlacementService {
             sectionName: section.name,
             assignedCapacity: currentCount + 1,
             courseRegistrationsMoved: movedCourses.count,
+            syncedMissingCourses,
           },
         },
         tx,
@@ -146,6 +166,14 @@ export class SectionPlacementService {
         `Assigned student ${enrollment.student.studentCode} to section '${section.name}' (${currentCount + 1}/${section.capacity})`,
       );
 
+      return updatedEnrollment;
+    }).then((updatedEnrollment) => {
+      bumpSyncEpoch('students');
+      bumpSyncEpoch('academics');
+      bumpSyncEpoch('registrar');
+      this.realtime?.publish({ domain: 'students', action: 'SECTION_ASSIGNED', targetStudentId: studentId });
+      this.realtime?.publish({ domain: 'academics', action: 'SECTION_ASSIGNED' });
+      this.realtime?.publish({ domain: 'registrar', action: 'SECTION_ASSIGNED' });
       return updatedEnrollment;
     });
   }

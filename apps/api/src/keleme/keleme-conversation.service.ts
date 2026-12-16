@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { PiiOutputGuardService } from './pii-output-guard.service.js';
 import { SystemConfigService } from '../config/system-config.service.js';
@@ -55,6 +55,16 @@ export class KelemeConversationService {
     return Number.isFinite(raw) && raw >= 1 && raw <= 3650 ? Math.floor(raw) : 90;
   }
 
+  private lastPurgeAt = 0;
+
+  /** Retention cleanup, run at most every 10 minutes instead of on every request. */
+  private async purgeExpiredIfDue(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastPurgeAt < 10 * 60 * 1000) return;
+    this.lastPurgeAt = now;
+    await this.purgeExpiredConversations();
+  }
+
   async purgeExpiredConversations(): Promise<number> {
     if (!this.hasDbModels()) return 0;
     try {
@@ -79,7 +89,7 @@ export class KelemeConversationService {
       throw new NotFoundException('Authenticated conversation storage is unavailable for this account.');
     }
 
-    await this.purgeExpiredConversations();
+    await this.purgeExpiredIfDue();
     const retentionDays = await this.getRetentionDays();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + retentionDays * 24 * 60 * 60 * 1000);
@@ -116,7 +126,7 @@ export class KelemeConversationService {
       return [];
     }
 
-    await this.purgeExpiredConversations();
+    await this.purgeExpiredIfDue();
     const rows = await this.prisma.kelemeConversation.findMany({
       where: {
         ownerUserId,
@@ -125,7 +135,7 @@ export class KelemeConversationService {
       },
       include: { _count: { select: { messages: true } } },
       orderBy: { lastMessageAt: 'desc' },
-      take: 40,
+      take: 100,
     });
 
     return rows.map((r) => ({
@@ -215,10 +225,52 @@ export class KelemeConversationService {
     return { deleted: true, id: conversationId };
   }
 
+  /** Renames one of the caller's own conversations (uniform 404 for anyone else's). */
+  async renameConversationForOwner(
+    conversationId: string,
+    ownerUserId: string,
+    titleInput: unknown,
+  ): Promise<ConversationSummaryDto> {
+    if (!UUID_REGEX.test(conversationId) || !UUID_REGEX.test(ownerUserId) || !this.hasDbModels()) {
+      throw new NotFoundException('Conversation not found.');
+    }
+    const raw = typeof titleInput === 'string' ? titleInput.replace(/\s+/g, ' ').trim() : '';
+    if (!raw) throw new BadRequestException('Give the conversation a name.');
+    if (raw.length > 140) throw new BadRequestException('Keep the name under 140 characters.');
+    const title = this.piiGuard.sanitizeForStorage(raw).sanitizedText.slice(0, 140);
+
+    const res = await this.prisma.kelemeConversation.updateMany({
+      where: { id: conversationId, ownerUserId, status: 'Active', expiresAt: { gt: new Date() } },
+      data: { title },
+    });
+    if (res.count === 0) throw new NotFoundException('Conversation not found.');
+    const updated = await this.prisma.kelemeConversation.findUniqueOrThrow({
+      where: { id: conversationId },
+      include: { _count: { select: { messages: true } } },
+    });
+    return {
+      id: updated.id,
+      title: updated.title,
+      actorCode: updated.actorCode,
+      retentionDays: updated.retentionDays,
+      expiresAt: updated.expiresAt,
+      lastMessageAt: updated.lastMessageAt,
+      createdAt: updated.createdAt,
+      messageCount: updated._count?.messages ?? 0,
+    };
+  }
+
+  /** Permanently deletes every conversation (and its messages) owned by the caller. */
+  async clearConversationsForOwner(ownerUserId: string): Promise<{ deleted: number }> {
+    if (!UUID_REGEX.test(ownerUserId) || !this.hasDbModels()) return { deleted: 0 };
+    const res = await this.prisma.kelemeConversation.deleteMany({ where: { ownerUserId } });
+    return { deleted: res.count };
+  }
+
   async getRecentTurnsForOwner(
     conversationId: string,
     ownerUserId: string,
-    limit = 6,
+    limit = 16,
   ): Promise<Array<{ sender: 'user' | 'keleme'; content: string }>> {
     if (!UUID_REGEX.test(conversationId) || !UUID_REGEX.test(ownerUserId) || !this.hasDbModels()) {
       return [];
@@ -242,16 +294,51 @@ export class KelemeConversationService {
       select: { sender: true, contentSanitized: true },
     });
 
-    return recent.reverse().map((m) => ({
-      sender: m.sender === 'user' ? 'user' : 'keleme',
-      content: m.contentSanitized,
-    }));
+    return this.compactHistoryWindow(
+      recent.reverse().map((m) => ({
+        sender: m.sender === 'user' ? 'user' : 'keleme',
+        content: m.contentSanitized,
+      })),
+    );
+  }
+
+  /**
+   * Preserves the most recent 10 turns verbatim and condenses earlier turns cleanly if total context exceeds 20,000 chars.
+   */
+  compactHistoryWindow(
+    turns: Array<{ sender: 'user' | 'keleme'; content: string }>,
+    maxTotalChars = 20_000,
+  ): Array<{ sender: 'user' | 'keleme'; content: string }> {
+    const clean = turns
+      .filter((t) => t && typeof t.content === 'string' && t.content.trim().length > 0)
+      .slice(-20);
+    const totalChars = clean.reduce((s, t) => s + t.content.length, 0);
+    if (totalChars <= maxTotalChars || clean.length <= 8) {
+      return clean;
+    }
+
+    const splitIdx = Math.max(0, clean.length - 8);
+    const older = clean.slice(0, splitIdx);
+    const recent = clean.slice(splitIdx);
+    const condensedLines = older
+      .map((t) => `${t.sender === 'user' ? 'User' : 'Keleme'}: ${t.content.replace(/\s+/g, ' ').slice(0, 260)}`)
+      .join(' | ');
+
+    return [
+      {
+        sender: 'keleme',
+        content: `[Earlier conversation summary]: ${condensedLines.slice(0, 2500)}`,
+      },
+      ...recent,
+    ];
   }
 
   async appendTurn(params: {
     ownerUserId: string;
     actorCode: string;
     conversationId?: string;
+    /** Regenerate: the conversation's last question/answer pair is replaced, not duplicated. */
+    replaceLastTurn?: boolean;
     userPrompt: string;
     assistantText: string;
     citedSources: AuthorizedApiSource[];
@@ -302,6 +389,18 @@ export class KelemeConversationService {
     const now = new Date();
     const retentionDays = await this.getRetentionDays();
     const newExpiresAt = new Date(now.getTime() + retentionDays * 24 * 60 * 60 * 1000);
+
+    if (params.replaceLastTurn && params.conversationId) {
+      const lastTwo = await this.prisma.kelemeMessage.findMany({
+        where: { conversationId },
+        orderBy: { createdAt: 'desc' },
+        take: 2,
+        select: { id: true, sender: true },
+      });
+      if (lastTwo.length === 2 && lastTwo[0]!.sender !== 'user' && lastTwo[1]!.sender === 'user') {
+        await this.prisma.kelemeMessage.deleteMany({ where: { id: { in: lastTwo.map((m) => m.id) }, conversationId } });
+      }
+    }
 
     const userMsg = await this.prisma.kelemeMessage.create({
       data: {

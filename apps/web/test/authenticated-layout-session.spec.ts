@@ -201,4 +201,26 @@ describe('Authenticated layout session verification (F2)', () => {
     expect(text()).toContain('Unauthorized Role Access');
     expect(text()).not.toContain('PROTECTED CONTENT');
   });
+
+  // Regression: '/teacher/grade' (Head of Grade desk) used to match '/teacher/gradebook' by plain prefix,
+  // so an ordinary teacher was refused their own Classroom Gradebook.
+  const TEACHER = { ...DIRECTOR, id: 'u-t', actorCode: ActorCode.ACT_08, roleTitle: 'Teacher', dashboardUrl: '/teacher', roles: [ActorCode.ACT_08] };
+
+  it('an ordinary teacher can open the Classroom Gradebook', async () => {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(TEACHER));
+    authMeReplies = [{ status: 200, body: { user: TEACHER } }];
+    currentPath = '/teacher/gradebook';
+    await render();
+    expect(text()).toContain('PROTECTED CONTENT');
+    expect(text()).not.toContain('Unauthorized Role Access');
+  });
+
+  it('an ordinary teacher is still refused the Head of Grade desk', async () => {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(TEACHER));
+    authMeReplies = [{ status: 200, body: { user: TEACHER } }];
+    currentPath = '/teacher/grade/academics';
+    await render();
+    expect(text()).toContain('Unauthorized Role Access');
+    expect(text()).not.toContain('PROTECTED CONTENT');
+  });
 });

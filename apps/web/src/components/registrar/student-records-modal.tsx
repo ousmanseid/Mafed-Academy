@@ -11,7 +11,13 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
+import {
+  AcademicHistoryList,
+  HistoryRequirementsList,
+  useStudentAcademicHistory,
+  type HistoryEntry,
+} from '@/components/academics/academic-record-views';
+import { SemesterResultsView } from '@/components/academics/semester-results-view';
 import { PreviousRecordsEditor } from './previous-records-editor';
 import {
   AcademicYearDto,
@@ -95,17 +101,15 @@ export function StudentRecordsModal({
       )}
 
       {history?.student?.id && (
-        <>
-          <StudentAcademicRecordsPanel studentId={history.student.id} />
-          <PreviousRecordsEditor
-            studentId={history.student.id}
-            gradeOptions={['Grade 8', ...grades.map((g) => g.name)]}
-            onSaved={async () => {
-              await loadHistory();
-              if (onSaved) await onSaved();
-            }}
-          />
-        </>
+        <RegistrarHistorySection
+          studentId={history.student.id}
+          grades={grades}
+          onChanged={async (text) => {
+            setNotice(text);
+            await loadHistory();
+            if (onSaved) await onSaved();
+          }}
+        />
       )}
       {isLoading && !history && <p className="text-xs text-slate-500 py-4">Loading academic records…</p>}
     </div>
@@ -118,6 +122,79 @@ export function StudentRecordsModal({
       <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border border-slate-200">
         {inner}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Semester results, the previous academic history (one Grade 8 Ministry card), which history the
+ * student's admission requires, and the registrar's editor, all refreshed together after a change.
+ */
+function RegistrarHistorySection({
+  studentId,
+  grades,
+  onChanged,
+}: {
+  studentId: string;
+  grades: GradeDto[];
+  onChanged: (notice: string) => Promise<void>;
+}) {
+  const { history, requirements, error, isLoading, reload } = useStudentAcademicHistory(studentId);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const ministryEntry = (history ?? []).find((e) => e.isMinistryExam && e.ministry);
+  const existingMinistry = ministryEntry
+    ? {
+        academicYear: ministryEntry.academicYear,
+        schoolName: ministryEntry.schoolName,
+        score: ministryEntry.ministry!.score,
+        rank: ministryEntry.ministry!.rank,
+      }
+    : null;
+
+  const remove = async (entry: HistoryEntry) => {
+    const ids = entry.recordIds ?? [];
+    if (ids.length === 0) return;
+    const what = entry.isMinistryExam ? 'the Grade 8 Ministry examination result' : `the ${entry.gradeName} ${entry.academicYear} report card`;
+    if (!window.confirm(`Remove ${what}? This is recorded in the audit log.`)) return;
+    setDeleteError(null);
+    for (const id of ids) {
+      const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(studentId)}/previous-records/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        const json = await res.json().catch(() => null);
+        setDeleteError(extractApiError(json, 'Could not remove the record'));
+        break;
+      }
+    }
+    await reload();
+    await onChanged(`Removed ${what}.`);
+  };
+
+  return (
+    <div className="space-y-6">
+      <section className="space-y-3">
+        <h3 className="text-sm font-bold text-slate-900">Semester Results</h3>
+        <SemesterResultsView studentId={studentId} />
+      </section>
+      <section className="space-y-3">
+        <h3 className="text-sm font-bold text-slate-900">Previous Academic History</h3>
+        <HistoryRequirementsList items={requirements} />
+        {error && <p className="text-xs text-rose-700">{error}</p>}
+        {deleteError && <p className="text-xs text-rose-700">{deleteError}</p>}
+        <AcademicHistoryList entries={history} isLoading={isLoading} onDelete={(e) => void remove(e)} />
+      </section>
+      <PreviousRecordsEditor
+        studentId={studentId}
+        gradeOptions={grades.map((g) => g.name)}
+        existingMinistry={existingMinistry}
+        initialKind={requirements?.some((r) => r.key === 'ministry' && r.required && !r.satisfied) ? 'MinistryExam' : undefined}
+        onSaved={async () => {
+          await reload();
+          await onChanged('Previous academic history saved.');
+        }}
+      />
     </div>
   );
 }

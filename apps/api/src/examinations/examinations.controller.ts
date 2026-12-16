@@ -46,6 +46,7 @@ import {
   type ReviewCorrectionRequestDto,
 } from './marks-audit-adjustment.service.js';
 import { StudentReportCardService } from './student-report-card.service.js';
+import { ConsolidatedResultsService } from './consolidated-results.service.js';
 
 @Controller('examinations')
 @UseGuards(SmisAuthzGuard)
@@ -60,6 +61,7 @@ export class ExaminationsController {
     private readonly reportCardService: StudentReportCardService,
     @Optional() private readonly prisma?: PrismaService,
     @Optional() private readonly examSetupService?: ExaminationSetupService,
+    @Optional() private readonly consolidated?: ConsolidatedResultsService,
   ) {}
 
   private get examSetup(): ExaminationSetupService {
@@ -178,7 +180,25 @@ export class ExaminationsController {
     @Body() dto: CreateAssessmentComponentDto,
     @CurrentSession() session: SmisSession,
   ) {
+    if (session.actorCode === ActorCode.ACT_09) {
+      await this.assessmentWeighting.assertDepartmentHeadComponentScope(session.userId, dto?.subjectId);
+    }
     return await this.assessmentWeighting.createComponent(dto, session.userId);
+  }
+
+  @Post('components/preset')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_09)
+  async applyComponentPreset(
+    @Body() body: { examinationId: string; subjectId?: string; testMax?: number; assignmentMax?: number },
+    @CurrentSession() session: SmisSession,
+  ) {
+    let departmentId: string | undefined;
+    if (session.actorCode === ActorCode.ACT_09) {
+      departmentId = body?.subjectId
+        ? await this.assessmentWeighting.assertDepartmentHeadComponentScope(session.userId, body.subjectId)
+        : await this.assessmentWeighting.resolveDepartmentHeadDepartmentId(session.userId);
+    }
+    return await this.examSetup.applyStandardComponentPreset({ ...body, departmentId }, session.userId);
   }
 
   /**
@@ -297,6 +317,24 @@ export class ExaminationsController {
     return await this.marksLock.getPackageLines(markSubmissionId);
   }
 
+  /** Examinations of a grade (and year) with their semester, for the Registrar's consolidated results view. */
+  @Get('results/consolidated/examinations')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  async listConsolidatedExaminations(@Query('gradeId') gradeId: string, @Query('academicYearId') academicYearId?: string) {
+    if (!gradeId) throw Errors.validation('gradeId is required.');
+    return await this.consolidated!.listExaminations(gradeId, academicYearId || undefined);
+  }
+
+  /**
+   * Consolidated class results for the Registrar: every student × registered course with approval status,
+   * component marks, totals and the overall semester rank; plus which sections are ready to publish.
+   */
+  @Get('results/consolidated')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
+  async getConsolidatedResults(@Query('examinationId') examinationId: string, @Query('sectionId') sectionId?: string) {
+    return await this.consolidated!.build(String(examinationId ?? ''), { sectionId: sectionId || null });
+  }
+
   /**
    * Registrar returns an incorrect Head-of-Grade-approved package to the Department Head.
    */
@@ -359,7 +397,7 @@ export class ExaminationsController {
    * Review post-publication correction petition (WF-16)
    */
   @Put('corrections/:id/review')
-  @RequireActor(ActorCode.ACT_02, ActorCode.ACT_01)
+  @RequireActor(ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
   async reviewCorrection(
     @Param('id') id: string,
     @Body() body: { decision: 'Approved' | 'Rejected'; reviewReason?: string },

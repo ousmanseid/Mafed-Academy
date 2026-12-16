@@ -21,3 +21,15 @@ export async function DELETE(
     request,
   );
 }
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const { id } = await Promise.resolve(context.params);
+  return proxyApiResponse(
+    `/keleme/conversations/${encodeURIComponent(id)}`,
+    { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: await request.text() },
+    request,
+  );
+}

@@ -8,10 +8,12 @@ import { TimetablePeriodService } from './timetable-period.service.js';
 import { TimetableClashValidator } from './timetable-clash.validator.js';
 import { TimetableService } from './timetable.service.js';
 import { AcademicStructureController } from './academic-structure.controller.js';
+import { GradeTimetableService } from './grade-timetable.service.js';
+import { GradeTimetableController } from './grade-timetable.controller.js';
 
 @Module({
   imports: [DatabaseModule, AuditModule],
-  controllers: [AcademicStructureController],
+  controllers: [AcademicStructureController, GradeTimetableController],
   providers: [
     AcademicYearService,
     CurriculumService,
@@ -19,6 +21,7 @@ import { AcademicStructureController } from './academic-structure.controller.js'
     TimetablePeriodService,
     TimetableClashValidator,
     TimetableService,
+    GradeTimetableService,
   ],
   exports: [
     AcademicYearService,
@@ -27,6 +30,7 @@ import { AcademicStructureController } from './academic-structure.controller.js'
     TimetablePeriodService,
     TimetableClashValidator,
     TimetableService,
+    GradeTimetableService,
   ],
 })
 export class AcademicStructureModule {}

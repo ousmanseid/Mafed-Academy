@@ -31,8 +31,24 @@ export interface HistoryEntry {
   semester1: { average: number | null; rank: number | string | null; cohortSize: number | null } | null;
   semester2: { average: number | null; rank: number | string | null; cohortSize: number | null } | null;
   yearly: { average: number | null; rank: number | string | null; cohortSize: number | null } | null;
-  ministry?: { total: number; maxTotal: number; average: number; rank: string | null } | null;
+  ministry?: {
+    score: number | null;
+    maxScore: number;
+    legacySubjectAverage?: number | null;
+    total: number;
+    maxTotal: number;
+    average: number;
+    rank: string | null;
+  } | null;
   promotionStatus: string | null;
+  recordIds?: string[];
+}
+
+export interface HistoryRequirement {
+  key: string;
+  label: string;
+  required: boolean;
+  satisfied: boolean;
 }
 
 const dash = <span className="text-slate-300">—</span>;
@@ -46,7 +62,16 @@ function rankLabel(r: { rank: number | string | null; cohortSize?: number | null
   return r.cohortSize ? `${r.rank} / ${r.cohortSize}` : String(r.rank);
 }
 
-export function AcademicHistoryList({ entries, isLoading }: { entries: HistoryEntry[] | null; isLoading?: boolean }) {
+export function AcademicHistoryList({
+  entries,
+  isLoading,
+  onDelete,
+}: {
+  entries: HistoryEntry[] | null;
+  isLoading?: boolean;
+  /** Registrar only: removes an external record entered by mistake. */
+  onDelete?: (entry: HistoryEntry) => void;
+}) {
   if (isLoading && !entries) return <p className="text-xs text-slate-500 py-4">Loading academic history…</p>;
   if (!entries || entries.length === 0) {
     return <p className="text-xs text-slate-500 py-2">No previous academic records have been recorded.</p>;
@@ -55,6 +80,42 @@ export function AcademicHistoryList({ entries, isLoading }: { entries: HistoryEn
     <div className="space-y-4">
       {entries.map((e) => {
         const showSemesters = !e.isMinistryExam;
+        if (e.isMinistryExam && e.ministry) {
+          const m = e.ministry;
+          return (
+            <Card key={e.key} className="p-4 border-slate-200 text-xs" data-testid="ministry-record">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-bold text-sm text-slate-900">Grade 8 Ministry Examination</div>
+                  <div className="text-[11px] text-slate-500">
+                    {e.academicYear}
+                    {e.schoolName ? ` · ${e.schoolName}` : ''}
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <div className="text-right">
+                    <div className="text-xl font-black font-mono text-slate-900" data-testid="ministry-score">
+                      {m.score !== null ? `${fmt(m.score)} / ${fmt(m.maxScore)}` : dash}
+                    </div>
+                    {m.rank && <div className="text-[11px] text-slate-500">Rank {m.rank}</div>}
+                  </div>
+                  {onDelete && (
+                    <button type="button" onClick={() => onDelete(e)} className="text-[11px] font-bold text-rose-700 hover:underline">
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              {m.score === null && (
+                <p className="mt-2 text-[11px] text-amber-800">
+                  This older record was entered per subject
+                  {m.legacySubjectAverage !== null && m.legacySubjectAverage !== undefined ? ` (subject average ${fmt(m.legacySubjectAverage)})` : ''}.
+                  Re-enter the single Ministry result out of 100 to correct it.
+                </p>
+              )}
+            </Card>
+          );
+        }
         return (
           <Card key={e.key} className="p-4 border-slate-200 space-y-3 text-xs">
             <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2">
@@ -67,13 +128,20 @@ export function AcademicHistoryList({ entries, isLoading }: { entries: HistoryEn
                   {e.sectionName ? ` · Section ${e.sectionName}` : ''}
                 </div>
               </div>
-              <span
-                className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                  e.origin === 'MAFED' ? 'bg-[#0B1843] text-white' : 'bg-amber-100 text-amber-900'
-                }`}
-              >
-                {e.sourceLabel}
-              </span>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                    e.origin === 'MAFED' ? 'bg-[#0B1843] text-white' : 'bg-amber-100 text-amber-900'
+                  }`}
+                >
+                  {e.sourceLabel}
+                </span>
+                {onDelete && e.origin === 'External' && (
+                  <button type="button" onClick={() => onDelete(e)} className="text-[11px] font-bold text-rose-700 hover:underline">
+                    Remove
+                  </button>
+                )}
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full">
@@ -113,12 +181,6 @@ export function AcademicHistoryList({ entries, isLoading }: { entries: HistoryEn
               </table>
             </div>
             <div className="flex flex-wrap gap-2 text-[11px] font-mono">
-              {e.ministry && (
-                <span className="px-2 py-0.5 rounded bg-slate-100">
-                  Total {fmt(e.ministry.total)} / {fmt(e.ministry.maxTotal)} · Average {fmt(e.ministry.average)}%
-                  {e.ministry.rank ? ` · Rank ${e.ministry.rank}` : ''}
-                </span>
-              )}
               {e.semester1 && (
                 <span className="px-2 py-0.5 rounded bg-slate-100">
                   S1 avg {fmt(e.semester1.average) ?? '—'}{rankLabel(e.semester1) ? ` · Rank ${rankLabel(e.semester1)}` : ''}
@@ -144,8 +206,30 @@ export function AcademicHistoryList({ entries, isLoading }: { entries: HistoryEn
 }
 
 /** Loads only the Academic History (earlier years and external report cards), refreshed in real time. */
+/** Which previous records the student's admission needs (by entry grade), and whether each is on file. */
+export function HistoryRequirementsList({ items }: { items: HistoryRequirement[] | null | undefined }) {
+  if (!items || items.length === 0) return null;
+  return (
+    <ul className="space-y-1 text-[11px]" data-testid="history-requirements">
+      {items.map((r) => (
+        <li key={r.key} className="flex items-center gap-2">
+          <span
+            className={`px-1.5 py-0.5 rounded font-bold ${
+              r.satisfied ? 'bg-emerald-100 text-emerald-900' : r.required ? 'bg-rose-100 text-rose-900' : 'bg-slate-100 text-slate-600'
+            }`}
+          >
+            {r.satisfied ? 'Recorded' : r.required ? 'Missing' : 'Optional'}
+          </span>
+          <span className="text-slate-700">{r.label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function useStudentAcademicHistory(studentId?: string) {
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
+  const [requirements, setRequirements] = useState<HistoryRequirement[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -156,6 +240,7 @@ export function useStudentAcademicHistory(studentId?: string) {
       const json = await res.json().catch(() => null);
       if (res.ok && json?.data) {
         setHistory(json.data.entries ?? []);
+        setRequirements(json.data.requirements?.items ?? null);
         setError(null);
       } else {
         setError(json?.error?.message || 'Academic history could not be loaded.');
@@ -173,7 +258,7 @@ export function useStudentAcademicHistory(studentId?: string) {
   }, [load]);
   useRealtimeSync(['registrar', 'students'], () => void load());
 
-  return { history, error, isLoading, reload: load };
+  return { history, requirements, error, isLoading, reload: load };
 }
 
 /** Semester results (Test, Assignment, Final, Total, one overall rank) + Academic History for one student. */

@@ -70,8 +70,8 @@ describe('MAFED Academy Redesign & Brand Identity Verification', () => {
     for (const html of [sectionHtml, pageHtml]) {
       expect(html).toContain('Find Our Campus');
       expect(html).toContain('Bole Bulbula');
-      // The contact section uses the support inbox (changed on 2026-12-11).
-      expect(html).toContain('mafedacademysupport@gmail.com');
+      // The whole system uses the one official address (mafedacademyteam@gmail.com) since 2026-12-16.
+      expect(html).toContain('mafedacademyteam@gmail.com');
       expect(html).not.toContain('Find Our Campuses');
       expect(html).not.toContain('Saris');
       expect(html).not.toContain('XQ2R+79X');

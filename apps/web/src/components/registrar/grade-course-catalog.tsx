@@ -48,6 +48,10 @@ export function GradeCourseCatalog({
   const [search, setSearch] = useState('');
   const [addSubjectId, setAddSubjectId] = useState('');
   const [addPeriods, setAddPeriods] = useState(3);
+  const [editRowId, setEditRowId] = useState<string | null>(null);
+  const [editMaxMarks, setEditMaxMarks] = useState(100);
+  const [editPassingMark, setEditPassingMark] = useState(50);
+  const [editSemester, setEditSemester] = useState('Both');
 
   useEffect(() => {
     if (!yearId && years.length) setYearId(years.find((y) => y.isCurrent)?.id || years[0]!.id);
@@ -245,30 +249,114 @@ export function GradeCourseCatalog({
                         </select>
                       </td>
                       <td className="py-2 px-3 font-mono">
-                        {Number(r.maxMarks ?? 100)} / {Number(r.passingMark ?? 50)}
+                        {editRowId === r.id ? (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <input
+                              type="number"
+                              min={10}
+                              max={200}
+                              value={editMaxMarks}
+                              onChange={(e) => setEditMaxMarks(Number(e.target.value))}
+                              className="w-14 p-1 rounded border border-slate-300 bg-white text-xs"
+                              aria-label="Max marks"
+                            />
+                            <span>/</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={editMaxMarks}
+                              value={editPassingMark}
+                              onChange={(e) => setEditPassingMark(Number(e.target.value))}
+                              className="w-14 p-1 rounded border border-slate-300 bg-white text-xs"
+                              aria-label="Passing mark"
+                            />
+                            <select
+                              value={editSemester}
+                              onChange={(e) => setEditSemester(e.target.value)}
+                              className="p-1 rounded border border-slate-300 bg-white text-[11px]"
+                              aria-label="Semester scope"
+                            >
+                              <option value="Both">Full year (both semesters)</option>
+                              <option value="Semester 1">Semester 1</option>
+                              <option value="Semester 2">Semester 2</option>
+                            </select>
+                          </div>
+                        ) : (
+                          <span>
+                            {Number(r.maxMarks ?? 100)} / {Number(r.passingMark ?? 50)}
+                            {(r as any).semester && (r as any).semester !== 'Both' ? ` (${(r as any).semester})` : ''}
+                          </span>
+                        )}
                       </td>
                       <td className="py-2 px-3">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isOn ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
                           {isOn ? 'Active' : 'Inactive'}
                         </span>
                       </td>
-                      <td className="py-2 px-3 text-right">
-                        <button
-                          type="button"
-                          disabled={busy !== null}
-                          onClick={() =>
-                            void call(
-                              `a-${r.id}`,
-                              `/api/v1/academics/curriculum/${r.id}`,
-                              'PATCH',
-                              { isActive: !isOn },
-                              `${r.subject?.name} ${isOn ? 'deactivated' : 'activated'} for ${grade?.name}.`,
-                            )
-                          }
-                          className={`inline-flex items-center gap-1 font-bold ${isOn ? 'text-rose-600 hover:text-rose-800' : 'text-emerald-700 hover:text-emerald-900'}`}
-                        >
-                          <Power className="w-3.5 h-3.5" /> {isOn ? 'Deactivate' : 'Activate'}
-                        </button>
+                      <td className="py-2 px-3 text-right space-x-2 whitespace-nowrap">
+                        {editRowId === r.id ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy !== null}
+                              onClick={() =>
+                                void call(
+                                  `e-${r.id}`,
+                                  `/api/v1/academics/curriculum/${r.id}`,
+                                  'PATCH',
+                                  {
+                                    maxMarks: editMaxMarks,
+                                    passingMark: editPassingMark,
+                                    semester: editSemester,
+                                  },
+                                  `${r.subject?.name} marks & semester updated.`,
+                                ).then(() => setEditRowId(null))
+                              }
+                              className="font-bold text-emerald-700 hover:underline"
+                            >
+                              Save
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditRowId(null)}
+                              className="font-bold text-slate-500 hover:underline"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy !== null}
+                              onClick={() => {
+                                setEditRowId(r.id);
+                                setEditMaxMarks(Number(r.maxMarks ?? 100));
+                                setEditPassingMark(Number(r.passingMark ?? 50));
+                                setEditSemester((r as any).semester === 'Full Year' ? 'Both' : (r as any).semester || 'Both');
+                              }}
+                              className="font-bold text-[#0B1843] hover:underline"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy !== null}
+                              onClick={() =>
+                                void call(
+                                  `a-${r.id}`,
+                                  `/api/v1/academics/curriculum/${r.id}`,
+                                  'PATCH',
+                                  { isActive: !isOn },
+                                  `${r.subject?.name} ${isOn ? 'deactivated' : 'activated'} for ${grade?.name}.`,
+                                )
+                              }
+                              className={`inline-flex items-center gap-1 font-bold ${isOn ? 'text-rose-600 hover:text-rose-800' : 'text-emerald-700 hover:text-emerald-900'}`}
+                            >
+                              <Power className="w-3.5 h-3.5" /> {isOn ? 'Deactivate' : 'Activate'}
+                            </button>
+                          </>
+                        )}
                       </td>
                     </tr>
                   );

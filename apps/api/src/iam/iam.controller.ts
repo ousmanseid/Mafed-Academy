@@ -227,11 +227,18 @@ export class IamController {
           limit: limit ? Number(limit) : 100,
         })
       : [];
+    const smtp = this.mailer?.getSmtpConfig();
     return {
       logs,
       total: logs.length,
       smtpConfigured: this.mailer?.isConfigured() ?? false,
       officialEmail: this.mailer?.getOfficialEmail() || 'mafedacademyteam@gmail.com',
+      // Secret-free view of the sending identity: Gmail sends as the authenticated account.
+      sendingAccount: smtp?.user ? smtp.user.replace(/^(.).*(@.*)$/, '$1***$2') : null,
+      smtpHost: smtp?.host || null,
+      linkBaseUrl: smtp?.webBaseUrl || null,
+      warnings: this.mailer?.getSmtpConfigWarnings() ?? [],
+      summary: this.mailer ? await this.mailer.emailDeliverySummary(7) : null,
     };
   }
 

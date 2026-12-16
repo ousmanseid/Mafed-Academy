@@ -166,6 +166,7 @@ export class MarksWorkflowNotifierService {
         await this.createMany([submission.submittedByUserId], notice.title, notice.body);
       }
       this.realtime?.publish({ domain: 'academics', action: `marks.${step}` });
+      this.realtime?.publish({ domain: 'results', action: `marks.${step}` });
     } catch (err) {
       this.logger.warn(`Marks workflow notification failed (${step}): ${(err as Error).message}`);
     }
@@ -196,6 +197,7 @@ export class MarksWorkflowNotifierService {
         await this.createMany([userId], 'Your marks were published', `${examName}: ${classes.join(', ')} published to students.`);
       }
       this.realtime?.publish({ domain: 'academics', action: 'marks.Published' });
+      this.realtime?.publish({ domain: 'results', action: 'marks.Published' });
     } catch (err) {
       this.logger.warn(`Teacher publish notification failed: ${(err as Error).message}`);
     }
@@ -246,6 +248,7 @@ export class MarksWorkflowNotifierService {
       }
       for (const e of enrollments) {
         this.realtime?.publish({ domain: 'results', action: 'results.published', targetStudentId: e.studentId });
+        this.realtime?.publish({ domain: 'parents', action: 'results.published', targetStudentId: e.studentId });
       }
     } catch (err) {
       this.logger.warn(`Results-published notification failed: ${(err as Error).message}`);

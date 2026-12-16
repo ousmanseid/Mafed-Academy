@@ -13,6 +13,7 @@ import {
   HelpCircle,
   ArrowRight,
   CheckCheck,
+  ClipboardList,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,8 @@ export default function StudentNotificationsPage() {
         return <UserCheck className="w-4 h-4 text-emerald-600" />;
       case 'FINANCE':
         return <DollarSign className="w-4 h-4 text-amber-600" />;
+      case 'EXAMINATION':
+        return <ClipboardList className="w-4 h-4 text-indigo-600" />;
       case 'RESULT':
         return <Award className="w-4 h-4 text-stitch-gold-700" />;
       default:
@@ -107,7 +110,7 @@ export default function StudentNotificationsPage() {
 
       {/* Filter Tabs */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-        {['ALL', 'ASSIGNMENT', 'ATTENDANCE', 'FINANCE', 'RESULT', 'SERVICE'].map((cat) => (
+        {['ALL', 'ASSIGNMENT', 'ATTENDANCE', 'EXAMINATION', 'FINANCE', 'RESULT', 'SERVICE'].map((cat) => (
           <button
             key={cat}
             onClick={() => setCategoryFilter(cat)}

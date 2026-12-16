@@ -86,12 +86,14 @@ async function main() {
     gradesMap.set(grade.gradeNumber, record.id);
   }
 
+  const streamsMap = new Map<string, string>();
   for (const stream of SEED_STREAMS) {
     const record = await prisma.stream.upsert({
       where: { code: stream.code },
       update: { name: stream.name },
       create: stream,
     });
+    streamsMap.set(stream.code, record.id);
     for (const gradeNumber of [11, 12]) {
       const gradeId = gradesMap.get(gradeNumber);
       if (!gradeId) continue;
@@ -113,14 +115,71 @@ async function main() {
     departmentsMap.set(department.code, record.id);
   }
 
+  const subjectsMap = new Map<string, string>();
   for (const subject of SEED_SUBJECTS) {
     const departmentId = departmentsMap.get(subject.deptCode);
     if (!departmentId) continue;
-    await prisma.subject.upsert({
+    const record = await prisma.subject.upsert({
       where: { code: subject.code },
+      // Re-seeding never re-activates a subject the Registrar deactivated (school curriculum policy).
       update: { name: subject.name, departmentId },
-      create: { departmentId, code: subject.code, name: subject.name },
+      create: { departmentId, code: subject.code, name: subject.name, isActive: true },
     });
+    subjectsMap.set(subject.code, record.id);
+  }
+
+  // Ensure any non-closed academic year already has the baseline Ethiopian high-school curriculum catalog seeded idempotently.
+  const openYears = await prisma.academicYear.findMany({ where: { status: { not: 'Closed' } }, select: { id: true } });
+  const seedCatalog: Array<{ gradeNumber: number; streamCode: string | null; subjects: Array<[string, number, boolean?]> }> = [
+    ...[9, 10].map((gradeNumber) => ({
+      gradeNumber,
+      streamCode: null,
+      subjects: [
+        ['ENG', 5], ['MTL', 3], ['MATH', 5], ['BIO', 3], ['CHEM', 3], ['PHYS', 3],
+        ['GEOG', 3], ['HIST', 3], ['ECON', 2], ['CITZ', 2], ['IT', 2], ['HPE', 2],
+      ] as Array<[string, number, boolean?]>,
+    })),
+    ...[11, 12].flatMap((gradeNumber) => [
+      {
+        gradeNumber,
+        streamCode: 'NATURAL_SCIENCE',
+        subjects: [
+          ['ENG', 5], ['MATH', 5], ['BIO', 4], ['CHEM', 4], ['PHYS', 4], ['IT', 2], ['AGRI', 3],
+        ] as Array<[string, number, boolean?]>,
+      },
+      {
+        gradeNumber,
+        streamCode: 'SOCIAL_SCIENCE',
+        subjects: [
+          // Agriculture is offered to Social Science only in select schools: present but inactive until the Registrar enables it.
+          ['ENG', 5], ['MATH', 5], ['GEOG', 4], ['HIST', 4], ['ECON', 4], ['IT', 2], ['AGRI', 2, false],
+        ] as Array<[string, number, boolean?]>,
+      },
+    ]),
+  ];
+  for (const ay of openYears) {
+    const existingCurr = await prisma.curriculum.findMany({
+      where: { academicYearId: ay.id, sectionId: null },
+      select: { gradeId: true, streamId: true, subjectId: true },
+    });
+    const have = new Set(existingCurr.map((c) => `${c.gradeId}|${c.streamId ?? ''}|${c.subjectId}`));
+    const toCreate: Array<{ academicYearId: string; gradeId: string; streamId: string | null; subjectId: string; semester: string; weeklyPeriods: number; passingMark: number; maxMarks: number; isActive: boolean }> = [];
+    for (const entry of seedCatalog) {
+      const gradeId = gradesMap.get(entry.gradeNumber);
+      const streamId = entry.streamCode ? (streamsMap.get(entry.streamCode) ?? null) : null;
+      if (!gradeId || (entry.streamCode && !streamId)) continue;
+      for (const [code, weeklyPeriods, active = true] of entry.subjects) {
+        const subjectId = subjectsMap.get(code);
+        if (!subjectId) continue;
+        const k = `${gradeId}|${streamId ?? ''}|${subjectId}`;
+        if (have.has(k)) continue;
+        have.add(k);
+        toCreate.push({ academicYearId: ay.id, gradeId, streamId, subjectId, semester: 'Both', weeklyPeriods, passingMark: 50, maxMarks: 100, isActive: active });
+      }
+    }
+    if (toCreate.length > 0) {
+      await prisma.curriculum.createMany({ data: toCreate, skipDuplicates: true });
+    }
   }
 
   for (const classroom of SEED_CLASSROOMS) {

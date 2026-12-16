@@ -31,7 +31,8 @@ export function CourseSelector({
     if (!academicYearId || !gradeId || (requiresStream && !streamId)) return [];
     const seen = new Map<string, { subjectId: string; name: string; code: string }>();
     for (const c of curricula) {
-      if (c.isActive === false) continue;
+      // Deactivated subjects (school-wide) and deactivated grade offerings are never offered.
+      if (c.isActive === false || (c.subject as any)?.isActive === false) continue;
       if (c.academicYearId !== academicYearId || c.gradeId !== gradeId) continue;
       if (requiresStream ? c.streamId && c.streamId !== streamId : c.streamId) continue;
       if (!seen.has(c.subjectId)) seen.set(c.subjectId, { subjectId: c.subjectId, name: c.subject?.name ?? c.subjectId, code: c.subject?.code ?? '' });

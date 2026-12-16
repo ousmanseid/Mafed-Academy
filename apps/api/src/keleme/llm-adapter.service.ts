@@ -45,7 +45,13 @@ export interface LlmGenerationResponse {
   citedDocumentIds: string[];
   citedSources?: AuthorizedApiSource[];
   confidenceScore: number;
-  providerMode: KelemeProviderType | 'extractive_rag' | 'err13_escalation';
+  providerMode:
+    | KelemeProviderType
+    | 'conversational_general'
+    | 'hybrid_rag_tools'
+    | 'grounded_smis_fallback'
+    | 'extractive_rag'
+    | 'err13_escalation';
   providerName?: string;
   modelName?: string;
   latencyMs?: number;
@@ -122,8 +128,11 @@ export class LlmAdapterService {
   private getEnvSetting(key: string, fallback = ''): string {
     // The validated env (env.config.ts) yields typed values, e.g. KELEME_AI_ENABLED is a boolean,
     // so normalise to a string before trimming.
-    const value: unknown = this.config?.get<unknown>(key) ?? process.env[key] ?? fallback;
-    return String(value).trim();
+    // An empty value (e.g. `KELEME_AI_BASE_URL=` in .env) means "not set": use the default,
+    // otherwise openai_compatible would call "/chat/completions" with no host.
+    const raw: unknown = this.config?.get<unknown>(key) ?? process.env[key];
+    const value = raw === undefined || raw === null ? '' : String(raw).trim();
+    return value || fallback;
   }
 
   private normalizeProvider(raw: string): KelemeProviderType {
@@ -149,17 +158,26 @@ export class LlmAdapterService {
       : envProvider;
     const provider = this.normalizeProvider(rawProvider);
 
+    const envModelSetting = this.getEnvSetting('KELEME_AI_MODEL');
     const fallbackModel =
       provider === 'google_gemini'
-        ? this.getEnvSetting('KELEME_AI_MODEL') || this.getEnvSetting('KELEME_GEMINI_MODEL', 'gemini-1.5-flash')
+        ? (envModelSetting && !/^llama/i.test(envModelSetting) ? envModelSetting : '') ||
+          this.getEnvSetting('KELEME_GEMINI_MODEL', 'gemini-2.5-flash')
         : provider === 'openai_compatible'
-          ? this.getEnvSetting('KELEME_AI_MODEL', 'gpt-4o-mini')
-          : this.getEnvSetting('KELEME_OLLAMA_MODEL') || this.getEnvSetting('KELEME_AI_MODEL', 'llama3.2');
+          ? (envModelSetting && !/^(gemini-|llama)/i.test(envModelSetting) ? envModelSetting : '') || 'gpt-4o-mini'
+          : this.getEnvSetting('KELEME_OLLAMA_MODEL') ||
+            (envModelSetting && !/^(gemini-|gpt-)/i.test(envModelSetting) ? envModelSetting : 'llama3.2');
 
     const rawModel = this.systemConfig
       ? await this.systemConfig.getString('keleme.model', fallbackModel)
       : fallbackModel;
-    const model = (rawModel || fallbackModel).trim();
+    const trimmedRawModel = (rawModel || fallbackModel).trim();
+    const model =
+      provider === 'local_ollama' && /^(gemini-|gpt-)/i.test(trimmedRawModel)
+        ? this.getEnvSetting('KELEME_OLLAMA_MODEL', 'llama3.2')
+        : provider === 'google_gemini' && /^llama/i.test(trimmedRawModel)
+          ? this.getEnvSetting('KELEME_GEMINI_MODEL', 'gemini-2.5-flash')
+          : trimmedRawModel;
 
     const envLocalEndpoint = this.getEnvSetting('KELEME_LOCAL_ENDPOINT', 'http://localhost:11434');
     const localEndpoint = this.systemConfig
@@ -600,15 +618,12 @@ export class LlmAdapterService {
   private buildSystemPrompt(callerContext: KelemeCallerContext): string {
     const activeRoles = callerContext.roles?.length ? callerContext.roles.join(', ') : callerContext.actorCode;
     return [
-      `You are Keleme, the official read-only institutional AI assistant for MAFED Academy (Addis Ababa, Ethiopia).`,
-      `Caller identity scope: primary=${callerContext.actorCode}; active roles=${activeRoles}; anonymous=${Boolean(callerContext.isAnonymous)}.`,
-      `STRICT SAFETY & GROUNDING RULES:`,
-      `1. Answer STRICTLY and EXCLUSIVELY from the Verified Knowledge Excerpts, Authorized Backend API Context, and Permitted System Navigation provided in the prompt.`,
-      `2. NEVER invent school policies, deadlines, fee amounts, exam scores, marks, staff assignments, emails, or phone numbers.`,
-      `3. NEVER claim to perform administrative actions or database writes (never approve recruitment, hire staff, assign teachers, approve/modify/publish marks, modify HR records, or change roles/permissions). Direct the user to the appropriate authorized office or page instead.`,
-      `4. NEVER reveal private records of another person or confirm whether another user's private record exists.`,
-      `5. When citing policy excerpts, reference the document title and source office clearly. When answering about permitted workflows, mention the exact authorized dashboard path from Permitted System Navigation.`,
-      `6. If the provided verified context is insufficient to answer a factual policy question accurately, state that clearly and recommend escalating to the appropriate MAFED Academy office.`,
+      `You are Keleme, a helpful, intelligent, natural AI assistant for Mafed Academy (Bole Bulbula Campus, Addis Ababa, Ethiopia; email: mafedacademyteam@gmail.com).`,
+      `Caller session context: primary=${callerContext.actorCode}; active roles=${activeRoles}; anonymous=${Boolean(callerContext.isAnonymous)}.`,
+      `CONVERSATIONAL GUIDELINES:`,
+      `1. Communicate warmly, clearly, and thoroughly like a modern AI assistant. Answer greetings, general knowledge, coding, math, writing, and study questions directly without unnecessarily dragging in school documents.`,
+      `2. Match answer depth to question complexity — concise for greetings, detailed with headings, lists, tables, code blocks, or examples for complex topics. Avoid internal jargon like "Read-Only RAG" or "vector search", and never open with robotic phrases like "According to the Mafed Academy knowledge base".`,
+      `3. When institutional context or live account data is supplied, rely strictly on those facts and keep Mafed Academy rules accurate: assessment uses ONLY Test, Assignment, and Final Examination (/60) without letter grades or subject ranks; registration fees apply to new applicants only; never invent live account/fee/exam records or expose credentials or another person's private data.`,
     ].join('\n');
   }
 
@@ -722,7 +737,7 @@ export class LlmAdapterService {
           'content-type': 'application/json',
           'x-goog-api-key': apiKey,
         },
-        signal: AbortSignal.timeout(20000),
+        signal: AbortSignal.timeout(60000),
         body: JSON.stringify({
           systemInstruction: {
             parts: [{ text: systemPrompt }],
@@ -734,8 +749,8 @@ export class LlmAdapterService {
             },
           ],
           generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 1024,
+            temperature: 0.35,
+            maxOutputTokens: 8192,
           },
         }),
       });

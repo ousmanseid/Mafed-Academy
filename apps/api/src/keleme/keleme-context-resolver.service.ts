@@ -36,7 +36,7 @@ export class KelemeContextResolverService {
   getPermittedNavigationGuide(prompt: string, callerContext: KelemeCallerContext): string {
     const lower = prompt.toLowerCase();
     const asksNavigation =
-      /\b(where|how do i|navigate|find|go to|open|which page|which office|dashboard|portal|menu|submit|contact|help|can you do|what can you)\b/i.test(
+      /\b(where|how do i|navigate|find|go to|open|which page|which office|dashboard|portal|menu|submit|contact|track|bole|bulbula|campus|address|email|help|can you do|what can you)\b/i.test(
         lower,
       );
     if (!asksNavigation && !callerContext.isAnonymous) {
@@ -53,8 +53,9 @@ export class KelemeContextResolverService {
     if (callerContext.isAnonymous || roleSet.has('ACT-PUBLIC') || roleSet.has(ActorCode.ACT_13)) {
       routes.push(
         '• Admissions Application: /admissions/apply (Registrar & Admissions Office)',
-        '• Application Status Tracker: /admissions/status',
-        '• Open Teaching Vacancies & Public Career Portal: /vacancies',
+        '• Application Status Tracker: /admissions/status (track using your Application Number & lookup details)',
+        '• School Contact & Campus Inquiry: /contact (Bole Bulbula Campus, Addis Ababa, Ethiopia · Email: mafedacademyteam@gmail.com)',
+        '• Open Teaching Vacancies & Contract Tracker: /vacancies & /vacancies/track',
         '• Receipt Verification: /verify/receipt/[receiptNumber] · Student ID Verification: /verify/id-card/[serial]',
       );
       return routes.join('\n');

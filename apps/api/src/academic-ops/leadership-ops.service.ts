@@ -1,6 +1,7 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, type Appointment } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
+import { liveTimetableIdsForCurrentYears } from '../academics/grade-timetable.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -11,9 +12,12 @@ import { AttendanceAbsenceThresholdService } from '../attendance/attendance-abse
 import { TeacherSubjectAssignmentService } from '../staff/teacher-subject-assignment.service.js';
 import { parseStringList } from '../staff/recruitment-helpers.js';
 import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
-import { semesterForTerm } from '../academics/course-enrollment.js';
+import { semesterForTerm, syncCourseRegistrationsForScope } from '../academics/course-enrollment.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
+import { normalizeCurriculumSemester } from '../academics/curriculum.service.js';
 import { competitionRanks } from '../portals/student-academic-results.service.js';
 
+import { ConsolidatedResultsService } from '../examinations/consolidated-results.service.js';
 @Injectable()
 export class LeadershipOpsService {
   constructor(
@@ -24,6 +28,7 @@ export class LeadershipOpsService {
     private readonly absenceThreshold: AttendanceAbsenceThresholdService,
     @Optional() private readonly teacherAssignment?: TeacherSubjectAssignmentService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly consolidated?: ConsolidatedResultsService,
   ) {}
 
   private async resolveActiveAppointment(
@@ -89,24 +94,26 @@ export class LeadershipOpsService {
           ? this.prisma.teacherAssignment.findMany({
               where: { subjectId: { in: subjectIds }, isActive: true },
               select: { employeeId: true, academicYearId: true, sectionId: true, subjectId: true, assignmentRole: true },
+              take: 1000,
             })
           : Promise.resolve([]),
         this.prisma.employee.findMany({
           where: { departmentId: appointment.departmentId, employmentStatus: 'Active' },
           select: { id: true },
+          take: 300,
         }),
         this.prisma.academicYear.findFirst({
           where: { isCurrent: true },
           orderBy: { startDate: 'desc' },
         }),
         this.prisma.section.findMany({
-          where: { academicYear: { isCurrent: true } },
-          select: { id: true, academicYearId: true },
+          where: { academicYear: { isCurrent: true }, isActive: true },
+          select: { id: true, academicYearId: true, gradeId: true, streamId: true },
           take: 500,
         }),
         subjectIds.length > 0
           ? this.prisma.markSubmission.count({
-              where: { subjectId: { in: subjectIds }, status: 'Submitted' },
+              where: { subjectId: { in: subjectIds }, status: { in: ['Submitted', 'ReturnedToDeptHead'] } },
             })
           : Promise.resolve(0),
         subjectIds.length > 0
@@ -121,6 +128,7 @@ export class LeadershipOpsService {
           ? this.prisma.lessonPlan.findMany({
               where: { teacherAssignment: { subjectId: { in: subjectIds } } },
               select: { id: true, status: true },
+              take: 500,
             })
           : Promise.resolve([]),
         subjectIds.length > 0 ? this.averageMarkPercent(subjectIds) : Promise.resolve(0),
@@ -129,14 +137,40 @@ export class LeadershipOpsService {
     const currentSections = activeYear
       ? allSections.filter((s) => s.academicYearId === activeYear.id)
       : allSections;
-    const assignedEmployeeIds = new Set(assignments.map((a) => a.employeeId));
+    const yearAssignments = activeYear
+      ? assignments.filter((a) => a.academicYearId === activeYear.id)
+      : assignments;
+    const assignedEmployeeIds = new Set(yearAssignments.map((a) => a.employeeId));
     const unassignedFacultyCount = deptEmployees.filter((e) => !assignedEmployeeIds.has(e.id)).length;
-    const coveredPairs = new Set(
-      assignments
-        .filter((a) => !activeYear || a.academicYearId === activeYear.id)
-        .map((a) => `${a.sectionId}::${a.subjectId}`),
-    );
-    const totalExpectedPairs = currentSections.length * subjectIds.length;
+    const coveredPairs = new Set(yearAssignments.map((a) => `${a.sectionId}::${a.subjectId}`));
+
+    let totalExpectedPairs = currentSections.length * subjects.filter((s) => s.isActive !== false).length;
+    if (
+      activeYear &&
+      subjectIds.length > 0 &&
+      typeof (this.prisma as any).curriculum?.findMany === 'function'
+    ) {
+      const currRows = await this.prisma.curriculum.findMany({
+        where: {
+          academicYearId: activeYear.id,
+          subjectId: { in: subjectIds },
+          isActive: true,
+          subject: { isActive: true },
+        },
+        select: { gradeId: true, streamId: true, sectionId: true, subjectId: true },
+        take: 1500,
+      });
+      const expectedSet = new Set<string>();
+      for (const sec of currentSections) {
+        for (const c of currRows) {
+          if (c.gradeId !== sec.gradeId) continue;
+          if (c.sectionId && c.sectionId !== sec.id) continue;
+          if (c.streamId !== null && c.streamId !== (sec as any).streamId) continue;
+          expectedSet.add(`${sec.id}::${c.subjectId}`);
+        }
+      }
+      totalExpectedPairs = expectedSet.size;
+    }
     const subjectCoveragePercent =
       totalExpectedPairs > 0 ? Math.min(100, Math.round((coveredPairs.size / totalExpectedPairs) * 100)) : 100;
 
@@ -190,6 +224,8 @@ export class LeadershipOpsService {
           FROM student_mark sm
           JOIN assessment_component ac ON ac.id = sm.assessment_component_id
           WHERE ac.subject_id = ANY(${subjectIds}::uuid[])
+            -- Submitted marks only: a teacher's unsubmitted draft is not part of department statistics.
+            AND sm.status = 'LockedInSubmission'
         ) x
         GROUP BY x.subject_id
       `;
@@ -203,7 +239,7 @@ export class LeadershipOpsService {
       return stats;
     }
     const marks = await this.prisma.studentMark.findMany({
-      where: { assessmentComponent: { subjectId: { in: subjectIds } } },
+      where: { status: 'LockedInSubmission', assessmentComponent: { subjectId: { in: subjectIds } } },
       select: { rawScore: true, assessmentComponent: { select: { subjectId: true, maxScore: true } } },
     });
     for (const m of marks) {
@@ -297,6 +333,14 @@ export class LeadershipOpsService {
           LEFT JOIN user_account su ON su.id = ms.submitted_by_user_id
           LEFT JOIN person sp ON sp.id = su.person_id
           WHERE ms.subject_id = ANY(${subjectIds}::uuid[])
+            -- The current version of each mark sheet only (older returned versions are history of the newer one),
+            -- for examinations of academic years that are not closed.
+            AND NOT EXISTS (
+              SELECT 1 FROM mark_submission n
+              WHERE n.examination_id = ms.examination_id AND n.section_id = ms.section_id
+                AND n.subject_id = ms.subject_id AND n.created_at > ms.created_at
+            )
+            AND EXISTS (SELECT 1 FROM academic_year ay WHERE ay.id = ex.academic_year_id AND ay.status <> 'Closed')
           ORDER BY ms.created_at DESC`,
         this.prisma.section.findMany({ include: { grade: true } }),
         this.prisma.assessmentComponent.findMany({
@@ -798,7 +842,11 @@ export class LeadershipOpsService {
     });
   }
 
-  async getDeptAssignmentOptions(session: SmisSession, activeAppointment?: Appointment) {
+  async getDeptAssignmentOptions(
+    session: SmisSession,
+    activeAppointment?: Appointment,
+    requestedAcademicYearId?: string,
+  ) {
     const appointment = await this.resolveActiveAppointment(
       session.personId,
       'DepartmentHead',
@@ -808,18 +856,12 @@ export class LeadershipOpsService {
       throw Errors.conflict('Department Head appointment has no department assigned.');
     }
 
-    const [department, subjects, sections, academicYears, deptEmployees, cfg] = await Promise.all([
+    const [department, subjects, academicYears, deptEmployees, cfg, streams] = await Promise.all([
       this.prisma.department.findUnique({ where: { id: appointment.departmentId } }),
       this.prisma.subject.findMany({
         where: { departmentId: appointment.departmentId, isActive: true },
         orderBy: { name: 'asc' },
         take: 200,
-      }),
-      this.prisma.section.findMany({
-        where: { academicYear: { isCurrent: true } },
-        include: { grade: true },
-        orderBy: [{ name: 'asc' }],
-        take: 500,
       }),
       this.prisma.academicYear.findMany({
         orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }],
@@ -835,17 +877,51 @@ export class LeadershipOpsService {
         where: { key: 'hr.max_assignments_per_teacher' },
         select: { valueJson: true },
       }),
+      typeof (this.prisma as any).stream?.findMany === 'function'
+        ? this.prisma.stream.findMany({ orderBy: { code: 'asc' }, take: 20 })
+        : Promise.resolve([]),
     ]);
 
+    const activeYear =
+      (requestedAcademicYearId && academicYears.find((y) => y.id === requestedAcademicYearId)) ||
+      academicYears.find((y) => y.isCurrent) ||
+      academicYears[0];
+    const targetYearId = activeYear?.id;
+
     const subjectIds = subjects.map((s) => s.id);
-    const assignments =
+    const [sections, assignments, curriculumRows] = await Promise.all([
+      this.prisma.section.findMany({
+        where: {
+          isActive: true,
+          ...(targetYearId ? { academicYearId: targetYearId } : {}),
+        },
+        include: { grade: true, stream: true },
+        orderBy: [{ name: 'asc' }],
+        take: 500,
+      }),
       subjectIds.length > 0
-        ? await this.prisma.teacherAssignment.findMany({
-            where: { subjectId: { in: subjectIds }, isActive: true },
+        ? this.prisma.teacherAssignment.findMany({
+            where: {
+              subjectId: { in: subjectIds },
+              isActive: true,
+              ...(targetYearId ? { academicYearId: targetYearId } : {}),
+            },
             include: { employee: { include: { person: true } } },
-            take: 500,
+            take: 800,
           })
-        : [];
+        : Promise.resolve([]),
+      subjectIds.length > 0 && typeof (this.prisma as any).curriculum?.findMany === 'function'
+        ? this.prisma.curriculum.findMany({
+            where: {
+              ...(targetYearId ? { academicYearId: targetYearId } : {}),
+              subjectId: { in: subjectIds },
+              isActive: true,
+            },
+            include: { grade: true, stream: true, subject: true },
+            take: 1000,
+          })
+        : Promise.resolve([]),
+    ]);
 
     let maxWorkload = 8;
     const configuredMax = Number((cfg?.valueJson as any)?.max ?? cfg?.valueJson);
@@ -861,16 +937,12 @@ export class LeadershipOpsService {
       maxWorkload,
     });
 
-    const activeYear = academicYears.find((y) => y.isCurrent) || academicYears[0];
-    const activeSections = activeYear
-      ? sections.filter((s) => s.academicYearId === activeYear.id)
+    const activeSections = targetYearId
+      ? sections.filter((s) => s.academicYearId === targetYearId)
       : sections;
-    const allDeptAssignments = faculty.flatMap((f) =>
+    const activeYearAssignments = faculty.flatMap((f) =>
       f.assignments.map((a) => ({ ...a, teacherName: f.fullName, employeeId: f.employeeId })),
     );
-    const activeYearAssignments = activeYear
-      ? allDeptAssignments.filter((a) => a.academicYearId === activeYear.id)
-      : allDeptAssignments;
 
     const coveredKeySet = new Set(
       activeYearAssignments.map((a) => `${a.sectionId}::${a.subjectId}`),
@@ -878,21 +950,39 @@ export class LeadershipOpsService {
     const uncoveredSlots: {
       sectionId: string;
       sectionLabel: string;
+      gradeId: string;
+      streamId: string | null;
       subjectId: string;
       subjectCode: string;
       subjectName: string;
     }[] = [];
 
-    for (const sec of activeSections) {
-      for (const sub of subjects) {
-        if (!coveredKeySet.has(`${sec.id}::${sub.id}`)) {
-          uncoveredSlots.push({
-            sectionId: sec.id,
-            sectionLabel: `${sec.grade.name} - ${sec.name}`,
-            subjectId: sub.id,
-            subjectCode: sub.code,
-            subjectName: sub.name,
-          });
+    let totalExpected = 0;
+    const subjectById = new Map(subjects.map((s) => [s.id, s]));
+    if (curriculumRows.length > 0) {
+      const seenPair = new Set<string>();
+      for (const sec of activeSections) {
+        for (const c of curriculumRows) {
+          if (c.gradeId !== sec.gradeId) continue;
+          if (c.sectionId && c.sectionId !== sec.id) continue;
+          if (c.streamId !== null && c.streamId !== (sec as any).streamId) continue;
+          const sub = subjectById.get(c.subjectId);
+          if (!sub) continue;
+          const pairKey = `${sec.id}::${sub.id}`;
+          if (seenPair.has(pairKey)) continue;
+          seenPair.add(pairKey);
+          totalExpected++;
+          if (!coveredKeySet.has(pairKey)) {
+            uncoveredSlots.push({
+              sectionId: sec.id,
+              sectionLabel: `${sec.grade.name} - ${sec.name}${(sec as any).stream?.name ? ` (${(sec as any).stream.name})` : ''}`,
+              gradeId: sec.gradeId,
+              streamId: (sec as any).streamId ?? null,
+              subjectId: sub.id,
+              subjectCode: sub.code,
+              subjectName: sub.name,
+            });
+          }
         }
       }
     }
@@ -923,29 +1013,51 @@ export class LeadershipOpsService {
         teachingMajor: f.teachingMajor,
       }));
 
-    const totalExpected = activeSections.length * subjects.length;
-
     return {
       departmentId: appointment.departmentId,
       departmentName: department?.name || 'Academic Department',
+      academicYearId: targetYearId ?? null,
       subjects: subjects.map((s) => ({ id: s.id, code: s.code, name: s.name })),
+      streams: streams.map((st: any) => ({ id: st.id, code: st.code, name: st.name })),
+      curricula: curriculumRows.map((c: any) => ({
+        id: c.id,
+        academicYearId: c.academicYearId,
+        gradeId: c.gradeId,
+        gradeName: c.grade?.name || '',
+        gradeNumber: c.grade?.gradeNumber ?? null,
+        streamId: c.streamId ?? null,
+        streamName: c.stream?.name || null,
+        subjectId: c.subjectId,
+        subjectCode: c.subject?.code || '',
+        subjectName: c.subject?.name || '',
+        semester: c.semester,
+        weeklyPeriods: c.weeklyPeriods,
+      })),
       grades: [...new Map(sections.map((s) => [s.gradeId, s.grade])).values()]
         .filter((g) => g.isActive)
         .sort((a, b) => a.gradeNumber - b.gradeNumber)
-        .map((g) => ({ id: g.id, name: g.name, gradeNumber: g.gradeNumber })),
+        .map((g) => ({
+          id: g.id,
+          name: g.name,
+          gradeNumber: g.gradeNumber,
+          requiresStream: Boolean((g as any).requiresStream),
+        })),
       sections: sections
         .filter((s) => s.isActive)
-        .map((s) => ({
+        .map((s: any) => ({
           id: s.id,
           name: s.name,
           gradeId: s.gradeId,
           gradeName: s.grade.name,
+          streamId: s.streamId ?? null,
+          streamName: s.stream?.name ?? null,
           academicYearId: s.academicYearId,
-          label: `${s.grade.name} - ${s.name}`,
+          label: `${s.grade.name} - ${s.name}${s.stream?.name ? ` (${s.stream.name})` : ''}`,
         })),
       academicYears: academicYears.map((y) => ({
         id: y.id,
         name: y.name || y.code || String(y.id),
+        status: y.status,
         isActive: y.isCurrent,
       })),
       faculty,
@@ -1041,6 +1153,37 @@ export class LeadershipOpsService {
     return await this.teacherAssignment.deactivateAssignment(assignmentId, session.userId);
   }
 
+  async reassignDeptTeacher(
+    assignmentId: string,
+    dto: { employeeId?: string; assignmentRole?: 'Primary' | 'CoTeacher' },
+    session: SmisSession,
+    activeAppointment?: Appointment,
+  ) {
+    const appointment = await this.resolveActiveAppointment(
+      session.personId,
+      'DepartmentHead',
+      activeAppointment,
+    );
+    if (!appointment.departmentId) {
+      throw Errors.conflict('Department Head appointment has no department scope.');
+    }
+    const assignment = await this.prisma.teacherAssignment.findUnique({ where: { id: assignmentId } });
+    if (!assignment) throw Errors.notFound(`Teaching assignment ${assignmentId} not found.`);
+    const subject = await this.prisma.subject.findUnique({
+      where: { id: assignment.subjectId },
+      select: { departmentId: true },
+    });
+    if (!subject || subject.departmentId !== appointment.departmentId) {
+      throw Errors.forbidden('Cannot modify teaching assignment outside your department.');
+    }
+    if (!this.teacherAssignment) {
+      throw Errors.conflict('Teacher assignment service is unavailable.');
+    }
+    return await this.teacherAssignment.reassignAssignment(assignmentId, dto, session.userId, {
+      departmentId: appointment.departmentId,
+    });
+  }
+
   async listDeptTimetables(session: SmisSession, activeAppointment?: Appointment) {
     const appointment = await this.resolveActiveAppointment(
       session.personId,
@@ -1056,15 +1199,17 @@ export class LeadershipOpsService {
     const subjectIds = subjects.map((s) => s.id);
     if (subjectIds.length === 0) return [];
 
+    const liveIds = await liveTimetableIdsForCurrentYears(this.prisma);
     const slots = await this.prisma.timetableSlot.findMany({
-      where: { subjectId: { in: subjectIds } },
+      where: { subjectId: { in: subjectIds }, timetableId: { in: liveIds } },
       include: {
         subject: true,
         section: { include: { grade: true } },
         classroom: true,
         timetable: { include: { term: true } },
       },
-      orderBy: [{ dayOfWeek: 'asc' }, { periodNo: 'asc' }],
+      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
+      take: 2000,
     });
 
     const empIds = [...new Set(slots.map((s) => s.teacherEmployeeId))];
@@ -1090,46 +1235,70 @@ export class LeadershipOpsService {
     }));
   }
 
-  async listDeptCurriculum(session: SmisSession, activeAppointment?: Appointment) {
+  async listDeptCurriculum(
+    session: SmisSession,
+    activeAppointment?: Appointment,
+    filters?: { academicYearId?: string; gradeId?: string; streamId?: string; includeInactive?: boolean },
+  ) {
     const appointment = await this.resolveActiveAppointment(
       session.personId,
       'DepartmentHead',
       activeAppointment,
     );
-    if (!appointment.departmentId) return { subjects: [], curricula: [], grades: [], academicYears: [] };
+    if (!appointment.departmentId) return { subjects: [], curricula: [], grades: [], streams: [], academicYears: [] };
 
-    const [subjects, grades, academicYears] = await Promise.all([
+    const [subjects, grades, streams, academicYears] = await Promise.all([
       this.prisma.subject.findMany({
-        where: { departmentId: appointment.departmentId },
+        where: { departmentId: appointment.departmentId, isActive: true },
         orderBy: { name: 'asc' },
+        take: 200,
       }),
-      this.prisma.grade.findMany({ orderBy: { gradeNumber: 'asc' } }),
-      this.prisma.academicYear.findMany({ orderBy: { startDate: 'desc' } }),
+      this.prisma.grade.findMany({ where: { isActive: true }, orderBy: { gradeNumber: 'asc' }, take: 20 }),
+      typeof (this.prisma as any).stream?.findMany === 'function'
+        ? this.prisma.stream.findMany({ orderBy: { code: 'asc' }, take: 20 })
+        : Promise.resolve([]),
+      this.prisma.academicYear.findMany({ orderBy: [{ isCurrent: 'desc' }, { startDate: 'desc' }], take: 50 }),
     ]);
 
     const subjectIds = subjects.map((s) => s.id);
     const curricula =
       subjectIds.length > 0
         ? await this.prisma.curriculum.findMany({
-            where: { subjectId: { in: subjectIds } },
+            where: {
+              subjectId: { in: subjectIds },
+              ...(filters?.includeInactive ? {} : { isActive: true }),
+              ...(filters?.academicYearId ? { academicYearId: filters.academicYearId } : {}),
+              ...(filters?.gradeId ? { gradeId: filters.gradeId } : {}),
+              ...(filters?.streamId !== undefined ? { streamId: filters.streamId || null } : {}),
+            },
             include: { grade: true, subject: true, academicYear: true, stream: true },
-            orderBy: { createdAt: 'desc' },
+            orderBy: [{ grade: { gradeNumber: 'asc' } }, { subject: { name: 'asc' } }],
+            take: 500,
           })
         : [];
 
     return {
       subjects,
       grades,
+      streams,
       academicYears,
-      curricula: curricula.map((c) => ({
+      curricula: curricula.map((c: any) => ({
         id: c.id,
+        academicYearId: c.academicYearId,
         academicYearName: c.academicYear.name,
+        gradeId: c.gradeId,
+        gradeNumber: c.grade.gradeNumber,
         gradeName: c.grade.name,
+        streamId: c.streamId ?? null,
         streamName: c.stream?.name || 'All Streams',
+        subjectId: c.subjectId,
         subjectCode: c.subject.code,
         subjectName: c.subject.name,
+        semester: c.semester || 'Both',
         weeklyPeriods: c.weeklyPeriods,
         passingMark: c.passingMark !== null ? Number(c.passingMark) : 50,
+        maxMarks: c.maxMarks !== null ? Number(c.maxMarks) : 100,
+        isActive: c.isActive !== false,
       })),
     };
   }
@@ -1144,6 +1313,8 @@ export class LeadershipOpsService {
       subjectId?: string;
       weeklyPeriods: number;
       passingMark?: number;
+      maxMarks?: number;
+      semester?: string;
     },
     session: SmisSession,
     activeAppointment?: Appointment,
@@ -1163,29 +1334,46 @@ export class LeadershipOpsService {
     if (!year) {
       throw Errors.notFound('Active academic year not found.');
     }
+    if (year.status === 'Closed') {
+      throw Errors.illegalState('Academic year is closed; curriculum changes are blocked to protect historical records.', 'ACADEMIC_YEAR_CLOSED');
+    }
+
+    const weeklyPeriods = Number(dto.weeklyPeriods || 4);
+    if (!Number.isInteger(weeklyPeriods) || weeklyPeriods < 1 || weeklyPeriods > 10) {
+      throw Errors.validation('Weekly periods must be between 1 and 10 periods per week.');
+    }
+    const passingMark = Number(dto.passingMark ?? 50);
+    if (!Number.isFinite(passingMark) || passingMark < 0 || passingMark > 100) {
+      throw Errors.validation('Passing mark must be between 0 and 100.');
+    }
+    const maxMarks = Number(dto.maxMarks ?? 100);
+    if (!Number.isFinite(maxMarks) || maxMarks <= 0 || maxMarks > 1000) {
+      throw Errors.validation('Maximum marks must be between 1 and 1000.');
+    }
+    const semester = normalizeCurriculumSemester(dto.semester);
+    if (!['Semester 1', 'Semester 2', 'Both'].includes(semester)) {
+      throw Errors.validation("Semester must be 'Semester 1', 'Semester 2', or 'Both'.");
+    }
 
     let subjectId = dto.subjectId;
     if (!subjectId) {
-      if (!dto.subjectCode?.trim() || !dto.subjectName?.trim()) {
-        throw Errors.validation('Subject code and subject name are required.');
-      }
-      const createdSubject = await this.prisma.subject.create({
-        data: {
-          departmentId: appointment.departmentId,
-          code: dto.subjectCode.trim().toUpperCase(),
-          name: dto.subjectName.trim(),
-        },
-      });
-      subjectId = createdSubject.id;
+      // Courses come only from the Registrar's official catalog; a typed name would create a course that no
+      // other module (registration, results, reports) knows about.
+      throw Errors.validation(
+        'Choose a course from the official school catalog. New courses are created by the Registrar in Course Management.',
+        undefined,
+        'COURSE_NOT_IN_CATALOG',
+      );
     } else {
       const existingSub = await this.prisma.subject.findUnique({ where: { id: subjectId } });
       if (!existingSub || existingSub.departmentId !== appointment.departmentId) {
         throw Errors.forbidden('Subject does not belong to your appointed department.');
       }
+      if (existingSub.isActive === false) {
+        throw Errors.validation(`${existingSub.name} is inactive and cannot be added to active grade curriculum.`);
+      }
     }
 
-    // Same rules as the Registrar's course catalog (BR-004): grades 11 and 12 need their stream, grades 9 and
-    // 10 have none, and a subject is mapped once per year, grade and stream.
     const grade = await this.prisma.grade.findUnique({ where: { id: dto.gradeId } });
     if (!grade) throw Errors.notFound('Grade not found.');
     const streamId = dto.streamId || null;
@@ -1196,39 +1384,160 @@ export class LeadershipOpsService {
       throw Errors.validation(`${grade.name} has no streams.`);
     }
     const duplicate = await this.prisma.curriculum.findFirst({
-      where: { academicYearId: year.id, gradeId: dto.gradeId, streamId, subjectId, sectionId: null },
-      select: { id: true },
-    });
-    if (duplicate) throw Errors.conflict('This subject is already assigned to the grade for this year.', 'CURRICULUM_DUPLICATE');
-
-    const curriculum = await this.prisma.curriculum.create({
-      data: {
+      where: {
         academicYearId: year.id,
         gradeId: dto.gradeId,
         streamId,
         subjectId,
-        weeklyPeriods: Math.max(1, Number(dto.weeklyPeriods || 4)),
-        passingMark: new Prisma.Decimal(Number(dto.passingMark ?? 50)),
+        sectionId: null,
+        ...(semester === 'Both' ? {} : { semester: { in: [semester, 'Both'] } }),
       },
-      include: { grade: true, subject: true, academicYear: true },
+      select: { id: true, isActive: true },
+    });
+    if (duplicate && duplicate.isActive) {
+      throw Errors.conflict('This subject is already assigned to the grade for this year.', 'CURRICULUM_DUPLICATE');
+    }
+
+    const curriculum = duplicate
+      ? await this.prisma.curriculum.update({
+          where: { id: duplicate.id },
+          data: {
+            isActive: true,
+            semester,
+            weeklyPeriods,
+            passingMark: new Prisma.Decimal(passingMark),
+            maxMarks: new Prisma.Decimal(maxMarks),
+          },
+          include: { grade: true, subject: true, academicYear: true, stream: true },
+        })
+      : await this.prisma.curriculum.create({
+          data: {
+            academicYearId: year.id,
+            gradeId: dto.gradeId,
+            streamId,
+            subjectId,
+            semester,
+            weeklyPeriods,
+            passingMark: new Prisma.Decimal(passingMark),
+            maxMarks: new Prisma.Decimal(maxMarks),
+            isActive: true,
+          },
+          include: { grade: true, subject: true, academicYear: true, stream: true },
+        });
+
+    await syncCourseRegistrationsForScope(this.prisma, {
+      academicYearId: year.id,
+      gradeId: dto.gradeId,
+      streamId,
+      subjectId,
+      semester,
+      maxMarks,
+      isActive: true,
+      actorUserId: session.userId,
     });
 
     await this.audit.log({
       entityType: 'Curriculum',
       entityId: curriculum.id,
       eventCategory: 'ACADEMIC',
-      action: 'DEPT_HEAD_CURRICULUM_MAPPED',
+      action: duplicate ? 'DEPT_HEAD_CURRICULUM_REACTIVATED' : 'DEPT_HEAD_CURRICULUM_MAPPED',
       actorUserId: session.userId,
       actorCode: ActorCode.ACT_09,
       afterState: {
         departmentId: appointment.departmentId,
         subjectId,
         gradeId: dto.gradeId,
+        streamId,
         weeklyPeriods: curriculum.weeklyPeriods,
       },
     });
 
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('registrar');
+    bumpSyncEpoch('students');
+    this.realtime?.publish({ domain: 'academics', action: 'CURRICULUM_MAPPED', actorCode: ActorCode.ACT_09 });
+    this.realtime?.publish({ domain: 'registrar', action: 'CURRICULUM_MAPPED', actorCode: ActorCode.ACT_09 });
     return curriculum;
+  }
+
+  async updateDeptCurriculumItem(
+    id: string,
+    dto: { isActive?: boolean; semester?: string; weeklyPeriods?: number; passingMark?: number; maxMarks?: number },
+    session: SmisSession,
+    activeAppointment?: Appointment,
+  ) {
+    const appointment = await this.resolveActiveAppointment(session.personId, 'DepartmentHead', activeAppointment);
+    const existing = await this.prisma.curriculum.findUnique({
+      where: { id },
+      include: { subject: { select: { departmentId: true, name: true, isActive: true } }, academicYear: { select: { status: true } } },
+    });
+    if (!existing) throw Errors.notFound(`Curriculum item ${id} not found.`);
+    if (!appointment.departmentId || existing.subject.departmentId !== appointment.departmentId) {
+      throw Errors.forbidden('Cannot update curriculum items outside your appointed department.');
+    }
+    if (existing.academicYear.status === 'Closed') {
+      throw Errors.illegalState('The academic year is closed; historical curriculum cannot be modified.', 'ACADEMIC_YEAR_CLOSED');
+    }
+    const data: Record<string, unknown> = {};
+    if (dto.isActive !== undefined) {
+      if (dto.isActive && !existing.subject.isActive) {
+        throw Errors.validation(`${existing.subject.name} is inactive. Ask Registrar to activate the subject first.`);
+      }
+      data.isActive = Boolean(dto.isActive);
+    }
+    if (dto.semester !== undefined) {
+      if (!['Semester 1', 'Semester 2', 'Both'].includes(dto.semester)) {
+        throw Errors.validation("Semester must be 'Semester 1', 'Semester 2', or 'Both'.");
+      }
+      data.semester = dto.semester;
+    }
+    if (dto.weeklyPeriods !== undefined) {
+      const wp = Number(dto.weeklyPeriods);
+      if (!Number.isInteger(wp) || wp < 1 || wp > 10) throw Errors.validation('Weekly periods must be between 1 and 10.');
+      data.weeklyPeriods = wp;
+    }
+    if (dto.passingMark !== undefined) {
+      const pm = Number(dto.passingMark);
+      if (!Number.isFinite(pm) || pm < 0 || pm > 100) throw Errors.validation('Passing mark must be between 0 and 100.');
+      data.passingMark = pm;
+    }
+    if (dto.maxMarks !== undefined) {
+      const mm = Number(dto.maxMarks);
+      if (!Number.isFinite(mm) || mm <= 0 || mm > 1000) throw Errors.validation('Max marks must be between 1 and 1000.');
+      data.maxMarks = mm;
+    }
+    if (Object.keys(data).length === 0) throw Errors.validation('Nothing to update.');
+
+    const updated = await this.prisma.curriculum.update({
+      where: { id },
+      data,
+      include: { grade: true, subject: true, academicYear: true, stream: true },
+    });
+    await syncCourseRegistrationsForScope(this.prisma, {
+      academicYearId: existing.academicYearId,
+      gradeId: existing.gradeId,
+      streamId: existing.streamId,
+      sectionId: existing.sectionId,
+      subjectId: existing.subjectId,
+      semester: updated.semester,
+      maxMarks: Number(updated.maxMarks),
+      isActive: updated.isActive,
+      actorUserId: session.userId,
+    });
+    await this.audit.log({
+      entityType: 'Curriculum',
+      entityId: id,
+      eventCategory: 'ACADEMIC',
+      action: 'DEPT_HEAD_CURRICULUM_UPDATED',
+      actorUserId: session.userId,
+      actorCode: ActorCode.ACT_09,
+      afterState: data,
+    });
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('registrar');
+    bumpSyncEpoch('students');
+    this.realtime?.publish({ domain: 'academics', action: 'CURRICULUM_MAPPED', actorCode: ActorCode.ACT_09 });
+    return updated;
   }
 
   async getDeptAnalytics(session: SmisSession, activeAppointment?: Appointment) {
@@ -1400,12 +1709,24 @@ export class LeadershipOpsService {
               WHERE ta.section_id IN (SELECT id FROM sec) AND ta.is_active = true
             ) cov
           ) AS "coveredPairs",
-          (SELECT COUNT(*)::int FROM subject WHERE is_active = true) AS "activeSubjectsCount"`;
+          (
+            SELECT COUNT(*)::int FROM (
+              SELECT DISTINCT sec2.id AS section_id, cur.subject_id
+              FROM section sec2
+              JOIN curriculum cur
+                ON cur.academic_year_id = sec2.academic_year_id
+               AND cur.grade_id = sec2.grade_id
+               AND cur.is_active = true
+               AND (cur.section_id IS NULL OR cur.section_id = sec2.id)
+               AND (cur.stream_id IS NULL OR cur.stream_id = sec2.stream_id)
+              JOIN subject sub2 ON sub2.id = cur.subject_id AND sub2.is_active = true
+              WHERE sec2.grade_id = ${appointment.gradeId}::uuid AND sec2.is_active = true
+            ) exp
+          ) AS "activeSubjectsCount"`;
 
       const sectionsCount = Number(row?.sectionsCount ?? 0);
-      const activeSubjectsCount = Number(row?.activeSubjectsCount ?? 0);
+      const expectedPairs = Number(row?.activeSubjectsCount ?? 0);
       const coveredPairs = Number(row?.coveredPairs ?? 0);
-      const expectedPairs = sectionsCount * activeSubjectsCount;
       const totalAttendance = Number(row?.totalAttendance ?? 0);
       const presentAttendance = Number(row?.presentAttendance ?? 0);
 
@@ -1502,7 +1823,24 @@ export class LeadershipOpsService {
       ]);
 
     const coveredPairs = new Set(gradeAssignments.map((a) => `${a.sectionId}::${a.subjectId}`)).size;
-    const expectedPairs = sectionIds.length * activeSubjects.length;
+    let expectedPairs = sectionIds.length * activeSubjects.length;
+    if (typeof (this.prisma as any).curriculum?.findMany === 'function') {
+      const currRows = await this.prisma.curriculum.findMany({
+        where: { gradeId: appointment.gradeId, isActive: true },
+        select: { academicYearId: true, sectionId: true, streamId: true, subjectId: true },
+        take: 500,
+      });
+      const expectedSet = new Set<string>();
+      for (const sec of sections) {
+        for (const c of currRows) {
+          if (c.academicYearId !== sec.academicYearId) continue;
+          if (c.sectionId && c.sectionId !== sec.id) continue;
+          if (c.streamId !== null && c.streamId !== (sec as any).streamId) continue;
+          expectedSet.add(`${sec.id}::${c.subjectId}`);
+        }
+      }
+      expectedPairs = expectedSet.size;
+    }
     const assignmentCoveragePercent =
       expectedPairs > 0 ? Math.min(100, Math.round((coveredPairs / expectedPairs) * 100)) : 100;
 
@@ -1652,11 +1990,12 @@ export class LeadershipOpsService {
     const appointment = await this.resolveActiveAppointment(session.personId, 'HeadOfGrade', activeAppointment);
     if (!appointment.gradeId || !/^[0-9a-f-]{36}$/i.test(submissionId)) throw Errors.notFound('Submission not found.');
     const rows = await this.prisma.$queryRaw<
-      Array<{ id: string; enrollment_id: string; student_code: string | null; name: string | null; score: number }>
+      Array<{ id: string; enrollment_id: string; student_code: string | null; name: string | null; score: number; breakdown: any }>
     >`
       SELECT l.id::text, l.student_enrollment_id::text AS enrollment_id, st.student_code,
              trim(coalesce(p.first_name, '') || ' ' || coalesce(p.last_name, '')) AS name,
-             l.total_weighted_score::float8 AS score
+             l.total_weighted_score::float8 AS score,
+             l.component_breakdown_json AS breakdown
       FROM mark_submission ms
       JOIN section sec ON sec.id = ms.section_id AND sec.grade_id = ${appointment.gradeId}::uuid
       JOIN mark_submission_line l ON l.mark_submission_id = ms.id
@@ -1680,6 +2019,7 @@ export class LeadershipOpsService {
         studentCode: r.student_code || r.enrollment_id,
         studentName: r.name || 'Student',
         totalWeightedScore: Number(r.score),
+        componentBreakdown: r.breakdown ?? null,
       })),
     };
   }
@@ -1847,11 +2187,20 @@ export class LeadershipOpsService {
       else if (sub.status === 'SubjectApproved') pkg.subjectApprovedCount += 1;
       else if (sub.status === 'GradeApproved') pkg.gradeApprovedCount += 1;
       else if (sub.status === 'Published') pkg.publishedCount += 1;
-      else if (sub.status === 'ReturnedToTeacher') pkg.returnedCount += 1;
+      else if (sub.status === 'ReturnedToTeacher' || sub.status === 'ReturnedToDeptHead') pkg.returnedCount += 1;
       examPackagesMap.set(sub.examinationId, pkg);
     }
 
-    // Grade teacher assignment coverage matrix (section x subject)
+    // Grade teacher assignment coverage matrix derived strictly from active grade/stream Curriculum (not unrelated subjects)
+    const currRows =
+      typeof (this.prisma as any).curriculum?.findMany === 'function'
+        ? await this.prisma.curriculum.findMany({
+            where: { gradeId: appointment.gradeId, isActive: true, subject: { isActive: true } },
+            select: { academicYearId: true, sectionId: true, streamId: true, subjectId: true },
+            take: 1000,
+          })
+        : [];
+    const subjectById = new Map(subjects.map((s) => [s.id, s]));
     const coverageMatrix: {
       sectionId: string;
       sectionName: string;
@@ -1860,11 +2209,27 @@ export class LeadershipOpsService {
       teacherName: string | null;
       isCovered: boolean;
     }[] = [];
+    const seenPairs = new Set<string>();
     for (const sec of sections) {
-      for (const subj of subjects) {
-        const match = activeAssignments.find(
-          (a) => a.sectionId === sec.id && a.subjectId === subj.id,
-        );
+      if ((sec as any).isActive === false) continue;
+      const applicableSubjIds =
+        currRows.length > 0
+          ? currRows
+              .filter(
+                (c: any) =>
+                  c.academicYearId === sec.academicYearId &&
+                  (!c.sectionId || c.sectionId === sec.id) &&
+                  (c.streamId === null || c.streamId === (sec as any).streamId),
+              )
+              .map((c: any) => c.subjectId)
+          : subjects.map((s) => s.id);
+      for (const sid of applicableSubjIds) {
+        const subj = subjectById.get(sid);
+        if (!subj) continue;
+        const pairKey = `${sec.id}::${subj.id}`;
+        if (seenPairs.has(pairKey)) continue;
+        seenPairs.add(pairKey);
+        const match = activeAssignments.find((a) => a.sectionId === sec.id && a.subjectId === subj.id);
         coverageMatrix.push({
           sectionId: sec.id,
           sectionName: `${sec.grade.name}-${sec.name}`,
@@ -1942,9 +2307,10 @@ export class LeadershipOpsService {
         JOIN mark_submission_line l ON l.mark_submission_id = latest.id
         WHERE latest.status IN ('SubjectApproved', 'GradeApproved', 'Published')`,
       this.prisma.$queryRaw<
-        Array<{ enrollment_id: string; courses: number; student_code: string; first_name: string | null; last_name: string | null; section_name: string | null }>
+        Array<{ enrollment_id: string; courses: number; subjects: string[]; student_code: string; first_name: string | null; last_name: string | null; section_name: string | null }>
       >`
-        SELECT se.id::text AS enrollment_id, count(*)::int AS courses, st.student_code,
+        SELECT se.id::text AS enrollment_id, count(DISTINCT cr.subject_id)::int AS courses,
+               array_agg(DISTINCT cr.subject_id::text) AS subjects, st.student_code,
                p.first_name, p.last_name, sec.name AS section_name
         FROM course_registration cr
         JOIN student_enrollment se ON se.id = cr.student_enrollment_id
@@ -1965,8 +2331,11 @@ export class LeadershipOpsService {
         SELECT status, count(*)::int AS n FROM latest GROUP BY status`,
     ]);
 
+    // Only lines of courses the student is registered in count; another course never stands in for a missing one.
+    const registeredBy = new Map(expected.map((e) => [e.enrollment_id, new Set(e.subjects ?? [])]));
     const totals = new Map<string, { sum: number; count: number }>();
     for (const l of lines) {
+      if (!registeredBy.get(l.enrollment_id)?.has(l.subject_id)) continue;
       const t = totals.get(l.enrollment_id) ?? { sum: 0, count: 0 };
       t.sum += Number(l.total);
       t.count += 1;
@@ -2004,8 +2373,8 @@ export class LeadershipOpsService {
       provisional: true,
       sheets: {
         approved: sheetCount(['SubjectApproved', 'GradeApproved', 'Published']),
-        waitingForDepartment: sheetCount(['Submitted']),
-        withTeachers: sheetCount(['Draft', 'ReturnedToTeacher', 'ReturnedToDeptHead']),
+        waitingForDepartment: sheetCount(['Submitted', 'ReturnedToDeptHead']),
+        withTeachers: sheetCount(['ReturnedToTeacher']),
       },
       studentsInGrade: expected.length,
       rankedStudents: averages.size,
@@ -2013,27 +2382,197 @@ export class LeadershipOpsService {
     };
   }
 
+  /**
+   * Every grade the person currently heads (one active HeadOfGrade appointment per grade) and the appointment
+   * for the requested grade (default: the guard's appointment, else the first). A Head of Grade may hold
+   * Grade 9 and Grade 10 at once; each consolidated action is scoped to the grade it names.
+   */
+  private async resolveHeadOfGradeScope(
+    personId: string,
+    gradeId: string | undefined | null,
+    preloaded?: Appointment,
+  ): Promise<{ appointment: Appointment; grades: Array<{ id: string; name: string; appointmentId: string; sectionId: string | null }> }> {
+    const now = new Date();
+    const appointments = await this.prisma.appointment.findMany({
+      where: {
+        employee: { personId },
+        appointmentType: 'HeadOfGrade',
+        status: 'Active',
+        startDate: { lte: now },
+        endDate: { gte: now },
+        gradeId: { not: null },
+      },
+      orderBy: { startDate: 'asc' },
+      take: 20,
+    });
+    if (appointments.length === 0) {
+      throw Errors.forbidden("Action requires an active temporal appointment as 'HeadOfGrade' (IC-11).", 'APPOINTMENT_EXPIRED_OR_INACTIVE');
+    }
+    const gradeRows = await this.prisma.grade.findMany({
+      where: { id: { in: [...new Set(appointments.map((a) => a.gradeId!))] } },
+      select: { id: true, name: true, gradeNumber: true },
+    });
+    const gradeById = new Map(gradeRows.map((g) => [g.id, g]));
+    const grades = appointments
+      .map((a) => ({ id: a.gradeId!, name: gradeById.get(a.gradeId!)?.name ?? 'Grade', appointmentId: a.id, sectionId: a.sectionId ?? null, level: gradeById.get(a.gradeId!)?.gradeNumber ?? 0 }))
+      .filter((g, i, all) => all.findIndex((x) => x.id === g.id) === i)
+      .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
+      .map(({ level: _level, ...g }) => g);
+    let appointment: Appointment | undefined;
+    if (gradeId) {
+      appointment = appointments.find((a) => a.gradeId === gradeId);
+      if (!appointment) throw Errors.forbidden('You are not the Head of Grade of that grade.', 'GRADE_SCOPE_MISMATCH');
+    } else {
+      appointment = appointments.find((a) => preloaded && a.id === preloaded.id) ?? appointments.find((a) => a.gradeId === grades[0]!.id)!;
+    }
+    return { appointment, grades };
+  }
+
+  /** Examinations of the Head of Grade's grade (optionally one academic year), with their semester. */
+  async listGradeConsolidatedExaminations(
+    session: SmisSession,
+    academicYearId?: string,
+    activeAppointment?: Appointment,
+    gradeId?: string,
+  ) {
+    const { appointment, grades } = await this.resolveHeadOfGradeScope(session.personId, gradeId, activeAppointment);
+    const [examinations, years] = await Promise.all([
+      this.consolidated!.listExaminations(appointment.gradeId!, academicYearId || undefined),
+      this.prisma.academicYear.findMany({ select: { id: true, name: true, code: true, status: true, isCurrent: true }, orderBy: { startDate: 'desc' }, take: 50 }),
+    ]);
+    return {
+      gradeId: appointment.gradeId,
+      grades,
+      academicYears: years.map((y) => ({ id: y.id, name: y.name || y.code, status: y.status, isCurrent: y.isCurrent })),
+      examinations,
+    };
+  }
+
+  /** The consolidated class results of one examination of the Head of Grade's grade (optionally one section). */
+  async getGradeConsolidatedResults(
+    session: SmisSession,
+    query: { examinationId: string; sectionId?: string; gradeId?: string },
+    activeAppointment?: Appointment,
+  ) {
+    const { appointment } = await this.resolveHeadOfGradeScope(session.personId, query.gradeId, activeAppointment);
+    // An appointment limited to one section only sees that section.
+    if (appointment.sectionId && query.sectionId && query.sectionId !== appointment.sectionId) {
+      throw Errors.forbidden('You are Head of Grade for another section of this grade.', 'GRADE_SCOPE_MISMATCH');
+    }
+    return this.consolidated!.build(String(query.examinationId ?? ''), {
+      gradeId: appointment.gradeId,
+      sectionId: query.sectionId || appointment.sectionId || null,
+    });
+  }
+
+  /**
+   * The Head of Grade approves a section's consolidated results and forwards them to the Registrar: every
+   * Department-Head-approved course sheet of the section moves to GradeApproved together. Refused while any
+   * student of the section has a course missing or not yet approved by the Department Head.
+   */
+  async forwardGradeSectionResults(
+    session: SmisSession,
+    dto: { examinationId: string; sectionId: string; comments?: string; gradeId?: string },
+    activeAppointment?: Appointment,
+  ) {
+    if (!dto?.sectionId) throw Errors.validation('Choose the section to forward.');
+    const { appointment } = await this.resolveHeadOfGradeScope(session.personId, dto.gradeId, activeAppointment);
+    if (appointment.sectionId && appointment.sectionId !== dto.sectionId) {
+      throw Errors.forbidden('You are Head of Grade for another section of this grade.', 'GRADE_SCOPE_MISMATCH');
+    }
+    const view = await this.consolidated!.build(String(dto.examinationId ?? ''), {
+      gradeId: appointment.gradeId,
+      sectionId: dto.sectionId,
+    });
+    const readiness = view.sectionReadiness.find((r) => r.sectionId === dto.sectionId);
+    if (!readiness || readiness.students === 0) throw Errors.validation('No students with registered courses in this section.');
+    const incomplete = view.students.filter((s) => s.coursesRegistered > 0 && !s.complete);
+    if (incomplete.length > 0) {
+      const sample = incomplete
+        .slice(0, 5)
+        .map((s) => `${s.studentName}: ${[...s.missingCourses.map((m) => m.subjectName), ...s.issues].join(', ')}`)
+        .join('; ');
+      throw Errors.conflict(
+        `Results cannot be forwarded yet: ${incomplete.length} student(s) have courses missing, not approved by the Department Head or with incomplete marks (${sample}${incomplete.length > 5 ? '; …' : ''}).`,
+        'RESULTS_INCOMPLETE',
+      );
+    }
+    const toApprove = view.courseSheets.filter((c) => c.sheetStatus === 'SubjectApproved' && c.markSubmissionId);
+    if (toApprove.length === 0) {
+      throw Errors.conflict('Nothing to forward: every course of this section is already with the Registrar or published.', 'NOTHING_TO_FORWARD');
+    }
+    // Separation of duties is checked for every sheet before any is approved, so the section moves as one.
+    const ids = toApprove.map((c) => c.markSubmissionId!) ;
+    const [ownSubmitted, ownDeptApproved] = await Promise.all([
+      this.prisma.markSubmission.findMany({ where: { id: { in: ids }, submittedByUserId: session.userId }, select: { id: true } }),
+      this.prisma.markApproval.findMany({
+        where: { markSubmissionId: { in: ids }, approvalStage: 'DepartmentHead', decision: 'Approved', approverUserId: session.userId },
+        select: { markSubmissionId: true },
+      }),
+    ]);
+    const conflicts = new Set([...ownSubmitted.map((x) => x.id), ...ownDeptApproved.map((x) => x.markSubmissionId)]);
+    if (conflicts.size > 0) {
+      const names = toApprove.filter((c) => conflicts.has(c.markSubmissionId!)).map((c) => c.subjectName);
+      throw Errors.forbidden(
+        `You submitted or approved (as Department Head) these courses, so another reviewer must approve them: ${names.join(', ')}.`,
+        'SEPARATION_OF_DUTIES',
+      );
+    }
+    const approved: string[] = [];
+    for (const c of toApprove) {
+      await this.markVerification.reviewHeadOfGradeMarks(
+        { markSubmissionId: c.markSubmissionId!, decision: 'Approved', comments: dto.comments?.trim() || undefined, appointmentId: appointment.id },
+        session.userId,
+      );
+      approved.push(c.subjectName);
+    }
+    await this.audit.log({
+      actorUserId: session.userId,
+      action: 'HEAD_OF_GRADE_SECTION_FORWARDED',
+      entityType: 'Examination',
+      entityId: view.examination.id,
+      details: { sectionId: dto.sectionId, courses: approved, students: readiness.students },
+    });
+    this.realtime?.publish({ domain: 'results', action: 'GRADE_RESULTS_FORWARDED' });
+    return { forwarded: approved.length, courses: approved, sectionId: dto.sectionId, examinationId: view.examination.id };
+  }
+
   async reviewGradeMarkSubmission(
     dto: { markSubmissionId: string; decision: 'Approved' | 'Returned'; comments?: string },
     session: SmisSession,
     activeAppointment?: Appointment,
   ) {
-    const appointment = await this.resolveActiveAppointment(
-      session.personId,
-      'HeadOfGrade',
-      activeAppointment,
-    );
+    if (!/^[0-9a-f-]{36}$/i.test(String(dto?.markSubmissionId ?? ''))) throw Errors.validation('Choose a mark sheet.');
     const submission = await this.prisma.markSubmission.findUnique({
       where: { id: dto.markSubmissionId },
     });
     if (!submission) throw Errors.notFound(`Mark submission ${dto.markSubmissionId} not found.`);
 
     const section = await this.prisma.section.findUnique({ where: { id: submission.sectionId } });
-    if (!section || section.gradeId !== appointment.gradeId) {
+    let appointment: Appointment;
+    try {
+      ({ appointment } = await this.resolveHeadOfGradeScope(session.personId, section?.gradeId ?? '00000000-0000-0000-0000-000000000000', activeAppointment));
+    } catch {
       throw Errors.forbidden(
         'Head of Grade may only verify mark batches belonging to their appointed grade.',
         'GRADE_SCOPE_MISMATCH',
       );
+    }
+    if (!section || (appointment.sectionId && appointment.sectionId !== section.id)) {
+      throw Errors.forbidden('Head of Grade may only verify mark batches belonging to their appointed grade.', 'GRADE_SCOPE_MISMATCH');
+    }
+
+    // Approving sends results to the Registrar, which is only allowed once the whole section is complete:
+    // every student has every registered course approved by the Department Head, with every component.
+    if (dto.decision === 'Approved') {
+      const view = await this.consolidated!.build(submission.examinationId, { gradeId: section.gradeId, sectionId: section.id });
+      const incomplete = view.students.filter((st) => st.coursesRegistered > 0 && !st.complete);
+      if (incomplete.length > 0) {
+        throw Errors.conflict(
+          `Section ${section.name} is not complete yet (${incomplete.length} student(s) with missing, unapproved or inconsistent courses). Review it in Consolidated results and forward the section when it is complete.`,
+          'RESULTS_INCOMPLETE',
+        );
+      }
     }
 
     return await this.markVerification.reviewHeadOfGradeMarks(
@@ -2330,6 +2869,12 @@ export class LeadershipOpsService {
     if (!targetSection || targetSection.gradeId !== appointment.gradeId) {
       throw Errors.forbidden('Target section is outside your appointed grade.');
     }
+    if (targetSection.academicYearId !== enrollment.academicYearId) {
+      throw Errors.validation('Target section does not belong to the student’s enrolled academic year.');
+    }
+    if (targetSection.streamId && enrollment.streamId && targetSection.streamId !== enrollment.streamId) {
+      throw Errors.validation('Target section belongs to a different academic stream than the student.');
+    }
 
     const currentInTarget = await this.prisma.studentEnrollment.count({
       where: { sectionId: targetSection.id, status: { in: ['Active', 'Repeating'] } },
@@ -2338,10 +2883,25 @@ export class LeadershipOpsService {
       throw Errors.conflict(`Section ${targetSection.name} is at full capacity (${targetSection.capacity}).`);
     }
 
-    const updated = await this.prisma.studentEnrollment.update({
-      where: { id: enrollment.id },
-      data: { sectionId: targetSection.id },
-    });
+    const updated =
+      typeof (this.prisma as any).$transaction === 'function'
+        ? await this.prisma.$transaction(async (tx) => {
+            const enr = await tx.studentEnrollment.update({
+              where: { id: enrollment.id },
+              data: { sectionId: targetSection.id },
+            });
+            if (typeof (tx as any).studentCourseRegistration?.updateMany === 'function') {
+              await tx.studentCourseRegistration.updateMany({
+                where: { studentEnrollmentId: enrollment.id, status: { not: 'Dropped' } },
+                data: { sectionId: targetSection.id },
+              });
+            }
+            return enr;
+          })
+        : await this.prisma.studentEnrollment.update({
+            where: { id: enrollment.id },
+            data: { sectionId: targetSection.id },
+          });
 
     await this.audit.log({
       entityType: 'StudentEnrollment',
@@ -2353,6 +2913,13 @@ export class LeadershipOpsService {
       beforeState: { sectionId: enrollment.sectionId },
       afterState: { sectionId: targetSection.id },
     });
+
+    bumpSyncEpoch('students');
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
+    this.realtime?.publish({ domain: 'students', action: 'SECTION_REASSIGNED', targetStudentId: enrollment.studentId });
+    this.realtime?.publish({ domain: 'academics', action: 'SECTION_REASSIGNED' });
+    this.realtime?.publish({ domain: 'results', action: 'SECTION_REASSIGNED', targetStudentId: enrollment.studentId });
 
     return updated;
   }

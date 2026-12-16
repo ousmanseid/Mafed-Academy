@@ -403,12 +403,10 @@ function useStudentStoreState(enabled = true) {
   const [feeTotals, setFeeTotals] = useState<{ outstandingEtb: number; paidEtb: number } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
-  const reloadRef = useRef<{
-    assignments: () => Promise<void>;
-    notifications: () => Promise<void>;
-    requests: () => Promise<void>;
-    profile?: () => Promise<void>;
-  } | null>(null);
+  const reloadRef = useRef<Partial<Record<
+    'assignments' | 'examinations' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile',
+    () => Promise<void>
+  >> | null>(null);
 
   // Authenticated Student Session & Live PostgreSQL Synchronization
   useEffect(() => {
@@ -534,8 +532,12 @@ function useStudentStoreState(enabled = true) {
       loadInto('/api/v1/communications/requests/my-requests', mapRequest, setRequestsState, 'requests');
     reloadRef.current = {
       assignments: loadAssignments,
+      examinations: loadExaminations,
+      timetable: loadTimetable,
+      announcements: loadAnnouncements,
       notifications: loadNotifications,
       requests: loadRequests,
+      feeTotals: fetchFeeTotals,
       profile: () => fetchMyStudentProfile().then(() => undefined),
     };
 
@@ -630,13 +632,25 @@ function useStudentStoreState(enabled = true) {
     });
   }, []);
 
-  const reload = useCallback(async (...keys: Array<'assignments' | 'notifications' | 'requests' | 'profile'>) => {
+  const reload = useCallback(async (...keys: Array<'assignments' | 'examinations' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile'>) => {
     const loaders = reloadRef.current;
     if (!loaders) return;
     await Promise.all(keys.map((k) => loaders[k]?.()));
   }, []);
-  // A new notification for this student appears without a page refresh.
-  useRealtimeSync(['notifications'], () => void reload('notifications'));
+  // Live server events refresh student courses, assignments, timetable, results, notifications and fee totals.
+  useRealtimeSync(
+    ['notifications', 'students', 'results', 'academics', 'finance'],
+    () =>
+      void reload(
+        'profile',
+        'assignments',
+        'examinations',
+        'timetable',
+        'announcements',
+        'notifications',
+        'feeTotals',
+      ),
+  );
 
   // 1. Update Contact Information. Only the phone number can be changed by the student (PUT /profile ->
   // /staff/me/contact, the self-service contact endpoint of every account). The home address is kept by
@@ -808,13 +822,14 @@ function useStudentStoreState(enabled = true) {
     latestHistoryGroup?.annual?.average ??
     latestHistoryGroup?.semester2?.average ??
     latestHistoryGroup?.semester1?.average ??
-    (results.length > 0
-      ? Math.round(
-          (results.reduce((sum, r: any) => sum + Number(r.percentage ?? r.finalScore ?? r.totalScore ?? 0), 0) /
-            results.length) *
-            10,
-        ) / 10
-      : 0);
+    (() => {
+      // Only results that carry a score are averaged; a missing score is never counted as 0.
+      const scored = results
+        .map((r: any) => r.percentage ?? r.finalScore ?? r.totalScore)
+        .filter((v: unknown) => v !== null && v !== undefined && Number.isFinite(Number(v)))
+        .map(Number);
+      return scored.length > 0 ? Math.round((scored.reduce((a: number, b: number) => a + b, 0) / scored.length) * 10) / 10 : 0;
+    })();
 
   const unreadNotificationsCount = notifications.filter((n) => !n.isRead).length;
 

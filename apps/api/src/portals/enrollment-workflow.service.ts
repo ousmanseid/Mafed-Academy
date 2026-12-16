@@ -20,6 +20,7 @@ import { PrivateStorageAdapter } from '../storage/private-storage.adapter.js';
 import { FileValidationService } from '../storage/file-validation.service.js';
 import { ClamavScannerService } from '../storage/clamav-scanner.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
+import { getSyncEpoch } from '../common/sync-epoch.js';
 import { AcademicRecordsService } from './academic-records.service.js';
 import {
   planCurriculumCourses,
@@ -404,11 +405,13 @@ export class EnrollmentWorkflowService {
     subjects: any[];
     curricula: any[];
     sectionCounts: Array<{ sectionId: string; count: number }>;
+    epoch: string;
     expiresAt: number;
   } | null = null;
 
   private async loadRegistrarCatalogBundleRaw() {
-    if (this.registrarCatalogCache && Date.now() < this.registrarCatalogCache.expiresAt) {
+    const epoch = getSyncEpoch('academics', 'registrar', 'students');
+    if (this.registrarCatalogCache && this.registrarCatalogCache.epoch === epoch && Date.now() < this.registrarCatalogCache.expiresAt) {
       return this.registrarCatalogCache;
     }
     const [row] = await this.prisma.$queryRaw<Array<Record<string, any>>>`
@@ -433,6 +436,7 @@ export class EnrollmentWorkflowService {
       subjects: Array.isArray(row?.subjects) ? row.subjects : [],
       curricula: Array.isArray(row?.curricula) ? row.curricula : [],
       sectionCounts: Array.isArray(row?.sectionCounts) ? row.sectionCounts : [],
+      epoch,
       expiresAt: Date.now() + 15_000,
     };
     this.registrarCatalogCache = bundle;
@@ -3625,6 +3629,8 @@ export class EnrollmentWorkflowService {
         subjects: Array<{ subjectName: string; score: number; maxMarks?: number; yearlyAverage?: number | null; rank?: number | null }>;
         /** TransferHistorical (default), DirectEntry, or MinistryExam (Grade 8 national examination). */
         sourceType?: string;
+        /** MinistryExam only: the one national score out of 100. */
+        ministryScore?: number | string | null;
         semesterRank?: string | number | null;
         annualAverage?: number | null;
         overallRank?: string | number | null;
@@ -3978,7 +3984,8 @@ export class EnrollmentWorkflowService {
       // Prior report cards / Ministry results are part of the registration: saved atomically with it.
       if (Array.isArray(body.historicalRecords) && body.historicalRecords.length > 0 && this.academicRecords) {
         for (const hr of body.historicalRecords) {
-          if (!hr.subjects || hr.subjects.length === 0) continue;
+          const isMinistryRecord = hr.sourceType === 'MinistryExam';
+          if (isMinistryRecord ? hr.ministryScore === null || hr.ministryScore === undefined || String(hr.ministryScore).trim() === '' : !hr.subjects?.length) continue;
           await this.academicRecords.saveStudentAcademicRecord(
             {
               studentId: student.id,
@@ -3986,8 +3993,9 @@ export class EnrollmentWorkflowService {
               gradeLevel: hr.gradeLevel,
               schoolName: hr.schoolName || app.previousSchool || 'Previous School',
               sourceType: hr.sourceType === 'MinistryExam' || hr.sourceType === 'DirectEntry' ? hr.sourceType : 'TransferHistorical',
-              termName: hr.termName,
-              subjects: hr.subjects,
+              termName: isMinistryRecord ? 'Ministry Examination' : hr.termName,
+              ministryScore: hr.ministryScore,
+              subjects: hr.subjects ?? [],
               semesterRank: hr.semesterRank,
               annualAverage: hr.annualAverage,
               overallRank: hr.overallRank,
@@ -4011,7 +4019,8 @@ export class EnrollmentWorkflowService {
         const previousGradeNumber =
           app.transferRecords[0]?.lastGradeCompleted ??
           (Number.isFinite(grade.gradeNumber) ? grade.gradeNumber - 1 : null);
-        for (const [sem, subs] of groupedBySem.entries()) {
+        // Grade 8 history is the Ministry examination score only (Grade 9 applicants submit no subject marks).
+        for (const [sem, subs] of previousGradeNumber === 8 ? [] : groupedBySem.entries()) {
           await this.academicRecords.saveStudentAcademicRecord(
             {
               studentId: student.id,
@@ -4203,6 +4212,8 @@ export class EnrollmentWorkflowService {
         subjects: Array<{ subjectName: string; score: number; maxMarks?: number; yearlyAverage?: number | null; rank?: number | null }>;
         /** TransferHistorical (default), DirectEntry, or MinistryExam (Grade 8 national examination). */
         sourceType?: string;
+        /** MinistryExam only: the one national score out of 100. */
+        ministryScore?: number | string | null;
         semesterRank?: string | number | null;
         annualAverage?: number | null;
         overallRank?: string | number | null;
@@ -4425,11 +4436,13 @@ export class EnrollmentWorkflowService {
       // Prior records are saved atomically with the registration.
       if (Array.isArray(body.historicalRecords) && this.academicRecords) {
         for (const hr of body.historicalRecords) {
-          if (!hr.subjects?.length) continue;
+          const isMinistryRecord = hr.sourceType === 'MinistryExam';
+          if (isMinistryRecord ? hr.ministryScore === null || hr.ministryScore === undefined || String(hr.ministryScore).trim() === '' : !hr.subjects?.length) continue;
           await this.academicRecords.saveStudentAcademicRecord(
             {
               studentId: student.id,
               ...hr,
+              ...(isMinistryRecord ? { termName: 'Ministry Examination', subjects: [] } : {}),
               sectionId: undefined,
               sourceType: hr.sourceType === 'MinistryExam' || hr.sourceType === 'DirectEntry' ? hr.sourceType : 'TransferHistorical',
               preserveExisting: true,
@@ -4449,7 +4462,8 @@ export class EnrollmentWorkflowService {
             { subjectName: m.subjectName, score: Number(m.marks), maxMarks: Number(m.maxMarks || 100) },
           ]);
         }
-        for (const [sem, subjects] of bySemester) {
+        // Grade 8 history is the Ministry examination score only, never Grade 8 subject marks.
+        for (const [sem, subjects] of grade.gradeNumber - 1 === 8 ? [] : bySemester) {
           await this.academicRecords.saveStudentAcademicRecord(
             {
               studentId: student.id,
@@ -4563,6 +4577,8 @@ export class EnrollmentWorkflowService {
         subjects: Array<{ subjectName: string; score: number; maxMarks?: number; yearlyAverage?: number | null; rank?: number | null }>;
         /** TransferHistorical (default), DirectEntry, or MinistryExam (Grade 8 national examination). */
         sourceType?: string;
+        /** MinistryExam only: the one national score out of 100. */
+        ministryScore?: number | string | null;
         semesterRank?: string | number | null;
         annualAverage?: number | null;
         overallRank?: string | number | null;
@@ -4724,9 +4740,17 @@ export class EnrollmentWorkflowService {
 
     if (Array.isArray(body.historicalRecords) && this.academicRecords) {
       for (const hr of body.historicalRecords) {
-        if (!hr.subjects?.length) continue;
+        const isMinistryRecord = hr.sourceType === 'MinistryExam';
+        if (isMinistryRecord ? hr.ministryScore === null || hr.ministryScore === undefined || String(hr.ministryScore).trim() === '' : !hr.subjects?.length) continue;
+        // Prior history keeps its own source (Ministry, previous-school report card): it is never a MAFED record.
         await this.academicRecords.saveStudentAcademicRecord(
-          { studentId: student.id, ...hr, sourceType: 'MAFED', preserveExisting: true },
+          {
+            studentId: student.id,
+            ...hr,
+            ...(isMinistryRecord ? { termName: 'Ministry Examination', subjects: [] } : {}),
+            sourceType: hr.sourceType === 'MinistryExam' || hr.sourceType === 'DirectEntry' ? hr.sourceType : 'TransferHistorical',
+            preserveExisting: true,
+          },
           caller,
         );
       }
@@ -5365,6 +5389,7 @@ export class EnrollmentWorkflowService {
                       )
                       FROM course_registration cr
                       WHERE cr.student_enrollment_id = ANY(${enrollmentIds}::uuid[])
+                        AND cr.status <> 'Dropped'
                     )`
                   : Prisma.sql`'[]'::json`
               },
@@ -5467,6 +5492,7 @@ export class EnrollmentWorkflowService {
                       FROM curriculum c
                       WHERE c.academic_year_id = ${activeEnrollment.academicYearId}::uuid
                         AND c.grade_id = ${activeEnrollment.gradeId}::uuid
+                        AND (c.stream_id IS NULL OR c.stream_id = ${activeEnrollment.streamId ?? null}::uuid)
                         AND c.is_active
                     )`
                   : Prisma.sql`'[]'::json`
@@ -5581,7 +5607,7 @@ export class EnrollmentWorkflowService {
         () =>
           enrollmentIds.length
             ? this.prisma.studentCourseRegistration.findMany({
-                where: { studentEnrollmentId: { in: enrollmentIds } },
+                where: { studentEnrollmentId: { in: enrollmentIds }, status: { not: 'Dropped' } },
                 orderBy: [{ semester: 'asc' }],
               })
             : Promise.resolve([]),
@@ -5634,7 +5660,15 @@ export class EnrollmentWorkflowService {
         () =>
           activeEnrollment
             ? this.prisma.curriculum.findMany({
-                where: { academicYearId: activeEnrollment.academicYearId, gradeId: activeEnrollment.gradeId, isActive: true },
+                where: {
+                  academicYearId: activeEnrollment.academicYearId,
+                  gradeId: activeEnrollment.gradeId,
+                  OR: [
+                    { streamId: null },
+                    ...(activeEnrollment.streamId ? [{ streamId: activeEnrollment.streamId }] : []),
+                  ],
+                  isActive: true,
+                },
                 select: { subjectId: true, weeklyPeriods: true },
               })
             : Promise.resolve([] as any[]),

@@ -3,7 +3,7 @@ import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import type { SmisSession } from '../auth/session.service.js';
-import { EXTERNAL_RECORD_SOURCES, MINISTRY_EXAM_TERM } from './academic-records.service.js';
+import { EXTERNAL_RECORD_SOURCES, MINISTRY_EXAM_TERM, canonicalGradeLabel, canonicalYearLabel } from './academic-records.service.js';
 import {
   COURSE_TOTAL_MAX,
   FINAL_EXAM_MAX,
@@ -539,6 +539,9 @@ export class StudentAcademicResultsService {
       if (ownPubs.some((r) => pubSemester.get(r.resultPublicationId) === 'Semester 2')) semester = 'Semester 2';
     }
     const semesterPubIds = [...pubSemester.entries()].filter(([, s]) => s === semester).map(([id]) => id);
+    // A section re-publication and an older grade-wide publication of the same examination can both be
+    // current: per examination only the newest published row counts (never an average of the two).
+    const examOfPub = new Map(publications.map((p) => [p.id, p.examinationId]));
 
     const [cohortResults, ownResults, cohortRegs] = await Promise.all([
       semesterPubIds.length
@@ -564,7 +567,7 @@ export class StudentAcademicResultsService {
     {
       const latest = new Map<string, (typeof cohortResults)[number]>();
       for (const r of cohortResults) {
-        const k = `${r.studentEnrollmentId}|${r.subjectId}|${r.resultPublicationId}`;
+        const k = `${r.studentEnrollmentId}|${r.subjectId}|${examOfPub.get(r.resultPublicationId) ?? r.resultPublicationId}`;
         const prev = latest.get(k);
         if (!prev || prev.publishedAt < r.publishedAt) latest.set(k, r);
       }
@@ -601,13 +604,16 @@ export class StudentAcademicResultsService {
       if (avg !== null) averages.set(id, avg);
     }
     const ranks = competitionRanks(averages);
+    // The rank is final only when every student of the grade with registered courses has complete results.
+    const cohortWithCourses = cohortIds.filter((id) => (registered.get(id)?.size ?? 0) > 0);
+    const rankIsFinal = cohortWithCourses.length > 0 && cohortWithCourses.every((id) => averages.has(id));
 
     // The student's own rows: components from the published snapshot.
     const own = new Map<string, { test: number[]; assignment: number[]; final: number[]; max: number[]; consistent: boolean }>();
     {
       const latest = new Map<string, (typeof ownResults)[number]>();
       for (const r of ownResults) {
-        const k = `${r.subjectId}|${r.resultPublicationId}`;
+        const k = `${r.subjectId}|${examOfPub.get(r.resultPublicationId) ?? r.resultPublicationId}`;
         const prev = latest.get(k);
         if (!prev || prev.publishedAt < r.publishedAt) latest.set(k, r);
       }
@@ -708,6 +714,8 @@ export class StudentAcademicResultsService {
         isComplete: ownAverage !== null,
         overallRank: ranks.get(enrollment.id) ?? null,
         rankedStudents: averages.size,
+        /** False while some students of the grade still have unpublished courses: the rank may still change. */
+        rankIsFinal,
         rankingScope: 'Grade' as const,
       },
       courses,
@@ -780,11 +788,18 @@ export class StudentAcademicResultsService {
     });
     const grouped = new Map<string, typeof records>();
     for (const r of records) {
+      // Older duplicate Ministry records kept only for audit are not part of the history.
+      if (r.sourceType === 'SupersededMinistryExam') continue;
       const external = EXTERNAL_RECORD_SOURCES.has(r.sourceType);
       const yearKey = r.academicYear.trim().toLowerCase();
       // MAFED-sourced records never duplicate approved results, and the current year lives in Registered Courses.
       if (!external && (coveredYearGrade.has(`${yearKey}|${r.grade.toLowerCase()}`) || currentYearKeys.has(yearKey))) continue;
-      const key = `${r.sourceType}|${r.academicYear}|${r.grade}|${r.schoolName ?? ''}|${r.semester === MINISTRY_EXAM_TERM ? 'ministry' : 'report'}`;
+      // One card per year and grade (spellings such as "2024/2025" and "2024-2025" are the same year);
+      // the Grade 8 Ministry examination is always one card of its own.
+      const key =
+        r.semester === MINISTRY_EXAM_TERM || r.sourceType === 'MinistryExam'
+          ? 'ministry'
+          : `${external ? 'external' : r.sourceType}|${canonicalYearLabel(r.academicYear)}|${canonicalGradeLabel(r.grade)}`;
       grouped.set(key, [...(grouped.get(key) ?? []), r]);
     }
     for (const [key, group] of grouped) {
@@ -836,17 +851,31 @@ export class StudentAcademicResultsService {
         sourceType: first.sourceType,
         sourceLabel: label[first.sourceType] ?? first.sourceType,
         schoolName: first.schoolName || null,
-        academicYear: first.academicYear,
+        academicYear: canonicalYearLabel(first.academicYear),
         sortKey: Number((first.academicYear.match(/\d{4}/) ?? ['0'])[0]),
-        gradeName: first.grade,
+        gradeName: canonicalGradeLabel(first.grade),
         gradeNumber: Number((first.grade.match(/\d+/) ?? ['0'])[0]) || null,
         sectionName: first.sectionName,
         isMinistryExam: Boolean(ministry),
-        subjects: [...subjectMap.values()],
+        // A Ministry record is one score; per-subject rows are shown only for report cards.
+        subjects: ministry ? [] : [...subjectMap.values()],
         semester1: s1 ? { average: Number(s1.averageMarks ?? 0), rank: s1.semesterRank, cohortSize: null } : null,
         semester2: s2 ? { average: Number(s2.averageMarks ?? 0), rank: s2.semesterRank, cohortSize: null } : null,
+        recordIds: group.map((r) => r.id),
         ministry: ministry
-          ? { total: Number(ministry.totalMarks ?? 0), maxTotal: Number(ministry.maxTotalMarks ?? 0), average: Number(ministry.averageMarks ?? 0), rank: ministry.semesterRank }
+          ? {
+              /** The one national score (null on older records entered per subject: the Registrar re-enters it). */
+              score: ministry.ministryScore !== null && ministry.ministryScore !== undefined ? Number(ministry.ministryScore) : null,
+              maxScore: Number(ministry.ministryMaxScore ?? 100),
+              legacySubjectAverage:
+                ministry.ministryScore === null && Array.isArray(ministry.subjectsJson) && (ministry.subjectsJson as any[]).length > 0
+                  ? Number(ministry.averageMarks ?? 0)
+                  : null,
+              total: Number(ministry.totalMarks ?? 0),
+              maxTotal: Number(ministry.maxTotalMarks ?? 0),
+              average: Number(ministry.averageMarks ?? 0),
+              rank: ministry.semesterRank,
+            }
           : null,
         yearly: ministry && !s1 && !s2
           ? null
@@ -860,6 +889,48 @@ export class StudentAcademicResultsService {
     }
 
     entries.sort((a, b) => (b.gradeNumber ?? 0) - (a.gradeNumber ?? 0) || b.sortKey - a.sortKey);
-    return { studentId, entries };
+    return { studentId, entries, requirements: await this.historyRequirements(studentId, records) };
+  }
+
+  /**
+   * Which previous academic records the student's admission needs, by entry grade and pathway:
+   *  - entering Grade 9: the Grade 8 Ministry examination result (one score out of 100);
+   *  - entering Grade 10–12 (transfer): the previous grade's Semester 1 and Semester 2 report cards from the
+   *    previous school; the Grade 8 Ministry result is recorded when available.
+   */
+  private async historyRequirements(studentId: string, records: Array<{ sourceType: string; grade: string; semester: string }>) {
+    const first = await this.prisma.studentEnrollment.findFirst({
+      where: { studentId },
+      orderBy: { enrolledAt: 'asc' },
+      select: { pathway: true, gradeId: true },
+    });
+    if (!first) return { entryGrade: null, pathway: null, items: [] };
+    const grade = await this.prisma.grade.findUnique({ where: { id: first.gradeId }, select: { gradeNumber: true, name: true } });
+    const entry = grade?.gradeNumber ?? null;
+    const hasMinistry = records.some((r) => r.sourceType === 'MinistryExam');
+    const reportFor = (g: number, sem: string) =>
+      records.some(
+        (r) => EXTERNAL_RECORD_SOURCES.has(r.sourceType) && r.sourceType !== 'MinistryExam' && canonicalGradeLabel(r.grade) === `Grade ${g}` && r.semester === sem,
+      );
+    const items: Array<{ key: string; label: string; required: boolean; satisfied: boolean }> = [];
+    if (entry !== null) {
+      items.push({
+        key: 'ministry',
+        label: 'Grade 8 Ministry examination result (one score out of 100)',
+        required: entry === 9,
+        satisfied: hasMinistry,
+      });
+      if (entry >= 10) {
+        for (const sem of ['Semester 1', 'Semester 2']) {
+          items.push({
+            key: `grade${entry - 1}-${sem}`,
+            label: `Grade ${entry - 1} ${sem} report card from the previous school`,
+            required: true,
+            satisfied: reportFor(entry - 1, sem),
+          });
+        }
+      }
+    }
+    return { entryGrade: entry !== null ? `Grade ${entry}` : null, pathway: first.pathway, items };
   }
 }

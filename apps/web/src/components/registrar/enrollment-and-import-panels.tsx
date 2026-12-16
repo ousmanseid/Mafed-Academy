@@ -45,23 +45,47 @@ interface HistoricalRecordBlock {
   gradeLevel: string;
   schoolName: string;
   termName: 'Semester 1' | 'Semester 2' | 'Ministry Examination';
+  /** Grade 8 Ministry examination: one score out of 100 (no per-subject marks). */
+  ministryScore?: number | '';
   subjects: Array<{ subjectName: string; score: number | ''; maxMarks: number }>;
 }
 
-/** Drops blank rows (never sent as zeros) and tags Grade 8 Ministry results with their source. */
+/**
+ * Drops blank rows (never sent as zeros). The Grade 8 Ministry examination is one score out of 100 and
+ * at most one per student; Grade 8 is never a school report card.
+ */
 function prepareHistoricalRecords(records: HistoricalRecordBlock[]) {
+  const ministry = records.filter((r) => r.termName === 'Ministry Examination');
+  if (ministry.length > 1) {
+    throw new Error('Record the Grade 8 Ministry examination result once.');
+  }
+  for (const r of ministry) {
+    const v = r.ministryScore;
+    if (v === '' || v === undefined || !Number.isFinite(Number(v)) || Number(v) < 0 || Number(v) > 100) {
+      throw new Error('Enter the Grade 8 Ministry examination result: one score between 0 and 100.');
+    }
+  }
+  if (records.some((r) => r.termName !== 'Ministry Examination' && /^\s*(grade\s*)?8\s*$/i.test(r.gradeLevel))) {
+    throw new Error('Grade 8 is recorded as the Ministry examination result, not as a school report card.');
+  }
   const cleaned = records
-    .map((r) => ({
-      ...r,
-      academicYear: r.academicYear.trim(),
-      schoolName: r.schoolName.trim(),
-      gradeLevel: r.termName === 'Ministry Examination' ? 'Grade 8' : r.gradeLevel.trim(),
-      sourceType: r.termName === 'Ministry Examination' ? 'MinistryExam' : 'TransferHistorical',
-      subjects: r.subjects
-        .filter((sub) => sub.subjectName.trim() && sub.score !== '')
-        .map((sub) => ({ ...sub, subjectName: sub.subjectName.trim(), score: Number(sub.score) })),
-    }))
-    .filter((r) => r.subjects.length > 0);
+    .map((r) => {
+      const isMinistry = r.termName === 'Ministry Examination';
+      return {
+        academicYear: r.academicYear.trim(),
+        schoolName: r.schoolName.trim(),
+        termName: r.termName,
+        gradeLevel: isMinistry ? 'Grade 8' : r.gradeLevel.trim(),
+        sourceType: isMinistry ? 'MinistryExam' : 'TransferHistorical',
+        ...(isMinistry ? { ministryScore: Number(r.ministryScore) } : {}),
+        subjects: isMinistry
+          ? []
+          : r.subjects
+              .filter((sub) => sub.subjectName.trim() && sub.score !== '')
+              .map((sub) => ({ ...sub, subjectName: sub.subjectName.trim(), score: Number(sub.score) })),
+      };
+    })
+    .filter((r) => r.sourceType === 'MinistryExam' || r.subjects.length > 0);
   const incomplete = cleaned.find((r) => !r.academicYear || !r.schoolName || !r.gradeLevel);
   if (incomplete) {
     throw new Error('Each previous record needs its academic year, grade and issuing school.');
@@ -227,7 +251,8 @@ export function EnrollmentRegistrationModal({
         academicYear: '',
         gradeLevel: '',
         schoolName: applicant?.previousSchool || '',
-        termName: prev.length === 0 ? 'Ministry Examination' : 'Semester 1',
+        termName: prev.some((r) => r.termName === 'Ministry Examination') ? 'Semester 1' : 'Ministry Examination',
+        ministryScore: '',
         subjects: [{ subjectName: '', score: '', maxMarks: 100 }],
       },
     ]);
@@ -644,7 +669,8 @@ export function EnrollmentRegistrationModal({
                   />
                   <input
                     type="text"
-                    value={rec.gradeLevel}
+                    value={rec.termName === 'Ministry Examination' ? 'Grade 8' : rec.gradeLevel}
+                    disabled={rec.termName === 'Ministry Examination'}
                     onChange={(e) =>
                       setHistoricalRecords((prev) =>
                         prev.map((row, idx) =>
@@ -666,7 +692,12 @@ export function EnrollmentRegistrationModal({
                     }
                     className="p-1.5 rounded border bg-white"
                   >
-                    <option value="Ministry Examination">Grade 8 Ministry examination</option>
+                    <option
+                      value="Ministry Examination"
+                      disabled={historicalRecords.some((r, i) => i !== rIdx && r.termName === 'Ministry Examination')}
+                    >
+                      Grade 8 Ministry examination (one score)
+                    </option>
                     <option value="Semester 1">Semester 1</option>
                     <option value="Semester 2">Semester 2</option>
                   </select>
@@ -679,6 +710,29 @@ export function EnrollmentRegistrationModal({
                   </button>
                 </div>
 
+                {rec.termName === 'Ministry Examination' ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-slate-600">Ministry examination result</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.01"
+                      aria-label="Grade 8 Ministry examination score"
+                      value={rec.ministryScore ?? ''}
+                      onChange={(e) =>
+                        setHistoricalRecords((prev) =>
+                          prev.map((row, idx) =>
+                            idx === rIdx ? { ...row, ministryScore: e.target.value === '' ? '' : Number(e.target.value) } : row,
+                          ),
+                        )
+                      }
+                      placeholder="Score"
+                      className="w-24 p-1.5 rounded border font-mono"
+                    />
+                    <span className="font-mono font-bold text-slate-500">/ 100</span>
+                  </div>
+                ) : (
                 <div className="space-y-1.5">
                   {rec.subjects.map((sub, sIdx) => (
                     <div key={sIdx} className="flex items-center gap-2">
@@ -764,6 +818,7 @@ export function EnrollmentRegistrationModal({
                     + Add Subject Score
                   </button>
                 </div>
+                )}
               </div>
             ))}
           </div>

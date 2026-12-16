@@ -16,6 +16,7 @@ import { OperationsPortalService } from './operations-portal.service.js';
 import { OperationsPortalController } from './operations-portal.controller.js';
 import { AcademicRecordsService } from './academic-records.service.js';
 import { StudentAcademicResultsService } from './student-academic-results.service.js';
+import { StudentCourseManagementService } from './student-course-management.service.js';
 import { StudentPortalService } from './student-portal.service.js';
 
 @Module({
@@ -40,6 +41,7 @@ import { StudentPortalService } from './student-portal.service.js';
     AcademicRecordsService,
     StudentAcademicResultsService,
     StudentPortalService,
+    StudentCourseManagementService,
   ],
   exports: [EnrollmentWorkflowService, OperationsPortalService, AcademicRecordsService, StudentAcademicResultsService],
 })

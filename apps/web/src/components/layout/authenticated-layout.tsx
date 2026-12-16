@@ -236,6 +236,7 @@ export const GRADE_HEAD_NAV_ITEMS: NavItem[] = [
   { label: 'Grade Cohort Overview', href: '/teacher/grade', icon: Shield, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
   { label: 'Disciplinary & Pastoral Cases', href: '/teacher/grade/cases', icon: ShieldAlert, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
   { label: 'Cohort Academic Consensus', href: '/teacher/grade/academics', icon: GraduationCap, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Grade Timetable Builder', href: '/teacher/grade/timetable', icon: CalendarClock, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
   { label: 'Academic Probation & At-Risk', href: '/teacher/grade/probation', icon: TriangleAlert, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
   { label: 'Cross-Section Attendance', href: '/teacher/grade/attendance', icon: ClipboardList, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
   { label: 'Section Balancing Roster', href: '/teacher/grade/sections', icon: Users, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
@@ -269,6 +270,7 @@ export const PARENT_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/parent', icon: HeartHandshake, section: 'Overview', allowedActors: [ActorCode.ACT_12] },
   { label: 'My Wards & Linking', href: '/parent/children', icon: Users, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
   { label: 'Ward Attendance', href: '/parent/attendance', icon: ClipboardList, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
+  { label: 'Class Timetable', href: '/parent/timetable', icon: CalendarClock, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
   { label: 'Academic Reports', href: '/parent/results', icon: Award, section: 'My Children', allowedActors: [ActorCode.ACT_12] },
   { label: 'Tuition & Fees', href: '/parent/finance', icon: Wallet, section: 'Fees & Payments', allowedActors: [ActorCode.ACT_12] },
   { label: 'School Circulars', href: '/parent/announcements', icon: Megaphone, section: 'Communication', allowedActors: [ActorCode.ACT_12] },
@@ -311,6 +313,7 @@ export const SUPER_ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Infrastructure Telemetry', href: '/admin/super/telemetry', icon: Gauge, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'Lockouts & Session Controls', href: '/admin/super/sessions', icon: Monitor, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
   { label: 'API Integrations & Webhooks', href: '/admin/super/integrations', icon: Plug, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
+  { label: 'Email Delivery Log', href: '/admin/super/emails', icon: Megaphone, section: 'Platform Operations', allowedActors: [ActorCode.ACT_01] },
 ];
 
 export const TEACHER_NAV_ITEMS: NavItem[] = [

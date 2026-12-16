@@ -15,8 +15,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function TeacherStudentsPage() {
-  const { students, loading, error, addPastoralNote } = useTeacherStore();
+  const { students, teacherAssignments, loading, error, addPastoralNote } = useTeacherStore();
   const [search, setSearch] = useState('');
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState('ALL');
   const [activeEnrollmentId, setActiveEnrollmentId] = useState<string | null>(null);
   const [noteType, setNoteType] = useState('Pastoral');
   const [summary, setSummary] = useState('');
@@ -24,12 +25,20 @@ export default function TeacherStudentsPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  const filtered = students.filter(
-    (s) =>
+  const selectedAssignment = teacherAssignments.find((a) => a.id === selectedAssignmentId) || null;
+  const filtered = students.filter((s) => {
+    if (selectedAssignment) {
+      if (s.sectionId !== selectedAssignment.sectionId) return false;
+      if (s.registeredSubjectIds && s.registeredSubjectIds.length > 0 && !s.registeredSubjectIds.includes(selectedAssignment.subjectId)) {
+        return false;
+      }
+    }
+    return (
       s.fullName.toLowerCase().includes(search.toLowerCase()) ||
       s.studentCode.toLowerCase().includes(search.toLowerCase()) ||
-      s.sectionName.toLowerCase().includes(search.toLowerCase()),
-  );
+      s.sectionName.toLowerCase().includes(search.toLowerCase())
+    );
+  });
 
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,14 +90,31 @@ export default function TeacherStudentsPage() {
         </div>
       )}
 
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
-        <Search className="w-4 h-4 text-slate-400" />
-        <Input
-          placeholder="Search assigned students by name, code, or section..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="h-9 text-xs border-slate-200"
-        />
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex items-center gap-3 flex-1">
+          <Search className="w-4 h-4 text-slate-400" />
+          <Input
+            placeholder="Search assigned students by name, code, or section..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-9 text-xs border-slate-200"
+          />
+        </div>
+        {teacherAssignments.length > 0 && (
+          <select
+            aria-label="Filter by assigned class"
+            value={selectedAssignmentId}
+            onChange={(e) => setSelectedAssignmentId(e.target.value)}
+            className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50"
+          >
+            <option value="ALL">All Assigned Classes ({students.length})</option>
+            {teacherAssignments.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.subjectName} — {a.sectionName} ({a.academicYearName})
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {activeEnrollmentId && (
@@ -133,7 +159,9 @@ export default function TeacherStudentsPage() {
         </Card>
       ) : filtered.length === 0 ? (
         <Card className="p-8 bg-white border-slate-200 text-center text-sm text-slate-500">
-          No assigned students matched your filter.
+          {selectedAssignment
+            ? `No students are currently registered for ${selectedAssignment.subjectName} in ${selectedAssignment.sectionName}.`
+            : 'No assigned students matched your filter.'}
         </Card>
       ) : (
         <div className="grid grid-cols-1 gap-4">

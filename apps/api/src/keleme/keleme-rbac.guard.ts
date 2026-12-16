@@ -5,14 +5,24 @@ import { SessionService, type SmisSession } from '../auth/session.service.js';
 import { SESSION_COOKIE_NAME } from '../auth/guards/smis-authz.guard.js';
 import { PrismaService } from '../database/prisma.service.js';
 
+export interface KelemeGuardianChildLink {
+  studentId: string;
+  academicAccess: boolean;
+  financialAccess: boolean;
+  notificationAccess: boolean;
+}
+
 export interface KelemeCallerContext {
   userId?: string;
   personId?: string;
+  email?: string;
   actorCode: ActorCode | string;
   roles?: string[];
+  permissions?: string[];
   allowedScopes: string[];
   studentId?: string;
   linkedChildIds?: string[];
+  linkedChildren?: KelemeGuardianChildLink[];
   employeeId?: string;
   departmentId?: string;
   gradeId?: string;
@@ -140,9 +150,10 @@ export class KelemeRbacGuard implements CanActivate {
 
     let studentId: string | undefined = identity.studentId;
     let linkedChildIds: string[] = Array.isArray(identity.linkedChildIds) ? identity.linkedChildIds : [];
-    let employeeId: string | undefined;
-    let departmentId: string | undefined;
-    let gradeId: string | undefined;
+    let linkedChildren: KelemeGuardianChildLink[] = Array.isArray(identity.linkedChildren) ? identity.linkedChildren : [];
+    let employeeId: string | undefined = identity.employeeId;
+    let departmentId: string | undefined = identity.departmentId;
+    let gradeId: string | undefined = identity.gradeId;
 
     // Hydrate verified student/guardian links & active leadership appointments from PostgreSQL
     if (this.prisma && identity.personId) {
@@ -160,11 +171,23 @@ export class KelemeRbacGuard implements CanActivate {
             include: {
               parentStudentLinks: {
                 where: { verificationStatus: 'Verified', isActive: true },
-                select: { studentId: true },
+                select: {
+                  studentId: true,
+                  academicAccess: true,
+                  financialAccess: true,
+                  notificationAccess: true,
+                },
               },
             },
           });
-          linkedChildIds = guardian?.parentStudentLinks?.map((sg: { studentId: string }) => sg.studentId) ?? [];
+          const links = guardian?.parentStudentLinks ?? [];
+          linkedChildIds = links.map((sg: any) => sg.studentId);
+          linkedChildren = links.map((sg: any) => ({
+            studentId: sg.studentId,
+            academicAccess: sg.academicAccess !== false,
+            financialAccess: sg.financialAccess !== false,
+            notificationAccess: sg.notificationAccess !== false,
+          }));
         }
         if ((this.prisma as any).employee?.findUnique) {
           const now = new Date();
@@ -220,11 +243,14 @@ export class KelemeRbacGuard implements CanActivate {
     return {
       userId: identity.userId || identity.id,
       personId: identity.personId,
+      email: typeof identity.email === 'string' ? identity.email : undefined,
       actorCode: actor,
       roles,
+      permissions: Array.isArray(identity.permissions) ? identity.permissions.map(String) : undefined,
       allowedScopes: Array.from(allowedScopes),
       studentId,
       linkedChildIds,
+      linkedChildren: linkedChildren.length > 0 ? linkedChildren : undefined,
       employeeId,
       departmentId,
       gradeId,

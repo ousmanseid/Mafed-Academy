@@ -288,7 +288,11 @@ export default function AuthenticatedGroupLayout({
       </div>
     ) : null;
 
-  const matchedRule = ROUTE_ACCESS_RULES.find((r) => pathname.startsWith(r.pathPrefix));
+  // Whole path segments only: '/teacher/grade' (Head of Grade desk) must not capture '/teacher/gradebook'
+  // (every teacher's Classroom Gradebook).
+  const matchedRule = ROUTE_ACCESS_RULES.find(
+    (r) => pathname === r.pathPrefix || pathname.startsWith(`${r.pathPrefix}/`),
+  );
   const nowMs = Date.now();
   const isAppointmentCurrentlyActive = (apt: NonNullable<AuthenticatedUser['appointments']>[number]) => {
     if (apt.status !== 'Active') return false;

@@ -32,3 +32,26 @@ export function canonicalComponentName(name: string | null | undefined): string 
   const category = componentCategory(name);
   return category ? ASSESSMENT_COMPONENTS.find((c) => c.category === category)!.name : null;
 }
+
+/** Order the three components are shown and entered in: Test, Assignment, Final Examination. */
+export function componentOrder(name: string | null | undefined): number {
+  const category = componentCategory(name);
+  return category === 'test' ? 0 : category === 'assignment' ? 1 : category === 'final' ? 2 : 3;
+}
+
+/**
+ * True when a subject's components follow the marking policy: exactly one Test, one Assignment and one
+ * Final Examination (out of 60), totalling 100.
+ */
+export function followsMarkingPolicy(components: Array<{ name: string; maxScore: unknown }>): boolean {
+  if (components.length !== 3) return false;
+  const byCategory = new Map<AssessmentCategory, number>();
+  for (const c of components) {
+    const category = componentCategory(c.name);
+    if (!category || byCategory.has(category)) return false;
+    byCategory.set(category, Number(c.maxScore));
+  }
+  if (Math.abs((byCategory.get('final') ?? 0) - FINAL_EXAM_MAX) > 0.001) return false;
+  const total = [...byCategory.values()].reduce((s, v) => s + v, 0);
+  return Math.abs(total - COURSE_TOTAL_MAX) < 0.001;
+}

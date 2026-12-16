@@ -3,7 +3,8 @@ import { proxyApiResponse } from '@/lib/server/api-proxy';
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
-  return proxyApiResponse('/depthead/curriculum', {}, request);
+  const q = new URL(request.url).searchParams.toString();
+  return proxyApiResponse(`/depthead/curriculum${q ? `?${q}` : ''}`, {}, request);
 }
 
 export async function POST(request: Request) {

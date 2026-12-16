@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service.js';
+import { getSyncEpoch } from '../common/sync-epoch.js';
 
 export interface ExecutiveOverviewMetrics {
   students: {
@@ -93,7 +94,7 @@ export class InstitutionalMetricsService {
    * Nothing is cached after the promise settles, so results are never stale.
    */
   private readonly overviewInFlight = new Map<string, Promise<ExecutiveOverviewMetrics>>();
-  private readonly overviewCache = new Map<string, { value: ExecutiveOverviewMetrics; expiresAt: number }>();
+  private readonly overviewCache = new Map<string, { value: ExecutiveOverviewMetrics; epoch: string; expiresAt: number }>();
   private publicStatsCache: { value: any; expiresAt: number } | null = null;
 
   /**
@@ -101,10 +102,11 @@ export class InstitutionalMetricsService {
    */
   getExecutiveOverview(academicYearId?: string): Promise<ExecutiveOverviewMetrics> {
     const key = academicYearId ?? '';
+    const epoch = getSyncEpoch('academics', 'registrar', 'results', 'students', 'finance', 'admissions', 'director');
     const useShortCache = typeof (this.prisma as any).$queryRaw === 'function';
     if (useShortCache) {
       const hit = this.overviewCache.get(key);
-      if (hit && Date.now() < hit.expiresAt) {
+      if (hit && hit.epoch === epoch && Date.now() < hit.expiresAt) {
         return Promise.resolve(hit.value);
       }
     }
@@ -113,7 +115,7 @@ export class InstitutionalMetricsService {
     const computation = this.computeExecutiveOverview(academicYearId)
       .then((res) => {
         if (useShortCache) {
-          this.overviewCache.set(key, { value: res, expiresAt: Date.now() + 15_000 });
+          this.overviewCache.set(key, { value: res, epoch, expiresAt: Date.now() + 15_000 });
         }
         return res;
       })
@@ -273,9 +275,9 @@ export class InstitutionalMetricsService {
           ) AS "subjects",
           (
             SELECT json_build_object(
-              'prCount', (SELECT COUNT(*)::int FROM (SELECT final_score FROM published_result LIMIT 500) pr),
-              'prPass', (SELECT COUNT(*)::int FROM (SELECT final_score FROM published_result LIMIT 500) pr WHERE final_score >= 50),
-              'prSum', (SELECT COALESCE(SUM(final_score), 0)::double precision FROM (SELECT final_score FROM published_result LIMIT 500) pr),
+              'prCount', (SELECT COUNT(*)::int FROM (SELECT pr.final_score FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay)) LIMIT 500) pr),
+              'prPass', (SELECT COUNT(*)::int FROM (SELECT pr.final_score FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay)) LIMIT 500) pr WHERE final_score >= 50),
+              'prSum', (SELECT COALESCE(SUM(final_score), 0)::double precision FROM (SELECT pr.final_score FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay)) LIMIT 500) pr),
               'sarCount', (SELECT COUNT(*)::int FROM (SELECT average_marks FROM student_academic_record WHERE ((SELECT id FROM resolved_ay) IS NULL OR academic_year_id = (SELECT id FROM resolved_ay)) AND average_marks > 0 LIMIT 500) sr),
               'sarPass', (SELECT COUNT(*)::int FROM (SELECT average_marks FROM student_academic_record WHERE ((SELECT id FROM resolved_ay) IS NULL OR academic_year_id = (SELECT id FROM resolved_ay)) AND average_marks > 0 LIMIT 500) sr WHERE average_marks >= 50),
               'sarSum', (SELECT COALESCE(SUM(average_marks), 0)::double precision FROM (SELECT average_marks FROM student_academic_record WHERE ((SELECT id FROM resolved_ay) IS NULL OR academic_year_id = (SELECT id FROM resolved_ay)) AND average_marks > 0 LIMIT 500) sr)
@@ -480,6 +482,12 @@ export class InstitutionalMetricsService {
         orderBy: { name: 'asc' },
       }),
       prismaAny.publishedResult?.findMany?.({
+        where: {
+          resultPublication: {
+            isCurrent: true,
+            ...(yearId ? { examination: { academicYearId: yearId } } : {}),
+          },
+        },
         take: 500,
       }),
       prismaAny.studentAcademicRecord?.findMany?.({
@@ -570,7 +578,7 @@ export class InstitutionalMetricsService {
       }
     }
     for (const hr of historicalRecords) {
-      const avg = Number(hr.average ?? 0);
+      const avg = Number(hr.averageMarks ?? hr.average ?? 0);
       if (Number.isFinite(avg) && avg > 0) {
         evalScores.push(avg);
         if (avg >= 50) passedCount++;

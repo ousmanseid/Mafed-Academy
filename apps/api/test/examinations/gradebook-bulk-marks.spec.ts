@@ -65,7 +65,8 @@ describe('Gradebook bulk marks (teacher mark entry)', () => {
     service.saveDraftMarksBulk({ examinationId: examId, sectionId, subjectId, employeeId: 'emp-1', entries }, 'user-1');
 
   it('saves every component in one transaction and clears blank cells instead of storing 0', async () => {
-    prisma.$executeRaw.mockResolvedValueOnce(2).mockResolvedValueOnce(1);
+    // 1st raw call: the sheet's advisory lock; then the upsert (2 rows) and the blank-cell delete (1 row).
+    prisma.$executeRaw.mockResolvedValueOnce(1).mockResolvedValueOnce(2).mockResolvedValueOnce(1);
     const out = await save([
       { studentEnrollmentId: 'enr-1', assessmentComponentId: TEST, rawScore: 18 },
       { studentEnrollmentId: 'enr-1', assessmentComponentId: FINAL, rawScore: 52.5 },
@@ -73,11 +74,12 @@ describe('Gradebook bulk marks (teacher mark entry)', () => {
     ]);
     expect(out).toEqual({ saved: 2, cleared: 1, students: 2 });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
-    const [upsertSql, deleteSql] = prisma.$executeRaw.mock.calls.map((c: any[]) => c[0].join('?'));
+    const [lockSql, upsertSql, deleteSql] = prisma.$executeRaw.mock.calls.map((c: any[]) => c[0].join('?'));
+    expect(lockSql).toContain('pg_advisory_xact_lock');
     expect(upsertSql).toContain('ON CONFLICT (assessment_component_id, student_enrollment_id)');
     expect(deleteSql).toContain("m.status = 'Draft'");
     // The scores sent are exactly the entered ones (no 0 for the blank cell).
-    expect(prisma.$executeRaw.mock.calls[0]).toContainEqual([18, 52.5]);
+    expect(prisma.$executeRaw.mock.calls[1]).toContainEqual([18, 52.5]);
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'DRAFT_MARKS_SAVED' }), prisma);
   });
 
@@ -187,5 +189,16 @@ describe('Assessment set-up: Final 60, Test and Assignment share 40', () => {
     expect(describeStructureProblem([comp('Assignment', 10), comp('Final Examination', 60)])).toBe(
       'Test is not set up. Assignment 10 + Final Examination 60 = 70 of 100 marks; Test and Assignment must total 40. The Registrar or the Department Head sets up the assessments.',
     );
+  });
+
+  it('asserts Department Head component scope via appointmentType (never role)', async () => {
+    const findFirst = vi.fn().mockResolvedValue({ departmentId: 'dept-math' });
+    prisma.appointment = { findFirst };
+    prisma.subject = { findUnique: vi.fn().mockResolvedValue({ departmentId: 'dept-math' }) };
+
+    await expect(service.assertDepartmentHeadComponentScope('user-dh', 'sub-math')).resolves.toBe('dept-math');
+    const args = findFirst.mock.calls[0]?.[0];
+    expect(args.where.appointmentType).toBe('DepartmentHead');
+    expect(args.where.role).toBeUndefined();
   });
 });

@@ -7,6 +7,7 @@ import { AssessmentWeightingService } from './assessment-weighting.service.js';
 import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { semesterForTerm, type AcademicSemester } from '../academics/course-enrollment.js';
 
 export interface StudentScoreEntry {
@@ -103,6 +104,31 @@ export class MarkEntryService {
   }
 
   /**
+   * Serialises every write to one mark sheet (examination × section × subject): saves and the submit wait for
+   * each other, so a save can never slip in between the submit's lock check and the marks being locked.
+   */
+  private async lockSheet(tx: any, examinationId: string, sectionId: string, subjectId: string) {
+    if (typeof tx?.$executeRaw !== 'function') return;
+    const key = `marksheet:${examinationId}:${sectionId}:${subjectId}`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+  }
+
+  /** The newest version of the sheet decides whether marks may change (Draft / ReturnedToTeacher = editable). */
+  private async assertSheetEditable(tx: any, examinationId: string, sectionId: string, subjectId: string) {
+    const latest = await tx.markSubmission.findFirst({
+      where: { examinationId, sectionId, subjectId },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true },
+    });
+    if (latest && !['Draft', 'ReturnedToTeacher'].includes(latest.status)) {
+      throw Errors.conflict(
+        `These marks are ${latest.status === 'Submitted' ? 'with the Department Head' : `already ${latest.status}`} and cannot be changed now.`,
+        'MARKS_LOCKED',
+      );
+    }
+  }
+
+  /**
    * Validates that the section belongs to the examination's academic year and grade, and resolves
    * the course semester assessed by the examination's term (null when the term is unmappable).
    */
@@ -168,6 +194,49 @@ export class MarkEntryService {
   }
 
   /**
+   * An open examination whose subject has no assessments yet gets the school's standard set: Test 20 +
+   * Assignment 20 + Final Examination 60 = 100, so a teacher can start entering marks without waiting for a
+   * set-up step. Only for subjects in the grade's active curriculum; never touches a subject that already has
+   * components (custom Test/Assignment splits are kept). Idempotent and safe under concurrent calls.
+   */
+  async ensurePolicyComponents(
+    exam: { id: string; status: string; academicYearId: string; gradeId: string },
+    subjectId: string,
+    userId: string,
+  ): Promise<boolean> {
+    if (exam.status !== 'Active' || typeof (this.prisma as any).$transaction !== 'function') return false;
+    const inCurriculum = await this.prisma.curriculum.findFirst({
+      where: { academicYearId: exam.academicYearId, gradeId: exam.gradeId, subjectId, isActive: true, subject: { isActive: true } },
+      select: { id: true },
+    });
+    if (!inCurriculum) return false;
+    return await this.prisma.$transaction(async (tx) => {
+      const key = `components:${exam.id}:${subjectId}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+      const existing = await tx.assessmentComponent.count({ where: { examinationId: exam.id, subjectId } });
+      if (existing > 0) return false;
+      await tx.assessmentComponent.createMany({
+        data: [
+          { examinationId: exam.id, subjectId, name: 'Test', maxScore: 20, weightPercent: 20 },
+          { examinationId: exam.id, subjectId, name: 'Assignment', maxScore: 20, weightPercent: 20 },
+          { examinationId: exam.id, subjectId, name: 'Final Examination', maxScore: 60, weightPercent: 60 },
+        ],
+      });
+      await this.audit.log(
+        {
+          actorUserId: userId,
+          action: 'ASSESSMENT_PRESET_APPLIED',
+          entityType: 'Examination',
+          entityId: exam.id,
+          details: { subjectId, testMax: 20, assignmentMax: 20, finalMax: 60, reason: 'Standard set created when the gradebook was opened' },
+        },
+        tx,
+      );
+      return true;
+    });
+  }
+
+  /**
    * Save draft marks for a component (TC-032, TC-034)
    */
   async saveDraftMarks(dto: SaveDraftMarksDto, userId: string) {
@@ -211,8 +280,10 @@ export class MarkEntryService {
     const maxScore = Number(component.maxScore);
 
     // Validate raw scores against maxScore (TC-034)
+    if (!Array.isArray(dto.scores)) throw Errors.validation('scores must be a list of student marks.');
     for (const scoreEntry of dto.scores) {
-      if (scoreEntry.rawScore < 0 || scoreEntry.rawScore > maxScore) {
+      const v = Number(scoreEntry?.rawScore);
+      if (scoreEntry?.rawScore === null || scoreEntry?.rawScore === undefined || String(scoreEntry.rawScore).trim() === '' || !Number.isFinite(v) || v < 0 || v > maxScore) {
         throw Errors.validation(
           `Raw score ${scoreEntry.rawScore} for enrollment ${scoreEntry.studentEnrollmentId} is out of range. Must be between 0 and ${maxScore}.`,
         );
@@ -245,24 +316,9 @@ export class MarkEntryService {
       }
     }
 
-    // Check if there is an active locked submission
-    // Newest version wins: an old ReturnedToTeacher row must not mask a newer locked submission.
-    const existingSubmission = await this.prisma.markSubmission.findFirst({
-      where: {
-        examinationId: dto.examinationId,
-        sectionId: dto.sectionId,
-        subjectId: dto.subjectId,
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (existingSubmission && !['Draft', 'ReturnedToTeacher'].includes(existingSubmission.status)) {
-      throw Errors.conflict(
-        `Marks for this examination subject are already in ${existingSubmission.status} state and cannot be modified.`,
-      );
-    }
-
     return await this.prisma.$transaction(async (tx) => {
+      await this.lockSheet(tx, dto.examinationId, dto.sectionId, dto.subjectId);
+      await this.assertSheetEditable(tx, dto.examinationId, dto.sectionId, dto.subjectId);
       let savedMarks: any[] = [];
 
       if (dto.scores.length > 0 && typeof (tx as any).$queryRaw === 'function') {
@@ -285,6 +341,7 @@ export class MarkEntryService {
             entered_by_user_id = EXCLUDED.entered_by_user_id,
             status = 'Draft',
             updated_at = NOW()
+          WHERE student_mark.status = 'Draft'
           RETURNING
             id,
             assessment_component_id AS "assessmentComponentId",
@@ -358,26 +415,17 @@ export class MarkEntryService {
     if (!exam) throw Errors.notFound('Examination not found.');
     this.assertMarksOpen(exam, 'enter');
 
-    const [isAssigned, components, latest, { semester }] = await Promise.all([
+    const [isAssigned, components, { semester }] = await Promise.all([
       this.teacherAssignment.isTeacherAssigned(dto.employeeId, dto.sectionId, dto.subjectId, exam.academicYearId),
       this.prisma.assessmentComponent.findMany({
         where: { examinationId: dto.examinationId, subjectId: dto.subjectId },
         select: { id: true, name: true, maxScore: true },
       }),
-      this.prisma.markSubmission.findFirst({
-        where: { examinationId: dto.examinationId, sectionId: dto.sectionId, subjectId: dto.subjectId },
-        orderBy: { createdAt: 'desc' },
-        select: { status: true },
-      }),
       this.resolveExamCourseContext(exam, dto.sectionId),
     ]);
     if (!isAssigned) throw Errors.forbidden('You are not assigned to teach this subject in this section.');
-    if (latest && !['Draft', 'ReturnedToTeacher'].includes(latest.status)) {
-      throw Errors.conflict(
-        `These marks are ${latest.status === 'Submitted' ? 'with the Department Head' : `already ${latest.status}`} and cannot be changed now.`,
-        'MARKS_LOCKED',
-      );
-    }
+    // Fails fast before validation; re-checked under the sheet lock inside the transaction.
+    await this.assertSheetEditable(this.prisma, dto.examinationId, dto.sectionId, dto.subjectId);
     const componentById = new Map(components.map((c) => [c.id, { name: c.name, max: Number(c.maxScore) }]));
 
     // Every cell once, for a component of this examination and subject, within 0..max (half marks allowed).
@@ -422,6 +470,8 @@ export class MarkEntryService {
     const toSave = entries.filter((e) => e.rawScore !== null && e.rawScore !== undefined);
     const toClear = entries.filter((e) => e.rawScore === null || e.rawScore === undefined);
     return await this.prisma.$transaction(async (tx) => {
+      await this.lockSheet(tx, dto.examinationId, dto.sectionId, dto.subjectId);
+      await this.assertSheetEditable(tx, dto.examinationId, dto.sectionId, dto.subjectId);
       let saved = 0;
       let cleared = 0;
       if (toSave.length > 0) {
@@ -434,7 +484,8 @@ export class MarkEntryService {
             ${toSave.map((e) => Number(e.rawScore))}::double precision[]
           ) AS u(comp_id, enr_id, raw_score)
           ON CONFLICT (assessment_component_id, student_enrollment_id)
-          DO UPDATE SET raw_score = EXCLUDED.raw_score, entered_by_user_id = EXCLUDED.entered_by_user_id, status = 'Draft', updated_at = NOW()`;
+          DO UPDATE SET raw_score = EXCLUDED.raw_score, entered_by_user_id = EXCLUDED.entered_by_user_id, status = 'Draft', updated_at = NOW()
+          WHERE student_mark.status = 'Draft'`;
       }
       if (toClear.length > 0) {
         // Only draft marks are cleared; a mark locked in a submission is never touched here.
@@ -514,6 +565,7 @@ export class MarkEntryService {
     }
 
     const result = await this.prisma.$transaction(async (tx) => {
+      await this.lockSheet(tx, dto.examinationId, dto.sectionId, dto.subjectId);
       // Find latest MarkSubmission (ordered newest first to preserve version history across returns)
       const latestSubmission = await tx.markSubmission.findFirst({
         where: {
@@ -691,6 +743,8 @@ export class MarkEntryService {
       };
     });
     await this.notifier?.notifyStep(result.submission.id, 'Submitted');
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
     return result;
   }
 }

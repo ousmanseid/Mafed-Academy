@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { ActorCode, Errors } from '@mafed/shared';
 
 export interface CreateAcademicYearDto {
@@ -339,7 +340,99 @@ export class AcademicYearService {
       },
     });
 
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
     this.realtime?.publish({ domain: 'academics', action: 'TERM_CREATED', actorCode: ActorCode.ACT_04 });
+    this.realtime?.publish({ domain: 'results', action: 'TERM_CREATED', actorCode: ActorCode.ACT_04 });
     return term;
+  }
+
+  /**
+   * Ensures an existing Academic Year has standard Semester 1 (sequence 1) and Semester 2 (sequence 2)
+   * terms so Examinations, Assignments, and Mark Entry can be configured cleanly without recreating the year.
+   */
+  async ensureStandardSemesters(academicYearId: string, actorUserId: string) {
+    const academicYear = await this.prisma.academicYear.findUnique({
+      where: { id: academicYearId },
+      include: { terms: { orderBy: { sequenceNo: 'asc' } } },
+    });
+    if (!academicYear) {
+      throw Errors.notFound(`Academic year ${academicYearId} not found.`);
+    }
+    if (academicYear.status === 'Closed' || academicYear.status === 'Archived') {
+      throw Errors.conflict('Cannot add terms to a closed academic year.');
+    }
+
+    const existingSeqs = new Set(academicYear.terms.map((t) => t.sequenceNo));
+    const startDate = new Date(academicYear.startDate);
+    const endDate = new Date(academicYear.endDate);
+    const midpointMs = startDate.getTime() + Math.floor((endDate.getTime() - startDate.getTime()) / 2);
+    const sem1End = new Date(midpointMs);
+    const sem2Start = new Date(midpointMs + 24 * 60 * 60 * 1000);
+
+    const toCreate: Array<{
+      academicYearId: string;
+      name: string;
+      sequenceNo: number;
+      startDate: Date;
+      endDate: Date;
+    }> = [];
+    if (!existingSeqs.has(1)) {
+      toCreate.push({
+        academicYearId: academicYear.id,
+        name: 'Semester 1',
+        sequenceNo: 1,
+        startDate,
+        endDate: sem1End > startDate ? sem1End : endDate,
+      });
+    }
+    if (!existingSeqs.has(2)) {
+      toCreate.push({
+        academicYearId: academicYear.id,
+        name: 'Semester 2',
+        sequenceNo: 2,
+        startDate: sem2Start < endDate ? sem2Start : sem1End,
+        endDate,
+      });
+    }
+
+    if (toCreate.length > 0) {
+      await this.prisma.$transaction(async (tx) => {
+        if (typeof (tx.term as any).createMany === 'function') {
+          await tx.term.createMany({ data: toCreate, skipDuplicates: true });
+        } else {
+          await Promise.all(toCreate.map((item) => tx.term.create({ data: item })));
+        }
+        await this.audit.log(
+          {
+            entityType: 'AcademicYear',
+            entityId: academicYear.id,
+            action: 'STANDARD_SEMESTERS_CREATED',
+            actorCode: ActorCode.ACT_04,
+            actorUserId,
+            afterState: {
+              academicYear: academicYear.code,
+              created: toCreate.map((c) => c.name),
+            },
+          },
+          tx,
+        );
+      });
+      bumpSyncEpoch('academics');
+      bumpSyncEpoch('results');
+      this.realtime?.publish({ domain: 'academics', action: 'TERM_CREATED', actorCode: ActorCode.ACT_04 });
+      this.realtime?.publish({ domain: 'results', action: 'TERM_CREATED', actorCode: ActorCode.ACT_04 });
+    }
+
+    const terms = await this.prisma.term.findMany({
+      where: { academicYearId: academicYear.id },
+      orderBy: { sequenceNo: 'asc' },
+      take: 20,
+    });
+    return {
+      academicYearId: academicYear.id,
+      added: toCreate.length,
+      terms,
+    };
   }
 }

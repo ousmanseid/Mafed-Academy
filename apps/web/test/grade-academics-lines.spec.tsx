@@ -17,6 +17,7 @@ vi.mock('@/lib/use-gradehead-store', () => ({
 }));
 vi.mock('@/hooks/use-realtime-sync', () => ({ useRealtimeSync: () => undefined }));
 vi.mock('@/components/teacher/grade-rank-review', () => ({ GradeRankReview: () => null }));
+vi.mock('@/components/academics/consolidated-results-view', () => ({ ConsolidatedResultsView: () => null }));
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;

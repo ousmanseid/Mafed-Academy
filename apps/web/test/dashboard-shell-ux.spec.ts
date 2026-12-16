@@ -133,7 +133,7 @@ describe('floating Keleme assistant', () => {
     const panel = container.querySelector('[data-testid="keleme-floating-panel"]')!;
     expect(panel).toBeTruthy();
     expect(panel.getAttribute('aria-hidden')).toBe('false');
-    expect(panel.textContent).toContain('How do I create a fee tariff for a grade?');
+    expect(panel.textContent).toContain('Which fee tariffs are waiting for Director approval?');
   });
 
   it('keeps the sidebar Keleme card for the Super Admin only', async () => {

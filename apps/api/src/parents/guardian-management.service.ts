@@ -147,7 +147,7 @@ export class GuardianManagementService {
   }): Promise<EmailDispatchResult & { expiresAt: string; toEmail: string }> {
     const { rawToken, tokenHash, expiresAt } = this.accountService.generateSecureToken(72);
 
-    await this.prisma.activationToken.create({
+    const token = await this.prisma.activationToken.create({
       data: {
         userId: params.userId,
         tokenHash,
@@ -155,6 +155,7 @@ export class GuardianManagementService {
         channel: 'Email',
         expiresAt,
       },
+      select: { id: true },
     });
 
     const mail = await this.mailer.sendActivationInvite({
@@ -166,6 +167,12 @@ export class GuardianManagementService {
       expiresAt,
       purpose: 'Activation',
     });
+
+    // A link that never reached the guardian must not count as "already invited": retire it so the next
+    // registration, resend or applicant request sends a fresh invitation instead of pointing to a lost email.
+    if (!mail.sent) {
+      await this.prisma.activationToken.update({ where: { id: token.id }, data: { consumedAt: new Date() } });
+    }
 
     await this.audit.log({
       entityType: 'Guardian',
@@ -1170,6 +1177,30 @@ export class GuardianManagementService {
     }
 
     const fullName = this.formatPersonName(guardian.person) || 'Guardian';
+    if (account && account.status === 'Active') {
+      throw Errors.conflict(
+        'This guardian has already activated their account. They can sign in, or use "Forgot password" on the login page.',
+        'ACCOUNT_ALREADY_ACTIVE',
+      );
+    }
+    if (account && account.status !== 'PendingActivation' && account.status !== 'Invited') {
+      throw Errors.conflict(`The guardian account is ${account.status}; an activation link cannot be sent.`, 'ACCOUNT_NOT_ACTIVATABLE');
+    }
+    if (account) {
+      // Throttle repeated clicks: one invitation per guardian every 2 minutes.
+      const recent = await this.prisma.activationToken.findFirst({
+        where: { userId: account.id, purpose: 'Activation', createdAt: { gt: new Date(Date.now() - 2 * 60 * 1000) }, consumedAt: null },
+        select: { id: true },
+      });
+      if (recent) {
+        throw Errors.conflict('An invitation was sent less than 2 minutes ago. Wait a moment before sending another.', 'INVITATION_RECENTLY_SENT');
+      }
+      // Only the newest link works.
+      await this.prisma.activationToken.updateMany({
+        where: { userId: account.id, purpose: 'Activation', consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+    }
     if (!account) {
       const guardianRole = await this.prisma.role.findUnique({ where: { code: ActorCode.ACT_12 } });
       if (!guardianRole) throw Errors.notFound('Guardian role ACT-12 missing.');
@@ -1890,7 +1921,7 @@ export class GuardianManagementService {
     };
 
     // Fetch guardian record concurrently with reference catalogs and the guardian's audit log actions.
-    let [guardian, years, grades, sections, streams, announcements, guardianAuditActions] =
+    let [guardian, years, grades, sections, streams, announcements, guardianAuditActions, dbNotifications] =
       await Promise.all([
         this.prisma.guardian.findUnique({
           where: { personId: session.personId },
@@ -1913,6 +1944,13 @@ export class GuardianManagementService {
           orderBy: { createdAt: 'desc' },
           take: 30,
         }),
+        typeof (this.prisma as any).notification?.findMany === 'function'
+          ? this.prisma.notification.findMany({
+              where: { recipientUserId: session.userId },
+              orderBy: { createdAt: 'desc' },
+              take: 40,
+            })
+          : Promise.resolve([]),
       ]);
 
     if (!guardian) {
@@ -1982,10 +2020,22 @@ export class GuardianManagementService {
                   : Promise.resolve(null),
                 activeEnr
                   ? this.prisma.studentCourseRegistration.findMany({
-                      where: { studentEnrollmentId: activeEnr.id },
+                      where: { studentEnrollmentId: activeEnr.id, status: { not: 'Dropped' } },
                       take: 100,
                       include: { subject: { include: { department: true } } },
                       orderBy: [{ semester: 'asc' }, { subject: { name: 'asc' } }],
+                    })
+                  : Promise.resolve([]),
+                activeEnr?.sectionId && typeof (this.prisma as any).teacherAssignment?.findMany === 'function'
+                  ? this.prisma.teacherAssignment.findMany({
+                      where: {
+                        academicYearId: activeEnr.academicYearId,
+                        sectionId: activeEnr.sectionId,
+                        isActive: true,
+                      },
+                      take: 50,
+                      include: { employee: { include: { person: true } } },
+                      orderBy: [{ assignmentRole: 'asc' }, { createdAt: 'asc' }],
                     })
                   : Promise.resolve([]),
                 enrIds.length
@@ -2031,7 +2081,13 @@ export class GuardianManagementService {
         ]);
 
         if (academicResult) {
-          const [historyRes, courseRegs, attRows, idCards] = academicResult;
+          const [historyRes, courseRegs, teacherAssignments, attRows, idCards] = academicResult;
+          const teacherBySubject = new Map<string, string>();
+          for (const ta of teacherAssignments as any[]) {
+            if (!teacherBySubject.has(ta.subjectId) && ta.employee?.person) {
+              teacherBySubject.set(ta.subjectId, this.formatPersonName(ta.employee.person));
+            }
+          }
           academicHistory = historyRes?.groupedYears || [];
           enrolledSubjects = courseRegs.map((cr: any) => ({
             id: cr.id,
@@ -2042,6 +2098,7 @@ export class GuardianManagementService {
             semester: cr.semester,
             maxMarks: Number(cr.maxMarks || 100),
             status: cr.status,
+            teacherName: teacherBySubject.get(cr.subjectId) || null,
           }));
           attendance = attRows.map((a: any) => ({
             id: a.id,
@@ -2189,21 +2246,7 @@ export class GuardianManagementService {
       wards[0] ||
       null;
 
-    const notifications = wards.map((w) => ({
-      id: `link-${w.linkId}`,
-      title:
-        w.verificationStatus === 'Verified'
-          ? `Verified Guardian Access — ${w.fullName}`
-          : `Link Status: ${w.verificationStatus} — ${w.fullName}`,
-      message:
-        w.verificationStatus === 'Verified'
-          ? `Approved for ${w.relationshipType} access (${w.studentCode}).`
-          : w.rejectionReason || w.remarks || 'Pending Registrar legal document verification.',
-      category: 'GUARDIANSHIP',
-      studentCode: w.studentCode,
-      timestamp: 'Synced',
-      isRead: w.verificationStatus === 'Verified',
-    }));
+    const notifications = this.buildGuardianNotifications(wards, dbNotifications ?? [], activeWard);
 
     return {
       success: true,
@@ -2247,6 +2290,59 @@ export class GuardianManagementService {
         })),
       ],
     };
+  }
+
+  private buildGuardianNotifications(
+    wards: Array<{
+      linkId: string;
+      studentId: string;
+      studentCode: string;
+      fullName: string;
+      relationshipType: string;
+      verificationStatus: string;
+      rejectionReason?: string | null;
+      remarks?: string | null;
+    }>,
+    dbNotifications: any[],
+    activeWard: { studentCode?: string } | null,
+  ) {
+    const wardCodeByStudentId = new Map(wards.map((w) => [w.studentId, w.studentCode]));
+    const dbItems = dbNotifications.map((n: any) => ({
+      id: n.id,
+      title: n.title,
+      message: n.body,
+      category: String(n.category || 'ACADEMIC').toUpperCase(),
+      studentCode: n.studentContextId
+        ? wardCodeByStudentId.get(n.studentContextId) || ''
+        : activeWard?.studentCode || '',
+      timestamp: n.createdAt
+        ? new Date(n.createdAt).toLocaleString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : 'Synced',
+      isRead: Boolean(n.readAt),
+      source: 'notification' as const,
+    }));
+    const linkItems = wards.map((w) => ({
+      id: `link-${w.linkId}`,
+      title:
+        w.verificationStatus === 'Verified'
+          ? `Verified Guardian Access — ${w.fullName}`
+          : `Link Status: ${w.verificationStatus} — ${w.fullName}`,
+      message:
+        w.verificationStatus === 'Verified'
+          ? `Approved for ${w.relationshipType} access (${w.studentCode}).`
+          : w.rejectionReason || w.remarks || 'Pending Registrar legal document verification.',
+      category: 'GUARDIANSHIP',
+      studentCode: w.studentCode,
+      timestamp: 'Synced',
+      isRead: w.verificationStatus === 'Verified',
+      source: 'link' as const,
+    }));
+    return [...dbItems, ...linkItems];
   }
 
   /**
@@ -2321,7 +2417,21 @@ export class GuardianManagementService {
                   FROM (
                     SELECT cr.id, cr.subject_id AS "subjectId", sub.code, sub.name,
                            COALESCE(d.name, 'General') AS "departmentName",
-                           cr.semester, cr.max_marks::double precision AS "maxMarks", cr.status
+                           cr.semester, cr.max_marks::double precision AS "maxMarks", cr.status,
+                           (
+                             SELECT NULLIF(TRIM(BOTH ' ' FROM CONCAT_WS(' ', tp.first_name, tp.last_name)), '')
+                               FROM student_enrollment se_cur
+                               JOIN teacher_assignment ta
+                                 ON ta.academic_year_id = se_cur.academic_year_id
+                                AND ta.section_id = se_cur.section_id
+                                AND ta.subject_id = cr.subject_id
+                                AND ta.is_active = TRUE
+                               JOIN employee emp ON emp.id = ta.employee_id
+                               JOIN person tp ON tp.id = emp.person_id
+                              WHERE se_cur.id = cr.student_enrollment_id
+                              ORDER BY (CASE WHEN ta.assignment_role = 'Primary' THEN 0 ELSE 1 END), ta.created_at ASC
+                              LIMIT 1
+                           ) AS "teacherName"
                       FROM course_registration cr
                       JOIN subject sub ON sub.id = cr.subject_id
                       LEFT JOIN department d ON d.id = sub.department_id
@@ -2331,6 +2441,7 @@ export class GuardianManagementService {
                         ORDER BY (CASE WHEN se2.status = 'Active' THEN 0 ELSE 1 END), se2.enrolled_at DESC
                         LIMIT 1
                      )
+                       AND cr.status <> 'Dropped'
                      ORDER BY cr.semester ASC, sub.name ASC
                      LIMIT 100
                   ) cr_row
@@ -2496,7 +2607,18 @@ export class GuardianManagementService {
                  )
                LIMIT 1000
             ) cy_row
-          ), '[]'::json) AS cohort_year_records_json
+          ), '[]'::json) AS cohort_year_records_json,
+          COALESCE((
+            SELECT json_agg(n_row)
+            FROM (
+              SELECT n.id, n.title, n.body, n.category, n.student_context_id AS "studentContextId",
+                     n.read_at AS "readAt", n.created_at AS "createdAt"
+                FROM notification n
+               WHERE n.recipient_user_id = ${session.userId}::uuid
+               ORDER BY n.created_at DESC
+               LIMIT 40
+            ) n_row
+          ), '[]'::json) AS db_notifications_json
       `;
 
     let [bundle] = await fetchBundle();
@@ -2515,6 +2637,7 @@ export class GuardianManagementService {
     const announcements: any[] = Array.isArray(bundle?.announcements_json) ? bundle.announcements_json : [];
     const guardianAuditActions: any[] = Array.isArray(bundle?.audit_actions_json) ? bundle.audit_actions_json : [];
     const docRequests: any[] = Array.isArray(bundle?.doc_requests_json) ? bundle.doc_requests_json : [];
+    const dbNotifications: any[] = Array.isArray(bundle?.db_notifications_json) ? bundle.db_notifications_json : [];
     const links: any[] = Array.isArray(bundle?.links_json) ? bundle.links_json : [];
 
     const yearMap = new Map(years.map((y) => [y.id, y]));
@@ -2691,21 +2814,7 @@ export class GuardianManagementService {
       wards[0] ||
       null;
 
-    const notifications = wards.map((w) => ({
-      id: `link-${w.linkId}`,
-      title:
-        w.verificationStatus === 'Verified'
-          ? `Verified Guardian Access — ${w.fullName}`
-          : `Link Status: ${w.verificationStatus} — ${w.fullName}`,
-      message:
-        w.verificationStatus === 'Verified'
-          ? `Approved for ${w.relationshipType} access (${w.studentCode}).`
-          : w.rejectionReason || w.remarks || 'Pending Registrar legal document verification.',
-      category: 'GUARDIANSHIP',
-      studentCode: w.studentCode,
-      timestamp: 'Synced',
-      isRead: w.verificationStatus === 'Verified',
-    }));
+    const notifications = this.buildGuardianNotifications(wards, dbNotifications, activeWard);
 
     return {
       success: true,

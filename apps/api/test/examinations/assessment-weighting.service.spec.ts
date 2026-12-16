@@ -107,17 +107,30 @@ describe('AssessmentWeightingService (MOD-08, BR-004, TC-030)', () => {
   });
 
   describe('validateSubjectWeighting', () => {
-    it('should return isValid: true when component weights strictly sum to 100%', async () => {
+    it('should return isValid: true for Test + Assignment + Final Examination (60) = 100', async () => {
       mockPrisma.assessmentComponent.findMany.mockResolvedValue([
-        { id: 'c1', name: 'Midterm', weightPercent: new Prisma.Decimal(40) },
-        { id: 'c2', name: 'Final Exam', weightPercent: new Prisma.Decimal(60) },
+        { id: 'c1', name: 'Test', maxScore: new Prisma.Decimal(20), weightPercent: new Prisma.Decimal(20) },
+        { id: 'c2', name: 'Assignment', maxScore: new Prisma.Decimal(20), weightPercent: new Prisma.Decimal(20) },
+        { id: 'c3', name: 'Final Examination', maxScore: new Prisma.Decimal(60), weightPercent: new Prisma.Decimal(60) },
       ]);
 
       const result = await service.validateSubjectWeighting(examId, subjectId);
 
       expect(result.isValid).toBe(true);
       expect(result.totalWeight).toBe(100);
-      expect(result.componentCount).toBe(2);
+      expect(result.componentCount).toBe(3);
+    });
+
+    it('should return isValid: false for a legacy Midterm + Final structure even when it sums to 100%', async () => {
+      mockPrisma.assessmentComponent.findMany.mockResolvedValue([
+        { id: 'c1', name: 'Midterm', maxScore: new Prisma.Decimal(40), weightPercent: new Prisma.Decimal(40) },
+        { id: 'c2', name: 'Final Exam', maxScore: new Prisma.Decimal(60), weightPercent: new Prisma.Decimal(60) },
+      ]);
+
+      const result = await service.validateSubjectWeighting(examId, subjectId);
+
+      expect(result.isValid).toBe(false);
+      expect(result.totalWeight).toBe(100);
     });
 
     it('should return isValid: false when component weights sum to less than 100%', async () => {

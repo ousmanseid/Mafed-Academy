@@ -421,6 +421,9 @@ model StudentAcademicRecord {
   maxTotalMarks       Decimal? @map("max_total_marks") @db.Decimal(8, 2)
   averageMarks        Decimal? @map("average_marks") @db.Decimal(6, 2)
   semesterRank        String?  @map("semester_rank") @db.VarChar(30)
+  /// Grade 8 Ministry examination: the single national score (out of ministryMaxScore, normally 100).
+  ministryScore       Decimal? @map("ministry_score") @db.Decimal(5, 2)
+  ministryMaxScore    Decimal? @map("ministry_max_score") @db.Decimal(5, 2)
   annualTotalMarks    Decimal? @map("annual_total_marks") @db.Decimal(8, 2)
   annualMaxTotalMarks Decimal? @map("annual_max_total_marks") @db.Decimal(8, 2)
   annualAverage       Decimal? @map("annual_average") @db.Decimal(6, 2)
@@ -1087,12 +1090,18 @@ model Timetable {
   status         String    @default("Draft") @db.VarChar(30) // Draft, Published, Archived
   publishedAt    DateTime? @map("published_at") @db.Timestamptz
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// The grade this timetable covers (Head of Grade timetables). NULL = legacy school-wide timetable.
+  gradeId           String?   @map("grade_id") @db.Uuid
+  createdByUserId   String?   @map("created_by_user_id") @db.Uuid
+  publishedByUserId String?   @map("published_by_user_id") @db.Uuid
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   academicYear   AcademicYear    @relation(fields: [academicYearId], references: [id], onDelete: Restrict)
   term           Term            @relation(fields: [termId], references: [id], onDelete: Restrict)
   timetableSlots TimetableSlot[]
 
   @@index([academicYearId, termId, status])
+  @@index([academicYearId, termId, gradeId, status])
   @@map("timetable")
 }
 
@@ -1118,6 +1127,7 @@ model TimetableSlot {
   @@unique([timetableId, sectionId, dayOfWeek, periodNo])
   @@index([teacherEmployeeId, dayOfWeek, periodNo])
   @@index([sectionId, dayOfWeek, periodNo])
+  @@index([classroomId, dayOfWeek])
   @@map("timetable_slot")
 }
 
@@ -2236,32 +2246,61 @@ model LostFoundItem {
 // ==============================================================================
 
 model AiKnowledgeDocument {
-  id               String   @id @default(uuid()) @db.Uuid
-  title            String   @db.VarChar(200)
-  sourceOffice     String   @map("source_office") @db.VarChar(80) // Registrar, Finance, Academics, Director
-  audienceScope    String   @map("audience_scope") @db.VarChar(40) // Public, Student, Parent, Staff, All
-  rawContent       String?  @map("raw_content") @db.Text
-  versionNo        Int      @default(1) @map("version_no")
-  approvalStatus   String   @default("Draft") @map("approval_status") @db.VarChar(30) // Draft, Approved, Retired (SC-26)
-  approvedByUserId String?  @map("approved_by_user_id") @db.Uuid
-  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  id                   String    @id @default(uuid()) @db.Uuid
+  title                String    @db.VarChar(200)
+  sourceOffice         String    @map("source_office") @db.VarChar(80) // Registrar, Finance, Academics, Director
+  audienceScope        String    @map("audience_scope") @db.VarChar(40) // Public, Student, Parent, Staff, All
+  module               String    @default("general") @db.VarChar(80)
+  collectionName       String    @default("mafed_core_overview") @map("collection_name") @db.VarChar(80)
+  roleVisibilityJson   Json?     @map("role_visibility_json") // Optional array of ActorCodes e.g. ["ACT-03","ACT-07"]
+  rawContent           String?   @map("raw_content") @db.Text
+  versionNo            Int       @default(1) @map("version_no")
+  approvalStatus       String    @default("Draft") @map("approval_status") @db.VarChar(30) // Draft, Approved, Superseded, Retired (SC-26)
+  approvedByUserId     String?   @map("approved_by_user_id") @db.Uuid
+  approvedAt           DateTime? @map("approved_at") @db.Timestamptz
+  effectiveFrom        DateTime? @map("effective_from") @db.Timestamptz
+  effectiveTo          DateTime? @map("effective_to") @db.Timestamptz
+  supersededById       String?   @map("superseded_by_id") @db.Uuid
+  sourceUri            String?   @map("source_uri") @db.VarChar(500)
+  sourceHash           String?   @map("source_hash") @db.VarChar(64)
+  language             String    @default("en") @db.VarChar(16)
+  conflictFlag         Boolean   @default(false) @map("conflict_flag")
+  unresolvedDecisionId String?   @map("unresolved_decision_id") @db.VarChar(80)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   knowledgeChunks KnowledgeChunk[]
 
+  @@index([approvalStatus, audienceScope])
+  @@index([collectionName, module, approvalStatus])
+  @@index([sourceHash])
   @@map("ai_knowledge_document")
 }
 
 model KnowledgeChunk {
-  id            String @id @default(uuid()) @db.Uuid
-  documentId    String @map("document_id") @db.Uuid
-  chunkIndex    Int    @map("chunk_index")
-  contentText   String @map("content_text") @db.Text // SC-27: Treated as passive text data
-  embeddingJson Json?  @map("embedding_json")
-  audienceScope String @map("audience_scope") @db.VarChar(40)
+  id                 String   @id @default(uuid()) @db.Uuid
+  documentId         String   @map("document_id") @db.Uuid
+  chunkIndex         Int      @map("chunk_index")
+  sectionHeading     String?  @map("section_heading") @db.VarChar(240)
+  headingPath        String?  @map("heading_path") @db.VarChar(500)
+  contentText        String   @map("content_text") @db.Text // SC-27: Treated as passive text data
+  embeddingJson      Json?    @map("embedding_json")
+  embeddingProvider  String?  @map("embedding_provider") @db.VarChar(60)
+  embeddingModel     String?  @map("embedding_model") @db.VarChar(100)
+  embeddingDim       Int?     @map("embedding_dim")
+  tokenCount         Int?     @map("token_count")
+  chunkHash          String?  @map("chunk_hash") @db.VarChar(64)
+  audienceScope      String   @map("audience_scope") @db.VarChar(40)
+  module             String?  @db.VarChar(80)
+  collectionName     String?  @map("collection_name") @db.VarChar(80)
+  roleVisibilityJson Json?    @map("role_visibility_json")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   document AiKnowledgeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
   @@index([documentId, chunkIndex])
+  @@index([audienceScope, collectionName])
+  @@index([module])
   @@map("knowledge_chunk")
 }
 
@@ -2270,19 +2309,24 @@ model AiInteractionLog {
   callerUserId        String?  @map("caller_user_id") @db.Uuid
   actorCode           String?  @map("actor_code") @db.VarChar(30)
   conversationId      String?  @map("conversation_id") @db.Uuid
+  correlationId       String?  @map("correlation_id") @db.VarChar(64)
   queryClassification String   @map("query_classification") @db.VarChar(40) // Public, RoleSpecific, Personal
-  outcome             String   @db.VarChar(40) // Answered, RefusedUnauthorised, EscalatedUnconfirmed, OutputBlocked, ProviderUnavailable
+  outcome             String   @db.VarChar(40) // Answered, RefusedUnauthorised, RefusedMutation, EscalatedUnconfirmed, OutputBlocked, ProviderUnavailable
   providerName        String?  @map("provider_name") @db.VarChar(40)
   modelName           String?  @map("model_name") @db.VarChar(80)
   latencyMs           Int?     @map("latency_ms")
+  retrievalLatencyMs  Int?     @map("retrieval_latency_ms")
+  toolLatencyMs       Int?     @map("tool_latency_ms")
   errorCode           String?  @map("error_code") @db.VarChar(60)
   errorDetail         String?  @map("error_detail") @db.Text
   citedDocIdsJson     Json?    @map("cited_doc_ids_json")
+  toolsUsedJson       Json?    @map("tools_used_json")
   redactedSummary     String?  @map("redacted_summary") @db.Text // SC-28: PII minimised
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([callerUserId, createdAt])
   @@index([outcome, createdAt])
+  @@index([correlationId])
   @@map("ai_interaction_log")
 }
 

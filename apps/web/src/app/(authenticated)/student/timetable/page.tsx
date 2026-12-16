@@ -17,12 +17,18 @@ import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card'
 import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
 
-const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] as const;
 
 export default function StudentTimetablePage() {
   const { timetable, profile } = useStudentStore();
   const [selectedDay, setSelectedDay] = useState<string>('All');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  // Saturday only appears when the published timetable actually uses it.
+  const DAYS: string[] = timetable.some((p) => String(p.dayOfWeek) === 'Saturday') ? [...WEEKDAYS, 'Saturday'] : [...WEEKDAYS];
+  // The bell times shown are the ones of the published timetable, not a fixed list.
+  const bellTimes = [...new Map(timetable.map((p) => [`${p.startTime}-${p.endTime}`, p])).values()].sort((a, b) =>
+    a.startTime.localeCompare(b.startTime),
+  );
 
   const filteredPeriods =
     selectedDay === 'All'
@@ -40,7 +46,7 @@ export default function StudentTimetablePage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <CalendarIcon className="w-4 h-4 text-stitch-gold" />
-            <span>Official Academic Timetable · Semester I (2017 E.C.)</span>
+            <span>Official Class Timetable · published by the Head of Grade</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
             Class Schedule & Laboratory Hours
@@ -83,7 +89,7 @@ export default function StudentTimetablePage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_11}
-        customNotice="Official Class Schedule: Set centrally by the Academic Vice Principal and Timetable Committee. Room assignments and practical laboratory slots are synchronized institutional master records."
+        customNotice="Official class schedule for the current semester, published by your Head of Grade. Changes appear here as soon as a new version is published."
       />
 
       {/* Day Selector Pills */}
@@ -96,7 +102,7 @@ export default function StudentTimetablePage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
           }`}
         >
-          Entire Week (Mon–Fri)
+          Entire Week
         </button>
         {DAYS.map((day) => (
           <button
@@ -220,47 +226,31 @@ export default function StudentTimetablePage() {
         </div>
       )}
 
-      {/* Institutional Bell Schedule Reference */}
-      <Card className="p-6 bg-white border-stitch-border mt-8">
-        <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
-          <Clock className="w-4 h-4 text-stitch-gold-700" />
-          Standard Secondary Bell Schedule (Monday – Friday)
-        </h3>
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
-          <div className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
-            <span className="text-[10px] text-slate-400 font-bold block uppercase">Assembly</span>
-            <span className="font-mono text-slate-800 font-bold text-xs">08:00–08:25</span>
+      {timetable.length === 0 && (
+        <Card className="p-6 bg-white border-stitch-border text-sm text-slate-600">
+          No timetable has been published for your class yet. It will appear here once your Head of Grade publishes it.
+        </Card>
+      )}
+
+      {/* Bell times of the published timetable */}
+      {bellTimes.length > 0 && (
+        <Card className="p-6 bg-white border-stitch-border mt-8">
+          <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2 mb-3">
+            <Clock className="w-4 h-4 text-stitch-gold-700" />
+            Period times
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 text-xs">
+            {bellTimes.map((p) => (
+              <div key={`${p.startTime}-${p.endTime}`} className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
+                <span className="text-[10px] text-slate-400 font-bold block uppercase">Period {p.periodNo}</span>
+                <span className="font-mono text-slate-800 font-bold text-xs">
+                  {p.startTime}–{p.endTime}
+                </span>
+              </div>
+            ))}
           </div>
-          <div className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
-            <span className="text-[10px] text-slate-400 font-bold block uppercase">Period 1</span>
-            <span className="font-mono text-slate-800 font-bold text-xs">08:30–09:15</span>
-          </div>
-          <div className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
-            <span className="text-[10px] text-slate-400 font-bold block uppercase">Period 2</span>
-            <span className="font-mono text-slate-800 font-bold text-xs">09:20–10:05</span>
-          </div>
-          <div className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
-            <span className="text-[10px] text-slate-400 font-bold block uppercase">Period 3</span>
-            <span className="font-mono text-slate-800 font-bold text-xs">10:10–10:55</span>
-          </div>
-          <div className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
-            <span className="text-[10px] text-slate-400 font-bold block uppercase">Period 4</span>
-            <span className="font-mono text-slate-800 font-bold text-xs">11:00–11:45</span>
-          </div>
-          <div className="p-2.5 bg-amber-50 rounded-lg text-center border border-amber-200">
-            <span className="text-[10px] text-amber-700 font-bold block uppercase">Lunch</span>
-            <span className="font-mono text-amber-900 font-bold text-xs">11:45–13:00</span>
-          </div>
-          <div className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
-            <span className="text-[10px] text-slate-400 font-bold block uppercase">Period 5</span>
-            <span className="font-mono text-slate-800 font-bold text-xs">13:05–13:50</span>
-          </div>
-          <div className="p-2.5 bg-slate-50 rounded-lg text-center border border-slate-100">
-            <span className="text-[10px] text-slate-400 font-bold block uppercase">Period 6 & 7</span>
-            <span className="font-mono text-slate-800 font-bold text-xs">13:55–15:25</span>
-          </div>
-        </div>
-      </Card>
+        </Card>
+      )}
     </div>
   );
 }

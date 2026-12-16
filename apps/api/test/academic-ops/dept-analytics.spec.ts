@@ -40,7 +40,9 @@ describe('LeadershipOpsService.getDeptAnalytics', () => {
     const analytics = await service.getDeptAnalytics({ personId: 'p-1' } as any, appointment);
 
     expect(prisma.studentMark.findMany).toHaveBeenCalledTimes(1);
+    // Only submitted marks count: a teacher's unsaved-to-the-Department drafts never leak into the statistics.
     expect(prisma.studentMark.findMany.mock.calls[0][0].where).toEqual({
+      status: 'LockedInSubmission',
       assessmentComponent: { subjectId: { in: ['phys', 'chem', 'bio'] } },
     });
     expect(analytics).toEqual([

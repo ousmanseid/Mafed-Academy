@@ -75,6 +75,7 @@ beforeEach(async () => {
   store.saved = [];
   store.submitted = [];
   store.saveError = null;
+  window.localStorage.clear();
   window.confirm = () => true;
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -110,7 +111,7 @@ describe('Teacher gradebook page', () => {
     await type(input('Assignment for Abebe Kebede'), '17');
     await type(input('Final Examination for Abebe Kebede'), '52.5');
     await type(input('Test for Sara Ali'), '15');
-    await act(async () => button(/Save marks \(3\)/).click());
+    await act(async () => button(/Save draft \(3\)/).click());
     await flush();
 
     expect(store.saved).toHaveLength(1);
@@ -127,13 +128,13 @@ describe('Teacher gradebook page', () => {
     await flush();
     await type(input('Final Examination for Abebe Kebede'), '75');
     expect(input('Final Examination for Abebe Kebede').getAttribute('aria-invalid')).toBe('true');
-    await act(async () => button(/Save marks/).click());
+    await act(async () => button(/Save draft/).click());
     expect(store.saved).toHaveLength(0);
     expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/out of range/);
 
     await type(input('Final Examination for Abebe Kebede'), '55');
     store.saveError = 'These marks are with the Department Head and cannot be changed now.';
-    await act(async () => button(/Save marks/).click());
+    await act(async () => button(/Save draft/).click());
     await flush();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('Department Head');
     expect(input('Final Examination for Abebe Kebede').value).toBe('55');
@@ -143,12 +144,23 @@ describe('Teacher gradebook page', () => {
     store.data = gradebook({ e1: { T: 18, A: 17, F: null } });
     await act(async () => root.render(<TeacherGradebookPage />));
     await flush();
-    expect(button(/Submit for approval/).disabled).toBe(true);
+    expect(button(/Submit for Department Head approval/).disabled).toBe(true);
     expect(container.textContent).toContain('1 student has missing marks.');
 
     await type(input('Final Examination for Abebe Kebede'), '50');
-    expect(button(/Submit for approval/).disabled).toBe(true); // unsaved
+    expect(button(/Submit for Department Head approval/).disabled).toBe(true); // unsaved
     expect(container.textContent).toContain('Save your marks first.');
+  });
+
+  it('brings back marks typed before a refresh as unsaved (Submit stays off until they are saved)', async () => {
+    store.data = gradebook({ e1: { T: 18, A: 17, F: null } });
+    window.localStorage.setItem('mafed.gradebook.unsaved:ex:sec:math', JSON.stringify({ e1: { F: '50' } }));
+    await act(async () => root.render(<TeacherGradebookPage />));
+    await flush();
+    expect(input('Final Examination for Abebe Kebede').value).toBe('50');
+    expect(container.textContent).toContain('brought back');
+    expect(button(/Save draft \(1\)/)).toBeTruthy();
+    expect(button(/Submit for Department Head approval/).disabled).toBe(true);
   });
 
   it('is view-only when the examination is not open', async () => {
@@ -156,7 +168,23 @@ describe('Teacher gradebook page', () => {
     await act(async () => root.render(<TeacherGradebookPage />));
     await flush();
     expect(input('Test for Abebe Kebede').disabled).toBe(true);
-    expect(button(/Save marks|Saved/)).toBeUndefined();
+    expect(button(/Save draft|All marks saved/)).toBeUndefined();
     expect(container.textContent).toContain('view only');
+  });
+
+  it('tells the teacher clearly when an examination is still in Draft status', async () => {
+    store.data = gradebook(
+      {},
+      {
+        activeExaminationId: null,
+        examinations: [],
+        draftExaminationNames: ['Semester 1 Final Examination'],
+        marksOpen: false,
+      },
+    );
+    await act(async () => root.render(<TeacherGradebookPage />));
+    await flush();
+    expect(container.textContent).toContain('Semester 1 Final Examination');
+    expect(container.textContent).toContain('still in Draft status');
   });
 });

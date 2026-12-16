@@ -13,3 +13,11 @@ export async function PATCH(request: Request, context: { params: { id: string } 
     request,
   );
 }
+
+export async function DELETE(request: Request, context: { params: { id: string } }) {
+  return proxyApiResponse(
+    `/academics/subjects/${encodeURIComponent(context.params.id)}`,
+    { method: 'DELETE' },
+    request,
+  );
+}

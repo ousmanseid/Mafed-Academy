@@ -60,8 +60,9 @@ export class AcademicOperationsController {
     @Query('examinationId') examinationId?: string,
     @Query('sectionId') sectionId?: string,
     @Query('subjectId') subjectId?: string,
+    @Query('academicYearId') academicYearId?: string,
   ) {
-    return this.teacherOps.getGradebookWorkbench(session, { examinationId, sectionId, subjectId });
+    return this.teacherOps.getGradebookWorkbench(session, { examinationId, sectionId, subjectId, academicYearId });
   }
 
   @Post('teacher/gradebook/draft')
@@ -120,7 +121,7 @@ export class AcademicOperationsController {
   @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
   gradeSubmission(
     @Param('id') id: string,
-    @Body() body: { score: number; comment?: string },
+    @Body() body: { score?: number | null; comment?: string; action?: 'Graded' | 'ReturnForResubmission'; syncToGradebook?: boolean },
     @CurrentSession() session: SmisSession,
   ) {
     return this.teacherOps.gradeSubmission(id, body, session);
@@ -216,8 +217,12 @@ export class AcademicOperationsController {
   @Get('depthead/assignment-options')
   @RequireActor(ActorCode.ACT_09)
   @RequireAppointment('DepartmentHead')
-  getDeptAssignmentOptions(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
-    return this.leadershipOps.getDeptAssignmentOptions(session, req.activeAppointment);
+  getDeptAssignmentOptions(
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+    @Query('academicYearId') academicYearId?: string,
+  ) {
+    return this.leadershipOps.getDeptAssignmentOptions(session, req.activeAppointment, academicYearId);
   }
 
   @Post('depthead/assignments')
@@ -237,6 +242,18 @@ export class AcademicOperationsController {
     @Req() req: AppointmentRequest,
   ) {
     return this.leadershipOps.assignDeptTeacher(body, session, req.activeAppointment);
+  }
+
+  @Patch('depthead/assignments/:id')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  reassignDeptTeacher(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { employeeId?: string; assignmentRole?: 'Primary' | 'CoTeacher' },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.reassignDeptTeacher(id, body, session, req.activeAppointment);
   }
 
   @Post('depthead/assignments/:id/deactivate')
@@ -260,8 +277,20 @@ export class AcademicOperationsController {
   @Get('depthead/curriculum')
   @RequireActor(ActorCode.ACT_09)
   @RequireAppointment('DepartmentHead')
-  getDeptCurriculum(@CurrentSession() session: SmisSession, @Req() req: AppointmentRequest) {
-    return this.leadershipOps.listDeptCurriculum(session, req.activeAppointment);
+  getDeptCurriculum(
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeId') gradeId?: string,
+    @Query('streamId') streamId?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    return this.leadershipOps.listDeptCurriculum(session, req.activeAppointment, {
+      academicYearId,
+      gradeId,
+      streamId,
+      includeInactive: includeInactive === 'true',
+    });
   }
 
   @Post('depthead/curriculum')
@@ -273,6 +302,18 @@ export class AcademicOperationsController {
     @Req() req: AppointmentRequest,
   ) {
     return this.leadershipOps.addDeptCurriculumItem(body, session, req.activeAppointment);
+  }
+
+  @Patch('depthead/curriculum/:id')
+  @RequireActor(ActorCode.ACT_09)
+  @RequireAppointment('DepartmentHead')
+  updateDeptCurriculum(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: any,
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.updateDeptCurriculumItem(id, body ?? {}, session, req.activeAppointment);
   }
 
   @Get('depthead/analytics')
@@ -354,6 +395,45 @@ export class AcademicOperationsController {
     @Req() req: AppointmentRequest,
   ) {
     return this.leadershipOps.getGradeRankPreview(String(examinationId ?? ''), session, req.activeAppointment);
+  }
+
+  /** Academic years and examinations (with semester) of the Head of Grade's grade, for the consolidated view. */
+  @Get('gradehead/consolidated/examinations')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  listGradeConsolidatedExaminations(
+    @Query('academicYearId') academicYearId: string | undefined,
+    @Query('gradeId') gradeId: string | undefined,
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.listGradeConsolidatedExaminations(session, academicYearId, req.activeAppointment, gradeId || undefined);
+  }
+
+  /** Consolidated class results: students × registered courses, approval status, totals, semester rank. */
+  @Get('gradehead/consolidated')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeConsolidatedResults(
+    @Query('examinationId') examinationId: string,
+    @Query('sectionId') sectionId: string | undefined,
+    @Query('gradeId') gradeId: string | undefined,
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.getGradeConsolidatedResults(session, { examinationId, sectionId, gradeId: gradeId || undefined }, req.activeAppointment);
+  }
+
+  /** Approves a complete section's results and forwards every course of it to the Registrar together. */
+  @Post('gradehead/consolidated/forward')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  forwardGradeSectionResults(
+    @Body() body: { examinationId: string; sectionId: string; comments?: string; gradeId?: string },
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.forwardGradeSectionResults(session, body, req.activeAppointment);
   }
 
   @Post('gradehead/moderation')

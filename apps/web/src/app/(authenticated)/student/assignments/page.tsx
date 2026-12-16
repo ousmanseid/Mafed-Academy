@@ -29,7 +29,7 @@ export default function StudentAssignmentsPage() {
   // Submit Modal state
   const [submitModalOpen, setSubmitModalOpen] = useState(false);
   const [targetAssignment, setTargetAssignment] = useState<AssignmentItem | null>(null);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -59,7 +59,7 @@ export default function StudentAssignmentsPage() {
 
   const handleOpenSubmit = (assignment: AssignmentItem) => {
     setTargetAssignment(assignment);
-    setSelectedFile(null);
+    setSelectedFiles([]);
     setNotes('');
     setSubmitError(null);
     setSubmittedVersion(null);
@@ -75,11 +75,15 @@ export default function StudentAssignmentsPage() {
 
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!targetAssignment || !selectedFile || submitting) return;
+    if (!targetAssignment || selectedFiles.length === 0 || submitting) return;
+    if (selectedFiles.length > 5) {
+      setSubmitError('Upload at most 5 files per assignment submission.');
+      return;
+    }
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const result = await submitAssignment(targetAssignment.id, selectedFile, notes);
+      const result = await submitAssignment(targetAssignment.id, selectedFiles, notes);
       setSubmittedVersion(result);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Your submission could not be recorded.');
@@ -101,7 +105,7 @@ export default function StudentAssignmentsPage() {
             Assignments & Lab Deliverables
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Continuous assessment homework, laboratory reports, and STEM projects (20% term mark)
+            Continuous assessment coursework, laboratory reports, and projects aligned with your registered subjects
           </p>
         </div>
 
@@ -203,9 +207,17 @@ export default function StudentAssignmentsPage() {
                     )}
 
                     {isPending && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                      <span
+                        className={`inline-flex items-center gap-1 text-[11px] font-bold border px-2.5 py-0.5 rounded-full ${
+                          submission?.status === 'ResubmissionRequested'
+                            ? 'bg-purple-50 text-purple-800 border-purple-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
                         <Clock className="w-3.5 h-3.5" />
-                        Pending Submission
+                        {submission?.status === 'ResubmissionRequested'
+                          ? 'Resubmission Requested'
+                          : 'Pending Submission'}
                       </span>
                     )}
                   </div>
@@ -286,6 +298,11 @@ export default function StudentAssignmentsPage() {
                             <span className="text-red-600 font-bold ml-1">(Late Submission)</span>
                           )}
                         </p>
+                        {submission.status === 'ResubmissionRequested' && submission.teacherFeedback && (
+                          <p className="text-[11px] text-purple-800 font-semibold mt-1">
+                            Revision requested: &ldquo;{submission.teacherFeedback}&rdquo;
+                          </p>
+                        )}
                       </div>
 
                       {isGraded && (
@@ -385,13 +402,25 @@ export default function StudentAssignmentsPage() {
                     <FileText className="w-8 h-8 text-stitch-primary mx-auto mb-1" />
                     <input
                       type="file"
+                      multiple
                       accept={STUDENT_UPLOAD_ACCEPT}
-                      onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                      onChange={(e) => setSelectedFiles(Array.from(e.target.files ?? []).slice(0, 5))}
                       required
                       disabled={submitting}
                       className="w-full text-xs p-1.5 border border-slate-200 rounded-lg bg-white mt-1"
                     />
-                    <p className="text-[10px] text-slate-400 mt-1">Accepted formats: {STUDENT_UPLOAD_HINT}</p>
+                    <p className="text-[10px] text-slate-500 mt-1">
+                      Up to 5 files · Accepted formats: {STUDENT_UPLOAD_HINT}
+                    </p>
+                    {selectedFiles.length > 0 && (
+                      <ul className="mt-2 text-left text-[11px] text-slate-700 space-y-0.5">
+                        {selectedFiles.map((f, idx) => (
+                          <li key={idx} className="truncate font-mono">
+                            {idx + 1}. {f.name}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 </div>
 
@@ -427,10 +456,10 @@ export default function StudentAssignmentsPage() {
                   </Button>
                   <Button
                     type="submit"
-                    disabled={submitting || !selectedFile}
+                    disabled={submitting || selectedFiles.length === 0}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    {submitting ? 'Uploading...' : 'Confirm & Submit'}
+                    {submitting ? 'Uploading...' : `Confirm & Submit (${selectedFiles.length})`}
                   </Button>
                 </div>
               </form>

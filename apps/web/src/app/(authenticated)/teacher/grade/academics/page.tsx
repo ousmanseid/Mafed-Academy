@@ -4,7 +4,7 @@ import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { GradeRankReview } from '@/components/teacher/grade-rank-review';
+import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
 import {
   GraduationCap,
   CheckCircle2,
@@ -26,6 +26,7 @@ interface SubmissionLine {
   studentCode: string;
   studentName: string;
   totalWeightedScore: number;
+  componentBreakdown?: Record<string, { name?: string; rawScore?: number; maxScore?: number }>;
 }
 type LineState =
   | { status: 'loading' }
@@ -105,7 +106,7 @@ export default function TeacherGradeAcademicsPage() {
           Grade Results Review
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Review Department Head-approved marks and the semester ranking, then forward them to the Registrar or return them.
+          Choose a year, semester and section to see every student's marks in every course, find missing or unapproved courses, check totals and the semester ranking, then approve and forward the section to the Registrar. Individual course sheets can still be returned below.
         </p>
       </div>
 
@@ -122,6 +123,9 @@ export default function TeacherGradeAcademicsPage() {
           <span>{formError || error}</span>
         </div>
       )}
+
+      {/* The class-wide view: students × courses, missing marks, totals, semester rank, forward to the Registrar. */}
+      <ConsolidatedResultsView mode="gradehead" />
 
       {/* Teacher Assignment Coverage & Exam Packages */}
       {academics.teacherCoverage && (
@@ -172,11 +176,6 @@ export default function TeacherGradeAcademicsPage() {
         </div>
       )}
 
-      {academics.gradePackages && academics.gradePackages.length > 0 && (
-        <GradeRankReview
-          examinations={academics.gradePackages.map((p) => ({ examinationId: p.examinationId, examinationName: p.examinationName }))}
-        />
-      )}
 
       {/* Section Consensus Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -195,7 +194,7 @@ export default function TeacherGradeAcademicsPage() {
       {returningId && (
         <Card className="p-6 bg-amber-50 border-amber-200 shadow-sm">
           <form onSubmit={handleReturnSubmit} className="space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Return Batch to Teacher with Mandatory Rationale</h3>
+            <h3 className="text-sm font-bold text-slate-900">Return Batch to Department Head with Mandatory Rationale</h3>
             <Input
               value={comments}
               onChange={(e) => setComments(e.target.value)}
@@ -317,6 +316,7 @@ export default function TeacherGradeAcademicsPage() {
                             <tr>
                               <th className="py-2 px-3">Student ID</th>
                               <th className="py-2 px-3">Student Name</th>
+                              <th className="py-2 px-3">Components (Test / Assignment / Final)</th>
                               <th className="py-2 px-3 text-right">Weighted Score</th>
                             </tr>
                           </thead>
@@ -325,6 +325,13 @@ export default function TeacherGradeAcademicsPage() {
                               <tr key={line.id}>
                                 <td className="py-2 px-3 font-mono font-bold">{line.studentCode}</td>
                                 <td className="py-2 px-3">{line.studentName}</td>
+                                <td className="py-2 px-3 text-[11px] text-slate-600">
+                                  {line.componentBreakdown
+                                    ? Object.values(line.componentBreakdown)
+                                        .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
+                                        .join(' · ')
+                                    : '—'}
+                                </td>
                                 <td className="py-2 px-3 text-right font-mono font-bold text-[#0B1843]">
                                   {line.totalWeightedScore}%
                                 </td>

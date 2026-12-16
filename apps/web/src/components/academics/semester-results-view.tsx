@@ -43,6 +43,8 @@ export interface SemesterResultsData {
     isComplete: boolean;
     overallRank: number | null;
     rankedStudents: number;
+    /** False while other students of the grade still have unpublished courses (the rank may change). */
+    rankIsFinal?: boolean;
     rankingScope: 'Grade';
   } | null;
   courses: SemesterResultCourse[];
@@ -231,7 +233,17 @@ export function SemesterResultsView({ studentId }: { studentId?: string }) {
             <SummaryTile
               emphasis
               label="Overall rank"
-              value={summary.overallRank !== null ? <>{summary.overallRank}<span className="text-xs font-semibold text-white/70"> / {summary.rankedStudents}</span></> : <span className="text-sm">Pending</span>}
+              value={
+                summary.overallRank !== null ? (
+                  <>
+                    {summary.overallRank}
+                    <span className="text-xs font-semibold text-white/70"> / {summary.rankedStudents}</span>
+                    {summary.rankIsFinal === false && <span className="block text-[10px] font-semibold text-white/70">provisional</span>}
+                  </>
+                ) : (
+                  <span className="text-sm">Pending</span>
+                )
+              }
             />
           </div>
         )}

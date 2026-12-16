@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { defer, filter, finalize, from, interval, map, merge, Observable, Subject, switchMap, takeUntil } from 'rxjs';
 import { ActorCode } from '@mafed/shared';
 import type { SmisSession } from '../auth/session.service.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { PrismaService } from '../database/prisma.service.js';
 
 /** Actors whose portals only concern their own student/application records. */
@@ -58,7 +59,7 @@ const ROLE_SUBSCRIPTIONS: Record<string, Set<RealtimeDomain>> = {
   [ActorCode.ACT_09]: new Set(['results', 'academics']),
   [ActorCode.ACT_10]: new Set(['results', 'academics', 'students']),
   [ActorCode.ACT_11]: new Set(['students', 'results', 'academics', 'finance']),
-  [ActorCode.ACT_12]: new Set(['parents', 'students', 'results', 'finance']),
+  [ActorCode.ACT_12]: new Set(['parents', 'students', 'results', 'academics', 'finance']),
   [ActorCode.ACT_13]: new Set(['admissions', 'finance']),
   [ActorCode.ACT_14]: new Set(['academics', 'registrar']),
   [ActorCode.ACT_15]: new Set(['director', 'results', 'students']),
@@ -211,6 +212,7 @@ export class RealtimeService implements OnModuleDestroy {
   }
 
   publish(event: Omit<RealtimeEventPayload, 'timestamp'>): void {
+    bumpSyncEpoch(event.domain);
     this.subject.next({
       ...event,
       timestamp: new Date().toISOString(),
@@ -226,8 +228,7 @@ export class RealtimeService implements OnModuleDestroy {
           filter((evt) => {
             // Events addressed to users go to those users only (their own notifications), never to others.
             if (evt.targetUserIds) return evt.targetUserIds.includes(session.userId);
-            const domainAllowed =
-              evt.domain === 'academics' || allowedDomains.has(evt.domain);
+            const domainAllowed = allowedDomains.has(evt.domain);
             return domainAllowed && this.isDeliverable(evt, scope);
           }),
         ),

@@ -362,6 +362,7 @@ export default function ParentPortalPage() {
                           <span className="font-bold text-slate-900 block">{sub.name}</span>
                           <span className="text-[10px] font-mono text-slate-500">
                             {sub.code} · {sub.semester}
+                            {sub.teacherName ? ` · ${sub.teacherName}` : ''}
                           </span>
                         </div>
                         <span className="font-mono text-[11px] text-[#0B1843] font-bold">

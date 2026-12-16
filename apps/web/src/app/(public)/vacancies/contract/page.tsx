@@ -150,7 +150,7 @@ function ContractPageInner() {
   };
 
   const terms = view?.contract;
-  const hrEmail = view?.hrContactEmail || 'mafedacademysupport@gmail.com';
+  const hrEmail = view?.hrContactEmail || 'mafedacademyteam@gmail.com';
 
   return (
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-6">

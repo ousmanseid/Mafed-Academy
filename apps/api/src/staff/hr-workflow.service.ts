@@ -6,6 +6,7 @@ import { ActorCode, Errors, OutboxEventType } from '@mafed/shared';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
+import { getSyncEpoch } from '../common/sync-epoch.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { FileValidationService } from '../storage/file-validation.service.js';
@@ -57,12 +58,14 @@ export class HrWorkflowService {
   private catalogCache: {
     departments: Array<{ id: string; name: string; code: string }>;
     subjects: Array<{ id: string; code: string; name: string; departmentId: string }>;
+    epoch: string;
     expiresAt: number;
   } | null = null;
 
   private async getCachedDepartmentsAndSubjects() {
     const canCache = typeof (this.prisma as any).$queryRaw === 'function';
-    if (canCache && this.catalogCache && Date.now() < this.catalogCache.expiresAt) {
+    const epoch = getSyncEpoch('academics', 'registrar');
+    if (canCache && this.catalogCache && this.catalogCache.epoch === epoch && Date.now() < this.catalogCache.expiresAt) {
       return this.catalogCache;
     }
     const [departments, subjects] = await Promise.all([
@@ -75,7 +78,7 @@ export class HrWorkflowService {
           })
         : Promise.resolve([]),
     ]);
-    const entry = { departments, subjects, expiresAt: Date.now() + 15_000 };
+    const entry = { departments, subjects, epoch, expiresAt: Date.now() + 15_000 };
     if (canCache) {
       this.catalogCache = entry;
     }

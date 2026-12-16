@@ -1,6 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 import {
@@ -9,6 +11,7 @@ import {
   FINAL_EXAM_MAX,
   canonicalComponentName,
   componentCategory,
+  followsMarkingPolicy,
 } from './assessment-structure.js';
 
 export interface CreateAssessmentComponentDto {
@@ -58,7 +61,51 @@ export class AssessmentWeightingService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
+
+  async assertDepartmentHeadComponentScope(userId: string, subjectId?: string) {
+    if (!subjectId || typeof (this.prisma as any).appointment?.findFirst !== 'function') return undefined;
+    const now = new Date();
+    const [appt, subject] = await Promise.all([
+      this.prisma.appointment.findFirst({
+        where: {
+          appointmentType: 'DepartmentHead',
+          status: 'Active',
+          startDate: { lte: now },
+          endDate: { gte: now },
+          employee: { person: { userAccount: { id: userId } } },
+        },
+        select: { departmentId: true },
+      }),
+      this.prisma.subject.findUnique({ where: { id: subjectId }, select: { departmentId: true } }),
+    ]);
+    if (!appt?.departmentId) {
+      throw Errors.forbidden('An active Department Head appointment is required to configure department assessment components.');
+    }
+    if (subject && subject.departmentId !== appt.departmentId) {
+      throw Errors.forbidden('Department Heads can only configure assessments for subjects in their own department.', 'DEPARTMENT_SCOPE_MISMATCH');
+    }
+    return appt.departmentId;
+  }
+
+  async resolveDepartmentHeadDepartmentId(userId: string): Promise<string> {
+    const now = new Date();
+    const appt = await this.prisma.appointment.findFirst({
+      where: {
+        appointmentType: 'DepartmentHead',
+        status: 'Active',
+        startDate: { lte: now },
+        endDate: { gte: now },
+        employee: { person: { userAccount: { id: userId } } },
+      },
+      select: { departmentId: true },
+    });
+    if (!appt?.departmentId) {
+      throw Errors.forbidden('An active Department Head appointment is required.');
+    }
+    return appt.departmentId;
+  }
 
   /**
    * Create an assessment component for an examination subject
@@ -220,6 +267,12 @@ export class AssessmentWeightingService {
       );
 
       return component;
+    }).then((component) => {
+      bumpSyncEpoch('academics');
+      bumpSyncEpoch('results');
+      this.realtime?.publish({ domain: 'academics', action: 'ASSESSMENT_COMPONENT_CREATED' });
+      this.realtime?.publish({ domain: 'results', action: 'ASSESSMENT_COMPONENT_CREATED' });
+      return component;
     });
   }
 
@@ -233,6 +286,7 @@ export class AssessmentWeightingService {
         subjectId,
       },
       orderBy: { name: 'asc' },
+      take: 50,
     });
 
     const totalWeight = components.reduce(
@@ -240,7 +294,8 @@ export class AssessmentWeightingService {
       0,
     );
 
-    const isComplete = Math.abs(totalWeight - 100.0) < 0.001;
+    // Test + Assignment + Final Examination (60) = 100: one of each, not just any components summing to 100.
+    const isComplete = Math.abs(totalWeight - 100.0) < 0.001 && followsMarkingPolicy(components);
 
     return {
       examinationId,
@@ -296,6 +351,11 @@ export class AssessmentWeightingService {
       );
 
       return { deleted: true, id: componentId };
+    }).then((res) => {
+      bumpSyncEpoch('academics');
+      bumpSyncEpoch('results');
+      this.realtime?.publish({ domain: 'academics', action: 'ASSESSMENT_COMPONENT_DELETED' });
+      return res;
     });
   }
 }

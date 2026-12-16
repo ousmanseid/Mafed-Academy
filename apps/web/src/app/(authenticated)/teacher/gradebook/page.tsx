@@ -19,6 +19,35 @@ import { Input } from '@/components/ui/input';
 
 type CellMap = Record<string, Record<string, string>>;
 
+const WORKFLOW = ['Draft', 'Complete', 'Submitted', 'Under Review', 'Approved', 'Published'] as const;
+const WORKFLOW_HELP: Record<(typeof WORKFLOW)[number], string> = {
+  Draft: 'Marks saved as a draft — some are still missing',
+  Complete: 'Every mark is entered — ready to submit',
+  Submitted: 'With the Department Head',
+  'Under Review': 'Approved by the Department Head — with the Head of Grade',
+  Approved: 'Approved by the Head of Grade — with the Registrar',
+  Published: 'Published to students and guardians',
+};
+
+/** Typed-but-unsaved marks survive a refresh or navigation: kept per mark sheet in this browser only. */
+const unsavedKey = (examId: string, sectionId: string, subjectId: string) => `mafed.gradebook.unsaved:${examId}:${sectionId}:${subjectId}`;
+function readUnsaved(key: string): CellMap {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as CellMap) : {};
+  } catch {
+    return {};
+  }
+}
+function writeUnsaved(key: string, value: CellMap | null) {
+  try {
+    if (!value || Object.keys(value).length === 0) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage unavailable: unsaved marks just are not kept */
+  }
+}
+
 export default function TeacherGradebookPage() {
   const { loadGradebook, saveAllDraftMarks, submitMarks, requestCorrection } = useTeacherStore();
   const [data, setData] = useState<TeacherGradebookData | null>(null);
@@ -32,6 +61,8 @@ export default function TeacherGradebookPage() {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [restored, setRestored] = useState(0);
+  const [semesterFilter, setSemesterFilter] = useState('');
 
   // Post-publication correction state
   const [correctingStudent, setCorrectingStudent] = useState<{
@@ -44,14 +75,14 @@ export default function TeacherGradebookPage() {
   const [sendingCorrection, setSendingCorrection] = useState(false);
 
   const hydrateGradebook = useCallback(
-    async (examinationId?: string, sectionId?: string, subjectId?: string, quiet = false) => {
+    async (examinationId?: string, sectionId?: string, subjectId?: string, quiet = false, academicYearId?: string) => {
       if (!quiet) setLoading(true);
       if (!quiet) setError(null);
       try {
-        const res = await loadGradebook({ examinationId, sectionId, subjectId });
+        const res = await loadGradebook({ examinationId, sectionId, subjectId, academicYearId });
         setData(res);
         if (res.activeAssignment) {
-          setSelectedSectionKey(`${res.activeAssignment.sectionId}::${res.activeAssignment.subjectId}`);
+          setSelectedSectionKey(`${res.activeAssignment.academicYearId ?? ''}::${res.activeAssignment.sectionId}::${res.activeAssignment.subjectId}`);
         }
         setSelectedExamId(res.activeExaminationId ?? '');
         // Blank = not entered yet; a saved 0 shows as 0.
@@ -63,8 +94,37 @@ export default function TeacherGradebookPage() {
             initial[row.studentEnrollmentId]![comp.id] = raw === null || raw === undefined ? '' : fmtMark(raw);
           }
         }
+        // The saved baseline is its own copy: restored typing below must count as unsaved.
+        setSavedCells(Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, { ...v }])));
+        // Bring back marks typed but not saved before a refresh or navigation (only while the sheet is editable).
+        const editableNow = Boolean(res.marksOpen) && !res.isLocked;
+        let restoredCount = 0;
+        if (res.activeExaminationId && res.activeAssignment && editableNow) {
+          const pending = readUnsaved(unsavedKey(res.activeExaminationId, res.activeAssignment.sectionId, res.activeAssignment.subjectId));
+          for (const [enrId, comps] of Object.entries(pending)) {
+            if (!initial[enrId]) continue;
+            for (const [compId, value] of Object.entries(comps)) {
+              if (compId in initial[enrId]! && initial[enrId]![compId] !== value) {
+                initial[enrId] = { ...initial[enrId]!, [compId]: value };
+                restoredCount += 1;
+              }
+            }
+          }
+        }
+        setRestored(restoredCount);
         setCells(initial);
-        setSavedCells(initial);
+        // The selection lives in the address bar, so a refresh reopens the same class and examination.
+        if (res.activeAssignment) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('year', res.activeAssignment.academicYearId ?? '');
+          url.searchParams.set('section', res.activeAssignment.sectionId);
+          url.searchParams.set('subject', res.activeAssignment.subjectId);
+          if (res.activeExaminationId) url.searchParams.set('exam', res.activeExaminationId);
+          else url.searchParams.delete('exam');
+          window.history.replaceState(window.history.state, '', url.toString());
+        }
+        const activeSem = res.examinations.find((e) => e.id === res.activeExaminationId)?.semester ?? '';
+        setSemesterFilter(activeSem ?? '');
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Unable to load the gradebook.');
       } finally {
@@ -75,7 +135,14 @@ export default function TeacherGradebookPage() {
   );
 
   useEffect(() => {
-    void hydrateGradebook();
+    const q = new URLSearchParams(window.location.search);
+    void hydrateGradebook(
+      q.get('exam') || undefined,
+      q.get('section') || undefined,
+      q.get('subject') || undefined,
+      false,
+      q.get('year') || undefined,
+    );
   }, [hydrateGradebook]);
 
   const changedEntries = useMemo(() => {
@@ -94,6 +161,26 @@ export default function TeacherGradebookPage() {
   }, [cells, savedCells, data]);
   const dirty = changedEntries.length > 0;
 
+  // Keep unsaved typing in this browser until it is saved, and warn before leaving the page with it.
+  useEffect(() => {
+    if (!data?.activeExaminationId || !data.activeAssignment) return;
+    const key = unsavedKey(data.activeExaminationId, data.activeAssignment.sectionId, data.activeAssignment.subjectId);
+    const pending: CellMap = {};
+    for (const e of changedEntries) {
+      pending[e.studentEnrollmentId] = { ...(pending[e.studentEnrollmentId] || {}), [e.assessmentComponentId]: e.value };
+    }
+    writeUnsaved(key, pending);
+  }, [changedEntries, data?.activeExaminationId, data?.activeAssignment]);
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
   // Reviewer decisions (Department Head, Head of Grade, Registrar) reload the sheet, never over unsaved typing.
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -104,23 +191,45 @@ export default function TeacherGradebookPage() {
       data.activeAssignment.sectionId,
       data.activeAssignment.subjectId,
       true,
+      data.activeAssignment.academicYearId,
     );
   });
 
-  const confirmLeave = () => !dirty || window.confirm('You have unsaved marks. Leave them without saving?');
+  const confirmLeave = () => {
+    if (!dirty) return true;
+    if (!window.confirm('You have unsaved marks. Leave them without saving?')) return false;
+    if (data?.activeExaminationId && data.activeAssignment) {
+      writeUnsaved(unsavedKey(data.activeExaminationId, data.activeAssignment.sectionId, data.activeAssignment.subjectId), null);
+    }
+    return true;
+  };
 
   const handleAssignmentChange = (key: string) => {
     if (!confirmLeave()) return;
     setSelectedSectionKey(key);
-    const [sectionId, subjectId] = key.split('::');
-    void hydrateGradebook(selectedExamId || undefined, sectionId, subjectId);
+    const [academicYearId, sectionId, subjectId] = key.split('::');
+    // Keep the examination only when the new class is in the same grade; otherwise the server picks that grade's.
+    const next = data?.assignments.find((a) => a.sectionId === sectionId && a.subjectId === subjectId);
+    const currentExam = data?.examinations.find((e) => e.id === selectedExamId);
+    const keepExam = currentExam && next && currentExam.gradeId === next.gradeId ? selectedExamId : undefined;
+    void hydrateGradebook(keepExam || undefined, sectionId, subjectId, false, academicYearId);
+  };
+
+  const handleSemesterChange = (sem: string) => {
+    const first = data?.examinations.find((e) => (e.semester ?? '') === sem && e.status === 'Active') ?? data?.examinations.find((e) => (e.semester ?? '') === sem);
+    setSemesterFilter(sem);
+    if (first && first.id !== selectedExamId) {
+      setSelectedExamId(first.id);
+      const [academicYearId, sectionId, subjectId] = selectedSectionKey.split('::');
+      void hydrateGradebook(first.id, sectionId, subjectId, false, academicYearId);
+    }
   };
 
   const handleExamChange = (examId: string) => {
     if (!confirmLeave()) return;
     setSelectedExamId(examId);
-    const [sectionId, subjectId] = selectedSectionKey.split('::');
-    void hydrateGradebook(examId, sectionId, subjectId);
+    const [academicYearId, sectionId, subjectId] = selectedSectionKey.split('::');
+    void hydrateGradebook(examId, sectionId, subjectId, false, academicYearId);
   };
 
   const handleCell = (enrollmentId: string, componentId: string, value: string) => {
@@ -136,14 +245,20 @@ export default function TeacherGradebookPage() {
     return n;
   }, [cells, data]);
 
-  const handleSaveAll = async () => {
+  const handleSaveAll = async (onlyComponentId?: string) => {
     if (!data?.activeAssignment || !data.activeExaminationId || !dirty) return;
-    if (invalidCount > 0) {
-      setError(`${invalidCount} mark${invalidCount === 1 ? ' is' : 's are'} out of range (marked in red). Fix ${invalidCount === 1 ? 'it' : 'them'} before saving.`);
+    const scope = onlyComponentId ? changedEntries.filter((e) => e.assessmentComponentId === onlyComponentId) : changedEntries;
+    if (scope.length === 0) return;
+    const badInScope = scope.filter((e) => {
+      const comp = data.components.find((c) => c.id === e.assessmentComponentId);
+      return !parseMarkCell(e.value, comp?.maxScore ?? 0).ok;
+    }).length;
+    if (badInScope > 0) {
+      setError(`${badInScope} mark${badInScope === 1 ? ' is' : 's are'} out of range (marked in red). Fix ${badInScope === 1 ? 'it' : 'them'} before saving.`);
       return;
     }
     const compMax = new Map(data.components.map((c) => [c.id, c.maxScore]));
-    const entries = changedEntries.map((e) => {
+    const entries = scope.map((e) => {
       const parsed = parseMarkCell(e.value, compMax.get(e.assessmentComponentId) ?? 0);
       return {
         studentEnrollmentId: e.studentEnrollmentId,
@@ -160,12 +275,23 @@ export default function TeacherGradebookPage() {
         subjectId: data.activeAssignment.subjectId,
         entries,
       });
-      setFeedback(`Saved ${entries.length} mark${entries.length === 1 ? '' : 's'}.`);
+      const compName = onlyComponentId ? data.components.find((c) => c.id === onlyComponentId)?.name : null;
+      setFeedback(
+        `Saved ${entries.length} ${compName ? `${compName} ` : ''}mark${entries.length === 1 ? '' : 's'} as a draft. Nothing is sent to the Department Head until you submit.`,
+      );
+      // Saved marks are now on the server; keep only what is still unsaved (other columns) in this browser.
+      const key = unsavedKey(data.activeExaminationId, data.activeAssignment.sectionId, data.activeAssignment.subjectId);
+      const rest: CellMap = {};
+      for (const e of changedEntries.filter((x) => !scope.includes(x))) {
+        rest[e.studentEnrollmentId] = { ...(rest[e.studentEnrollmentId] || {}), [e.assessmentComponentId]: e.value };
+      }
+      writeUnsaved(key, rest);
       await hydrateGradebook(
         data.activeExaminationId,
         data.activeAssignment.sectionId,
         data.activeAssignment.subjectId,
         true,
+        data.activeAssignment.academicYearId,
       );
       setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
@@ -182,6 +308,12 @@ export default function TeacherGradebookPage() {
       setError('Save your marks before submitting.');
       return;
     }
+    if (
+      !window.confirm(
+        `Submit ${data.activeAssignment.subjectName} — ${data.activeAssignment.sectionName} marks to the Department Head for approval? You cannot change them unless they are returned to you.`,
+      )
+    )
+      return;
     setSubmitting(true);
     setError(null);
     try {
@@ -190,12 +322,13 @@ export default function TeacherGradebookPage() {
         sectionId: data.activeAssignment.sectionId,
         subjectId: data.activeAssignment.subjectId,
       });
-      setFeedback('Marks submitted to the Department Head.');
+      setFeedback('Marks submitted. They are now with the Department Head for approval.');
       await hydrateGradebook(
         data.activeExaminationId,
         data.activeAssignment.sectionId,
         data.activeAssignment.subjectId,
         true,
+        data.activeAssignment.academicYearId,
       );
       setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
@@ -225,6 +358,8 @@ export default function TeacherGradebookPage() {
         data.activeExaminationId || undefined,
         data.activeAssignment.sectionId,
         data.activeAssignment.subjectId,
+        false,
+        data.activeAssignment.academicYearId,
       );
       setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
@@ -239,7 +374,7 @@ export default function TeacherGradebookPage() {
     Boolean(data?.isLocked) ||
     Boolean(
       latestSubmission &&
-        ['Submitted', 'SubjectApproved', 'GradeApproved', 'Published'].includes(latestSubmission.status),
+        ['Submitted', 'SubjectApproved', 'ReturnedToDeptHead', 'GradeApproved', 'Published'].includes(latestSubmission.status),
     );
   const activeExam = data?.examinations.find((e) => e.id === data.activeExaminationId) ?? null;
   const marksOpen = Boolean(data?.marksOpen);
@@ -289,7 +424,8 @@ export default function TeacherGradebookPage() {
         <div>
           <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">Mark Entry</h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Test + Assignment + Final Examination (60) = 100. Enter every student&apos;s marks, save, then submit to the Department Head.
+            Test + Assignment + Final Examination (60) = 100. Enter and save each assessment whenever you are ready — saving keeps a
+            draft and never sends anything. When every student has all three marks, submit them for Department Head approval.
           </p>
         </div>
 
@@ -297,13 +433,17 @@ export default function TeacherGradebookPage() {
           <div className="flex gap-2">
             {editable && (
               <Button
-                onClick={handleSaveAll}
+                onClick={() => void handleSaveAll()}
                 disabled={saving || !dirty}
                 variant="outline"
-                className="rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
+                className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer ${
+                  dirty && invalidCount === 0
+                    ? 'border-[#0B1843] bg-[#F2F4FA] text-[#0B1843] hover:bg-[#E4E9F5]'
+                    : ''
+                }`}
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                <span>{saving ? 'Saving…' : dirty ? `Save marks (${changedEntries.length})` : 'Saved'}</span>
+                <span>{saving ? 'Saving…' : dirty ? `Save draft (${changedEntries.length})` : 'All marks saved'}</span>
               </Button>
             )}
             <Button
@@ -319,7 +459,7 @@ export default function TeacherGradebookPage() {
                     ? 'Submitted'
                     : latestSubmission?.status === 'ReturnedToTeacher'
                       ? 'Resubmit corrected marks'
-                      : 'Submit for approval'}
+                      : 'Submit for Department Head approval'}
               </span>
             </Button>
           </div>
@@ -342,7 +482,7 @@ export default function TeacherGradebookPage() {
       )}
 
       {/* Selectors */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
         <div>
           <label htmlFor="gb-class" className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
             Class &amp; subject
@@ -354,10 +494,30 @@ export default function TeacherGradebookPage() {
             className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
           >
             {(data?.assignments || []).map((a) => (
-              <option key={a.id} value={`${a.sectionId}::${a.subjectId}`}>
-                {a.subjectName} — {a.sectionName}
+              <option key={a.id} value={`${a.academicYearId ?? ''}::${a.sectionId}::${a.subjectId}`}>
+                {a.subjectName} — {a.sectionName}{a.academicYearName ? ` (${a.academicYearName})` : ''}
               </option>
             ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="gb-semester" className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+            Semester
+          </label>
+          <select
+            id="gb-semester"
+            value={semesterFilter}
+            onChange={(e) => {
+              if (confirmLeave()) handleSemesterChange(e.target.value);
+            }}
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
+          >
+            {[...new Set((data?.examinations || []).map((e) => e.semester ?? ''))].map((sem) => (
+              <option key={sem || 'none'} value={sem}>
+                {sem || 'Other'}
+              </option>
+            ))}
+            {(data?.examinations || []).length === 0 && <option value="">—</option>}
           </select>
         </div>
         <div>
@@ -371,13 +531,15 @@ export default function TeacherGradebookPage() {
             className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
           >
             {(data?.examinations || []).length === 0 && <option value="">No examination is open yet</option>}
-            {(data?.examinations || []).map((ex) => (
+            {(data?.examinations || [])
+              .filter((ex) => !semesterFilter || (ex.semester ?? '') === semesterFilter || ex.id === selectedExamId)
+              .map((ex) => (
               <option key={ex.id} value={ex.id}>
                 {ex.name}
                 {ex.semester ? ` · ${ex.semester}` : ''}
                 {ex.status === 'Active' ? '' : ` (${ex.status})`}
               </option>
-            ))}
+              ))}
           </select>
         </div>
         <div className="text-xs text-slate-700 flex flex-col justify-end gap-1">
@@ -386,8 +548,8 @@ export default function TeacherGradebookPage() {
             {data?.activeAssignment?.academicYearName ?? '—'}
           </span>
           <span>
-            <span className="font-bold text-slate-500 uppercase text-[11px]">Semester </span>
-            {data?.semester ?? activeExam?.semester ?? '—'}
+            <span className="font-bold text-slate-500 uppercase text-[11px]">Grade · Section </span>
+            {data?.activeAssignment ? `${data.activeAssignment.gradeName ?? ''} · ${data.activeAssignment.sectionName}` : '—'}
           </span>
         </div>
       </div>
@@ -419,6 +581,61 @@ export default function TeacherGradebookPage() {
             </span>
           )}
         </Card>
+      )}
+
+      {data?.activeExaminationId && data.workflowStage && (
+        <Card className="p-4 bg-white border-slate-200 space-y-3" data-testid="gradebook-workflow">
+          <ol className="flex flex-wrap items-center gap-1.5 text-[11px]" aria-label="Mark sheet progress">
+            {WORKFLOW.map((step, i) => {
+              const current = WORKFLOW.indexOf(data.workflowStage!);
+              const state = i < current ? 'done' : i === current ? 'current' : 'todo';
+              return (
+                <li key={step} className="flex items-center gap-1.5">
+                  <span
+                    aria-current={state === 'current' ? 'step' : undefined}
+                    className={`px-2.5 py-1 rounded-full font-bold ${
+                      state === 'current'
+                        ? 'bg-[#0B1843] text-white'
+                        : state === 'done'
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {step}
+                  </span>
+                  {i < WORKFLOW.length - 1 && <span className="text-slate-300">→</span>}
+                </li>
+              );
+            })}
+          </ol>
+          <p className="text-xs text-slate-700">
+            {data.returnedForCorrection ? (
+              <strong className="text-red-700">Returned to you for correction — fix the marks, save, then resubmit.</strong>
+            ) : (
+              WORKFLOW_HELP[data.workflowStage]
+            )}
+          </p>
+          {(data.componentProgress?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-2" aria-label="Assessment completion">
+              {data.componentProgress!.map((cp) => (
+                <span
+                  key={cp.componentId}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border ${
+                    cp.complete ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  {cp.name}: {cp.complete ? 'complete' : `${cp.entered} of ${cp.entered + cp.missing} entered · ${cp.missing} missing`}
+                </span>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {restored > 0 && (
+        <div role="status" className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-bold text-amber-900">
+          {restored} mark{restored === 1 ? '' : 's'} you typed earlier but did not save {restored === 1 ? 'was' : 'were'} brought back. Save them to keep them.
+        </div>
       )}
 
       {data?.structureProblem && data.activeExaminationId && (
@@ -477,7 +694,9 @@ export default function TeacherGradebookPage() {
           <div className="p-8 text-center text-sm text-slate-500">You have no teaching assignments.</div>
         ) : !data.activeExaminationId ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            No examination is open for this grade yet. The Registrar opens examinations for marks.
+            {(data.draftExaminationNames?.length ?? 0) > 0
+              ? `Examination "${data.draftExaminationNames!.join(', ')}" is still in Draft status. Ask the Registrar to open it for mark entry.`
+              : 'No examination is open for this grade yet. The Registrar opens examinations for marks.'}
           </div>
         ) : data.components.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
@@ -485,7 +704,9 @@ export default function TeacherGradebookPage() {
           </div>
         ) : data.roster.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            No students in this section are registered in this course{data.semester ? ` for ${data.semester}` : ''}.
+            {(data.sectionEnrolledCount ?? 0) > 0
+              ? `${data.sectionEnrolledCount} student${data.sectionEnrolledCount === 1 ? ' is' : 's are'} enrolled in ${data.activeAssignment?.sectionName ?? 'this section'}, but none ${data.sectionEnrolledCount === 1 ? 'is' : 'are'} registered in ${data.activeAssignment?.subjectName ?? 'this course'}${data.semester ? ` for ${data.semester}` : ''}. The Registrar adds the course to each student's enrollment.`
+              : `No students are enrolled in ${data.activeAssignment?.sectionName ?? 'this section'} yet.`}
           </div>
         ) : (
           <div>
@@ -506,11 +727,26 @@ export default function TeacherGradebookPage() {
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
                   <th className="py-3 px-4 w-10">No.</th>
                   <th className="py-3 px-4">Student</th>
-                  {data.components.map((comp) => (
-                    <th key={comp.id} className="py-3 px-4">
-                      {comp.name} <span className="font-normal text-[#0B1843]">({fmtMark(comp.maxScore)})</span>
-                    </th>
-                  ))}
+                  {data.components.map((comp) => {
+                    const pendingHere = changedEntries.filter((e) => e.assessmentComponentId === comp.id).length;
+                    return (
+                      <th key={comp.id} className="py-3 px-4 align-bottom">
+                        <span>
+                          {comp.name} <span className="font-normal text-[#0B1843]">({fmtMark(comp.maxScore)})</span>
+                        </span>
+                        {editable && pendingHere > 0 && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void handleSaveAll(comp.id)}
+                            className="block mt-1 text-[10px] font-bold normal-case tracking-normal text-[#0B1843] underline cursor-pointer"
+                          >
+                            Save {comp.name} ({pendingHere})
+                          </button>
+                        )}
+                      </th>
+                    );
+                  })}
                   <th className="py-3 px-4 text-right">Total (100)</th>
                   {data.publication && <th className="py-3 px-4 text-right">Published</th>}
                 </tr>

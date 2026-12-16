@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
 
 interface SetupData {
   academicYearId: string | null;
@@ -98,6 +99,7 @@ export default function RegistrarResultsPage() {
 
   const [form, setForm] = useState({ termId: '', gradeId: '', name: '', examWindowStart: '', examWindowEnd: '' });
   const [comp, setComp] = useState({ subjectId: '', name: '', maxScore: '' });
+  const [presetTest, setPresetTest] = useState('20');
 
   const load = useCallback(async () => {
     try {
@@ -176,6 +178,8 @@ export default function RegistrarResultsPage() {
         </div>
       )}
 
+      {setup && setup.grades.length > 0 && <ConsolidatedResultsView mode="registrar" grades={setup.grades} />}
+
       {!loading && !setup?.academicYearId && (
         <Card className="p-6 text-xs text-slate-600">No active academic year. Activate an academic year before configuring examinations.</Card>
       )}
@@ -215,6 +219,25 @@ export default function RegistrarResultsPage() {
               }}
             >
               <h3 className="font-bold text-slate-800 flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> New examination</h3>
+              {setup.terms.length === 0 && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 space-y-2 text-[11px] text-amber-950">
+                  <p>No semester terms exist for the active academic year yet. Add Semester 1 and Semester 2 first so examinations and teacher assignments can run.</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(
+                        () => send(`/api/v1/academics/years/${setup.academicYearId}?action=semesters`, 'POST', { action: 'semesters' }),
+                        'Added Semester 1 and Semester 2 for the active academic year.',
+                      )
+                    }
+                    className="bg-[#0B1843] text-white text-[11px] font-bold"
+                  >
+                    <Plus className="w-3 h-3 mr-1" /> Add Semester 1 &amp; Semester 2
+                  </Button>
+                </div>
+              )}
               <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Name, e.g. Semester 1 Final Examination" className={`${input} w-full`} />
               <div className="grid grid-cols-2 gap-2">
                 <select required value={form.termId} onChange={(e) => setForm({ ...form, termId: e.target.value })} className={input}>
@@ -263,6 +286,54 @@ export default function RegistrarResultsPage() {
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500">Each subject has three components: Test, Assignment and Final Examination (60). Test and Assignment share the other 40 marks; the school decides the split.</p>
+                {exam.status === 'Draft' && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
+                    This examination is <strong>Draft</strong> — teachers cannot enter or submit marks until you apply assessments below and click <strong>Open for mark entry</strong>.
+                  </div>
+                )}
+                {['Draft', 'Active'].includes(exam.status) && subjects.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
+                    <div className="text-[11px] text-slate-700">
+                      <span className="font-bold text-slate-900">Standard Mafed Setup:</span>{' '}
+                      Configure unconfigured curriculum subjects with Test + Assignment (= 40) + Final Examination (60).
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[10px] font-bold text-slate-600">Test</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={39}
+                        value={presetTest}
+                        onChange={(e) => setPresetTest(e.target.value)}
+                        className="w-14 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
+                      />
+                      <span className="text-[10px] text-slate-500 font-mono">
+                        / Assign {40 - (Number(presetTest) || 20)} / Final 60
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy || !(Number(presetTest) > 0 && Number(presetTest) < 40)}
+                        onClick={() => {
+                          const testMax = Number(presetTest) || 20;
+                          const assignmentMax = 40 - testMax;
+                          void run(
+                            () =>
+                              send('/api/v1/registrar/examinations/components/preset', 'POST', {
+                                examinationId: exam.id,
+                                testMax,
+                                assignmentMax,
+                              }),
+                            `Applied standard Test (${testMax}) + Assignment (${assignmentMax}) + Final Examination (60) preset.`,
+                          );
+                        }}
+                        className="bg-[#0B1843] text-white text-[11px] font-bold"
+                      >
+                        Apply Preset to All
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 <table className="w-full">
                   <thead className="text-[10px] uppercase text-slate-500">
                     <tr><th className="text-left py-1">Subject</th><th className="text-left py-1">Components</th><th className="text-right py-1">Total marks</th></tr>
@@ -457,12 +528,27 @@ export default function RegistrarResultsPage() {
                                   <tr>
                                     <td colSpan={5} className="px-3 pb-3">
                                       <div className="rounded-lg border border-slate-200 bg-white max-h-64 overflow-y-auto">
-                                        <table className="w-full">
+                                        <table className="w-full text-[11px]">
+                                          <thead className="bg-slate-50 text-[10px] uppercase text-slate-500">
+                                            <tr>
+                                              <th className="px-2 py-1 text-left">Student ID</th>
+                                              <th className="py-1 text-left">Student Name</th>
+                                              <th className="py-1 text-left">Components (Test / Assignment / Final)</th>
+                                              <th className="px-2 py-1 text-right">Total / 100</th>
+                                            </tr>
+                                          </thead>
                                           <tbody className="divide-y divide-slate-100">
                                             {(lines.data?.lines ?? []).map((l: any) => (
                                               <tr key={l.studentEnrollmentId}>
                                                 <td className="px-2 py-1 font-mono text-[#0B1843]">{l.studentCode}</td>
                                                 <td className="py-1">{l.studentName}</td>
+                                                <td className="py-1 text-slate-600">
+                                                  {l.componentBreakdown
+                                                    ? Object.values(l.componentBreakdown as Record<string, { name?: string; rawScore?: number; maxScore?: number }>)
+                                                        .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
+                                                        .join(' · ')
+                                                    : '—'}
+                                                </td>
                                                 <td className="px-2 py-1 text-right font-mono font-bold">{l.score}</td>
                                               </tr>
                                             ))}

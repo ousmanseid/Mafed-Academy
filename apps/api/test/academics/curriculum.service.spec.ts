@@ -156,4 +156,65 @@ describe('CurriculumService (MOD-04, BR-004)', () => {
       }),
     );
   });
+
+  it('queries Appointment by appointmentType (never role) when checking Department Head scope', async () => {
+    const findFirst = vi.fn().mockResolvedValue({ departmentId: 'dept-math' });
+    (mockPrisma as any).appointment = { findFirst };
+    (mockPrisma.subject as any).findUnique = vi.fn().mockResolvedValue({ departmentId: 'dept-math' });
+
+    await expect(
+      service.assertDepartmentHeadAuthorized('user-dh', { subjectId: 'sub-math' }),
+    ).resolves.toBeUndefined();
+
+    const args = findFirst.mock.calls[0]?.[0];
+    expect(args.where.appointmentType).toBe('DepartmentHead');
+    expect(args.where.role).toBeUndefined();
+  });
+
+  it('applyStandardCatalog syncs active course registrations even when curriculum rows already exist', async () => {
+    (mockPrisma.academicYear.findUnique as any).mockResolvedValue({
+      id: 'ay_1',
+      name: '2026/2027',
+      status: 'Active',
+    });
+    (mockPrisma.grade as any).findMany = vi.fn().mockResolvedValue([
+      { id: 'g9', gradeNumber: 9 },
+    ]);
+    (mockPrisma as any).stream = { findMany: vi.fn().mockResolvedValue([]) };
+    const catalogCodes = ['ENG', 'MTL', 'MATH', 'PHYS', 'CHEM', 'BIO', 'AGRI', 'GEOG', 'HIST', 'ECON', 'CITZ', 'IT', 'HPE'];
+    const subjectRows = catalogCodes.map((code) => ({ id: `sub-${code}`, code, isActive: true }));
+    (mockPrisma.subject as any).findMany = vi.fn().mockResolvedValue(subjectRows);
+    // Simulate Grade 9 catalog already seeded, and sync still runs for existing students missing MATH.
+    (mockPrisma.curriculum.findMany as any)
+      .mockResolvedValueOnce(
+        subjectRows
+          .filter((s) => s.code !== 'AGRI')
+          .map((s) => ({ gradeId: 'g9', streamId: null, subjectId: s.id })),
+      )
+      .mockResolvedValueOnce([
+        { gradeId: 'g9', streamId: null, sectionId: null, subjectId: 'sub-MATH', semester: 'Both', maxMarks: 100 },
+      ]);
+    (mockPrisma.curriculum as any).createMany = vi.fn().mockResolvedValue({ count: 0 });
+    (mockPrisma as any).studentEnrollment = {
+      findMany: vi.fn().mockResolvedValue([
+        { id: 'enr-old', studentId: 'stu-old', gradeId: 'g9', streamId: null, sectionId: 'sec-9a' },
+      ]),
+    };
+    const createManyRegs = vi.fn().mockResolvedValue({ count: 2 });
+    (mockPrisma as any).studentCourseRegistration = { createMany: createManyRegs };
+    (mockPrisma as any).stream = { findMany: vi.fn().mockResolvedValue([]) };
+
+    const out = await service.applyStandardCatalog('ay_1', 'reg-1');
+    expect(out.added).toBe(0);
+    expect(out.registrationsSynced).toBe(2);
+    expect(createManyRegs).toHaveBeenCalledWith(
+      expect.objectContaining({
+        skipDuplicates: true,
+        data: expect.arrayContaining([
+          expect.objectContaining({ studentEnrollmentId: 'enr-old', subjectId: 'sub-MATH', semester: 'Semester 1' }),
+          expect.objectContaining({ studentEnrollmentId: 'enr-old', subjectId: 'sub-MATH', semester: 'Semester 2' }),
+        ]),
+      }),
+    );
+  });
 });

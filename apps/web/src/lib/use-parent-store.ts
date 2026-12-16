@@ -319,7 +319,7 @@ function useParentStoreState(enabled = true) {
     void loadPortal();
   }, [loadPortal, enabled]);
 
-  useRealtimeSync(['parents', 'students', 'results', 'registrar'], () => void loadPortal(true), enabled);
+  useRealtimeSync(['parents', 'students', 'results', 'registrar', 'academics', 'finance', 'notifications'], () => void loadPortal(true), enabled);
 
   const selectChild = useCallback((studentCode: string) => {
     setSelectedChildCode(studentCode);
@@ -575,6 +575,13 @@ function useParentStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the parent layout); see shared-role-store.tsx.
-const sharedParentStore = createSharedRoleStore(useParentStoreState, (store) => void store.revalidatePortal());
+const sharedParentStore = createSharedRoleStore(
+  useParentStoreState,
+  (store) => void store.revalidatePortal(),
+  {
+    domains: ['parents', 'students', 'results', 'registrar', 'academics', 'finance', 'notifications'],
+    refresh: (store) => void store.revalidatePortal(),
+  },
+);
 export const ParentStoreProvider = sharedParentStore.Provider;
 export const useParentStore = sharedParentStore.useStore;

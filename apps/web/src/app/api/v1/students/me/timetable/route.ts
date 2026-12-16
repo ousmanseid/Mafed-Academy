@@ -4,5 +4,6 @@ export const dynamic = 'force-dynamic';
 
 /** The signed-in student's published class timetable. */
 export async function GET(request: Request) {
-  return proxyApiResponse('/students/me/timetable', {}, request);
+  const q = new URL(request.url).searchParams.toString();
+  return proxyApiResponse(`/students/me/timetable${q ? `?${q}` : ''}`, {}, request);
 }

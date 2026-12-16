@@ -43,7 +43,7 @@ export interface StudentProfile {
 
 export interface TimetablePeriod {
   periodNo: number;
-  dayOfWeek: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday';
+  dayOfWeek: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
   startTime: string;
   endTime: string;
   subjectName: string;

@@ -82,10 +82,18 @@ export class PiiOutputGuardService {
       return '[REDACTED ACCOUNT]';
     });
 
-    // 5. Redact API keys, bearer tokens, or inline password values
-    const secretRegex = /\b(AIza[0-9A-Za-z\-_]{25,}|sk-[0-9A-Za-z\-_]{20,}|Bearer\s+[0-9A-Za-z\-_.]{16,})\b/g;
+    // 5. Redact API keys, bearer tokens, DB URLs, or inline secrets
+    const secretRegex = /\b(AIza[0-9A-Za-z\-_]{25,}|sk-[0-9A-Za-z\-_]{20,}|CHASECK(?:_TEST)?-[0-9A-Za-z\-_]{10,}|Bearer\s+[0-9A-Za-z\-_.]{16,}|postgres(?:ql)?:\/\/[^\s'"]+)/gi;
     if (secretRegex.test(sanitized)) {
       sanitized = sanitized.replace(secretRegex, '[REDACTED_CREDENTIAL]');
+      redactedCategories.push('CREDENTIAL');
+      piiDetected = true;
+    }
+
+    // 5b. Redact OTPs or account activation tokens if accidentally emitted
+    const tokenOtpRegex = /(\/activate\?token=[A-Za-z0-9._-]{12,}|\b(?:OTP|verification code|temp(?:orary)? password)\s*(?:is|:)\s*[A-Za-z0-9!@#$%^&*_-]{4,24})/gi;
+    if (tokenOtpRegex.test(sanitized)) {
+      sanitized = sanitized.replace(tokenOtpRegex, '[REDACTED_SECRET_TOKEN]');
       redactedCategories.push('CREDENTIAL');
       piiDetected = true;
     }

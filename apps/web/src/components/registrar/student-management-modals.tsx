@@ -26,6 +26,7 @@ import {
   extractApiError,
 } from './types';
 import { CourseSelector } from './course-selector';
+import { StudentCoursesPanel } from './student-courses-panel';
 
 export function AddAcademicYearModal({
   student,
@@ -335,10 +336,8 @@ export function EditStudentModal({
 
   return (
     <div className="fixed inset-0 bg-slate-900/65 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
-      <form
-        onSubmit={handleSave}
-        className="bg-white rounded-2xl max-w-lg w-full p-6 space-y-4 shadow-2xl border border-slate-200 text-xs"
-      >
+      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-6 shadow-2xl border border-slate-200 text-xs">
+      <form onSubmit={handleSave} className="space-y-4">
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <span className="text-[11px] font-bold uppercase text-[#0B1843] flex items-center gap-1.5">
@@ -433,6 +432,10 @@ export function EditStudentModal({
           </Button>
         </div>
       </form>
+      <div className="border-t border-slate-100 pt-4">
+        <StudentCoursesPanel studentId={student.id} />
+      </div>
+      </div>
     </div>
   );
 }

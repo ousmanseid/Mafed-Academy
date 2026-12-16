@@ -1,9 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { Errors } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { FileDownloadService } from '../storage/file-download.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
+import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
+import { liveTimetableIds } from '../academics/grade-timetable.service.js';
 import type { SmisSession } from '../auth/session.service.js';
 
 const DAY_NAMES = ['', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -30,9 +34,9 @@ function personName(p?: { firstName?: string | null; middleName?: string | null;
 }
 
 /**
- * Student self-service (ACT-11) reads and writes for the student portal: the class timetable, coursework
- * with the student's own submissions, assignment submission and the examination schedule. Every query is
- * scoped to the signed-in student's own enrollment; nothing is taken from the request but ids to act on.
+ * Student & Verified-Guardian self-service reads (and student coursework writes) for the portal:
+ * timetable, coursework with latest submission + teacher evaluation, assignment submission, and examination schedule.
+ * Every query is strictly scoped to the signed-in student or verified linked ward (with academicAccess).
  */
 @Injectable()
 export class StudentPortalService {
@@ -40,6 +44,7 @@ export class StudentPortalService {
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
     private readonly fileDownload: FileDownloadService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   private signedUrl(documentFileId: string): string {
@@ -47,21 +52,52 @@ export class StudentPortalService {
     return `/api/v1/files/${documentFileId}/download?token=${signed.token}&expiresAt=${signed.expiresAt}`;
   }
 
-  /** The signed-in student's current enrollment (Active first, otherwise the most recent one). */
-  private async resolveOwnEnrollment(session: SmisSession) {
-    const student = await this.prisma.student.findFirst({
-      where: { person: { userAccount: { id: session.userId } } },
-      select: { id: true },
-    });
-    if (!student) throw Errors.notFound('No student record is linked to this account.');
+  /** Resolves current enrollment for the signed-in student, or a verified linked ward for ACT-12 guardians. */
+  private async resolveTargetEnrollment(session: SmisSession, requestedStudentId?: string) {
+    let studentId: string | null = null;
+    const requested = requestedStudentId?.trim() || undefined;
+
+    if (session.actorCode === ActorCode.ACT_11) {
+      const student = await this.prisma.student.findFirst({
+        where: { person: { userAccount: { id: session.userId } } },
+        select: { id: true, studentCode: true },
+      });
+      if (!student) throw Errors.notFound('No student record is linked to this account.');
+      if (requested && requested !== student.id && requested !== student.studentCode) {
+        throw Errors.forbidden('Students may only access their own academic portal.');
+      }
+      studentId = student.id;
+    } else if (session.actorCode === ActorCode.ACT_12) {
+      const links = await this.prisma.parentStudentLink.findMany({
+        where: {
+          verificationStatus: 'Verified',
+          isActive: true,
+          academicAccess: true,
+          guardian: { person: { userAccount: { id: session.userId } } },
+        },
+        select: { studentId: true, isPrimary: true, student: { select: { studentCode: true } } },
+        orderBy: { isPrimary: 'desc' },
+        take: 50,
+      });
+      const match = requested
+        ? links.find((l) => l.studentId === requested || l.student.studentCode === requested)
+        : links[0];
+      if (!match) {
+        throw Errors.forbidden('Parents may only view academic data of verified linked children with academic access.');
+      }
+      studentId = match.studentId;
+    } else {
+      throw Errors.forbidden('Your role cannot access the student self-service portal.');
+    }
+
     const enrollments = await this.prisma.studentEnrollment.findMany({
-      where: { studentId: student.id },
+      where: { studentId },
       orderBy: { enrolledAt: 'desc' },
       select: { id: true, academicYearId: true, gradeId: true, sectionId: true, status: true },
       take: 20,
     });
     const enrollment = enrollments.find((e) => e.status === 'Active') || enrollments[0] || null;
-    return { studentId: student.id, enrollment };
+    return { studentId, enrollment };
   }
 
   private async teacherNames(employeeIds: string[]): Promise<Map<string, string>> {
@@ -75,14 +111,31 @@ export class StudentPortalService {
     return new Map(employees.map((e) => [e.id, personName(e.person)]));
   }
 
-  async getMyTimetable(session: SmisSession) {
-    const { enrollment } = await this.resolveOwnEnrollment(session);
+  async getMyTimetable(session: SmisSession, requestedStudentId?: string) {
+    const { enrollment } = await this.resolveTargetEnrollment(session, requestedStudentId);
     if (!enrollment?.sectionId) return [];
 
+    const regs =
+      typeof (this.prisma as any).studentCourseRegistration?.findMany === 'function'
+        ? await this.prisma.studentCourseRegistration.findMany({
+            where: { studentEnrollmentId: enrollment.id, status: 'Registered' },
+            select: { subjectId: true },
+            take: 100,
+          })
+        : [];
+    const registeredSubjectIds = regs.map((r) => r.subjectId);
+
+    // The live published timetable of the student's grade for the current semester (one record for all).
+    const liveIds = await liveTimetableIds(this.prisma, enrollment.academicYearId, enrollment.gradeId ?? null);
+    if (liveIds.length === 0) return [];
     const slots = await this.prisma.timetableSlot.findMany({
-      where: { sectionId: enrollment.sectionId, timetable: { status: 'Published' } },
+      where: {
+        sectionId: enrollment.sectionId,
+        timetableId: { in: liveIds },
+        ...(registeredSubjectIds.length > 0 ? { subjectId: { in: registeredSubjectIds } } : {}),
+      },
       include: { subject: true, classroom: true },
-      orderBy: [{ dayOfWeek: 'asc' }, { periodNo: 'asc' }],
+      orderBy: [{ dayOfWeek: 'asc' }, { startTime: 'asc' }],
       take: 300,
     });
     const teachers = await this.teacherNames(slots.map((s) => s.teacherEmployeeId));
@@ -101,13 +154,28 @@ export class StudentPortalService {
     }));
   }
 
-  /** Coursework of the student's class (published and closed) with the student's own latest submission. */
-  async getMyAssignments(session: SmisSession) {
-    const { enrollment } = await this.resolveOwnEnrollment(session);
+  /** Coursework of the student's active registered courses (published and closed) with latest submission. */
+  async getMyAssignments(session: SmisSession, requestedStudentId?: string) {
+    const { enrollment } = await this.resolveTargetEnrollment(session, requestedStudentId);
     if (!enrollment?.sectionId) return [];
 
+    const regs =
+      typeof (this.prisma as any).studentCourseRegistration?.findMany === 'function'
+        ? await this.prisma.studentCourseRegistration.findMany({
+            where: { studentEnrollmentId: enrollment.id, status: 'Registered' },
+            select: { subjectId: true },
+            take: 100,
+          })
+        : [];
+    const registeredSubjectIds = [...new Set(regs.map((r) => r.subjectId))];
+
     const teacherAssignments = await this.prisma.teacherAssignment.findMany({
-      where: { sectionId: enrollment.sectionId, academicYearId: enrollment.academicYearId },
+      where: {
+        sectionId: enrollment.sectionId,
+        academicYearId: enrollment.academicYearId,
+        isActive: true,
+        ...(registeredSubjectIds.length > 0 ? { subjectId: { in: registeredSubjectIds } } : {}),
+      },
       select: { id: true, subjectId: true, employeeId: true },
       take: 200,
     });
@@ -174,8 +242,12 @@ export class StudentPortalService {
       const subject = ta ? subjectMap.get(ta.subjectId) : undefined;
       const latest = a.assignmentSubmissions[0] || null;
       const feedback = latest?.feedbacks[0] || null;
+      const isResubmitRequested =
+        Boolean(feedback) && feedback!.score === null && Boolean(feedback!.comment?.startsWith('[RESUBMIT_REQUESTED]'));
+      const cleanComment = feedback?.comment ? feedback.comment.replace(/^\[RESUBMIT_REQUESTED\]\s*/i, '') : null;
       return {
         id: a.id,
+        subjectId: ta?.subjectId || '',
         subjectName: subject?.name || '',
         subjectCode: subject?.code || '',
         title: a.title,
@@ -196,9 +268,14 @@ export class StudentPortalService {
               submittedAt: latest.submittedAt.toISOString(),
               isLate: latest.isLate,
               notes: latest.notes,
-              status: feedback ? 'Graded' : 'Submitted',
+              status: feedback
+                ? isResubmitRequested
+                  ? 'ResubmissionRequested'
+                  : 'Graded'
+                : 'Submitted',
+              canResubmit: !feedback || isResubmitRequested,
               score: feedback?.score != null ? Number(feedback.score) : null,
-              teacherFeedback: feedback?.comment || null,
+              teacherFeedback: cleanComment,
               gradedAt: feedback?.createdAt?.toISOString() || null,
               files: latest.submissionFiles.map((f) => fileView(f.documentFileId)),
             }
@@ -208,7 +285,7 @@ export class StudentPortalService {
   }
 
   /**
-   * Records a new versioned submission (TC-032) of the student's own files for coursework of their class.
+   * Records a new versioned submission (TC-032) of the student's own files for coursework of their registered class.
    * The files must have been uploaded by this student through POST /files/upload.
    */
   async submitMyAssignment(
@@ -216,7 +293,10 @@ export class StudentPortalService {
     assignmentId: string,
     dto: { documentFileIds?: unknown; notes?: unknown },
   ) {
-    const { enrollment } = await this.resolveOwnEnrollment(session);
+    if (session.actorCode !== ActorCode.ACT_11) {
+      throw Errors.forbidden('Only students can submit coursework.');
+    }
+    const { studentId, enrollment } = await this.resolveTargetEnrollment(session);
     if (!enrollment?.sectionId) {
       throw Errors.illegalState('You are not placed in a class section yet, so coursework cannot be submitted.');
     }
@@ -232,16 +312,43 @@ export class StudentPortalService {
 
     const assignment = await this.prisma.assignment.findUnique({
       where: { id: assignmentId },
-      include: { teacherAssignment: { select: { sectionId: true, academicYearId: true } } },
+      include: {
+        teacherAssignment: {
+          select: {
+            sectionId: true,
+            academicYearId: true,
+            subjectId: true,
+            isActive: true,
+            employeeId: true,
+            employee: { select: { person: { select: { userAccount: { select: { id: true, status: true } } } } } },
+          },
+        },
+      },
     });
     if (
       !assignment ||
+      assignment.teacherAssignment.isActive === false ||
       assignment.teacherAssignment.sectionId !== enrollment.sectionId ||
       assignment.teacherAssignment.academicYearId !== enrollment.academicYearId ||
       !['Published', 'Closed'].includes(assignment.status)
     ) {
       throw Errors.notFound('This assignment was not found for your class.');
     }
+
+    if (typeof (this.prisma as any).studentCourseRegistration?.findFirst === 'function') {
+      const reg = await this.prisma.studentCourseRegistration.findFirst({
+        where: {
+          studentEnrollmentId: enrollment.id,
+          subjectId: assignment.teacherAssignment.subjectId,
+          status: 'Registered',
+        },
+        select: { id: true },
+      });
+      if (!reg) {
+        throw Errors.forbidden('You are not actively registered in this course.');
+      }
+    }
+
     if (assignment.status !== 'Published') {
       throw Errors.illegalState('This assignment is closed and no longer accepts submissions.');
     }
@@ -266,9 +373,10 @@ export class StudentPortalService {
     const latest = await this.prisma.assignmentSubmission.findFirst({
       where: { assignmentId, studentEnrollmentId: enrollment.id },
       orderBy: { versionNo: 'desc' },
-      include: { feedbacks: { select: { id: true }, take: 1 } },
+      include: { feedbacks: { orderBy: { createdAt: 'desc' }, take: 1 } },
     });
-    if (latest && latest.feedbacks.length > 0) {
+    const latestFeedback = latest?.feedbacks[0] || null;
+    if (latest && latestFeedback && latestFeedback.score !== null) {
       throw Errors.illegalState('This assignment has already been graded; a new version cannot be submitted.');
     }
     const versionNo = (latest?.versionNo || 0) + 1;
@@ -295,6 +403,34 @@ export class StudentPortalService {
         );
         return submission;
       });
+
+      const teacherUid =
+        (assignment.teacherAssignment as any).employee?.person?.userAccount?.status === 'Active'
+          ? (assignment.teacherAssignment as any).employee.person.userAccount.id
+          : null;
+      if (teacherUid && (await allowsNotification(this.prisma, teacherUid, 'Academic'))) {
+        try {
+          if (typeof (this.prisma as any).notification?.create === 'function') {
+            await this.prisma.notification.create({
+              data: {
+                recipientUserId: teacherUid,
+                studentContextId: studentId,
+                category: 'Academic',
+                title: `Assignment Submitted: ${assignment.title}`.slice(0, 160),
+                body: `Version ${versionNo}${isLate ? ' (Late)' : ''} submitted for review.`,
+              },
+            });
+            this.realtime?.pushNotifications([teacherUid]);
+          }
+        } catch {
+          // Best-effort notification never cancels submission.
+        }
+      }
+      bumpSyncEpoch('academics');
+      bumpSyncEpoch('students');
+      this.realtime?.publish({ domain: 'academics', action: 'ASSIGNMENT_SUBMITTED', targetStudentId: studentId });
+      this.realtime?.publish({ domain: 'students', action: 'ASSIGNMENT_SUBMITTED', targetStudentId: studentId });
+
       return {
         id: created.id,
         assignmentId,
@@ -310,21 +446,38 @@ export class StudentPortalService {
     }
   }
 
-  /** Examinations of the student's grade and year (not drafts), one entry per subject component. */
-  async getMyExaminations(session: SmisSession) {
-    const { enrollment } = await this.resolveOwnEnrollment(session);
+  /** Examinations (non-draft) of the student's grade and academic year, filtered to registered courses. */
+  async getMyExaminations(session: SmisSession, requestedStudentId?: string) {
+    const { enrollment } = await this.resolveTargetEnrollment(session, requestedStudentId);
     if (!enrollment) return [];
 
-    const exams = await this.prisma.examination.findMany({
-      where: {
-        academicYearId: enrollment.academicYearId,
-        gradeId: enrollment.gradeId,
-        status: { not: 'Draft' },
-      },
-      include: { assessmentComponents: true },
-      orderBy: { examWindowStart: 'asc' },
-      take: 50,
-    });
+    const [exams, regs, publications] = await Promise.all([
+      this.prisma.examination.findMany({
+        where: {
+          academicYearId: enrollment.academicYearId,
+          gradeId: enrollment.gradeId,
+          status: { not: 'Draft' },
+        },
+        include: { assessmentComponents: true },
+        orderBy: { examWindowStart: 'asc' },
+        take: 50,
+      }),
+      typeof (this.prisma as any).studentCourseRegistration?.findMany === 'function'
+        ? this.prisma.studentCourseRegistration.findMany({
+            where: { studentEnrollmentId: enrollment.id, status: 'Registered' },
+            select: { subjectId: true },
+            take: 100,
+          })
+        : Promise.resolve([]),
+      typeof (this.prisma as any).resultPublication?.findMany === 'function'
+        ? this.prisma.resultPublication.findMany({
+            where: { gradeId: enrollment.gradeId, isCurrent: true },
+            select: { examinationId: true, sectionId: true },
+            take: 50,
+          })
+        : Promise.resolve([]),
+    ]);
+    const registeredIds = new Set(regs.map((r) => r.subjectId));
     const subjectIds = [...new Set(exams.flatMap((e) => e.assessmentComponents.map((c) => c.subjectId)))];
     const subjects = subjectIds.length
       ? await this.prisma.subject.findMany({
@@ -335,24 +488,30 @@ export class StudentPortalService {
       : [];
     const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 
-    return exams.flatMap((exam) =>
-      exam.assessmentComponents.map((c) => {
-        const subject = subjectMap.get(c.subjectId);
-        return {
-          id: c.id,
-          examinationId: exam.id,
-          title: exam.name,
-          paperTitle: c.name,
-          subjectName: subject?.name || '',
-          subjectCode: subject?.code || '',
-          examStatus: exam.status,
-          windowStart: isoDate(exam.examWindowStart),
-          windowEnd: isoDate(exam.examWindowEnd),
-          maxMarks: Number(c.maxScore),
-          weightPercent: Number(c.weightPercent),
-          isPublished: true,
-        };
-      }),
-    );
+    return exams.flatMap((exam) => {
+      const hasPublishedResults = publications.some(
+        (p) => p.examinationId === exam.id && (p.sectionId === null || p.sectionId === enrollment.sectionId),
+      );
+      return exam.assessmentComponents
+        .filter((c) => registeredIds.size === 0 || registeredIds.has(c.subjectId))
+        .map((c) => {
+          const subject = subjectMap.get(c.subjectId);
+          return {
+            id: c.id,
+            examinationId: exam.id,
+            title: exam.name,
+            paperTitle: c.name,
+            subjectId: c.subjectId,
+            subjectName: subject?.name || '',
+            subjectCode: subject?.code || '',
+            examStatus: exam.status,
+            windowStart: isoDate(exam.examWindowStart),
+            windowEnd: isoDate(exam.examWindowEnd),
+            maxMarks: Number(c.maxScore),
+            weightPercent: Number(c.weightPercent),
+            isPublished: hasPublishedResults,
+          };
+        });
+    });
   }
 }

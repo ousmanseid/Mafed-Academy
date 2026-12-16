@@ -155,6 +155,105 @@ export class FileController {
           });
           if (transferDoc) return;
         }
+
+        // Student's own assignment submission file
+        if (typeof (this.prisma as any).submissionFile?.findFirst === 'function') {
+          const subFile = await this.prisma.submissionFile.findFirst({
+            where: {
+              documentFileId: fileId,
+              assignmentSubmission: { studentEnrollment: { studentId: student.id } },
+            },
+            select: { id: true },
+          });
+          if (subFile) return;
+        }
+
+        // Teaching materials & assignment attachments for courses the student is actively registered in
+        if (typeof (this.prisma as any).teachingMaterial?.findFirst === 'function') {
+          const enrollments = await this.prisma.studentEnrollment.findMany({
+            where: { studentId: student.id, sectionId: { not: null }, status: { in: ['Active', 'Repeating', 'Completed'] } },
+            select: {
+              academicYearId: true,
+              sectionId: true,
+              courseRegistrations: { where: { status: { not: 'Dropped' } }, select: { subjectId: true } },
+            },
+            take: 10,
+          });
+          const secFilters = enrollments
+            .filter((e) => e.sectionId)
+            .map((e) => ({
+              academicYearId: e.academicYearId,
+              sectionId: e.sectionId!,
+              isActive: true,
+              ...(e.courseRegistrations.length > 0
+                ? { subjectId: { in: e.courseRegistrations.map((c) => c.subjectId) } }
+                : {}),
+            }));
+          if (secFilters.length > 0) {
+            const material = await this.prisma.teachingMaterial.findFirst({
+              where: {
+                documentFileId: fileId,
+                teacherAssignment: { OR: secFilters },
+              },
+              select: { id: true },
+            });
+            if (material) return;
+          }
+        }
+      }
+    }
+
+    if (
+      session.actorCode === ActorCode.ACT_08 ||
+      session.actorCode === ActorCode.ACT_09 ||
+      session.actorCode === ActorCode.ACT_10
+    ) {
+      // Teacher can inspect submission files for assignments they own
+      if (typeof (this.prisma as any).submissionFile?.findFirst === 'function') {
+        const subFile = await this.prisma.submissionFile.findFirst({
+          where: {
+            documentFileId: fileId,
+            assignmentSubmission: {
+              assignment: {
+                teacherAssignment: { employee: { person: { userAccount: { id: session.userId } } } },
+              },
+            },
+          },
+          select: { id: true },
+        });
+        if (subFile) return;
+      }
+
+      // Teacher can inspect their own published teaching materials & assignment attachments
+      if (typeof (this.prisma as any).teachingMaterial?.findFirst === 'function') {
+        const mat = await this.prisma.teachingMaterial.findFirst({
+          where: {
+            documentFileId: fileId,
+            teacherAssignment: { employee: { person: { userAccount: { id: session.userId } } } },
+          },
+          select: { id: true },
+        });
+        if (mat) return;
+      }
+
+      // Teacher can inspect absence-explanation evidence for sections they are assigned to
+      if (typeof (this.prisma as any).absenceExplanation?.findFirst === 'function') {
+        const teacherTAs = await this.prisma.teacherAssignment.findMany({
+          where: { isActive: true, employee: { person: { userAccount: { id: session.userId } } } },
+          select: { sectionId: true },
+          take: 50,
+        });
+        const sectionIds = [...new Set(teacherTAs.map((t) => t.sectionId))];
+        if (sectionIds.length > 0) {
+          const exp = await this.prisma.absenceExplanation.findFirst({
+            where: {
+              evidenceFileId: fileId,
+              attendanceRecord: { studentEnrollment: { sectionId: { in: sectionIds } } },
+            },
+            select: { id: true },
+          });
+          if (exp) return;
+        }
       }
     }
 
@@ -174,9 +273,10 @@ export class FileController {
           isActive: true,
           guardian: { person: { userAccount: { id: session.userId } } },
         },
-        include: { student: { select: { personId: true } } },
+        include: { student: { select: { id: true, personId: true } } },
       });
       const personIds = guardianLinks.map((g) => g.student.personId);
+      const academicStudentIds = guardianLinks.filter((g) => (g as any).academicAccess !== false).map((g) => g.student.id);
       if (personIds.length > 0) {
         const appDoc = await this.prisma.applicationDocument.findFirst({
           where: {
@@ -197,6 +297,16 @@ export class FileController {
           });
           if (transferDoc) return;
         }
+      }
+      if (academicStudentIds.length > 0 && typeof (this.prisma as any).submissionFile?.findFirst === 'function') {
+        const wardSubFile = await this.prisma.submissionFile.findFirst({
+          where: {
+            documentFileId: fileId,
+            assignmentSubmission: { studentEnrollment: { studentId: { in: academicStudentIds } } },
+          },
+          select: { id: true },
+        });
+        if (wardSubFile) return;
       }
     }
 
@@ -303,6 +413,9 @@ export class FileController {
     ActorCode.ACT_05,
     ActorCode.ACT_06,
     ActorCode.ACT_07,
+    ActorCode.ACT_08,
+    ActorCode.ACT_09,
+    ActorCode.ACT_10,
     ActorCode.ACT_11,
     ActorCode.ACT_12,
     ActorCode.ACT_13,
@@ -378,6 +491,9 @@ export class FileController {
     ActorCode.ACT_05,
     ActorCode.ACT_06,
     ActorCode.ACT_07,
+    ActorCode.ACT_08,
+    ActorCode.ACT_09,
+    ActorCode.ACT_10,
     ActorCode.ACT_11,
     ActorCode.ACT_12,
     ActorCode.ACT_13,
