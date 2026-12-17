@@ -1,5 +1,6 @@
 'use client';
 
+import { GradeCoursePickerCell } from './history-course-picker';
 import React, { useState, useMemo } from 'react';
 import {
   X,
@@ -47,7 +48,8 @@ interface HistoricalRecordBlock {
   termName: 'Semester 1' | 'Semester 2' | 'Ministry Examination';
   /** Grade 8 Ministry examination: one score out of 100 (no per-subject marks). */
   ministryScore?: number | '';
-  subjects: Array<{ subjectName: string; score: number | ''; maxMarks: number }>;
+  /** Each subject is a MAFED course of that grade chosen from course storage (subjectId), never typed. */
+  subjects: Array<{ subjectId: string; subjectName: string; score: number | ''; maxMarks: number }>;
 }
 
 /**
@@ -68,6 +70,11 @@ function prepareHistoricalRecords(records: HistoricalRecordBlock[]) {
   if (records.some((r) => r.termName !== 'Ministry Examination' && /^\s*(grade\s*)?8\s*$/i.test(r.gradeLevel))) {
     throw new Error('Grade 8 is recorded as the Ministry examination result, not as a school report card.');
   }
+  for (const r of records) {
+    if (r.termName === 'Ministry Examination') continue;
+    const unlinked = r.subjects.find((sub) => !sub.subjectId && (sub.subjectName.trim() || sub.score !== ''));
+    if (unlinked) throw new Error('Select each previous subject from the registered courses of that grade.');
+  }
   const cleaned = records
     .map((r) => {
       const isMinistry = r.termName === 'Ministry Examination';
@@ -81,7 +88,7 @@ function prepareHistoricalRecords(records: HistoricalRecordBlock[]) {
         subjects: isMinistry
           ? []
           : r.subjects
-              .filter((sub) => sub.subjectName.trim() && sub.score !== '')
+              .filter((sub) => sub.subjectId && sub.score !== '')
               .map((sub) => ({ ...sub, subjectName: sub.subjectName.trim(), score: Number(sub.score) })),
       };
     })
@@ -253,7 +260,7 @@ export function EnrollmentRegistrationModal({
         schoolName: applicant?.previousSchool || '',
         termName: prev.some((r) => r.termName === 'Ministry Examination') ? 'Semester 1' : 'Ministry Examination',
         ministryScore: '',
-        subjects: [{ subjectName: '', score: '', maxMarks: 100 }],
+        subjects: [{ subjectId: '', subjectName: '', score: '', maxMarks: 100 }],
       },
     ]);
   };
@@ -667,20 +674,33 @@ export function EnrollmentRegistrationModal({
                     placeholder="Year e.g. 2025/2026"
                     className="p-1.5 rounded border"
                   />
-                  <input
-                    type="text"
+                  <select
                     value={rec.termName === 'Ministry Examination' ? 'Grade 8' : rec.gradeLevel}
                     disabled={rec.termName === 'Ministry Examination'}
+                    aria-label="Grade of the previous record"
                     onChange={(e) =>
                       setHistoricalRecords((prev) =>
                         prev.map((row, idx) =>
-                          idx === rIdx ? { ...row, gradeLevel: e.target.value } : row,
+                          // A different grade has different courses: the chosen courses are cleared.
+                          idx === rIdx
+                            ? { ...row, gradeLevel: e.target.value, subjects: row.subjects.map((s) => ({ ...s, subjectId: '', subjectName: '' })) }
+                            : row,
                         ),
                       )
                     }
-                    placeholder="Grade e.g. Grade 9"
-                    className="p-1.5 rounded border"
-                  />
+                    className="p-1.5 rounded border bg-white"
+                  >
+                    {rec.termName === 'Ministry Examination' ? (
+                      <option value="Grade 8">Grade 8</option>
+                    ) : (
+                      <>
+                        <option value="">Grade…</option>
+                        <option value="Grade 9">Grade 9</option>
+                        <option value="Grade 10">Grade 10</option>
+                        <option value="Grade 11">Grade 11</option>
+                      </>
+                    )}
+                  </select>
                   <select
                     value={rec.termName}
                     onChange={(e) =>
@@ -736,26 +756,28 @@ export function EnrollmentRegistrationModal({
                 <div className="space-y-1.5">
                   {rec.subjects.map((sub, sIdx) => (
                     <div key={sIdx} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={sub.subjectName}
-                        onChange={(e) =>
-                          setHistoricalRecords((prev) =>
-                            prev.map((row, idx) =>
-                              idx === rIdx
-                                ? {
-                                    ...row,
-                                    subjects: row.subjects.map((s, si) =>
-                                      si === sIdx ? { ...s, subjectName: e.target.value } : s,
-                                    ),
-                                  }
-                                : row,
-                            ),
-                          )
-                        }
-                        placeholder="Subject Name"
-                        className="flex-1 p-1.5 rounded border"
-                      />
+                      <div className="flex-1 min-w-0">
+                        <GradeCoursePickerCell
+                          gradeLevel={rec.gradeLevel}
+                          value={sub.subjectId}
+                          takenIds={new Set(rec.subjects.map((x) => x.subjectId).filter(Boolean))}
+                          label={`Previous course ${sIdx + 1}`}
+                          onChange={(c) =>
+                            setHistoricalRecords((prev) =>
+                              prev.map((row, idx) =>
+                                idx === rIdx
+                                  ? {
+                                      ...row,
+                                      subjects: row.subjects.map((s, si) =>
+                                        si === sIdx ? { ...s, subjectId: c?.id ?? '', subjectName: c?.name ?? '' } : s,
+                                      ),
+                                    }
+                                  : row,
+                              ),
+                            )
+                          }
+                        />
+                      </div>
                       <input
                         type="number"
                         value={sub.score}
@@ -807,7 +829,7 @@ export function EnrollmentRegistrationModal({
                           idx === rIdx
                             ? {
                                 ...row,
-                                subjects: [...row.subjects, { subjectName: '', score: '', maxMarks: 100 }],
+                                subjects: [...row.subjects, { subjectId: '', subjectName: '', score: '', maxMarks: 100 }],
                               }
                             : row,
                         ),
@@ -815,7 +837,7 @@ export function EnrollmentRegistrationModal({
                     }
                     className="text-[11px] font-bold text-[#0B1843] hover:underline"
                   >
-                    + Add Subject Score
+                    + Add Course Score
                   </button>
                 </div>
                 )}

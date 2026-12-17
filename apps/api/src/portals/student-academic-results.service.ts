@@ -811,9 +811,11 @@ export class StudentAcademicResultsService {
       const subjectsOf = (r?: (typeof records)[number]) => (Array.isArray(r?.subjectsJson) ? (r!.subjectsJson as any[]) : []);
       const subjectMap = new Map<string, any>();
       const put = (s: any, field: 'semester1' | 'semester2' | 'score') => {
-        const k = String(s.subjectName || '').trim().toLowerCase();
+        // Linked by course id when the record has one (history chosen from course storage), else by name.
+        const k = s.subjectId ? `id:${s.subjectId}` : String(s.subjectName || '').trim().toLowerCase();
         if (!k) return;
         const row = subjectMap.get(k) ?? {
+          subjectId: s.subjectId ?? null,
           subjectName: s.subjectName,
           courseCode: s.subjectCode ?? null,
           semester1: null,

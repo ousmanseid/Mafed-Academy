@@ -7,6 +7,8 @@ import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { SemesterResultsView } from './semester-results-view';
 
 export interface HistorySubjectRow {
+  /** MAFED course the row is linked to (history chosen from course storage). */
+  subjectId?: string | null;
   subjectName: string;
   courseCode?: string | null;
   semester1: number | null;

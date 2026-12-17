@@ -3985,6 +3985,10 @@ export class EnrollmentWorkflowService {
 
       // Prior report cards / Ministry results are part of the registration: saved atomically with it.
       if (Array.isArray(body.historicalRecords) && body.historicalRecords.length > 0 && this.academicRecords) {
+        // Report-card subjects are MAFED courses chosen from course storage (validated by id and grade).
+        await this.academicRecords.linkHistorySubjectsToCourses(
+          body.historicalRecords.filter((hr: any) => hr?.sourceType !== 'MinistryExam' && Array.isArray(hr?.subjects) && hr.subjects.length),
+        );
         for (const hr of body.historicalRecords) {
           const isMinistryRecord = hr.sourceType === 'MinistryExam';
           if (isMinistryRecord ? hr.ministryScore === null || hr.ministryScore === undefined || String(hr.ministryScore).trim() === '' : !hr.subjects?.length) continue;
@@ -4022,6 +4026,13 @@ export class EnrollmentWorkflowService {
           app.transferRecords[0]?.lastGradeCompleted ??
           (Number.isFinite(grade.gradeNumber) ? grade.gradeNumber - 1 : null);
         // Grade 8 history is the Ministry examination score only (Grade 9 applicants submit no subject marks).
+        // Applicant-declared marks: linked to the grade's course of the same name where one exists.
+        if (previousGradeNumber && previousGradeNumber !== 8) {
+          await this.academicRecords.linkHistorySubjectsToCourses(
+            [...groupedBySem.values()].map((subs) => ({ gradeLevel: `Grade ${previousGradeNumber}`, sourceType: 'TransferHistorical', subjects: subs }) as any),
+            { strict: false },
+          );
+        }
         for (const [sem, subs] of previousGradeNumber === 8 ? [] : groupedBySem.entries()) {
           await this.academicRecords.saveStudentAcademicRecord(
             {
@@ -4437,6 +4448,10 @@ export class EnrollmentWorkflowService {
 
       // Prior records are saved atomically with the registration.
       if (Array.isArray(body.historicalRecords) && this.academicRecords) {
+        // Report-card subjects are MAFED courses chosen from course storage (validated by id and grade).
+        await this.academicRecords.linkHistorySubjectsToCourses(
+          body.historicalRecords.filter((hr: any) => hr?.sourceType !== 'MinistryExam' && Array.isArray(hr?.subjects) && hr.subjects.length),
+        );
         for (const hr of body.historicalRecords) {
           const isMinistryRecord = hr.sourceType === 'MinistryExam';
           if (isMinistryRecord ? hr.ministryScore === null || hr.ministryScore === undefined || String(hr.ministryScore).trim() === '' : !hr.subjects?.length) continue;
@@ -4465,6 +4480,12 @@ export class EnrollmentWorkflowService {
           ]);
         }
         // Grade 8 history is the Ministry examination score only, never Grade 8 subject marks.
+        if (Number.isFinite(grade.gradeNumber) && grade.gradeNumber - 1 !== 8) {
+          await this.academicRecords.linkHistorySubjectsToCourses(
+            [...bySemester.values()].map((subjects) => ({ gradeLevel: `Grade ${grade.gradeNumber - 1}`, sourceType: 'DirectEntry', subjects }) as any),
+            { strict: false },
+          );
+        }
         for (const [sem, subjects] of grade.gradeNumber - 1 === 8 ? [] : bySemester) {
           await this.academicRecords.saveStudentAcademicRecord(
             {
@@ -4741,6 +4762,10 @@ export class EnrollmentWorkflowService {
     const yearBilling = await this.billNewEnrollment(enrollment.id, caller);
 
     if (Array.isArray(body.historicalRecords) && this.academicRecords) {
+      // Report-card subjects are MAFED courses chosen from course storage (validated by id and grade).
+      await this.academicRecords.linkHistorySubjectsToCourses(
+        body.historicalRecords.filter((hr: any) => hr?.sourceType !== 'MinistryExam' && Array.isArray(hr?.subjects) && hr.subjects.length),
+      );
       for (const hr of body.historicalRecords) {
         const isMinistryRecord = hr.sourceType === 'MinistryExam';
         if (isMinistryRecord ? hr.ministryScore === null || hr.ministryScore === undefined || String(hr.ministryScore).trim() === '' : !hr.subjects?.length) continue;

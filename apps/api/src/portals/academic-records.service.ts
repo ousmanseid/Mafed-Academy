@@ -502,6 +502,7 @@ export class AcademicRecordsService {
       }
       seen.add(slot.key);
     }
+    await this.linkHistorySubjectsToCourses(records);
     const saved = await this.prisma.$transaction(
       async (tx) => {
         const out = [];
@@ -525,6 +526,94 @@ export class AcademicRecordsService {
       actorCode: caller.actorCode,
     });
     return saved;
+  }
+
+  /**
+   * Report-card subjects of previous history are MAFED courses chosen from course storage, never free text: each
+   * subject must carry the id of an existing subject linked to the record's grade (subject_grade). The stored
+   * name and code are taken from the course itself, so history is linked by id and a typed name can never create
+   * or imitate a course. Ministry records have no subjects.
+   */
+  async linkHistorySubjectsToCourses(
+    records: Array<Omit<SaveAcademicRecordDto, 'studentId'>>,
+    opts: { strict?: boolean } = { strict: true },
+  ) {
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const reportCards = records.filter((r) => String(r.sourceType) !== 'MinistryExam');
+    if (opts.strict === false) {
+      await this.matchDeclaredSubjectsToCourses(reportCards);
+      return;
+    }
+    const ids = new Set<string>();
+    for (const r of reportCards) {
+      for (const sub of (Array.isArray(r.subjects) ? r.subjects : []) as NumericalSubjectScoreInput[]) {
+        const id = String(sub?.subjectId ?? '');
+        if (!UUID.test(id)) {
+          throw Errors.validation(
+            `Choose "${String(sub?.subjectName ?? 'each subject').trim() || 'each subject'}" from the registered courses; previous history cannot use typed course names.`,
+            undefined,
+            'HISTORY_SUBJECT_NOT_SELECTED',
+          );
+        }
+        ids.add(id.toLowerCase());
+      }
+    }
+    if (!ids.size) return;
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; name: string; code: string; grade_numbers: number[] | null }>>`
+      SELECT s.id::text AS id, s.name, s.code,
+             array_remove(array_agg(DISTINCT g.grade_number), NULL) AS grade_numbers
+        FROM subject s
+        LEFT JOIN subject_grade sg ON sg.subject_id = s.id
+        LEFT JOIN grade g ON g.id = sg.grade_id
+       WHERE s.id = ANY(${[...ids]}::uuid[])
+       GROUP BY s.id`;
+    const byId = new Map(rows.map((r) => [r.id.toLowerCase(), r]));
+    for (const r of reportCards) {
+      const gradeNo = Number((String(r.gradeLevel ?? '').match(/\d+/) ?? ['0'])[0]);
+      const seenIds = new Set<string>();
+      for (const sub of r.subjects as NumericalSubjectScoreInput[]) {
+        const course = byId.get(String(sub.subjectId).toLowerCase());
+        if (!course) throw Errors.validation('A selected course no longer exists in course storage.', undefined, 'HISTORY_SUBJECT_UNKNOWN');
+        if (gradeNo && !(course.grade_numbers ?? []).includes(gradeNo)) {
+          throw Errors.validation(
+            `${course.name} is not a Grade ${gradeNo} course. Choose from the Grade ${gradeNo} courses.`,
+            undefined,
+            'HISTORY_SUBJECT_WRONG_GRADE',
+          );
+        }
+        if (seenIds.has(course.id)) throw Errors.validation(`${course.name} is listed twice.`, undefined, 'HISTORY_DUPLICATE_SUBJECT');
+        seenIds.add(course.id);
+        sub.subjectId = course.id;
+        sub.subjectName = course.name;
+        sub.subjectCode = course.code;
+      }
+    }
+  }
+
+  /**
+   * Marks an applicant declared on the public form carry typed subject names (the applicant has no course list).
+   * Each is linked to the grade's course with the same name or code; one that matches nothing keeps the name the
+   * applicant gave (it is never turned into a new course).
+   */
+  private async matchDeclaredSubjectsToCourses(reportCards: Array<Omit<SaveAcademicRecordDto, 'studentId'>>) {
+    const grades = [...new Set(reportCards.map((r) => Number((String(r.gradeLevel ?? '').match(/\d+/) ?? ['0'])[0])).filter(Boolean))];
+    if (!grades.length) return;
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; name: string; code: string; grade_number: number }>>`
+      SELECT s.id::text AS id, s.name, s.code, g.grade_number
+        FROM subject s JOIN subject_grade sg ON sg.subject_id = s.id JOIN grade g ON g.id = sg.grade_id
+       WHERE g.grade_number = ANY(${grades}::int[])`;
+    for (const r of reportCards) {
+      const gradeNo = Number((String(r.gradeLevel ?? '').match(/\d+/) ?? ['0'])[0]);
+      for (const sub of (Array.isArray(r.subjects) ? r.subjects : []) as NumericalSubjectScoreInput[]) {
+        const n = String(sub.subjectName ?? '').trim().toLowerCase();
+        const m = rows.find((c) => c.grade_number === gradeNo && (c.name.toLowerCase() === n || c.code.toLowerCase() === n));
+        if (m) {
+          sub.subjectId = m.id;
+          sub.subjectName = m.name;
+          sub.subjectCode = m.code;
+        }
+      }
+    }
   }
 
   /** Registrar records the semester (1 or 2) in which the student joined MAFED (the first enrollment). */
@@ -931,7 +1020,7 @@ export class AcademicRecordsService {
           { subjectName: string; semester1Score: number | null; semester2Score: number | null; maxMarks: number }
         >();
         for (const sub of s1?.subjects || []) {
-          subjectMap.set(String(sub.subjectName).toLowerCase(), {
+          subjectMap.set(sub.subjectId ? `id:${sub.subjectId}` : String(sub.subjectName).toLowerCase(), {
             subjectName: sub.subjectName,
             semester1Score: Number(sub.score),
             semester2Score: null,
@@ -939,7 +1028,7 @@ export class AcademicRecordsService {
           });
         }
         for (const sub of s2?.subjects || []) {
-          const k = String(sub.subjectName).toLowerCase();
+          const k = sub.subjectId ? `id:${sub.subjectId}` : String(sub.subjectName).toLowerCase();
           const cur = subjectMap.get(k);
           if (cur) {
             cur.semester2Score = Number(sub.score);

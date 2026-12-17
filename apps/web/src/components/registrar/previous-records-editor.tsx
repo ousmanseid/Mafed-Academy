@@ -5,11 +5,15 @@ import { Award, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { HistoryEntry, PreviousHistoryPlan, HistorySlot } from '@/components/academics/academic-record-views';
 import { extractApiError } from './types';
+import { HistoryCoursePicker, useGradeCourses } from './history-course-picker';
+import { toast } from '@/lib/toast';
 
 type SourceKind = 'TransferHistorical' | 'DirectEntry';
 type Semester = 'Semester 1' | 'Semester 2';
 
 interface SubjectRow {
+  /** The MAFED course (course storage) this row records marks for. */
+  subjectId: string;
   subjectName: string;
   semester1: string;
   semester2: string;
@@ -17,7 +21,7 @@ interface SubjectRow {
   maxMarks: string;
 }
 
-const emptyRow = (): SubjectRow => ({ subjectName: '', semester1: '', semester2: '', yearlyAverage: '', maxMarks: '100' });
+const emptyRow = (): SubjectRow => ({ subjectId: '', subjectName: '', semester1: '', semester2: '', yearlyAverage: '', maxMarks: '100' });
 const toNum = (v: string) => (v.trim() === '' ? null : Number(v));
 const str = (v: number | string | null | undefined) => (v === null || v === undefined ? '' : String(v));
 const YEAR_RE = /^(\d{4})\s*[-/]\s*(\d{4})$/;
@@ -83,6 +87,7 @@ export function PreviousRecordsEditor({
   const [overallRank, setOverallRank] = useState('');
   const [promotionStatus, setPromotionStatus] = useState('');
   const [saving, setSaving] = useState(false);
+  const [departmentFilter, setDepartmentFilter] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const reset = (next: Target | null) => {
@@ -126,6 +131,7 @@ export function PreviousRecordsEditor({
     setRows(
       editing.subjects.length
         ? editing.subjects.map((s) => ({
+            subjectId: s.subjectId ?? '',
             subjectName: s.subjectName,
             semester1: str(s.semester1),
             semester2: str(s.semester2),
@@ -152,6 +158,22 @@ export function PreviousRecordsEditor({
     if (fixedYear && !editing) setAcademicYear(fixedYear.replace('-', '/'));
   }, [fixedYear, editing]);
 
+  const gradeCourses = useGradeCourses(target?.kind === 'report' ? target.gradeNumber : null);
+  const takenIds = useMemo(() => new Set(rows.map((r) => r.subjectId).filter(Boolean)), [rows]);
+  // Rows saved before course linking have a name but no course: match the name to the grade's course once loaded.
+  useEffect(() => {
+    if (!gradeCourses.courses.length) return;
+    setRows((prev) =>
+      prev.some((r) => !r.subjectId && r.subjectName)
+        ? prev.map((r) => {
+            if (r.subjectId || !r.subjectName) return r;
+            const m = gradeCourses.courses.find((c) => c.name.toLowerCase() === r.subjectName.trim().toLowerCase());
+            return m ? { ...r, subjectId: m.id, subjectName: m.name } : r;
+          })
+        : prev,
+    );
+  }, [gradeCourses.courses]);
+
   const update = (idx: number, patch: Partial<SubjectRow>) => setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
 
   const validate = (): string | null => {
@@ -163,11 +185,17 @@ export function PreviousRecordsEditor({
       if (score === null || !Number.isFinite(score) || score < 0 || score > 100) return 'Enter the Grade 8 Ministry examination result: one score between 0 and 100.';
       return null;
     }
-    const filled = rows.filter((r) => r.subjectName.trim());
-    if (filled.length === 0) return 'Add at least one subject.';
+    const unlinked = rows.find((r) => !r.subjectId && (r.subjectName.trim() || r.semester1.trim() || r.semester2.trim()));
+    if (unlinked) {
+      return unlinked.subjectName.trim()
+        ? `"${unlinked.subjectName.trim()}" is not a registered course of this grade. Select the matching course from course storage.`
+        : 'Select a course for every row that has marks.';
+    }
+    const filled = rows.filter((r) => r.subjectId);
+    if (filled.length === 0) return 'Add at least one course.';
     const names = new Set<string>();
     for (const r of filled) {
-      const key = r.subjectName.trim().toLowerCase();
+      const key = r.subjectId;
       if (names.has(key)) return `${r.subjectName.trim()} is listed twice.`;
       names.add(key);
       const max = toNum(r.maxMarks) ?? 100;
@@ -199,13 +227,13 @@ export function PreviousRecordsEditor({
     if (target.kind === 'ministry') {
       records.push({ ...base, sourceType: 'MinistryExam', termName: 'Ministry Examination', semesterRank: overallRank || null, ministryScore: toNum(ministryScore), subjects: [] });
     } else {
-      const filled = rows.filter((r) => r.subjectName.trim());
+      const filled = rows.filter((r) => r.subjectId);
       const annual = { annualAverage: toNum(annualAverage), overallRank: overallRank || null, promotionStatus: promotionStatus || undefined };
       for (const sem of semesters) {
         const key = sem === 'Semester 1' ? 'semester1' : 'semester2';
         const subjects = filled
           .filter((r) => r[key].trim() !== '')
-          .map((r) => ({ subjectName: r.subjectName.trim(), score: toNum(r[key]), maxMarks: toNum(r.maxMarks) ?? 100, yearlyAverage: toNum(r.yearlyAverage) }));
+          .map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName.trim(), score: toNum(r[key]), maxMarks: toNum(r.maxMarks) ?? 100, yearlyAverage: toNum(r.yearlyAverage) }));
         if (subjects.length) {
           records.push({ ...base, sourceType: source, termName: sem, semesterRank: (sem === 'Semester 1' ? s1Rank : s2Rank) || null, subjects, ...annual });
         }
@@ -221,7 +249,9 @@ export function PreviousRecordsEditor({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        setMessage({ ok: false, text: extractApiError(json, 'Could not save previous records') });
+        const err = extractApiError(json, 'Could not save previous records');
+        setMessage({ ok: false, text: err });
+        toast.error('Previous record not saved', { description: err });
         return;
       }
       const text =
@@ -229,6 +259,7 @@ export function PreviousRecordsEditor({
           ? `${editing ? 'Updated' : 'Saved'} the Grade 8 Ministry examination result: ${ministryScore} / 100.`
           : `${editing ? 'Updated' : 'Saved'} the ${gradeLevel} report card (${records.map((r) => r.termName).join(' & ')}, ${base.academicYear}).`;
       setMessage({ ok: true, text });
+      toast.success('Previous academic record saved', { description: text });
       if (!editing) reset(null);
       await onSaved?.(text);
     } finally {
@@ -349,15 +380,36 @@ export function PreviousRecordsEditor({
             </div>
           ) : (
             <>
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                <span className="text-[10px] font-bold uppercase text-slate-500">
+                  Grade {target?.kind === 'report' ? target.gradeNumber : ''} courses from course storage
+                </span>
+                <select
+                  value={departmentFilter}
+                  onChange={(e) => setDepartmentFilter(e.target.value)}
+                  className={`${input} bg-white`}
+                  aria-label="Filter courses by department"
+                >
+                  <option value="">All departments</option>
+                  {gradeCourses.departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-[11px] text-slate-500">
+                  {gradeCourses.loading ? 'Loading courses…' : gradeCourses.error ?? `${gradeCourses.courses.length} courses available`}
+                </span>
+              </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[520px]">
                   <thead className="text-[10px] uppercase text-slate-500">
                     <tr>
-                      <th className="text-left py-1">Subject</th>
+                      <th className="text-left py-1">Course</th>
                       {semesters.map((s) => (
                         <th key={s} className="text-right py-1">{s}</th>
                       ))}
-                      <th className="text-right py-1">Yearly avg.</th>
+                      <th className="text-right py-1" title="As printed on the previous school's report card">Yearly avg. (printed)</th>
                       <th className="text-right py-1">Out of</th>
                       <th />
                     </tr>
@@ -366,7 +418,17 @@ export function PreviousRecordsEditor({
                     {rows.map((r, idx) => (
                       <tr key={idx}>
                         <td className="py-1 pr-2">
-                          <input value={r.subjectName} onChange={(e) => update(idx, { subjectName: e.target.value })} placeholder="Subject" className={`${input} w-full`} aria-label={`Subject ${idx + 1}`} />
+                          <HistoryCoursePicker
+                            courses={gradeCourses.courses}
+                            value={r.subjectId}
+                            departmentId={departmentFilter}
+                            takenIds={takenIds}
+                            label={`Course ${idx + 1}`}
+                            onChange={(c) => update(idx, { subjectId: c?.id ?? '', subjectName: c?.name ?? '' })}
+                          />
+                          {!r.subjectId && r.subjectName && (
+                            <p className="mt-0.5 text-[10px] text-amber-700">Saved as “{r.subjectName}”: select the matching course.</p>
+                          )}
                         </td>
                         {semesters.map((s) => {
                           const k = s === 'Semester 1' ? 'semester1' : 'semester2';
@@ -392,19 +454,19 @@ export function PreviousRecordsEditor({
                   </tbody>
                 </table>
                 <button type="button" onClick={() => setRows((p) => [...p, emptyRow()])} className="mt-1 text-[#0B1843] font-bold hover:underline inline-flex items-center gap-1">
-                  <Plus className="w-3.5 h-3.5" /> Add subject
+                  <Plus className="w-3.5 h-3.5" /> Add course
                 </button>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {semesters.includes('Semester 1') && (
                   <label className="space-y-1">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 1 rank</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 1 rank (printed)</span>
                     <input value={s1Rank} onChange={(e) => setS1Rank(e.target.value)} placeholder="e.g. 4 / 52" className={`${input} w-full`} />
                   </label>
                 )}
                 {semesters.includes('Semester 2') && (
                   <label className="space-y-1">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 2 rank</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 2 rank (printed)</span>
                     <input value={s2Rank} onChange={(e) => setS2Rank(e.target.value)} placeholder="e.g. 3 / 52" className={`${input} w-full`} />
                   </label>
                 )}
