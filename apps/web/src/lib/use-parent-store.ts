@@ -175,6 +175,23 @@ export interface GuardianPendingApplication {
   updatedAt: string;
 }
 
+/** The child a guardian chose, kept for this browser tab so a reload shows the same child. */
+const CHILD_KEY = 'mafed.guardian.selectedChild';
+function readRememberedChild(): string {
+  try {
+    return typeof window === 'undefined' ? '' : window.sessionStorage.getItem(CHILD_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+function rememberChild(studentCode: string) {
+  try {
+    if (typeof window !== 'undefined') window.sessionStorage.setItem(CHILD_KEY, studentCode);
+  } catch {
+    /* storage unavailable: the selection lasts until reload */
+  }
+}
+
 function useParentStoreState(enabled = true) {
   const [isLoading, setIsLoading] = useState(true);
   const [profile, setProfile] = useState<GuardianPortalProfile>(EMPTY_PROFILE);
@@ -270,11 +287,13 @@ function useParentStoreState(enabled = true) {
       }));
 
       setWards(mappedWards);
-      setSelectedChildCode((prev) =>
-        prev && mappedWards.some((w) => w.studentCode === prev)
-          ? prev
-          : json.activeWard?.studentCode || mappedWards[0]?.studentCode || '',
-      );
+      setSelectedChildCode((prev) => {
+        // Keep the child chosen earlier in this tab (also across a reload), if still one of the verified wards.
+        const remembered = prev || readRememberedChild();
+        return remembered && mappedWards.some((w) => w.studentCode === remembered)
+          ? remembered
+          : json.activeWard?.studentCode || mappedWards[0]?.studentCode || '';
+      });
 
       setAnnouncements(
         (json.announcements || []).map((a: any) => ({
@@ -332,6 +351,7 @@ function useParentStoreState(enabled = true) {
 
   const selectChild = useCallback((studentCode: string) => {
     setSelectedChildCode(studentCode);
+    rememberChild(studentCode);
   }, []);
 
   const activeWard: GuardianWardItem =
