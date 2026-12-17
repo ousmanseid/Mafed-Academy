@@ -44,6 +44,29 @@ export interface HistoryEntry {
   recordIds?: string[];
 }
 
+/** One applicable previous-history record of the student (from the student's grade progression). */
+export interface HistorySlot {
+  key: string;
+  kind: 'MinistryExam' | 'ReportCard';
+  gradeNumber: number;
+  gradeName: string;
+  semester: 'Semester 1' | 'Semester 2' | 'Ministry Examination';
+  reason: string;
+  fixedAcademicYear: string | null;
+  saved: boolean;
+  recordIds: string[];
+}
+
+export interface PreviousHistoryPlan {
+  currentGrade: number | null;
+  entryGrade: number | null;
+  entryAcademicYear: string | null;
+  admissionSemester: 1 | 2 | null;
+  admissionSemesterSource: 'Recorded' | 'Derived' | null;
+  slots: HistorySlot[];
+  addable: HistorySlot[];
+}
+
 export interface HistoryRequirement {
   key: string;
   label: string;
@@ -66,11 +89,14 @@ export function AcademicHistoryList({
   entries,
   isLoading,
   onDelete,
+  onEdit,
 }: {
   entries: HistoryEntry[] | null;
   isLoading?: boolean;
   /** Registrar only: removes an external record entered by mistake. */
   onDelete?: (entry: HistoryEntry) => void;
+  /** Registrar only: opens an external record (or the Ministry result) for correction. */
+  onEdit?: (entry: HistoryEntry) => void;
 }) {
   if (isLoading && !entries) return <p className="text-xs text-slate-500 py-4">Loading academic history…</p>;
   if (!entries || entries.length === 0) {
@@ -99,6 +125,11 @@ export function AcademicHistoryList({
                     </div>
                     {m.rank && <div className="text-[11px] text-slate-500">Rank {m.rank}</div>}
                   </div>
+                  {onEdit && (
+                    <button type="button" onClick={() => onEdit(e)} className="text-[11px] font-bold text-[#0B1843] hover:underline" data-testid="edit-ministry">
+                      Edit
+                    </button>
+                  )}
                   {onDelete && (
                     <button type="button" onClick={() => onDelete(e)} className="text-[11px] font-bold text-rose-700 hover:underline">
                       Remove
@@ -136,6 +167,11 @@ export function AcademicHistoryList({
                 >
                   {e.sourceLabel}
                 </span>
+                {onEdit && e.origin === 'External' && (
+                  <button type="button" onClick={() => onEdit(e)} className="text-[11px] font-bold text-[#0B1843] hover:underline" data-testid="edit-history">
+                    Edit
+                  </button>
+                )}
                 {onDelete && e.origin === 'External' && (
                   <button type="button" onClick={() => onDelete(e)} className="text-[11px] font-bold text-rose-700 hover:underline">
                     Remove
@@ -230,6 +266,7 @@ export function HistoryRequirementsList({ items }: { items: HistoryRequirement[]
 export function useStudentAcademicHistory(studentId?: string) {
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [requirements, setRequirements] = useState<HistoryRequirement[] | null>(null);
+  const [plan, setPlan] = useState<PreviousHistoryPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -241,6 +278,7 @@ export function useStudentAcademicHistory(studentId?: string) {
       if (res.ok && json?.data) {
         setHistory(json.data.entries ?? []);
         setRequirements(json.data.requirements?.items ?? null);
+        setPlan(json.data.plan ?? null);
         setError(null);
       } else {
         setError(json?.error?.message || 'Academic history could not be loaded.');
@@ -258,7 +296,7 @@ export function useStudentAcademicHistory(studentId?: string) {
   }, [load]);
   useRealtimeSync(['registrar', 'students'], () => void load());
 
-  return { history, requirements, error, isLoading, reload: load };
+  return { history, requirements, plan, error, isLoading, reload: load };
 }
 
 /** Semester results (Test, Assignment, Final, Total, one overall rank) + Academic History for one student. */

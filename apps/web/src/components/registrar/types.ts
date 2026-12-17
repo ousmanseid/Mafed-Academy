@@ -58,6 +58,44 @@ export interface SubjectDto {
   departmentId: string;
   department?: DepartmentDto | null;
   isActive: boolean;
+  description?: string | null;
+  /** Grades the subject is taught in (subject_grade). */
+  gradeIds?: string[];
+  grades?: Array<{ id: string; gradeNumber: number; name: string }>;
+}
+
+export type CourseAcademicStatus = 'Published' | 'MarksEntered' | 'NoMarks' | 'NewlyRegistered';
+
+/** One registered course of the Registrar's course storage (GET /academics/course-storage). */
+export interface StoredCourseDto {
+  id: string;
+  curriculumId: string;
+  academicYearId: string;
+  gradeId: string;
+  grade: { id: string; name: string; gradeNumber: number };
+  streamId: string | null;
+  stream: { id: string; code: string; name: string } | null;
+  sectionId: string | null;
+  sectionName: string | null;
+  subjectId: string;
+  subject: { id: string; code: string; name: string; description: string | null; isActive: boolean; department: DepartmentDto | null };
+  semester: string;
+  weeklyPeriods: number;
+  passingMark: number | null;
+  maxMarks: number;
+  isActive: boolean;
+  displayOrder: number;
+  enrolledStudents: number;
+  studentsWithMarks: number;
+  studentsWithPublishedResults: number;
+  academicStatus: CourseAcademicStatus;
+}
+
+export interface CourseStorageDto {
+  academicYear: { id: string; code: string; name: string; status: string; isCurrent: boolean };
+  summary: { courses: number; active: number; published: number; withMarks: number };
+  courses: StoredCourseDto[];
+  available: Array<{ id: string; code: string; name: string; department: DepartmentDto | null }>;
 }
 
 export interface CurriculumItemDto {

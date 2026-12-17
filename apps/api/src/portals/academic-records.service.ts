@@ -6,6 +6,7 @@ import ExcelJS from 'exceljs';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { planCurriculumCourses, registerEnrollmentCourses } from '../academics/course-enrollment.js';
+import { assertRecordFitsPlan, computePreviousHistoryPlan } from './previous-history-slots.js';
 import { PrismaService, runWithConcurrency } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
@@ -337,7 +338,15 @@ export class AcademicRecordsService {
             (rows) =>
               rows.find(
                 (r) => canonicalYearLabel(r.academicYear) === ayLabel && canonicalGradeLabel(r.grade) === gradeLabel,
-              ) ?? null,
+              ) ??
+              // A previous school's report card is one per grade and semester: correcting its year updates it
+              // instead of leaving a second copy of the same semester.
+              (isExternal
+                ? rows.find(
+                    (r) => EXTERNAL_RECORD_SOURCES.has(r.sourceType) && r.sourceType !== 'MinistryExam' && canonicalGradeLabel(r.grade) === gradeLabel,
+                  )
+                : undefined) ??
+              null,
           );
 
     if (existing && dto.preserveExisting) {
@@ -482,6 +491,17 @@ export class AcademicRecordsService {
     if (!student) {
       throw Errors.notFound(`Student '${studentIdOrCode}' not found.`);
     }
+    // Only the student's applicable previous grades and semesters (never a future grade or a grade studied at
+    // MAFED); saving an already-saved slot again corrects it instead of adding a duplicate.
+    const plan = await computePreviousHistoryPlan(this.prisma, student.id);
+    const seen = new Set<string>();
+    for (const r of records) {
+      const slot = assertRecordFitsPlan(plan, r);
+      if (seen.has(slot.key)) {
+        throw Errors.validation(`${slot.gradeName} ${slot.semester} appears twice in this request.`, undefined, 'HISTORY_DUPLICATE');
+      }
+      seen.add(slot.key);
+    }
     const saved = await this.prisma.$transaction(
       async (tx) => {
         const out = [];
@@ -505,6 +525,42 @@ export class AcademicRecordsService {
       actorCode: caller.actorCode,
     });
     return saved;
+  }
+
+  /** Registrar records the semester (1 or 2) in which the student joined MAFED (the first enrollment). */
+  async setAdmissionSemester(studentIdOrCode: string, semester: number, caller: { userId: string; actorCode: string }) {
+    if (semester !== 1 && semester !== 2) {
+      throw Errors.validation('The admission semester is 1 or 2.', undefined, 'ADMISSION_SEMESTER_INVALID');
+    }
+    const student = await this.prisma.student.findFirst({
+      where: { OR: [{ id: studentIdOrCode }, { studentCode: studentIdOrCode }] },
+      select: { id: true, studentCode: true },
+    });
+    if (!student) throw Errors.notFound(`Student '${studentIdOrCode}' not found.`);
+    const entry = await this.prisma.studentEnrollment.findFirst({
+      where: { studentId: student.id },
+      orderBy: { enrolledAt: 'asc' },
+      select: { id: true, admissionSemester: true },
+    });
+    if (!entry) throw Errors.illegalState('The student has no enrollment yet.', 'NO_ENROLLMENT');
+    // Switching back to Semester 1 never deletes a saved first-semester record: it simply stops being offered.
+    await this.prisma.$transaction(async (tx) => {
+      await tx.studentEnrollment.update({ where: { id: entry.id }, data: { admissionSemester: semester } });
+      await this.audit.log(
+        {
+          entityType: 'StudentEnrollment',
+          entityId: entry.id,
+          action: 'ADMISSION_SEMESTER_SET',
+          actorCode: caller.actorCode,
+          actorUserId: caller.userId,
+          beforeState: { admissionSemester: entry.admissionSemester },
+          afterState: { studentCode: student.studentCode, admissionSemester: semester },
+        },
+        tx,
+      );
+    });
+    this.realtime?.publish({ domain: 'registrar', action: 'ADMISSION_SEMESTER_SET', targetStudentId: student.id, actorCode: caller.actorCode });
+    return computePreviousHistoryPlan(this.prisma, student.id);
   }
 
   /**

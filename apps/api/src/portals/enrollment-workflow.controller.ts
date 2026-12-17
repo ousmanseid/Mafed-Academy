@@ -439,6 +439,27 @@ export class RegistrarWorkflowController {
     return { success: true, data: saved };
   }
 
+  /**
+   * Records the semester (1 or 2) in which the student joined MAFED. A Semester 2 admission adds the admission
+   * grade's Semester 1 to the previous history the Registrar records.
+   */
+  @Patch('students/:id/admission-semester')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async setAdmissionSemester(
+    @Param('id') studentId: string,
+    @Body() body: { semester?: number | string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.academicRecords) {
+      throw Errors.internal('Academic records service unavailable.');
+    }
+    const data = await this.academicRecords.setAdmissionSemester(studentId, Number(body?.semester), {
+      userId: session.userId,
+      actorCode: session.actorCode,
+    });
+    return { success: true, data };
+  }
+
   /** Registrar correction: removes one previous-school or Grade 8 Ministry record entered by mistake. */
   @Delete('students/:id/previous-records/:recordId')
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)

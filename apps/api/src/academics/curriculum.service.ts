@@ -51,6 +51,10 @@ export interface CreateSubjectDto {
   code: string;
   name: string;
   departmentId: string;
+  /** The grade(s) the subject is taught in (Grade 9–12). At least one is required. */
+  gradeIds?: string[];
+  /** Single-grade shorthand for gradeIds. */
+  gradeId?: string;
   description?: string;
   prerequisiteSubjectId?: string;
 }
@@ -61,7 +65,14 @@ export interface UpdateSubjectDto {
   description?: string;
   prerequisiteSubjectId?: string | null;
   isActive?: boolean;
+  /** Replaces the subject's grades. A grade still offering the subject in an open year cannot be removed. */
+  gradeIds?: string[];
 }
+
+const SUBJECT_INCLUDE = {
+  department: true,
+  gradeLinks: { select: { grade: { select: { id: true, gradeNumber: true, name: true } } } },
+} as const;
 
 export interface MapCurriculumSubjectDto {
   academicYearId: string;
@@ -431,16 +442,71 @@ export class CurriculumService {
     return dept;
   }
 
-  async listSubjects(filters?: { departmentId?: string; includeInactive?: boolean }) {
-    return await this.prisma.subject.findMany({
+  async listSubjects(filters?: { departmentId?: string; includeInactive?: boolean; gradeId?: string }) {
+    const rows = await this.prisma.subject.findMany({
       where: {
         ...(filters?.departmentId ? { departmentId: filters.departmentId } : {}),
         ...(filters?.includeInactive ? {} : { isActive: true }),
+        ...(filters?.gradeId ? { gradeLinks: { some: { gradeId: filters.gradeId } } } : {}),
       },
-      include: { department: true },
+      include: SUBJECT_INCLUDE,
       orderBy: { name: 'asc' },
       take: 500,
     });
+    return rows.map((r: any) => this.withGrades(r));
+  }
+
+  /** Flattens the subject's grade links to `grades: [{ id, gradeNumber, name }]` (sorted). */
+  private withGrades<T extends { gradeLinks?: Array<{ grade: { id: string; gradeNumber: number; name: string } }> }>(row: T) {
+    const { gradeLinks, ...rest } = row as any;
+    const grades = Array.isArray(gradeLinks)
+      ? gradeLinks.map((l: any) => l.grade).filter(Boolean).sort((a: any, b: any) => a.gradeNumber - b.gradeNumber)
+      : [];
+    return { ...rest, grades, gradeIds: grades.map((g: any) => g.id) } as Omit<T, 'gradeLinks'> & {
+      grades: Array<{ id: string; gradeNumber: number; name: string }>;
+      gradeIds: string[];
+    };
+  }
+
+  /** Validates a Registrar's grade choice for a subject: existing, active Grade 9–12 grades, at least one. */
+  private async resolveSubjectGrades(raw: unknown, required: boolean): Promise<Array<{ id: string; gradeNumber: number; name: string }>> {
+    const ids = Array.from(new Set((Array.isArray(raw) ? raw : raw ? [raw] : []).map((v) => String(v || '').trim()).filter(Boolean)));
+    if (ids.length === 0) {
+      if (required) {
+        throw Errors.validation('Choose the grade(s) the subject is taught in (Grade 9, 10, 11 or 12).', undefined, 'SUBJECT_GRADE_REQUIRED');
+      }
+      return [];
+    }
+    const grades = await this.prisma.grade.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, gradeNumber: true, name: true, isActive: true },
+    });
+    if (grades.length !== ids.length) throw Errors.validation('One of the selected grades does not exist.', undefined, 'GRADE_NOT_FOUND');
+    const invalid = grades.filter((g) => !isEnrollmentGradeNumber(Number(g.gradeNumber)) || g.isActive === false);
+    if (invalid.length) {
+      throw Errors.validation(`${invalid.map((g) => g.name).join(', ')} is not an active Grade 9–12 grade.`, undefined, 'GRADE_NOT_ENROLLABLE');
+    }
+    return grades.map((g) => ({ id: g.id, gradeNumber: Number(g.gradeNumber), name: g.name }));
+  }
+
+  /**
+   * A grade offers only the subjects linked to it. Subjects without any grade link (created before grades were
+   * chosen) are linked on first use, so existing data keeps working; a subject linked to other grades only is refused.
+   */
+  async assertSubjectInGrade(subjectId: string, grade: { id: string; name: string }, subjectName: string) {
+    const links = (this.prisma as any).subjectGrade;
+    if (typeof links?.findMany !== 'function') return;
+    const rows: Array<{ gradeId: string }> = await links.findMany({ where: { subjectId }, select: { gradeId: true } });
+    if (rows.some((r) => r.gradeId === grade.id)) return;
+    if (rows.length === 0) {
+      await links.createMany({ data: [{ subjectId, gradeId: grade.id }], skipDuplicates: true });
+      return;
+    }
+    throw Errors.validation(
+      `${subjectName} is not a ${grade.name} subject. Add ${grade.name} to the subject's grades first.`,
+      undefined,
+      'SUBJECT_NOT_IN_GRADE',
+    );
   }
 
   async createSubject(dto: CreateSubjectDto, actorUserId: string) {
@@ -459,18 +525,26 @@ export class CurriculumService {
     if (existingCode) {
       throw Errors.conflict(`Subject with code '${dto.code}' already exists.`);
     }
+    if (!String(dto.name ?? '').trim() || !String(dto.code ?? '').trim()) {
+      throw Errors.validation('The subject name and code are required.');
+    }
+    // A subject always belongs to at least one grade, so it can be registered as a course for that grade.
+    const grades = await this.resolveSubjectGrades(dto.gradeIds ?? dto.gradeId, true);
 
-    const subject = await this.prisma.subject.create({
-      data: {
-        code: dto.code.trim().toUpperCase(),
-        name: dto.name.trim(),
-        departmentId: dto.departmentId,
-        ...(dto.description !== undefined ? { description: dto.description } : {}),
-        ...(dto.prerequisiteSubjectId ? { prerequisiteSubjectId: dto.prerequisiteSubjectId } : {}),
-        isActive: true,
-      },
-      include: { department: true },
-    });
+    const subject = this.withGrades(
+      await this.prisma.subject.create({
+        data: {
+          code: dto.code.trim().toUpperCase(),
+          name: dto.name.trim(),
+          departmentId: dto.departmentId,
+          ...(dto.description !== undefined ? { description: String(dto.description).trim() || null } : {}),
+          ...(dto.prerequisiteSubjectId ? { prerequisiteSubjectId: dto.prerequisiteSubjectId } : {}),
+          isActive: true,
+          gradeLinks: { create: grades.map((g) => ({ gradeId: g.id })) },
+        },
+        include: SUBJECT_INCLUDE,
+      }),
+    );
 
     await this.audit.log({
       entityType: 'Subject',
@@ -483,10 +557,14 @@ export class CurriculumService {
         name: subject.name,
         departmentId: subject.departmentId,
         department: department.name,
+        grades: grades.map((g) => g.name),
       },
     });
 
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('registrar');
     this.realtime?.publish({ domain: 'academics', action: 'SUBJECT_CREATED', actorCode: ActorCode.ACT_04 });
+    this.realtime?.publish({ domain: 'registrar', action: 'SUBJECT_CREATED', actorCode: ActorCode.ACT_04 });
     return subject;
   }
 
@@ -499,18 +577,51 @@ export class CurriculumService {
       const dept = await this.prisma.department.findUnique({ where: { id: dto.departmentId }, select: { id: true } });
       if (!dept) throw Errors.notFound(`Department ${dto.departmentId} not found.`);
     }
+    let gradeChange: { add: string[]; remove: string[] } | null = null;
+    if (dto.gradeIds !== undefined && typeof (this.prisma as any).subjectGrade?.findMany === 'function') {
+      const grades = await this.resolveSubjectGrades(dto.gradeIds, true);
+      const current: Array<{ gradeId: string }> = await this.prisma.subjectGrade.findMany({ where: { subjectId: id }, select: { gradeId: true } });
+      const want = new Set(grades.map((g) => g.id));
+      const have = new Set(current.map((c) => c.gradeId));
+      const remove = [...have].filter((g) => !want.has(g));
+      if (remove.length) {
+        // A grade still studying the subject in an open year keeps it (deactivate the course there first).
+        const inUse = await this.prisma.curriculum.findMany({
+          where: { subjectId: id, gradeId: { in: remove }, isActive: true, academicYear: { status: { not: 'Closed' } } },
+          select: { grade: { select: { name: true } } },
+          take: 10,
+        });
+        if (inUse.length) {
+          throw Errors.conflict(
+            `${existing.name} is a registered course of ${[...new Set(inUse.map((r) => r.grade.name))].join(', ')} this year. Remove it from that grade's courses before removing the grade.`,
+            'SUBJECT_GRADE_IN_USE',
+          );
+        }
+      }
+      gradeChange = { add: [...want].filter((g) => !have.has(g)), remove };
+    }
 
-    const updated = await this.prisma.subject.update({
-      where: { id },
-      data: {
-        ...(dto.name ? { name: dto.name.trim() } : {}),
-        ...(dto.departmentId ? { departmentId: dto.departmentId } : {}),
-        ...(dto.description !== undefined ? { description: dto.description } : {}),
-        ...(dto.prerequisiteSubjectId !== undefined ? { prerequisiteSubjectId: dto.prerequisiteSubjectId } : {}),
-        ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
-      },
-      include: { department: true },
-    });
+    const updated = this.withGrades(
+      await this.prisma.$transaction(async (tx) => {
+        if (gradeChange?.remove.length) {
+          await tx.subjectGrade.deleteMany({ where: { subjectId: id, gradeId: { in: gradeChange.remove } } });
+        }
+        if (gradeChange?.add.length) {
+          await tx.subjectGrade.createMany({ data: gradeChange.add.map((gradeId) => ({ subjectId: id, gradeId })), skipDuplicates: true });
+        }
+        return tx.subject.update({
+          where: { id },
+          data: {
+            ...(dto.name ? { name: dto.name.trim() } : {}),
+            ...(dto.departmentId ? { departmentId: dto.departmentId } : {}),
+            ...(dto.description !== undefined ? { description: dto.description } : {}),
+            ...(dto.prerequisiteSubjectId !== undefined ? { prerequisiteSubjectId: dto.prerequisiteSubjectId } : {}),
+            ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          },
+          include: SUBJECT_INCLUDE,
+        });
+      }),
+    );
 
     // Deactivating drops unassessed registrations of open years; re-activating registers the students of the
     // subject's active grade offerings again (closed years and assessed registrations are never touched).
@@ -658,6 +769,7 @@ export class CurriculumService {
     if (!subject) throw Errors.notFound('Subject not found.');
     if (subject.isActive === false) throw Errors.validation(`${subject.name} is inactive. Activate the subject before assigning it to a grade.`);
     if (dto.streamId && !streamLink) throw Errors.validation(`The selected stream is not offered in Grade ${grade.gradeNumber}.`);
+    await this.assertSubjectInGrade(subject.id, grade, subject.name);
 
     // One mapping of a subject per year, grade and stream: an existing one is reported (or switched back on),
     // never duplicated.
@@ -714,8 +826,16 @@ export class CurriculumService {
       return reactivated;
     }
 
+    const lastOrder =
+      typeof (this.prisma as any).curriculum?.aggregate === 'function'
+        ? await this.prisma.curriculum.aggregate({
+            where: { academicYearId: dto.academicYearId, gradeId: dto.gradeId, streamId: dto.streamId || null, sectionId: dto.sectionId || null },
+            _max: { displayOrder: true },
+          })
+        : null;
     const curriculum = await this.prisma.curriculum.create({
       data: {
+        displayOrder: Number(lastOrder?._max?.displayOrder ?? 0) + 1,
         academicYearId: dto.academicYearId,
         gradeId: dto.gradeId,
         streamId: dto.streamId || null,
@@ -793,7 +913,7 @@ export class CurriculumService {
           include: { department: true },
         },
       },
-      orderBy: [{ grade: { gradeNumber: 'asc' } }, { subject: { name: 'asc' } }],
+      orderBy: [{ grade: { gradeNumber: 'asc' } }, { displayOrder: 'asc' }, { subject: { name: 'asc' } }],
       take: 1500,
     });
   }
@@ -1063,21 +1183,34 @@ export class CurriculumService {
       throw Errors.illegalState(`Catalog subjects are missing: ${missingSubjects.join(', ')}. Run the database migrations.`, 'CATALOG_SUBJECTS_MISSING');
     }
     const have = new Set(existing.map((e) => `${e.gradeId}|${e.streamId ?? ''}|${e.subjectId}`));
-    const rows: Array<{ academicYearId: string; gradeId: string; streamId: string | null; subjectId: string; semester: string; weeklyPeriods: number; passingMark: number; maxMarks: number; isActive: boolean }> = [];
+    const rows: Array<{ academicYearId: string; gradeId: string; streamId: string | null; subjectId: string; semester: string; weeklyPeriods: number; passingMark: number; maxMarks: number; isActive: boolean; displayOrder: number }> = [];
     for (const entry of STANDARD_COURSE_CATALOG) {
       const grade = grades.find((g) => g.gradeNumber === entry.gradeNumber);
       const stream = entry.streamCode ? streams.find((s) => s.code === entry.streamCode) : null;
       if (!grade || (entry.streamCode && !stream)) continue;
-      for (const [code, weeklyPeriods, activeByDefault = true] of entry.subjects) {
+      for (const [position, [code, weeklyPeriods, activeByDefault = true]] of entry.subjects.entries()) {
         const subject = subjects.find((s) => s.code === code)!;
         const key = `${grade.id}|${stream?.id ?? ''}|${subject.id}`;
         if (have.has(key)) continue;
         have.add(key);
-        rows.push({ academicYearId, gradeId: grade.id, streamId: stream?.id ?? null, subjectId: subject.id, semester: 'Both', weeklyPeriods, passingMark: 50, maxMarks: 100, isActive: activeByDefault });
+        rows.push({ academicYearId, gradeId: grade.id, streamId: stream?.id ?? null, subjectId: subject.id, semester: 'Both', weeklyPeriods, passingMark: 50, maxMarks: 100, isActive: activeByDefault, displayOrder: position + 1 });
       }
     }
     if (rows.length) {
       await this.prisma.curriculum.createMany({ data: rows, skipDuplicates: true });
+    }
+    // Catalog subjects belong to the grades the catalog maps them to.
+    const links = new Map<string, { subjectId: string; gradeId: string }>();
+    for (const entry of STANDARD_COURSE_CATALOG) {
+      const grade = grades.find((g) => g.gradeNumber === entry.gradeNumber);
+      if (!grade) continue;
+      for (const [code] of entry.subjects) {
+        const subject = subjects.find((s) => s.code === code)!;
+        links.set(`${subject.id}|${grade.id}`, { subjectId: subject.id, gradeId: grade.id });
+      }
+    }
+    if (links.size && typeof (this.prisma as any).subjectGrade?.createMany === 'function') {
+      await this.prisma.subjectGrade.createMany({ data: [...links.values()], skipDuplicates: true });
     }
     // Always sync missing active course registrations for existing enrollments (e.g., when catalog rows already exist from migrations).
     const registrationsSynced = await syncAllActiveCurriculumForYear(this.prisma, academicYearId, actorUserId);

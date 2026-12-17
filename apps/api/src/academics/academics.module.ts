@@ -3,6 +3,7 @@ import { DatabaseModule } from '../database/database.module.js';
 import { AuditModule } from '../audit/audit.module.js';
 import { AcademicYearService } from './academic-year.service.js';
 import { CurriculumService } from './curriculum.service.js';
+import { CourseManagementService } from './course-management.service.js';
 import { ClassroomService } from './classroom.service.js';
 import { TimetablePeriodService } from './timetable-period.service.js';
 import { TimetableClashValidator } from './timetable-clash.validator.js';
@@ -17,6 +18,7 @@ import { GradeTimetableController } from './grade-timetable.controller.js';
   providers: [
     AcademicYearService,
     CurriculumService,
+    CourseManagementService,
     ClassroomService,
     TimetablePeriodService,
     TimetableClashValidator,
@@ -26,6 +28,7 @@ import { GradeTimetableController } from './grade-timetable.controller.js';
   exports: [
     AcademicYearService,
     CurriculumService,
+    CourseManagementService,
     ClassroomService,
     TimetablePeriodService,
     TimetableClashValidator,

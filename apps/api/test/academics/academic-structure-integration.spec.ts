@@ -43,6 +43,7 @@ describe('Academic Structure & Timetable Integration Suite (WF-05, IC-05, BR-004
       },
       grade: {
         findUnique: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([{ id: 'g9', gradeNumber: 9, name: 'Grade 9', isActive: true }]),
       },
       curriculum: {
         create: vi.fn(),
@@ -157,10 +158,14 @@ describe('Academic Structure & Timetable Integration Suite (WF-05, IC-05, BR-004
         code: 'MATH-G9',
         name: 'Grade 9 Mathematics',
         departmentId: 'dept_math',
+        gradeIds: ['g9'],
       },
       'admin_1',
     );
     expect(subject.code).toBe('MATH-G9');
+    expect(prisma.subject.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ gradeLinks: { create: [{ gradeId: 'g9' }] } }) }),
+    );
 
     // 4. Map Curriculum (BR-004: Grade 9 general education, no stream)
     vi.spyOn(prisma.grade, 'findUnique').mockResolvedValue({

@@ -7,6 +7,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -21,6 +22,7 @@ import {
 import type { SmisSession } from '../auth/session.service.js';
 import { AcademicYearService } from './academic-year.service.js';
 import { CurriculumService } from './curriculum.service.js';
+import { CourseManagementService } from './course-management.service.js';
 import { ClassroomService } from './classroom.service.js';
 import { TimetableService } from './timetable.service.js';
 import { GradeTimetableService } from './grade-timetable.service.js';
@@ -36,6 +38,7 @@ export class AcademicStructureController {
     private readonly timetableService: TimetableService,
     private readonly gradeTimetables: GradeTimetableService,
     @Optional() private readonly realtime?: RealtimeService,
+    @Optional() private readonly courses?: CourseManagementService,
   ) { }
 
   // ==========================================
@@ -263,10 +266,12 @@ export class AcademicStructureController {
   async listSubjects(
     @Query('departmentId') departmentId?: string,
     @Query('includeInactive') includeInactive?: string,
+    @Query('gradeId') gradeId?: string,
   ) {
     return await this.curriculumService.listSubjects({
-      departmentId,
+      departmentId: departmentId || undefined,
       includeInactive: includeInactive === 'true',
+      gradeId: gradeId || undefined,
     });
   }
 
@@ -311,6 +316,55 @@ export class AcademicStructureController {
       await this.curriculumService.assertDepartmentHeadAuthorized(session.userId, { subjectId: body?.subjectId });
     }
     return await this.curriculumService.mapCurriculumSubject(body, session.userId);
+  }
+
+  /**
+   * Registrar course storage: registered courses of a year filtered by grade / stream / section / department /
+   * search, with enrolled students and academic status, plus the grade's unregistered subjects.
+   */
+  @Get('course-storage')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_03)
+  async getCourseStorage(
+    @Query('academicYearId') academicYearId?: string,
+    @Query('gradeId') gradeId?: string,
+    @Query('streamId') streamId?: string,
+    @Query('sectionId') sectionId?: string,
+    @Query('departmentId') departmentId?: string,
+    @Query('q') q?: string,
+    @Query('includeInactive') includeInactive?: string,
+  ) {
+    if (!this.courses) throw Errors.internal('Course management is unavailable.');
+    return {
+      success: true,
+      data: await this.courses.getCourseStorage({
+        academicYearId,
+        gradeId,
+        streamId,
+        sectionId,
+        departmentId,
+        q,
+        includeInactive: includeInactive === 'true',
+      }),
+    };
+  }
+
+  /** Registrar course registration: the selected grade subjects become the grade's (or a section's) courses. */
+  @Post('course-registrations')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async registerGradeCourses(@Body() body: any, @CurrentSession() session: SmisSession) {
+    if (!this.courses) throw Errors.internal('Course management is unavailable.');
+    return { success: true, data: await this.courses.registerGradeCourses(body ?? {}, session.userId, session.actorCode) };
+  }
+
+  /** Registrar drag-and-drop arrangement of a grade's (or section's) courses, saved exactly as arranged. */
+  @Put('course-arrangement')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async saveCourseArrangement(@Body() body: any, @CurrentSession() session: SmisSession) {
+    if (!this.courses) throw Errors.internal('Course management is unavailable.');
+    return {
+      success: true,
+      data: await this.courses.saveCourseArrangement({ ...(body ?? {}), removeMissing: body?.removeMissing !== false }, session.userId, session.actorCode),
+    };
   }
 
   @Get('curriculum/coverage')
