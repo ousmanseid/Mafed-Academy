@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { CheckCircle, Clock, Loader2, XCircle } from 'lucide-react';
 import { APPLICANT_PAY_EMAIL_KEY } from '@/components/admission/applicant-fee-payment';
-import { rememberedCheckoutUrl } from '@/lib/chapa-checkout';
+import { announceChapaStatus, rememberedCheckoutUrl } from '@/lib/chapa-checkout';
 
 interface AttemptView {
   txRef: string;
@@ -95,6 +95,8 @@ function ReturnInner() {
         }
         const v: AttemptView = body?.data && !('txRef' in body) ? body.data : body;
         setView(v);
+        // Tell the MAFED Academy tab this checkout was opened from (it re-checks with the server itself).
+        if (v?.txRef) announceChapaStatus(v.txRef, v.status);
         setError(null);
         setNetworkIssue(null);
         failures = 0;
@@ -253,6 +255,11 @@ function ReturnInner() {
             </>
           )}
         </div>
+        {view && (view.verified || view.status === 'Failed') && (
+          <p className="text-[11px] text-slate-500" data-testid="close-tab-hint">
+            Your MAFED Academy tab has been updated automatically. You can close this tab and return to it.
+          </p>
+        )}
       </div>
     </main>
   );

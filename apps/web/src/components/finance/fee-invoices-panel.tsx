@@ -5,7 +5,10 @@ import { AlertCircle, CheckCircle, Clock, CreditCard, Loader2, Receipt, XCircle 
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
-import { checkChapaPayment, goToChapaCheckout, startChapaCheckout } from '@/lib/chapa-checkout';
+import { checkChapaPayment, closeCheckoutTab, goToChapaCheckout, openCheckoutTab, startChapaCheckout } from '@/lib/chapa-checkout';
+import { ChapaPaymentStatus, useChapaPaymentTracker } from '@/components/finance/chapa-payment-tracker';
+import { PaymentMethodLogo, PaymentMethodPicker, SecuredByChapa, paymentMethodLabel } from '@/components/finance/payment-provider-logos';
+import { toast } from '@/lib/toast';
 
 export interface PayableInvoice {
   invoiceId: string;
@@ -139,6 +142,9 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
 
   useRealtimeSync(['finance'], () => void load());
 
+  const statusUrl = useCallback((r: string) => `/api/v1/finance/chapa/transactions/${encodeURIComponent(r)}`, []);
+  const tracker = useChapaPaymentTracker({ scope: `fees:${studentId ?? 'me'}`, statusUrl, onFinal: () => void load() });
+
   // Back from Chapa without its redirect (no public return address): check each open payment with Chapa once,
   // then reload, so a completed payment shows as paid without waiting for the background check.
   const checkedRefs = useRef(new Set<string>());
@@ -168,6 +174,8 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
 
   const startCheckout = async () => {
     if (!selected || paying) return;
+    // Opened inside the click, before any await, so the browser does not block it as a pop-up.
+    const tab = openCheckoutTab();
     setPaying(true);
     setPayError(null);
     setStartedRef(null);
@@ -179,9 +187,16 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
         periods: periods > 0 ? periods : undefined,
       });
       setStartedRef(out.txRef);
-      goToChapaCheckout(out);
+      const opened = goToChapaCheckout(out, tab);
+      tracker.track(out.txRef, out.checkoutUrl, opened);
+      setSelected(null);
+      setPaying(false);
+      void load();
     } catch (e: any) {
-      setPayError(e?.message || 'The payment could not be started.');
+      closeCheckoutTab(tab);
+      const msg = e?.message || 'The payment could not be started.';
+      setPayError(msg);
+      toast.error('Payment could not be started', { description: msg });
       setPaying(false);
     }
   };
@@ -208,8 +223,13 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
           {online && (
             <div className="text-[11px] text-slate-600">
               {online.available ? (
-                <span>
-                  Pay online with Chapa: <strong>{online.methods.map((m) => m.name).join(', ')}</strong>
+                <span className="flex flex-wrap items-center gap-1.5">
+                  Pay online with Chapa:
+                  {online.methods.map((m) => (
+                    <span key={m.slug} title={paymentMethodLabel(m.slug, m.name)}>
+                      <PaymentMethodLogo slug={m.slug} name={m.name} logo={m.logo} size="sm" />
+                    </span>
+                  ))}
                 </span>
               ) : (
                 <span>Online payment is not available right now. Pay at the Finance Office.</span>
@@ -217,6 +237,8 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
             </div>
           )}
         </div>
+
+        <ChapaPaymentStatus tracked={tracker.tracked} onCheckNow={() => void tracker.checkNow()} onClose={tracker.clear} />
 
         {error && (
           <div className="flex items-center justify-between gap-3 text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-3">
@@ -349,7 +371,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   <td className="py-2 pr-3">{new Date(p.createdAt).toLocaleDateString()}</td>
                   <td className="py-2 pr-3 font-mono text-[11px]">{p.invoiceNumber ?? '—'}</td>
                   <td className="py-2 pr-3 font-mono text-[11px]">{p.transactionReference ?? '—'}</td>
-                  <td className="py-2 pr-3">{p.provider === 'chapa' ? `Chapa${p.paymentMethod ? ` · ${p.paymentMethod}` : ''}` : p.provider}</td>
+                  <td className="py-2 pr-3">{p.provider === 'chapa' ? `Chapa${p.paymentMethod ? ` · ${paymentMethodLabel(p.paymentMethod)}` : ''}` : p.provider}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{etb(p.amountEtb)}</td>
                   <td className="py-2 pr-3">{statusBadge(p.status, p.verified)}</td>
                   <td className="py-2 font-mono text-[11px]">
@@ -415,14 +437,10 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
             </div>
             <fieldset className="space-y-2">
               <legend className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Payment method</legend>
-              {(online?.methods ?? []).map((m) => (
-                <label key={m.slug} className={`flex items-center gap-2.5 p-2.5 rounded-lg border cursor-pointer text-xs ${method === m.slug ? 'border-stitch-primary bg-stitch-primary/5' : 'border-slate-200'}`}>
-                  <input type="radio" name="chapa-method" value={m.slug} checked={method === m.slug} onChange={() => setMethod(m.slug)} />
-                  <span className="font-semibold">{m.name}</span>
-                </label>
-              ))}
+              <PaymentMethodPicker methods={online?.methods ?? []} value={method} onChange={setMethod} />
             </fieldset>
-            <p className="text-[11px] text-slate-500">Secure checkout by Chapa. The invoice updates once the payment is verified.</p>
+            <SecuredByChapa />
+            <p className="text-[11px] text-slate-500">Chapa opens in a new tab. This page stays open and the invoice updates once Chapa confirms the payment.</p>
             {paying && (
               <div className="text-xs bg-sky-50 border border-sky-200 text-sky-900 rounded-lg p-2.5 flex gap-2" role="status" aria-live="polite">
                 <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
@@ -433,7 +451,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
             <div className="flex justify-end gap-2">
               <Button variant="outline" className="text-xs" disabled={paying} onClick={() => setSelected(null)}>Cancel</Button>
               <Button className="text-xs font-bold bg-stitch-primary text-white hover:bg-stitch-primary-700" disabled={paying || !method} onClick={() => void startCheckout()}>
-                {paying ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> {startedRef ? 'Redirecting…' : 'Starting payment…'}</> : <><CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Pay now</>}
+                {paying ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> {startedRef ? 'Opening Chapa…' : 'Starting payment…'}</> : <><CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Pay now</>}
               </Button>
             </div>
           </Card>

@@ -64,6 +64,14 @@ function closeSharedStream() {
   }
 }
 
+/**
+ * Low-level subscription for code that is not a component (for example the Chapa payment watcher): the
+ * listener gets the domain of each update, or null after a reconnect.
+ */
+export function subscribeRealtime(listener: (domain: string | null) => void): () => void {
+  return subscribe(listener);
+}
+
 function subscribe(listener: Listener): () => void {
   listeners.add(listener);
   openSharedStream();

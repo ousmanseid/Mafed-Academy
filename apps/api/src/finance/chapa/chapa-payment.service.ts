@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
+import { filterRecipientsByPreference } from '../../notification-preferences/notification-preference.policy.js';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../../database/prisma.service.js';
@@ -194,22 +195,28 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       return [own.id];
     }
     if (session.actorCode === ActorCode.ACT_12) {
-      const links = await this.prisma.parentStudentLink.findMany({
-        where: {
-          verificationStatus: 'Verified',
-          isActive: true,
-          financialAccess: true,
-          guardian: { person: { userAccount: { is: { id: session.userId } } } },
-        },
-        select: { studentId: true },
-        take: 20,
-      });
-      const ids = links.map((l) => l.studentId);
+      const where = {
+        verificationStatus: 'Verified',
+        isActive: true,
+        financialAccess: true,
+        guardian: { person: { userAccount: { is: { id: session.userId } } } },
+      };
+      // A requested child is checked directly (a guardian's list is not cut off before it is searched).
       if (requestedStudentId) {
-        if (!ids.includes(requestedStudentId)) throw Errors.notFound('Student record not found.');
-        return [requestedStudentId];
+        const link = await this.prisma.parentStudentLink.findFirst({
+          where: { ...where, studentId: requestedStudentId },
+          select: { studentId: true },
+        });
+        if (!link) throw Errors.notFound('Student record not found.');
+        return [link.studentId];
       }
-      return ids;
+      const links = await this.prisma.parentStudentLink.findMany({
+        where,
+        select: { studentId: true },
+        orderBy: { createdAt: 'asc' },
+        take: 50,
+      });
+      return links.map((l) => l.studentId);
     }
     if (FINANCE_STAFF.has(session.actorCode)) {
       if (!requestedStudentId) throw Errors.validation('studentId is required.');
@@ -387,11 +394,11 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     }
     if (!this.client.status().configured) throw Errors.featureDisabled('chapa_payments');
     // Who may pay, whose invoice it is and the payer details, looked up together (independent reads).
-    const [allowed, owner, method] = await Promise.all([
-      this.resolvePayableStudentIds(session),
-      this.invoiceOwner(invoiceId),
-      this.resolveMethod(preferredMethod),
-    ]);
+    const ownerCheck = this.invoiceOwner(invoiceId).then(async (o) => ({
+      owner: o,
+      allowed: o ? await this.resolvePayableStudentIds(session, o.studentId).catch(() => [] as string[]) : ([] as string[]),
+    }));
+    const [{ owner, allowed }, method] = await Promise.all([ownerCheck, this.resolveMethod(preferredMethod)]);
     if (!owner || !allowed.includes(owner.studentId)) throw Errors.notFound('Invoice not found.');
     const enrollment = { studentId: owner.studentId };
     const student = { person: owner.person };
@@ -976,7 +983,7 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
     if (!row) throw Errors.notFound('Payment not found.');
     if (!FINANCE_STAFF.has(session.actorCode)) {
       const allowed = row.payer_user_id === session.userId
-        || (row.student_id ? (await this.resolvePayableStudentIds(session).catch(() => [] as string[])).includes(row.student_id) : false);
+        || (row.student_id ? (await this.resolvePayableStudentIds(session, row.student_id).catch(() => [] as string[])).includes(row.student_id) : false);
       if (!allowed) throw Errors.notFound('Payment not found.');
     }
     return this.checkedView(txRef, row);
@@ -1107,6 +1114,8 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
         this.logger.log(`Chapa payment ${txRef} verified (${trigger})`);
       }
       await this.settle(payment.id);
+      // Only the check that moved it to Verified tells the payer, so it is said once.
+      if (changed) void this.notifyVerified(payment.id, txRef).catch((err) => this.logger.warn(`Payment notification for ${txRef} skipped: ${err?.message ?? err}`));
       return { status: 'Verified' };
     }
 
@@ -1124,6 +1133,43 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       return { status: 'Timeout' };
     }
     return { status: payment.status };
+  }
+
+  /**
+   * In-app notification that a payment was verified: to whoever paid, to the student, and to the student's
+   * verified guardians who receive notifications. Best-effort; never affects the payment.
+   */
+  private async notifyVerified(paymentId: string, txRef: string): Promise<void> {
+    const rows = await this.prisma.$queryRaw<Array<{ user_id: string; amount: string; invoice_number: string | null }>>`
+      WITH p AS (
+        SELECT p.id, p.amount, p.payer_user_id, p.student_id, i.invoice_number
+        FROM payment p LEFT JOIN invoice i ON i.id = p.invoice_id WHERE p.id = ${paymentId}::uuid
+      ), u AS (
+        SELECT payer_user_id AS user_id FROM p WHERE payer_user_id IS NOT NULL
+        UNION
+        SELECT ua.id FROM p JOIN student s ON s.id = p.student_id JOIN user_account ua ON ua.person_id = s.person_id
+        UNION
+        SELECT ua.id FROM p
+          JOIN parent_student_link l ON l.student_id = p.student_id AND l.is_active AND l.verification_status = 'Verified' AND l.notification_access
+          JOIN guardian g ON g.id = l.guardian_id
+          JOIN user_account ua ON ua.person_id = g.person_id
+      )
+      SELECT u.user_id, p.amount::text AS amount, p.invoice_number FROM u CROSS JOIN p`;
+    const ids = [...new Set(rows.map((r) => r.user_id).filter(Boolean))];
+    if (!ids.length) return;
+    const recipients = await filterRecipientsByPreference(this.prisma, ids, 'Finance');
+    if (!recipients.length) return;
+    const first = rows[0]!;
+    const amount = Number(first.amount).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    await this.prisma.notification.createMany({
+      data: recipients.map((recipientUserId) => ({
+        recipientUserId,
+        category: 'Finance',
+        title: 'Payment received',
+        body: `Chapa payment ${txRef} of ${amount} ETB${first.invoice_number ? ` for invoice ${first.invoice_number}` : ''} was verified and recorded.`,
+      })),
+    });
+    this.realtime?.pushNotifications(recipients);
   }
 
   private mismatch(v: ChapaVerification, txRef: string, expectedAmount: number): string | null {

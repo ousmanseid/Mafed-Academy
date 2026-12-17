@@ -5,6 +5,7 @@ import { DataLoadAlert } from '@/components/ui/data-load-alert';
 import { ClientSecurityBootstrap } from '@/components/ui/client-security-bootstrap';
 import { WebVitalsReporter } from '@/components/ui/web-vitals-reporter';
 import { ConnectionRecoveryBoundary } from '@/components/ui/connection-recovery-boundary';
+import { Toaster } from '@/components/ui/toaster';
 
 export const metadata: Metadata = {
   title: 'MAFED Academy — School Management Information System (SMIS)',
@@ -45,6 +46,7 @@ export default function RootLayout({
         <WebVitalsReporter />
         <ConnectionRecoveryBoundary>{children}</ConnectionRecoveryBoundary>
         <DataLoadAlert />
+        <Toaster />
       </body>
     </html>
   );
