@@ -47,3 +47,41 @@ describe('academic calculation', () => {
     expect(ranks.has('b')).toBe(false);
   });
 });
+
+import {
+  assessmentShares,
+  examAssessments,
+  followsMarkingPolicy,
+  normaliseAssessmentSet,
+  presetComponents,
+} from '../../src/examinations/assessment-structure.js';
+
+describe('configurable examination assessments', () => {
+  const c = (name: string, maxScore: number) => ({ name, maxScore });
+
+  it('keeps the established Test + Assignment + Final (60) set by default', () => {
+    expect(examAssessments(null)).toEqual(['test', 'assignment', 'final']);
+    expect(examAssessments('garbage')).toEqual(['test', 'assignment', 'final']);
+    expect(followsMarkingPolicy([c('Test', 20), c('Assignment', 20), c('Final Examination', 60)])).toBe(true);
+    expect(followsMarkingPolicy([c('Test', 40), c('Final Examination', 60)])).toBe(false);
+    expect(presetComponents(examAssessments(null)).map((p) => p.maxScore)).toEqual([20, 20, 60]);
+  });
+
+  it('supports exams without a final, and a final alone, always totalling 100', () => {
+    expect(assessmentShares(['test', 'assignment'])).toEqual({ finalMax: 0, sharedMax: 100 });
+    expect(assessmentShares(['final'])).toEqual({ finalMax: 100, sharedMax: 0 });
+    expect(assessmentShares(['test', 'final'])).toEqual({ finalMax: 60, sharedMax: 40 });
+    expect(followsMarkingPolicy([c('Test', 50), c('Assignment', 50)], ['test', 'assignment'])).toBe(true);
+    expect(followsMarkingPolicy([c('Final Examination', 100)], ['final'])).toBe(true);
+    expect(followsMarkingPolicy([c('Test', 40), c('Final Examination', 60)], ['test', 'final'])).toBe(true);
+    // A component outside the configured set never counts.
+    expect(followsMarkingPolicy([c('Test', 50), c('Final Examination', 50)], ['test', 'assignment'])).toBe(false);
+    expect(presetComponents(['test', 'assignment'], 30).map((p) => `${p.name} ${p.maxScore}`)).toEqual(['Test 30', 'Assignment 70']);
+    expect(presetComponents(['assignment', 'final']).map((p) => p.maxScore)).toEqual([40, 60]);
+  });
+
+  it('rejects an empty assessment set', () => {
+    expect(() => normaliseAssessmentSet([])).toThrow(/at least one/);
+    expect(normaliseAssessmentSet(['FINAL', 'test'])).toEqual(['test', 'final']);
+  });
+});

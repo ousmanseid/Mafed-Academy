@@ -206,7 +206,7 @@ function mapExamination(e: any): ExaminationScheduleItem {
   const window = [e.windowStart, e.windowEnd].filter(Boolean);
   const date = window.length === 2 && window[0] !== window[1] ? `${window[0]} – ${window[1]}` : window[0] || '';
   const paper = String(e.paperTitle || '');
-  const examType: ExaminationScheduleItem['examType'] = /final/i.test(paper)
+  const examType: ExaminationScheduleItem['examType'] = e.assessmentType === 'final' || /final/i.test(paper)
     ? 'Final'
     : /practical|lab/i.test(paper)
     ? 'Practical'
@@ -225,8 +225,8 @@ function mapExamination(e: any): ExaminationScheduleItem {
     time: '',
     durationMinutes: 0,
     classroomVenue: '',
-    hall: '',
-    seatNumber: '',
+    hall: e.hall || '',
+    seatNumber: e.seatNumber || '',
     invigilator: '',
     maxMarks: Number(e.maxMarks || 0),
     instructions: '',

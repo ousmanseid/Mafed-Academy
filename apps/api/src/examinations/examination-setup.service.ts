@@ -5,7 +5,14 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
-import { componentCategory, COURSE_TOTAL_MAX, FINAL_EXAM_MAX } from './assessment-structure.js';
+import {
+  assessmentShares,
+  componentCategory,
+  examAssessments,
+  normaliseAssessmentSet,
+  presetComponents,
+  type AssessmentCategory,
+} from './assessment-structure.js';
 
 export interface CreateExaminationDto {
   academicYearId: string;
@@ -14,7 +21,11 @@ export interface CreateExaminationDto {
   name: string;
   examWindowStart: string;
   examWindowEnd: string;
+  /** Assessments the examination uses (default: Test, Assignment and Final Examination). */
+  assessments?: string[];
 }
+
+const ASSESSMENT_LABEL: Record<AssessmentCategory, string> = { test: 'Test', assignment: 'Assignment', final: 'Final Examination' };
 
 const EXAM_STATUS_FLOW: Record<string, string[]> = {
   Draft: ['Active'],
@@ -50,6 +61,7 @@ export class ExaminationSetupService {
         where: { academicYearId: year },
         orderBy: [{ examWindowStart: 'asc' }, { name: 'asc' }],
         include: { assessmentComponents: { select: { id: true, subjectId: true, name: true, maxScore: true, weightPercent: true } } },
+        take: 300,
       }),
       this.prisma.grade.findMany({ where: { isActive: true }, orderBy: { gradeNumber: 'asc' }, select: { id: true, name: true } }),
     ]);
@@ -108,6 +120,7 @@ export class ExaminationSetupService {
         semester: semesterForTerm(termById.get(e.termId) ?? null),
         examWindowStart: e.examWindowStart,
         examWindowEnd: e.examWindowEnd,
+        assessments: examAssessments(e.requiredAssessments),
         components: e.assessmentComponents,
       })),
     };
@@ -136,6 +149,12 @@ export class ExaminationSetupService {
     if (!term || term.academicYearId !== year.id) throw Errors.validation('The term does not belong to this academic year.');
     if (!semesterForTerm(term)) throw Errors.validation('The term must map to Semester 1 or Semester 2.');
     if (!grade || !grade.isActive) throw Errors.validation('Grade not found or inactive.');
+    let assessments: AssessmentCategory[];
+    try {
+      assessments = dto.assessments === undefined ? examAssessments(null) : normaliseAssessmentSet(dto.assessments);
+    } catch (err) {
+      throw Errors.validation((err as Error).message);
+    }
 
     const duplicate = await this.prisma.examination.findFirst({
       where: { academicYearId: year.id, termId: term.id, gradeId: grade.id, name: { equals: name, mode: 'insensitive' } },
@@ -153,6 +172,7 @@ export class ExaminationSetupService {
           examWindowStart: start,
           examWindowEnd: end,
           status: 'Draft',
+          requiredAssessments: assessments.join(','),
         },
       });
       await this.audit.log(
@@ -161,7 +181,7 @@ export class ExaminationSetupService {
           action: 'EXAMINATION_CREATED',
           entityType: 'Examination',
           entityId: exam.id,
-          details: { name, termId: term.id, gradeId: grade.id },
+          details: { name, termId: term.id, gradeId: grade.id, assessments },
         },
         tx,
       );
@@ -189,16 +209,22 @@ export class ExaminationSetupService {
       throw Errors.conflict(`Cannot configure assessment components for ${exam.status} examination.`);
     }
 
-    const testMax = Number(dto.testMax ?? 20);
-    const assignmentMax = Number(dto.assignmentMax ?? 20);
-    if (!Number.isFinite(testMax) || !Number.isFinite(assignmentMax) || testMax <= 0 || assignmentMax <= 0) {
-      throw Errors.validation('Test and Assignment maximum marks must be positive numbers.');
+    const active = examAssessments(exam.requiredAssessments);
+    const { sharedMax } = assessmentShares(active);
+    const bothShared = active.includes('test') && active.includes('assignment');
+    const testMax = Number(dto.testMax ?? sharedMax / 2);
+    const assignmentMax = Number(dto.assignmentMax ?? sharedMax - testMax);
+    if (bothShared) {
+      if (!Number.isFinite(testMax) || !Number.isFinite(assignmentMax) || testMax <= 0 || assignmentMax <= 0) {
+        throw Errors.validation('Test and Assignment maximum marks must be positive numbers.');
+      }
+      if (Math.abs(testMax + assignmentMax - sharedMax) > 0.001) {
+        throw Errors.validation(
+          `Test (${testMax}) + Assignment (${assignmentMax}) must equal ${sharedMax}${active.includes('final') ? ' so the course totals 100 with the Final Examination' : ''}.`,
+        );
+      }
     }
-    if (Math.abs(testMax + assignmentMax - (COURSE_TOTAL_MAX - FINAL_EXAM_MAX)) > 0.001) {
-      throw Errors.validation(
-        `Test (${testMax}) + Assignment (${assignmentMax}) must equal ${COURSE_TOTAL_MAX - FINAL_EXAM_MAX} so Final Examination (${FINAL_EXAM_MAX}) makes ${COURSE_TOTAL_MAX}.`,
-      );
-    }
+    const preset = presetComponents(active, testMax);
 
     const term = exam.termId
       ? await this.prisma.term.findUnique({ where: { id: exam.termId }, select: { name: true, sequenceNo: true } })
@@ -253,11 +279,9 @@ export class ExaminationSetupService {
       if (lockedSet.has(sid)) continue;
       const have = existingBySubj.get(sid) ?? new Set<string>();
       if (have.size > 0) continue; // Only preset clean unconfigured subjects to never disrupt custom Test/Assignment splits
-      rowsToCreate.push(
-        { examinationId: exam.id, subjectId: sid, name: 'Test', maxScore: testMax, weightPercent: testMax },
-        { examinationId: exam.id, subjectId: sid, name: 'Assignment', maxScore: assignmentMax, weightPercent: assignmentMax },
-        { examinationId: exam.id, subjectId: sid, name: 'Final Examination', maxScore: FINAL_EXAM_MAX, weightPercent: FINAL_EXAM_MAX },
-      );
+      for (const c of preset) {
+        rowsToCreate.push({ examinationId: exam.id, subjectId: sid, name: c.name, maxScore: c.maxScore, weightPercent: c.maxScore });
+      }
     }
 
     if (rowsToCreate.length > 0) {
@@ -268,7 +292,7 @@ export class ExaminationSetupService {
         actorCode: ActorCode.ACT_04,
         entityType: 'Examination',
         entityId: exam.id,
-        details: { testMax, assignmentMax, finalMax: FINAL_EXAM_MAX, componentsCreated: rowsToCreate.length },
+        details: { assessments: active, components: preset.map((c) => `${c.name} ${c.maxScore}`), componentsCreated: rowsToCreate.length },
       });
       bumpSyncEpoch('academics');
       bumpSyncEpoch('results');
@@ -278,8 +302,79 @@ export class ExaminationSetupService {
 
     return {
       examinationId: exam.id,
-      subjectsConfigured: Math.floor(rowsToCreate.length / 3),
+      subjectsConfigured: Math.floor(rowsToCreate.length / Math.max(1, preset.length)),
       componentsCreated: rowsToCreate.length,
+    };
+  }
+
+  /**
+   * Changes which assessments an examination uses (for example Test + Assignment without a Final Examination).
+   * Allowed until marks exist for an assessment being removed; components of removed assessments (without marks)
+   * are deleted and existing components of kept assessments stay. Teachers then enter only these assessments.
+   */
+  async setAssessments(examinationId: string, values: unknown, userId: string) {
+    let assessments: AssessmentCategory[];
+    try {
+      assessments = normaliseAssessmentSet(values);
+    } catch (err) {
+      throw Errors.validation((err as Error).message);
+    }
+    const exam = await this.prisma.examination.findUnique({ where: { id: examinationId } });
+    if (!exam) throw Errors.notFound('Examination not found.');
+    if (!['Draft', 'Active'].includes(exam.status)) {
+      throw Errors.conflict(`The assessments of a ${exam.status} examination cannot change.`);
+    }
+    const previous = examAssessments(exam.requiredAssessments);
+    const components = await this.prisma.assessmentComponent.findMany({
+      where: { examinationId },
+      select: { id: true, name: true, maxScore: true, _count: { select: { studentMarks: true } } },
+      take: 2000,
+    });
+    const removed = components.filter((c) => {
+      const cat = componentCategory(c.name);
+      return !cat || !assessments.includes(cat);
+    });
+    const withMarks = removed.filter((c) => c._count.studentMarks > 0);
+    if (withMarks.length > 0) {
+      const names = [...new Set(withMarks.map((c) => c.name))].join(', ');
+      throw Errors.conflict(`Marks are already recorded for ${names}; it cannot be removed from this examination.`, 'ASSESSMENT_HAS_MARKS');
+    }
+    // Kept components must still fit the new shares (e.g. Test 20 cannot stay when Test alone is out of 100).
+    const { finalMax, sharedMax } = assessmentShares(assessments);
+    const misfit = components.filter((c) => {
+      const cat = componentCategory(c.name);
+      if (!cat || !assessments.includes(cat)) return false;
+      return cat === 'final' ? Number(c.maxScore) !== finalMax : Number(c.maxScore) > sharedMax;
+    });
+    const misfitWithMarks = misfit.filter((c) => c._count.studentMarks > 0);
+    if (misfitWithMarks.length > 0) {
+      throw Errors.conflict('Marks are already recorded under the current assessment maximums; the assessments cannot change now.', 'ASSESSMENT_HAS_MARKS');
+    }
+    const toDelete = [...removed, ...misfit].map((c) => c.id);
+    await this.prisma.$transaction(async (tx) => {
+      if (toDelete.length > 0) await tx.assessmentComponent.deleteMany({ where: { id: { in: toDelete } } });
+      await tx.examination.update({ where: { id: examinationId }, data: { requiredAssessments: assessments.join(',') } });
+      await this.audit.log(
+        {
+          actorUserId: userId,
+          action: 'EXAMINATION_ASSESSMENTS_CHANGED',
+          entityType: 'Examination',
+          entityId: examinationId,
+          beforeState: { assessments: previous },
+          afterState: { assessments, componentsRemoved: toDelete.length },
+        },
+        tx,
+      );
+    });
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
+    this.realtime?.publish({ domain: 'academics', action: 'EXAMINATION_ASSESSMENTS_CHANGED' });
+    this.realtime?.publish({ domain: 'results', action: 'EXAMINATION_ASSESSMENTS_CHANGED' });
+    return {
+      examinationId,
+      assessments,
+      labels: assessments.map((a) => ASSESSMENT_LABEL[a]),
+      componentsRemoved: toDelete.length,
     };
   }
 

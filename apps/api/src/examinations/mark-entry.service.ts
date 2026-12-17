@@ -10,6 +10,7 @@ import { Prisma } from '@prisma/client';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { semesterForTerm, type AcademicSemester } from '../academics/course-enrollment.js';
 import { weightedCourseTotal } from './academic-calculation.js';
+import { examAssessments, presetComponents } from './assessment-structure.js';
 
 export interface StudentScoreEntry {
   studentEnrollmentId: string;
@@ -201,7 +202,7 @@ export class MarkEntryService {
    * components (custom Test/Assignment splits are kept). Idempotent and safe under concurrent calls.
    */
   async ensurePolicyComponents(
-    exam: { id: string; status: string; academicYearId: string; gradeId: string },
+    exam: { id: string; status: string; academicYearId: string; gradeId: string; requiredAssessments?: string | null },
     subjectId: string,
     userId: string,
   ): Promise<boolean> {
@@ -216,12 +217,10 @@ export class MarkEntryService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
       const existing = await tx.assessmentComponent.count({ where: { examinationId: exam.id, subjectId } });
       if (existing > 0) return false;
+      // The examination's assessments (established default: Test 20 + Assignment 20 + Final Examination 60).
+      const preset = presetComponents(examAssessments(exam.requiredAssessments));
       await tx.assessmentComponent.createMany({
-        data: [
-          { examinationId: exam.id, subjectId, name: 'Test', maxScore: 20, weightPercent: 20 },
-          { examinationId: exam.id, subjectId, name: 'Assignment', maxScore: 20, weightPercent: 20 },
-          { examinationId: exam.id, subjectId, name: 'Final Examination', maxScore: 60, weightPercent: 60 },
-        ],
+        data: preset.map((c) => ({ examinationId: exam.id, subjectId, name: c.name, maxScore: c.maxScore, weightPercent: c.maxScore })),
       });
       await this.audit.log(
         {
@@ -229,7 +228,7 @@ export class MarkEntryService {
           action: 'ASSESSMENT_PRESET_APPLIED',
           entityType: 'Examination',
           entityId: exam.id,
-          details: { subjectId, testMax: 20, assignmentMax: 20, finalMax: 60, reason: 'Standard set created when the gradebook was opened' },
+          details: { subjectId, components: preset.map((c) => `${c.name} ${c.maxScore}`), reason: 'Standard set created when the gradebook was opened' },
         },
         tx,
       );

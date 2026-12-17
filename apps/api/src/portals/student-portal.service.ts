@@ -1,4 +1,5 @@
 import { Injectable, Optional } from '@nestjs/common';
+import { componentCategory } from '../examinations/assessment-structure.js';
 import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
@@ -451,7 +452,8 @@ export class StudentPortalService {
     const { enrollment } = await this.resolveTargetEnrollment(session, requestedStudentId);
     if (!enrollment) return [];
 
-    const [exams, regs, publications] = await Promise.all([
+    const [latestExams, regs, publications] = await Promise.all([
+      // The newest 50 examinations (a long year must not hide the upcoming finals), shown in date order.
       this.prisma.examination.findMany({
         where: {
           academicYearId: enrollment.academicYearId,
@@ -459,7 +461,7 @@ export class StudentPortalService {
           status: { not: 'Draft' },
         },
         include: { assessmentComponents: true },
-        orderBy: { examWindowStart: 'asc' },
+        orderBy: [{ examWindowStart: 'desc' }, { createdAt: 'desc' }],
         take: 50,
       }),
       typeof (this.prisma as any).studentCourseRegistration?.findMany === 'function'
@@ -478,6 +480,7 @@ export class StudentPortalService {
         : Promise.resolve([]),
     ]);
     const registeredIds = new Set(regs.map((r) => r.subjectId));
+    const exams = [...latestExams].reverse();
     const subjectIds = [...new Set(exams.flatMap((e) => e.assessmentComponents.map((c) => c.subjectId)))];
     const subjects = subjectIds.length
       ? await this.prisma.subject.findMany({
@@ -487,6 +490,15 @@ export class StudentPortalService {
         })
       : [];
     const subjectMap = new Map(subjects.map((s) => [s.id, s]));
+    // Hall and seat exist only for final examination papers, and only when the Registrar assigned them.
+    const seats = exams.length
+      ? await this.prisma.examSeatAllocation.findMany({
+          where: { studentEnrollmentId: enrollment.id, examinationId: { in: exams.map((e) => e.id) } },
+          select: { examinationId: true, hallName: true, seatNo: true },
+          take: exams.length,
+        })
+      : [];
+    const seatByExam = new Map(seats.map((s) => [s.examinationId, s]));
 
     return exams.flatMap((exam) => {
       const hasPublishedResults = publications.some(
@@ -510,6 +522,9 @@ export class StudentPortalService {
             maxMarks: Number(c.maxScore),
             weightPercent: Number(c.weightPercent),
             isPublished: hasPublishedResults,
+            assessmentType: componentCategory(c.name),
+            hall: componentCategory(c.name) === 'final' ? seatByExam.get(exam.id)?.hallName ?? null : null,
+            seatNumber: componentCategory(c.name) === 'final' ? seatByExam.get(exam.id)?.seatNo ?? null : null,
           };
         });
     });

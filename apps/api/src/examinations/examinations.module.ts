@@ -17,6 +17,7 @@ import { ConsolidatedResultsService } from './consolidated-results.service.js';
 import { ExaminationsController } from './examinations.controller.js';
 import { PreliminaryResultsController } from './preliminary-results.controller.js';
 import { PreliminaryResultsService } from './preliminary-results.service.js';
+import { ExamSeatingService } from './exam-seating.service.js';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { PreliminaryResultsService } from './preliminary-results.service.js';
     StudentReportCardService,
     ConsolidatedResultsService,
     PreliminaryResultsService,
+    ExamSeatingService,
   ],
   exports: [
     MarksWorkflowNotifierService,
@@ -50,6 +52,7 @@ import { PreliminaryResultsService } from './preliminary-results.service.js';
     MarksAuditAdjustmentService,
     StudentReportCardService,
     ConsolidatedResultsService,
+    ExamSeatingService,
   ],
 })
 export class ExaminationsModule {}

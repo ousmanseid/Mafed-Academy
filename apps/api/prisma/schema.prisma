@@ -1329,6 +1329,8 @@ model Examination {
   examWindowStart DateTime @map("exam_window_start") @db.Date
   examWindowEnd   DateTime @map("exam_window_end") @db.Date
   status          String   @default("Draft") @db.VarChar(30) // Draft, Active, Completed, Closed
+  /// Assessments this examination uses (comma-separated: test, assignment, final). Default = the full set.
+  requiredAssessments String @default("test,assignment,final") @map("assessment_components") @db.VarChar(40)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   assessmentComponents AssessmentComponent[]
@@ -1338,6 +1340,24 @@ model Examination {
   @@index([academicYearId, termId, gradeId])
   @@index([status, examWindowStart])
   @@map("examination")
+}
+
+/// Final-examination hall and seat of a candidate, assigned by the Registrar.
+model ExamSeatAllocation {
+  id                  String   @id @default(uuid()) @db.Uuid
+  examinationId       String   @map("examination_id") @db.Uuid
+  studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
+  classroomId         String?  @map("classroom_id") @db.Uuid
+  hallName            String   @map("hall_name") @db.VarChar(80)
+  seatNo              String   @map("seat_no") @db.VarChar(20)
+  assignedByUserId    String   @map("assigned_by_user_id") @db.Uuid
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([examinationId, studentEnrollmentId], map: "exam_seat_allocation_candidate_key")
+  @@unique([examinationId, hallName, seatNo], map: "exam_seat_allocation_seat_key")
+  @@index([studentEnrollmentId], map: "exam_seat_allocation_enrollment_idx")
+  @@map("exam_seat_allocation")
 }
 
 model AssessmentComponent {

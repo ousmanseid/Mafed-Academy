@@ -7,7 +7,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { MarkEntryService } from '../examinations/mark-entry.service.js';
 import { describeStructureProblem } from '../examinations/assessment-weighting.service.js';
-import { componentCategory, componentOrder, followsMarkingPolicy } from '../examinations/assessment-structure.js';
+import { componentCategory, componentOrder, examAssessments, followsMarkingPolicy } from '../examinations/assessment-structure.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
@@ -658,11 +658,14 @@ export class TeacherOpsService {
       /** Why marks cannot be submitted yet because of the assessment set-up (null when Test + Assignment + Final = 100). */
       structureProblem:
         activeExam && components.length > 0 &&
-        (Math.abs(components.reduce((s, c) => s + Number(c.weightPercent), 0) - 100) >= 0.001 || !followsMarkingPolicy(components))
-          ? describeStructureProblem(components)
+        (Math.abs(components.reduce((s, c) => s + Number(c.weightPercent), 0) - 100) >= 0.001 ||
+          !followsMarkingPolicy(components, examAssessments(activeExam.requiredAssessments)))
+          ? describeStructureProblem(components, examAssessments(activeExam.requiredAssessments))
           : activeExam && components.length === 0
-            ? describeStructureProblem([])
+            ? describeStructureProblem([], examAssessments(activeExam.requiredAssessments))
             : null,
+      /** The assessments this examination uses: teachers enter marks only for these. */
+      assessments: activeExam ? examAssessments(activeExam.requiredAssessments) : null,
       components: components.map((c) => ({
         id: c.id,
         name: c.name,

@@ -5,6 +5,7 @@ import {
   Get,
   Optional,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -47,6 +48,7 @@ import {
 } from './marks-audit-adjustment.service.js';
 import { StudentReportCardService } from './student-report-card.service.js';
 import { ConsolidatedResultsService } from './consolidated-results.service.js';
+import { ExamSeatingService } from './exam-seating.service.js';
 
 @Controller('examinations')
 @UseGuards(SmisAuthzGuard)
@@ -62,6 +64,7 @@ export class ExaminationsController {
     @Optional() private readonly prisma?: PrismaService,
     @Optional() private readonly examSetupService?: ExaminationSetupService,
     @Optional() private readonly consolidated?: ConsolidatedResultsService,
+    @Optional() private readonly seating?: ExamSeatingService,
   ) {}
 
   private get examSetup(): ExaminationSetupService {
@@ -164,6 +167,56 @@ export class ExaminationsController {
     @CurrentSession() session: SmisSession,
   ) {
     return await this.examSetup.updateStatus(id, body?.status, session.userId);
+  }
+
+  /** Which assessments an examination uses (Test, Assignment, Final Examination). */
+  @Patch('setup/:id/assessments')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async setExaminationAssessments(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { assessments?: unknown },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return { success: true, data: await this.examSetup.setAssessments(id, body?.assessments, session.userId) };
+  }
+
+  /** Final-examination halls and seats. */
+  @Get('setup/:id/seating')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async getSeating(@Param('id', ParseUUIDPipe) id: string) {
+    return { success: true, data: await this.seatingService().getSeating(id) };
+  }
+
+  @Post('setup/:id/seating/auto')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async autoSeat(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { classroomIds?: unknown },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return { success: true, data: await this.seatingService().autoAllocate(id, body ?? {}, session.userId) };
+  }
+
+  @Put('setup/:id/seating/:enrollmentId')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async setSeat(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
+    @Body() body: { hallName?: unknown; seatNo?: unknown; classroomId?: unknown },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return { success: true, data: await this.seatingService().setSeat(id, enrollmentId, body ?? {}, session.userId) };
+  }
+
+  @Delete('setup/:id/seating')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
+  async clearSeating(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession) {
+    return { success: true, data: await this.seatingService().clear(id, session.userId) };
+  }
+
+  private seatingService(): ExamSeatingService {
+    if (!this.seating) throw Errors.notFound('Examination seating is not available.');
+    return this.seating;
   }
 
   @Get('grade-scale')
