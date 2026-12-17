@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useTeacherStore, type TeacherGradebookData } from '@/lib/use-teacher-store';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { parseMarkCell, fmtMark } from '@/components/teacher/mark-cell';
+import { ResultComplaintsPanel } from '@/components/teacher/result-complaints-panel';
 import {
   Save,
   Send,
@@ -480,6 +481,8 @@ export default function TeacherGradebookPage() {
           <span>{error}</span>
         </div>
       )}
+
+      <ResultComplaintsPanel />
 
       {/* Selectors */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">

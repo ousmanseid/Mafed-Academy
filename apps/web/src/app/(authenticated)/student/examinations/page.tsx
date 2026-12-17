@@ -18,10 +18,15 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
+import { PreliminaryResultsPanel } from '@/components/academics/preliminary-results-panel';
 
 export default function StudentExaminationsPage() {
   const { examinations, profile } = useStudentStore();
-  const [activeTab, setActiveTab] = useState<'SCHEDULE' | 'RULES'>('SCHEDULE');
+  const [activeTab, setActiveTab] = useState<'PRELIMINARY' | 'SCHEDULE' | 'RULES'>('PRELIMINARY');
+  // Hall and seat logistics belong to final examination papers only; tests and assignments are assessments,
+  // not sittings, so they are shown with their marks under Preliminary results instead.
+  const finalPapers = examinations.filter((exam) => exam.examType === 'Final');
+  const hasSeating = finalPapers.some((exam) => Boolean(exam.hall || exam.seatNumber));
 
   const handlePrintSlip = () => {
     window.print();
@@ -34,10 +39,10 @@ export default function StudentExaminationsPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
             <Clock className="w-4 h-4 text-stitch-gold" />
-            <span>Official Examination Timetable & Seating · FR-014</span>
+            <span>Assessments, Final Examinations &amp; Preliminary Results</span>
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Examination Schedule
+            Examinations &amp; Preliminary Results
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
             {[profile.academicYear, profile.grade && `Grade ${profile.grade}`, profile.section && `Section ${profile.section}`, profile.stream && `Stream: ${profile.stream}`]
@@ -46,6 +51,7 @@ export default function StudentExaminationsPage() {
           </p>
         </div>
 
+        {hasSeating && activeTab === 'SCHEDULE' && (
         <div className="flex items-center gap-2">
           <Button
             onClick={handlePrintSlip}
@@ -55,15 +61,26 @@ export default function StudentExaminationsPage() {
             Print Exam Hall Slip
           </Button>
         </div>
+        )}
       </div>
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_11}
-        customNotice="Official Examination Board Rules: Hall entry closes strictly 15 minutes before exam commencement. All candidates must display their physical MAFED Student ID Card on the assigned desk."
+        customNotice="Marks your teachers save appear here as preliminary results until the Department Head, Grade Head and Registrar approve them. Hall and seat details apply to final examinations only, when the Registrar assigns them."
       />
 
       {/* Tabs */}
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          onClick={() => setActiveTab('PRELIMINARY')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+            activeTab === 'PRELIMINARY'
+              ? 'bg-stitch-primary text-white shadow-xs'
+              : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
+          }`}
+        >
+          Preliminary Results
+        </button>
         <button
           onClick={() => setActiveTab('SCHEDULE')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
@@ -72,7 +89,7 @@ export default function StudentExaminationsPage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
           }`}
         >
-          Examination Timetable & Seating ({examinations.length} Papers)
+          Final Examination Schedule ({finalPapers.length})
         </button>
         <button
           onClick={() => setActiveTab('RULES')}
@@ -82,15 +99,25 @@ export default function StudentExaminationsPage() {
               : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
           }`}
         >
-          Institutional Code of Conduct & Aids
+          Code of Conduct
         </button>
       </div>
 
-      {activeTab === 'SCHEDULE' ? (
+      {activeTab === 'PRELIMINARY' ? (
+        <Card className="p-5 bg-white border-stitch-border">
+          <PreliminaryResultsPanel canComplain />
+        </Card>
+      ) : activeTab === 'SCHEDULE' ? (
         <div className="space-y-4">
           {/* Exam Cards */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {examinations.map((exam) => (
+            {finalPapers.length === 0 && (
+              <Card className="p-6 bg-white border-dashed border-stitch-border text-xs text-slate-500 md:col-span-2">
+                No final examination has been scheduled for your grade yet. Tests and assignments are assessed in class:
+                their marks appear under Preliminary Results.
+              </Card>
+            )}
+            {finalPapers.map((exam) => (
               <Card
                 key={exam.id}
                 className="p-6 bg-white border-stitch-border hover:border-stitch-primary/40 transition-all shadow-2xs space-y-4"
@@ -117,17 +144,22 @@ export default function StudentExaminationsPage() {
                     {exam.time ? <span className="text-[11px] font-mono text-slate-600 block">{exam.time}</span> : null}
                   </div>
 
-                  <div>
-                    <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-                      Hall & Seat Allocation
-                    </span>
-                    <span className="font-bold text-stitch-primary mt-0.5 block">{exam.hall || 'Not yet assigned'}</span>
-                    {exam.seatNumber ? (
-                      <span className="text-[11px] font-mono font-bold text-slate-800 block">
-                        Assigned Seat #{exam.seatNumber}
+                  {exam.hall || exam.seatNumber ? (
+                    <div>
+                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
+                        Hall &amp; Seat
                       </span>
-                    ) : null}
-                  </div>
+                      <span className="font-bold text-stitch-primary mt-0.5 block">{exam.hall || 'Hall to be announced'}</span>
+                      {exam.seatNumber ? (
+                        <span className="text-[11px] font-mono font-bold text-slate-800 block">Seat {exam.seatNumber}</span>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div>
+                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Venue</span>
+                      <span className="text-slate-500 mt-0.5 block">Your usual classroom unless the Registrar assigns a hall</span>
+                    </div>
+                  )}
                 </div>
 
                 {(exam.invigilator || (exam.allowedAids && exam.allowedAids.length > 0)) && (
@@ -150,7 +182,8 @@ export default function StudentExaminationsPage() {
             ))}
           </div>
 
-          {/* Hall Admission Slip Preview Container */}
+          {/* Hall Admission Slip: only when the Registrar has assigned halls or seats */}
+          {hasSeating && (
           <Card className="p-6 bg-slate-50 border-2 border-dashed border-slate-300 rounded-2xl">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
@@ -184,6 +217,7 @@ export default function StudentExaminationsPage() {
               </div>
             </div>
           </Card>
+          )}
         </div>
       ) : (
         /* Examination Rules & Conduct */

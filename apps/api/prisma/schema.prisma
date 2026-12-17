@@ -1460,6 +1460,30 @@ model PublishedResult {
   @@map("published_result")
 }
 
+/// A student's question about a preliminary (not yet official) mark; reviewed by the assigned teacher.
+model ResultComplaint {
+  id                    String    @id @default(uuid()) @db.Uuid
+  studentEnrollmentId   String    @map("student_enrollment_id") @db.Uuid
+  examinationId         String    @map("examination_id") @db.Uuid
+  subjectId             String    @map("subject_id") @db.Uuid
+  sectionId             String?   @map("section_id") @db.Uuid
+  assessmentComponentId String?   @map("assessment_component_id") @db.Uuid
+  submittedByUserId     String    @map("submitted_by_user_id") @db.Uuid
+  description           String    @db.Text
+  status                String    @default("Open") @db.VarChar(20) // Open, Corrected, Rejected, Withdrawn
+  scoreAtSubmission     Decimal?  @map("score_at_submission") @db.Decimal(6, 2)
+  correctedScore        Decimal?  @map("corrected_score") @db.Decimal(6, 2)
+  response              String?   @db.Text
+  reviewedByUserId      String?   @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt            DateTime? @map("reviewed_at") @db.Timestamptz
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([studentEnrollmentId, createdAt(sort: Desc)], map: "result_complaint_enrollment_idx")
+  @@index([examinationId, sectionId, subjectId, status], map: "result_complaint_sheet_idx")
+  @@map("result_complaint")
+}
+
 model CorrectionRequest {
   id                  String   @id @default(uuid()) @db.Uuid
   resultPublicationId String   @map("result_publication_id") @db.Uuid

@@ -15,6 +15,7 @@ import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card'
 import { ActorCode } from '@mafed/shared';
 import { useParentStore } from '@/lib/use-parent-store';
 import { StudentAcademicRecordsPanel } from '@/components/academics/academic-record-views';
+import { PreliminaryResultsPanel } from '@/components/academics/preliminary-results-panel';
 
 export default function ParentResultsPage() {
   const {
@@ -93,6 +94,13 @@ export default function ParentResultsPage() {
         actorCode={ActorCode.ACT_12}
         customNotice="MAFED Numerical Grading Standard: Guardian Portal displays Test, Assignment and Final Examination (out of 60) marks, course totals, the semester average and one overall semester rank within the grade (no letter grades or course ranks)."
       />
+
+      {activeWard.studentId && (
+        <Card className="p-6 bg-white border-stitch-border space-y-3">
+          <h2 className="text-sm font-bold text-slate-900">Preliminary marks (not yet official)</h2>
+          <PreliminaryResultsPanel key={`prelim-${activeWard.studentId}`} studentId={activeWard.studentId} canComplain={false} />
+        </Card>
+      )}
 
       <Card className="p-6 bg-white border-stitch-border">
         {activeWard.studentId ? (

@@ -15,6 +15,8 @@ import { MarksAuditAdjustmentService } from './marks-audit-adjustment.service.js
 import { StudentReportCardService } from './student-report-card.service.js';
 import { ConsolidatedResultsService } from './consolidated-results.service.js';
 import { ExaminationsController } from './examinations.controller.js';
+import { PreliminaryResultsController } from './preliminary-results.controller.js';
+import { PreliminaryResultsService } from './preliminary-results.service.js';
 
 @Module({
   imports: [
@@ -24,7 +26,7 @@ import { ExaminationsController } from './examinations.controller.js';
     StaffModule,
     AttendanceModule,
   ],
-  controllers: [ExaminationsController],
+  controllers: [ExaminationsController, PreliminaryResultsController],
   providers: [
     ExaminationSetupService,
     MarksWorkflowNotifierService,
@@ -36,6 +38,7 @@ import { ExaminationsController } from './examinations.controller.js';
     MarksAuditAdjustmentService,
     StudentReportCardService,
     ConsolidatedResultsService,
+    PreliminaryResultsService,
   ],
   exports: [
     MarksWorkflowNotifierService,
