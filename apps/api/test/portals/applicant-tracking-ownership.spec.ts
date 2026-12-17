@@ -30,6 +30,8 @@ function serviceWith(app: typeof APP) {
       })),
     },
     payment: { findMany: vi.fn(async () => []) },
+    // The application invoice: the amount owed shown to the applicant until the fee is paid.
+    invoice: { findFirst: vi.fn(async () => ({ id: 'inv-1', invoiceNumber: 'INV-1', totalAmountEtb: 950, status: 'Issued' })) },
     // Reaching the transaction means the ownership gate let the caller through.
     $transaction: vi.fn(async () => {
       throw new Error('REACHED_UPDATE');
@@ -71,6 +73,8 @@ describe('public application tracking requires applicant proof', () => {
     const res: any = await svc.trackByApplicationNumber(APP.applicationNumber, undefined, 'family@example.org');
     expect(res.data.applicationNumber).toBe(APP.applicationNumber);
     expect(res.data.applicantEmail).toBeUndefined();
+    // Until it is paid, the fee shown is what the application's invoice bills now, not an amount saved earlier.
+    expect(res.data.paymentRequiredEtb).toBe(950);
   });
 
   it('a signed-in non-owner (e.g. a student) is treated like anonymous', async () => {

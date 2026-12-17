@@ -17,3 +17,8 @@ export async function POST(request: Request) {
     request,
   );
 }
+
+/** Clear history: deletes all of the caller's own conversations. */
+export async function DELETE(request: Request) {
+  return proxyApiResponse('/keleme/conversations', { method: 'DELETE' }, request);
+}

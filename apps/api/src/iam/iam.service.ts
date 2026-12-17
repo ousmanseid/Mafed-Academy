@@ -123,7 +123,23 @@ export class IamService {
       const pattern = search ? `%${search}%` : null;
 
       const [users, summaryRows, roleRows] = await Promise.all([
+        // Page first, then join: the per-user role and activation lookups run for the rows on the page only.
+        // Computing them for every account before LIMIT (COUNT(*) OVER()) took ~730 ms at 7,256 accounts.
         this.prisma.$queryRaw<Array<Record<string, any>>>`
+          WITH filtered AS (
+            SELECT u.id, u.created_at
+            FROM user_account u
+            LEFT JOIN person p ON p.id = u.person_id
+            WHERE 1 = 1
+              ${statuses ? Prisma.sql`AND u.status = ANY(${statuses})` : Prisma.empty}
+              ${roleCode ? Prisma.sql`AND EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = u.id AND ur.revoked_at IS NULL AND r.code = ${roleCode})` : Prisma.empty}
+              ${pattern ? Prisma.sql`AND (u.username ILIKE ${pattern} OR COALESCE(u.email,'') ILIKE ${pattern} OR COALESCE(u.department,'') ILIKE ${pattern} OR COALESCE(p.first_name,'') ILIKE ${pattern} OR COALESCE(p.last_name,'') ILIKE ${pattern} OR COALESCE(p.primary_email,'') ILIKE ${pattern} OR COALESCE(u.phone,'') ILIKE ${pattern} OR COALESCE(p.primary_phone,'') ILIKE ${pattern} OR COALESCE(p.middle_name,'') ILIKE ${pattern})` : Prisma.empty}
+          ), page AS (
+            SELECT f.id, f.created_at, (SELECT COUNT(*) FROM filtered)::int AS total
+            FROM filtered f
+            ORDER BY f.created_at DESC, f.id
+            LIMIT ${limit} OFFSET ${offset}
+          )
           SELECT
             u.id, u.person_id AS "personId", u.username, u.email, u.phone,
             u.status, u.department, u.is_protected AS "isProtected",
@@ -139,8 +155,9 @@ export class IamService {
             pt.purpose AS "pendingTokenPurpose",
             e.employee_code AS "employeeCode",
             s.student_code AS "studentCode",
-            COUNT(*) OVER()::int AS "filteredTotal"
-          FROM user_account u
+            pg.total AS "filteredTotal"
+          FROM page pg
+          JOIN user_account u ON u.id = pg.id
           LEFT JOIN person p ON p.id = u.person_id
           LEFT JOIN employee e ON e.person_id = u.person_id
           LEFT JOIN student s ON s.person_id = u.person_id
@@ -159,12 +176,7 @@ export class IamService {
             ORDER BY at.created_at DESC
             LIMIT 1
           ) pt ON true
-          WHERE 1 = 1
-            ${statuses ? Prisma.sql`AND u.status = ANY(${statuses})` : Prisma.empty}
-            ${roleCode ? Prisma.sql`AND EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = u.id AND ur.revoked_at IS NULL AND r.code = ${roleCode})` : Prisma.empty}
-            ${pattern ? Prisma.sql`AND (u.username ILIKE ${pattern} OR COALESCE(u.email,'') ILIKE ${pattern} OR COALESCE(u.department,'') ILIKE ${pattern} OR COALESCE(p.first_name,'') ILIKE ${pattern} OR COALESCE(p.last_name,'') ILIKE ${pattern} OR COALESCE(p.primary_email,'') ILIKE ${pattern} OR COALESCE(u.phone,'') ILIKE ${pattern} OR COALESCE(p.primary_phone,'') ILIKE ${pattern} OR COALESCE(p.middle_name,'') ILIKE ${pattern})` : Prisma.empty}
-          ORDER BY u.created_at DESC, u.id
-          LIMIT ${limit} OFFSET ${offset}`,
+          ORDER BY pg.created_at DESC, pg.id`,
         this.prisma.$queryRaw<Array<Record<string, any>>>`
           SELECT
             COUNT(*)::int AS "totalActors",

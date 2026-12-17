@@ -26,18 +26,17 @@ export interface BoardMemberProfile {
   declarationDate: string;
 }
 
+/**
+ * Institution-wide fee position from GET /reports/executive-overview (finance block).
+ * Only figures the API actually computes are carried; payroll, bank balances and
+ * reserves are not tracked by the system and are therefore not represented.
+ */
 export interface FiduciaryQuarterSummary {
-  quarter: string; // e.g. "Q1 2017 E.C. (Fall 2026)"
-  grossTuitionRevenueEtb: number;
-  admissionsRegistrationRevenueEtb: number;
-  facultyPayrollEtb: number;
-  campusOperationsEtb: number;
-  netOperatingSurplusEtb: number;
-  capitalReserveFundEtb: number;
-  cbeBirrLiquidBalanceEtb: number;
-  telebirrLiquidBalanceEtb: number;
-  surplusMarginPercent: number;
-  solvencyStatus: 'EXEMPLARY' | 'ON_TARGET' | 'NEEDS_ATTENTION';
+  label: string; // e.g. academic year name the figures were computed for
+  totalInvoicedEtb: number;
+  totalCollectedEtb: number;
+  totalOutstandingEtb: number;
+  collectionRatePercent: number;
 }
 
 export interface AcademicStrategicBenchmark {
@@ -45,38 +44,39 @@ export interface AcademicStrategicBenchmark {
   title: string;
   category: 'MOE_NATIONAL' | 'STEM_EXCELLENCE' | 'FACULTY_CREDENTIALS' | 'RETENTION';
   currentValue: string;
-  targetValue: string;
-  benchmarkStandard: string;
-  status: 'EXCEEDED' | 'ACHIEVED' | 'IN_PROGRESS';
+  /** Only set when an approved target exists on record; no target is invented. */
+  targetValue?: string;
+  benchmarkStandard?: string;
+  status?: 'EXCEEDED' | 'ACHIEVED' | 'IN_PROGRESS';
   notes: string;
 }
 
+/** A recorded governance decision (GovernanceDecision via GET /governance/decisions). */
 export interface BoardResolutionItem {
-  id: string; // e.g. "RES-2026-004"
-  title: string;
-  category: 'FIDUCIARY' | 'POLICY' | 'EXPULSION' | 'CAPITAL_EXPANSION' | 'ACCREDITATION';
-  sponsor: string;
-  dateProposed: string;
-  status: 'RATIFIED' | 'UNDER_REVIEW' | 'TABLED';
-  votesInFavor: number;
-  votesAgainst: number;
-  abstentions: number;
-  effectiveDate: string;
+  id: string;
+  decisionNumber: string;
+  decisionType: string; // PolicyApproval | AccountRestriction | Expulsion | General
+  category: 'FIDUCIARY' | 'POLICY' | 'EXPULSION' | 'CAPITAL_EXPANSION' | 'ACCREDITATION' | 'GENERAL';
+  targetEntityType: string;
+  targetEntityId: string;
   summary: string;
+  decidedAt: string;
+  meetingCode: string;
 }
 
+/** A disciplinary case (GET /governance/disciplinary-cases) plus any recorded board decision on it. */
 export interface ExpulsionEscalationCase {
-  caseId: string; // e.g. "EXP-2026-002"
+  caseId: string;
   studentId: string;
   studentName: string;
-  gradeLevel: string;
+  severity: string; // Minor | Moderate | Major | Severe
+  caseStatus: string; // Open | Investigating | HearingScheduled | DecisionMade | Appealed | Closed
   incidentSummary: string;
-  directorRecommendation: string; // From ACT-03
-  hearingDate: string;
-  boardDecision: 'PENDING_RATIFICATION' | 'RATIFIED_EXPULSION' | 'COMMUTED_TO_SUSPENSION' | 'DISMISSED';
-  ratifiedBy?: string;
+  recordedAt: string;
+  boardDecision: 'PENDING_RATIFICATION' | 'DECISION_RECORDED';
+  decisionNumber?: string;
+  decisionSummary?: string;
   ratificationDate?: string;
-  legalCounselReview: string;
 }
 
 export interface CapitalExpansionProject {

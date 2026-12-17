@@ -4,6 +4,7 @@ import { AuditLogService } from '../audit/audit-log.service.js';
 import { LeadershipAppointmentService } from '../staff/leadership-appointment.service.js';
 import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
 import { Errors } from '@mafed/shared';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 
 function assertSubmissionId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || !id.trim()) {
@@ -226,6 +227,8 @@ export class MarkVerificationService {
       dto.decision === 'Approved' ? 'DeptApproved' : 'DeptReturned',
       dto.comments,
     );
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
     return result;
   }
 
@@ -253,6 +256,24 @@ export class MarkVerificationService {
       throw Errors.forbidden(
         'Separation of duties violation: Head of Grade cannot approve their own submitted marks (IC-05, SC-06).',
       );
+    }
+
+    // Also block dual-appointment self-review: the user who approved Stage 1 (DepartmentHead) cannot also approve Stage 2 (HeadOfGrade).
+    if (dto.decision === 'Approved' && typeof (this.prisma as any).markApproval?.findFirst === 'function') {
+      const priorStageApproval = await this.prisma.markApproval.findFirst({
+        where: {
+          markSubmissionId: dto.markSubmissionId,
+          approvalStage: 'DepartmentHead',
+          decision: 'Approved',
+          approverUserId,
+        },
+        select: { id: true },
+      });
+      if (priorStageApproval) {
+        throw Errors.forbidden(
+          'Separation of duties violation: the Department Head who approved Stage 1 cannot also approve Stage 2 as Head of Grade on the same submission (IC-05).',
+        );
+      }
     }
 
     if (dto.decision === 'Returned' && (!dto.comments || dto.comments.trim().length === 0)) {
@@ -307,6 +328,8 @@ export class MarkVerificationService {
       dto.decision === 'Approved' ? 'GradeApproved' : 'GradeReturned',
       dto.comments,
     );
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
     return result;
   }
 
@@ -351,6 +374,8 @@ export class MarkVerificationService {
       return { submission: updated, approval };
     });
     await this.notifier?.notifyStep(markSubmissionId, 'RegistrarReturned', comments);
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('results');
     return result;
   }
 

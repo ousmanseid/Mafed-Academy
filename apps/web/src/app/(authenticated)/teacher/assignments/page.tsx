@@ -39,6 +39,7 @@ export default function TeacherAssignmentsPage() {
   const [maxScore, setMaxScore] = useState(20);
   const [dueAt, setDueAt] = useState('2026-12-20');
   const [allowLate, setAllowLate] = useState(false);
+  const [initialStatus, setInitialStatus] = useState<'Published' | 'Draft'>('Published');
   const [supportingFile, setSupportingFile] = useState<File | null>(null);
 
   useEffect(() => {
@@ -61,6 +62,7 @@ export default function TeacherAssignmentsPage() {
         maxScore: Number(maxScore),
         dueAt,
         allowLate,
+        status: initialStatus,
       });
 
       if (supportingFile && created?.id) {
@@ -70,7 +72,11 @@ export default function TeacherAssignmentsPage() {
         await attachAssignmentMaterial(created.id, fd);
       }
 
-      setFeedback('Coursework assignment published to assigned class students.');
+      setFeedback(
+        initialStatus === 'Draft'
+          ? 'Coursework saved as Draft. Publish it when ready for students.'
+          : 'Coursework assignment published to assigned class students.',
+      );
       setIsCreating(false);
       setTitle('');
       setInstructions('');
@@ -226,24 +232,35 @@ export default function TeacherAssignmentsPage() {
                 className="text-xs text-slate-600"
               />
             </div>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <input
-                  id="allow-late"
-                  type="checkbox"
-                  checked={allowLate}
-                  onChange={(e) => setAllowLate(e.target.checked)}
-                />
-                <label htmlFor="allow-late" className="text-xs text-slate-700 font-medium">
-                  Allow late submissions
-                </label>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <input
+                    id="allow-late"
+                    type="checkbox"
+                    checked={allowLate}
+                    onChange={(e) => setAllowLate(e.target.checked)}
+                  />
+                  <label htmlFor="allow-late" className="text-xs text-slate-700 font-medium">
+                    Allow late submissions
+                  </label>
+                </div>
+                <select
+                  aria-label="Assignment visibility"
+                  value={initialStatus}
+                  onChange={(e) => setInitialStatus(e.target.value as 'Published' | 'Draft')}
+                  className="h-9 px-2.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
+                >
+                  <option value="Published">Publish Immediately</option>
+                  <option value="Draft">Save as Draft</option>
+                </select>
               </div>
               <Button
                 type="submit"
                 disabled={submitting || !teacherAssignmentId}
                 className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold px-6 cursor-pointer"
               >
-                {submitting ? 'Publishing...' : 'Publish Assignment'}
+                {submitting ? 'Saving...' : initialStatus === 'Draft' ? 'Save Draft' : 'Publish Assignment'}
               </Button>
             </div>
           </form>

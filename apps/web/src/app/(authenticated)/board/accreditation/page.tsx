@@ -19,7 +19,7 @@ import { ACCREDITATION_STANDING } from '@/lib/board-data';
 import { useBoardStore } from '@/lib/use-board-store';
 
 export default function BoardAccreditationPage() {
-  const { exportBoardPack } = useBoardStore();
+  const { exportBoardPack, feedbackNotice, feedbackIsError, setFeedbackNotice } = useBoardStore();
   const acc = ACCREDITATION_STANDING;
 
   return (
@@ -45,13 +45,26 @@ export default function BoardAccreditationPage() {
 
         <button
           type="button"
-          onClick={() => exportBoardPack()}
+          onClick={() => void exportBoardPack()}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs self-start md:self-center"
         >
           <Download className="w-4 h-4 text-stitch-gold" />
-          <span>Export License Certificate</span>
+          <span>Generate Board Pack</span>
         </button>
       </div>
+
+      {feedbackNotice && (
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
+            feedbackIsError ? 'bg-red-50 border-red-200 text-red-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <span>{feedbackNotice}</span>
+          <button onClick={() => setFeedbackNotice(null)} className="font-bold hover:underline">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Primary Licensure Banner */}
       <Card className="p-6 bg-white border-stitch-border">

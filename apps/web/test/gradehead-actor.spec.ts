@@ -22,8 +22,8 @@ describe('ACT-10: Head of Grade Specification & Cohort Pastoral Leadership', () 
     vi.unstubAllGlobals();
   });
 
-  it('defines the official 8 integrated Head of Grade navigation items inside Teacher Workspace', () => {
-    expect(GRADE_HEAD_NAV_ITEMS).toHaveLength(8);
+  it('defines the official 9 integrated Head of Grade navigation items inside Teacher Workspace', () => {
+    expect(GRADE_HEAD_NAV_ITEMS).toHaveLength(9);
 
     const labels = GRADE_HEAD_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Grade Cohort Overview');
@@ -34,6 +34,7 @@ describe('ACT-10: Head of Grade Specification & Cohort Pastoral Leadership', () 
     expect(labels).toContain('Section Balancing Roster');
     expect(labels).toContain('House Points & Prefects');
     expect(labels).toContain('Parent Conferences Docket');
+    expect(labels).toContain('Grade Timetable Builder');
 
     // All integrated routes must live under /teacher/grade
     GRADE_HEAD_NAV_ITEMS.forEach((item) => {

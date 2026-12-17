@@ -54,6 +54,7 @@ const ROUTE_ACCESS_RULES: RouteAccessRule[] = [
   { pathPrefix: '/auditor', allowedActors: [ActorCode.ACT_16], title: 'Auditor & Inspector Oversight' },
   { pathPrefix: '/dashboard', allowedActors: Object.values(ActorCode), title: 'Workspace Router' },
   { pathPrefix: '/profile', allowedActors: Object.values(ActorCode), title: 'Account Profile' },
+  { pathPrefix: '/messages', allowedActors: Object.values(ActorCode), title: 'Messages' },
 ];
 
 export default function AuthenticatedGroupLayout({
@@ -287,7 +288,11 @@ export default function AuthenticatedGroupLayout({
       </div>
     ) : null;
 
-  const matchedRule = ROUTE_ACCESS_RULES.find((r) => pathname.startsWith(r.pathPrefix));
+  // Whole path segments only: '/teacher/grade' (Head of Grade desk) must not capture '/teacher/gradebook'
+  // (every teacher's Classroom Gradebook).
+  const matchedRule = ROUTE_ACCESS_RULES.find(
+    (r) => pathname === r.pathPrefix || pathname.startsWith(`${r.pathPrefix}/`),
+  );
   const nowMs = Date.now();
   const isAppointmentCurrentlyActive = (apt: NonNullable<AuthenticatedUser['appointments']>[number]) => {
     if (apt.status !== 'Active') return false;

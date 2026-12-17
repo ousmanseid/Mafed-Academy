@@ -5,6 +5,7 @@ import { OutboxService } from '../events/outbox.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
@@ -36,7 +37,7 @@ export class MarksLockService {
     private readonly gradeScale: GradeScaleService,
     @Optional() private readonly mailer?: IamMailerService,
     @Optional() private readonly notifier?: MarksWorkflowNotifierService,
-  ) {}
+  ) { }
 
   /**
    * Officially publish approved examination results (BR-019, IC-06, EV-06)
@@ -130,17 +131,18 @@ export class MarksLockService {
 
       const nextVersionNo = previousPublication ? previousPublication.versionNo + 1 : 1;
 
-      // Mark previous publications as not current (PR-05)
-      if (previousPublication) {
-        await tx.resultPublication.updateMany({
-          where: {
-            examinationId: dto.examinationId,
-            gradeId: dto.gradeId,
-            sectionId: dto.sectionId || null,
-          },
-          data: { isCurrent: false },
-        });
-      }
+      // Mark prior current publications in scope as superseded (PR-05):
+      // when publishing grade-wide (sectionId null), supersede any prior section-specific OR grade-wide publications for this exam+grade;
+      // when publishing a single section, supersede prior publications matching that section OR any whole-grade snapshot if re-issuing.
+      await tx.resultPublication.updateMany({
+        where: {
+          examinationId: dto.examinationId,
+          gradeId: dto.gradeId,
+          isCurrent: true,
+          ...(dto.sectionId ? { sectionId: dto.sectionId } : {}),
+        },
+        data: { isCurrent: false },
+      });
 
       // 2. Create new ResultPublication header
       const publication = await tx.resultPublication.create({
@@ -250,10 +252,16 @@ export class MarksLockService {
         publication,
         publishedCount: publishedResults.length,
         enrollmentIds: Array.from(new Set(publishedResults.map((r) => r.studentEnrollmentId))),
+        submissionIds,
       };
     });
 
     await this.notifier?.notifyPublished(result.enrollmentIds, exam.name);
+    await this.notifier?.notifyTeachersPublished(result.submissionIds, exam.name);
+    bumpSyncEpoch('results');
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('students');
+    bumpSyncEpoch('parents');
 
     if (
       this.mailer &&
@@ -371,9 +379,9 @@ export class MarksLockService {
     const submitterIds = [...new Set([...latest.values()].map((s) => s.submittedByUserId))];
     const submitters = submitterIds.length
       ? await this.prisma.userAccount.findMany({
-          where: { id: { in: submitterIds } },
-          select: { id: true, person: { select: { firstName: true, lastName: true } } },
-        })
+        where: { id: { in: submitterIds } },
+        select: { id: true, person: { select: { firstName: true, lastName: true } } },
+      })
       : [];
     const submitterName = new Map(
       submitters.map((u) => [u.id, `${u.person?.firstName ?? ''} ${u.person?.lastName ?? ''}`.trim()]),
@@ -455,6 +463,7 @@ export class MarksLockService {
           select: {
             studentEnrollmentId: true,
             totalWeightedScore: true,
+            componentBreakdown: true,
             studentEnrollment: {
               select: {
                 student: {
@@ -480,6 +489,7 @@ export class MarksLockService {
           .filter(Boolean)
           .join(' '),
         score: Number(l.totalWeightedScore),
+        componentBreakdown: l.componentBreakdown ?? null,
       }))
       .sort((a, b) => a.studentName.localeCompare(b.studentName));
     return { ...submission, markSubmissionLines: undefined, lines };

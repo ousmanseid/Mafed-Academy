@@ -170,6 +170,8 @@ export class TimetableService {
         where: {
           academicYearId: timetable.academicYearId,
           termId: timetable.termId,
+          // Only the same scope: a school-wide timetable never archives a grade's own timetable.
+          gradeId: timetable.gradeId,
           status: 'Published',
         },
         data: { status: 'Archived' },

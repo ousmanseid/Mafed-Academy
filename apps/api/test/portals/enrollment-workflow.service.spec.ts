@@ -455,7 +455,7 @@ describe('admission Registrar registration workflow', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('files applicant previous-school marks as prior-year history, never as the current MAFED year', async () => {
+  it('never turns a Grade 9 applicant\'s subject marks into a Grade 8 report card (Grade 8 is the Ministry result only)', async () => {
     const harness = createRegistrationHarness();
     (harness.application as any).subjectMarks = [
       { subjectName: 'Mathematics', marks: 88, maxMarks: 100, semester: 'Semester 1' },
@@ -468,12 +468,12 @@ describe('admission Registrar registration workflow', () => {
       { userId: 'registrar-id', actorCode: ActorCode.ACT_04 },
     );
 
-    expect(saveStudentAcademicRecord).toHaveBeenCalledTimes(1);
-    const dto = saveStudentAcademicRecord.mock.calls[0]![0];
-    expect(dto.academicYear).toBe('2025-2026');
-    expect(dto.academicYear).not.toBe('2026-2027');
-    expect(dto.preserveExisting).toBe(true);
-    expect(dto.sourceType).not.toBe('MAFED');
+    // Grade 8 history is recorded only as one Ministry score; no per-subject Grade 8 record, and never a MAFED one.
+    const grade8Subjects = saveStudentAcademicRecord.mock.calls.filter(
+      ([dto]: any[]) => dto.gradeLevel === 'Grade 8' && dto.sourceType !== 'MinistryExam',
+    );
+    expect(grade8Subjects).toHaveLength(0);
+    expect(saveStudentAcademicRecord.mock.calls.every(([dto]: any[]) => dto.sourceType !== 'MAFED')).toBe(true);
   });
 
   it('requires the Registrar to assign a section before completing registration', async () => {

@@ -58,7 +58,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       feeItem: {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
-        findMany: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn(),
       },
       invoice: {

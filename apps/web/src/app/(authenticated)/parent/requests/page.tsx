@@ -84,8 +84,13 @@ export default function ParentRequestsPage() {
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedTicket || !replyText.trim()) return;
-    await addParentRequestComment(selectedTicket.id, replyText.trim());
-    setReplyText('');
+    setTicketError(null);
+    try {
+      await addParentRequestComment(selectedTicket.id, replyText.trim());
+      setReplyText('');
+    } catch (err: any) {
+      setTicketError(err?.message || 'Unable to send your reply.');
+    }
   };
 
   const currentSelected = requests.find((r) => r.id === selectedTicket?.id) || requests[0] || null;

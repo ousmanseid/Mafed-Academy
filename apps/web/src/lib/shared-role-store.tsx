@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import { useRealtimeSync, type RealtimeSyncDomain } from '@/hooks/use-realtime-sync';
 
 /**
  * One role store per role section instead of one per page.
@@ -25,10 +26,19 @@ interface SharedEntry<T> {
   activate: () => void;
 }
 
+export interface SharedStoreLiveOptions<T> {
+  /** Live-stream domains whose events refetch this role's data (e.g. 'notifications' for a new notice). */
+  domains: RealtimeSyncDomain[];
+  /** Refetches quietly: the current data stays on screen while it reloads. */
+  refresh: (store: T) => void;
+}
+
 export function createSharedRoleStore<T>(
   useStoreState: (enabled: boolean) => T,
   revalidate: (store: T) => void,
+  live?: SharedStoreLiveOptions<T>,
 ) {
+  const liveDomains = live?.domains ?? [];
   const Ctx = createContext<SharedEntry<T> | null>(null);
 
   function Provider({ children }: { children: React.ReactNode }) {
@@ -50,6 +60,9 @@ export function createSharedRoleStore<T>(
         revalidate(storeRef.current);
       }
     }, [pathname]);
+
+    // Live refresh once the section has loaded: data another user changed appears without reloading the page.
+    useRealtimeSync(liveDomains, () => live?.refresh(storeRef.current), Boolean(live) && active);
 
     const activate = useCallback(() => setActive(true), []);
     return <Ctx.Provider value={{ store, activate }}>{children}</Ctx.Provider>;

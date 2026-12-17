@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
 import {
   GraduationCap,
   CheckCircle2,
@@ -19,10 +21,44 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
+interface SubmissionLine {
+  id: string;
+  studentCode: string;
+  studentName: string;
+  totalWeightedScore: number;
+  componentBreakdown?: Record<string, { name?: string; rawScore?: number; maxScore?: number }>;
+}
+type LineState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; lines: SubmissionLine[] };
+const readyLines = (st: LineState | undefined): SubmissionLine[] => (st?.status === 'ready' ? st.lines : []);
+
 export default function TeacherGradeAcademicsPage() {
-  const { academics, loading, error, reviewGradeSubmission } = useGradeHeadStore();
+  const { academics, loading, error, reviewGradeSubmission, refresh } = useGradeHeadStore();
+  // Department Head approvals and Registrar decisions appear here without a page reload.
+  useRealtimeSync(['academics', 'results'], () => void refresh(true));
   const [returningId, setReturningId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  // Student lines are loaded when a submission is expanded, not with the page (they made it 0.5 MB).
+  const [linesById, setLinesById] = useState<Record<string, LineState>>({});
+  const loadLines = useCallback(async (id: string) => {
+    setLinesById((prev) => ({ ...prev, [id]: { status: 'loading' } }));
+    try {
+      const res = await fetch(`/api/v1/gradehead/academics/submissions/${encodeURIComponent(id)}/lines`, { cache: 'no-store' });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error?.message || 'The student marks could not be loaded.');
+      const data = body?.data ?? body;
+      setLinesById((prev) => ({ ...prev, [id]: { status: 'ready', lines: Array.isArray(data?.lines) ? data.lines : [] } }));
+    } catch (err) {
+      setLinesById((prev) => ({ ...prev, [id]: { status: 'error', message: (err as Error).message } }));
+    }
+  }, []);
+  const toggleExpanded = (id: string) => {
+    const opening = expandedId !== id;
+    setExpandedId(opening ? id : null);
+    if (opening && linesById[id]?.status !== 'ready') void loadLines(id);
+  };
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
@@ -32,8 +68,8 @@ export default function TeacherGradeAcademicsPage() {
     setSubmitting(true);
     setFormError(null);
     try {
-      await reviewGradeSubmission(id, 'Approved', 'Tier 2 Head of Grade approval granted');
-      setFeedback('Mark batch approved at Tier 2 (GradeApproved). Ready for official publication.');
+      await reviewGradeSubmission(id, 'Approved', 'Approved by the Head of Grade');
+      setFeedback('Approved and forwarded to the Registrar.');
       setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to approve grade marks.');
@@ -49,7 +85,7 @@ export default function TeacherGradeAcademicsPage() {
     setFormError(null);
     try {
       await reviewGradeSubmission(returningId, 'Returned', comments.trim());
-      setFeedback('Grade batch returned for revision.');
+      setFeedback('Returned to the Department Head.');
       setReturningId(null);
       setComments('');
       setTimeout(() => setFeedback(null), 3500);
@@ -67,10 +103,10 @@ export default function TeacherGradeAcademicsPage() {
           <ArrowLeft className="w-3.5 h-3.5" /> Grade Cohort Overview
         </Link>
         <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">
-          Cohort Academic Consensus &amp; Tier 2 Approvals (BR-018 / IC-05)
+          Grade Results Review
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Grade teacher assignment coverage, examination result packages, Department-approved mark batches, and audit approval history.
+          Choose a year, semester and section to see every student's marks in every course, find missing or unapproved courses, check totals and the semester ranking, then approve and forward the section to the Registrar. Individual course sheets can still be returned below.
         </p>
       </div>
 
@@ -87,6 +123,9 @@ export default function TeacherGradeAcademicsPage() {
           <span>{formError || error}</span>
         </div>
       )}
+
+      {/* The class-wide view: students × courses, missing marks, totals, semester rank, forward to the Registrar. */}
+      <ConsolidatedResultsView mode="gradehead" />
 
       {/* Teacher Assignment Coverage & Exam Packages */}
       {academics.teacherCoverage && (
@@ -137,6 +176,7 @@ export default function TeacherGradeAcademicsPage() {
         </div>
       )}
 
+
       {/* Section Consensus Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {academics.sectionSummaries.map((sec) => (
@@ -154,7 +194,7 @@ export default function TeacherGradeAcademicsPage() {
       {returningId && (
         <Card className="p-6 bg-amber-50 border-amber-200 shadow-sm">
           <form onSubmit={handleReturnSubmit} className="space-y-3">
-            <h3 className="text-sm font-bold text-slate-900">Return Batch to Teacher with Mandatory Rationale</h3>
+            <h3 className="text-sm font-bold text-slate-900">Return Batch to Department Head with Mandatory Rationale</h3>
             <Input
               value={comments}
               onChange={(e) => setComments(e.target.value)}
@@ -213,7 +253,7 @@ export default function TeacherGradeAcademicsPage() {
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => setExpandedId(isExpanded ? null : sub.id)}
+                      onClick={() => toggleExpanded(sub.id)}
                       className="text-xs font-bold cursor-pointer"
                     >
                       {isExpanded ? <ChevronUp className="w-4 h-4 mr-1" /> : <ChevronDown className="w-4 h-4 mr-1" />}
@@ -256,21 +296,42 @@ export default function TeacherGradeAcademicsPage() {
 
                 {isExpanded && (
                   <div className="pt-3 border-t border-slate-100 space-y-3 text-xs">
-                    {sub.lines && sub.lines.length > 0 && (
+                    {linesById[sub.id]?.status === 'loading' && (
+                      <p className="text-slate-500 flex items-center gap-1">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading student marks…
+                      </p>
+                    )}
+                    {linesById[sub.id]?.status === 'error' && (
+                      <p className="text-red-700" role="alert">
+                        {linesById[sub.id]?.status === 'error' ? (linesById[sub.id] as { message: string }).message : ''}{' '}
+                        <button type="button" className="underline font-semibold" onClick={() => void loadLines(sub.id)}>
+                          Try again
+                        </button>
+                      </p>
+                    )}
+                    {readyLines(linesById[sub.id]).length > 0 && (
                       <div className="overflow-x-auto">
                         <table className="w-full text-left border border-slate-200 rounded-lg">
                           <thead className="bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
                             <tr>
                               <th className="py-2 px-3">Student ID</th>
                               <th className="py-2 px-3">Student Name</th>
+                              <th className="py-2 px-3">Components (Test / Assignment / Final)</th>
                               <th className="py-2 px-3 text-right">Weighted Score</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
-                            {sub.lines.map((line) => (
+                            {readyLines(linesById[sub.id]).map((line) => (
                               <tr key={line.id}>
                                 <td className="py-2 px-3 font-mono font-bold">{line.studentCode}</td>
                                 <td className="py-2 px-3">{line.studentName}</td>
+                                <td className="py-2 px-3 text-[11px] text-slate-600">
+                                  {line.componentBreakdown
+                                    ? Object.values(line.componentBreakdown)
+                                        .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
+                                        .join(' · ')
+                                    : '—'}
+                                </td>
                                 <td className="py-2 px-3 text-right font-mono font-bold text-[#0B1843]">
                                   {line.totalWeightedScore}%
                                 </td>

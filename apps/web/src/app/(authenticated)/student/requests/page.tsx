@@ -34,30 +34,51 @@ export default function StudentRequestsPage() {
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [ticketCreatedNo, setTicketCreatedNo] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   // Reply state
   const [replyText, setReplyText] = useState('');
+  const [replying, setReplying] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
 
-  const handleCreateTicket = (e: React.FormEvent) => {
+  const handleCreateTicket = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!subject || !description) return;
-
-    const ticketNo = createServiceRequest(category, priority, subject, description);
-    setTicketCreatedNo(ticketNo);
-    setTimeout(() => {
-      setTicketCreatedNo(null);
-      setNewTicketModalOpen(false);
+    if (!subject.trim() || !description.trim() || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const ticketNo = await createServiceRequest(category, priority, subject, description);
+      setTicketCreatedNo(ticketNo);
       setSubject('');
       setDescription('');
-    }, 2000);
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : 'Your request could not be submitted.');
+    } finally {
+      setCreating(false);
+    }
   };
 
-  const handleSendReply = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedTicket || !replyText.trim()) return;
+  const closeNewTicketModal = () => {
+    if (creating) return;
+    setNewTicketModalOpen(false);
+    setTicketCreatedNo(null);
+    setCreateError(null);
+  };
 
-    addRequestComment(selectedTicket.id, replyText.trim());
-    setReplyText('');
+  const handleSendReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentSelected || !replyText.trim() || replying) return;
+    setReplying(true);
+    setReplyError(null);
+    try {
+      await addRequestComment(currentSelected.id, replyText.trim());
+      setReplyText('');
+    } catch (err) {
+      setReplyError(err instanceof Error ? err.message : 'Your reply could not be sent.');
+    } finally {
+      setReplying(false);
+    }
   };
 
   // Re-sync selected ticket
@@ -234,6 +255,11 @@ export default function StudentRequestsPage() {
               </div>
 
               {/* Reply Form */}
+              {currentSelected.status === 'Closed' ? (
+                <p className="pt-4 border-t border-slate-100 text-xs text-slate-500">
+                  This request is closed and no longer accepts replies.
+                </p>
+              ) : (
               <form onSubmit={handleSendReply} className="pt-4 border-t border-slate-100 space-y-3">
                 <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
                   Post Follow-up Comment / Additional Evidence
@@ -246,16 +272,24 @@ export default function StudentRequestsPage() {
                   required
                   className="w-full text-xs p-3 rounded-xl border border-slate-300 bg-white font-normal focus:ring-2 focus:ring-stitch-primary outline-hidden"
                 />
+                {replyError && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{replyError}</span>
+                  </div>
+                )}
                 <div className="flex justify-end">
                   <Button
                     type="submit"
+                    disabled={replying}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
                     <Send className="w-4 h-4 mr-1.5" />
-                    Send Reply
+                    {replying ? 'Sending...' : 'Send Reply'}
                   </Button>
                 </div>
               </form>
+              )}
             </Card>
           ) : (
             <Card className="p-12 text-center bg-white border-stitch-border">
@@ -277,7 +311,7 @@ export default function StudentRequestsPage() {
                 <h3 className="text-base font-bold text-slate-900">Create Official Service Ticket</h3>
               </div>
               <button
-                onClick={() => setNewTicketModalOpen(false)}
+                onClick={closeNewTicketModal}
                 className="text-slate-400 hover:text-slate-600 text-lg font-bold"
               >
                 ✕
@@ -287,10 +321,14 @@ export default function StudentRequestsPage() {
             {ticketCreatedNo ? (
               <div className="py-6 text-center space-y-2">
                 <CheckCircle className="w-12 h-12 text-emerald-600 mx-auto" />
-                <h4 className="text-sm font-bold text-slate-900">Service Ticket Submitted!</h4>
+                <h4 className="text-sm font-bold text-slate-900">Request submitted</h4>
                 <p className="text-xs text-slate-500">
-                  Tracking Code: <strong className="font-mono text-slate-800">{ticketCreatedNo}</strong>. The appropriate office has been notified.
+                  Ticket number: <strong className="font-mono text-slate-800">{ticketCreatedNo}</strong>. Replies from the school appear in
+                  this ticket&apos;s conversation.
                 </p>
+                <Button onClick={closeNewTicketModal} className="bg-stitch-primary text-white text-xs font-bold mt-2">
+                  Close
+                </Button>
               </div>
             ) : (
               <form onSubmit={handleCreateTicket} className="space-y-4 mt-4">
@@ -308,7 +346,7 @@ export default function StudentRequestsPage() {
                       <option value="Attendance Correction">Attendance Correction</option>
                       <option value="Document Request">Document Request</option>
                       <option value="Fee Clarification">Fee Clarification</option>
-                      <option value="General Inquiry">General Inquiry</option>
+                      <option value="General Support">General Inquiry</option>
                     </select>
                   </div>
 
@@ -357,20 +395,29 @@ export default function StudentRequestsPage() {
                   />
                 </div>
 
+                {createError && (
+                  <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{createError}</span>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => setNewTicketModalOpen(false)}
+                    onClick={closeNewTicketModal}
+                    disabled={creating}
                     className="text-xs"
                   >
                     Cancel
                   </Button>
                   <Button
                     type="submit"
+                    disabled={creating}
                     className="bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-700"
                   >
-                    Submit Ticket
+                    {creating ? 'Submitting...' : 'Submit Ticket'}
                   </Button>
                 </div>
               </form>

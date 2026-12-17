@@ -158,4 +158,37 @@ describe('AcademicYearService (MOD-04, BR-015, TC-020)', () => {
       }),
     );
   });
+
+  it('ensureStandardSemesters creates missing Semester 1 and Semester 2 idempotently on existing year', async () => {
+    const createdTerms: any[] = [];
+    (mockPrisma.academicYear.findUnique as any).mockResolvedValue({
+      id: 'ay_1',
+      code: '2026-2027',
+      status: 'Active',
+      startDate: new Date('2026-08-31'),
+      endDate: new Date('2027-07-29'),
+      terms: [],
+    });
+    (mockPrisma as any).term = {
+      findMany: vi.fn().mockImplementation(async () => createdTerms),
+      createMany: vi.fn().mockImplementation(async ({ data }: any) => {
+        createdTerms.push(...data);
+        return { count: data.length };
+      }),
+    };
+    (mockPrisma.$transaction as any).mockImplementation(async (cb: any) =>
+      cb({ term: (mockPrisma as any).term }),
+    );
+
+    const res = await service.ensureStandardSemesters('ay_1', 'reg_1');
+    expect(res.added).toBe(2);
+    expect(res.terms.map((t: any) => `${t.sequenceNo}:${t.name}`)).toEqual(['1:Semester 1', '2:Semester 2']);
+    expect(mockAudit.log).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityType: 'AcademicYear',
+        action: 'STANDARD_SEMESTERS_CREATED',
+      }),
+      expect.anything(),
+    );
+  });
 });

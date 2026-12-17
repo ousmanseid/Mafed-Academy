@@ -272,6 +272,10 @@ export class ChapaClient {
     if (status >= 400 || String(body?.status).toLowerCase() !== 'success' || typeof checkoutUrl !== 'string') {
       const msg = ChapaClient.message(body);
       this.logger.warn(`Chapa hosted checkout rejected ref=${input.merchantReference} http=${status}: ${msg}`);
+      if (status >= 500 || status === 429) {
+        // Chapa is down or overloaded: a temporary problem, not a refusal. Nothing was charged.
+        throw Errors.illegalState('The payment gateway is temporarily unavailable. Nothing was charged. Please try again shortly.', 'GATEWAY_UNAVAILABLE');
+      }
       throw Errors.illegalState(`The payment gateway rejected the checkout request: ${msg}`, 'GATEWAY_REJECTED');
     }
     // The final path segment of checkout_url is Chapa's payment reference.

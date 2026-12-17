@@ -60,6 +60,16 @@
   }
 }
 
+/* In-page anchor jumps (/#about, /#announcements, ...) land below the sticky public header. */
+html {
+  scroll-padding-top: 5.5rem;
+}
+@media (min-width: 768px) {
+  html {
+    scroll-padding-top: 8.5rem;
+  }
+}
+
 /* Purposeful motion must never impede users who prefer reduced motion. */
 @media (prefers-reduced-motion: reduce) {
   *,

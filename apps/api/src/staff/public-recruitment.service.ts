@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ActorCode, Errors } from '@mafed/shared';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { FileValidationService } from '../storage/file-validation.service.js';
 import { ClamavScannerService } from '../storage/clamav-scanner.service.js';
@@ -52,6 +53,7 @@ export class PublicRecruitmentService {
     private readonly clamav: ClamavScannerService,
     private readonly storage: PrivateStorageAdapter,
     @Optional() private readonly mailer?: IamMailerService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   private hashToken(rawToken: string): string {
@@ -261,6 +263,7 @@ export class PublicRecruitmentService {
       }
     }
 
+    const notified: string[] = [];
     const created = await this.prisma.$transaction(async (tx) => {
       const person = existingCandidate?.person
         ? await tx.person.update({
@@ -363,6 +366,7 @@ export class PublicRecruitmentService {
       );
       for (const hr of hrUsers) {
         if (!notifiedHr.has(hr.userId)) continue;
+        notified.push(hr.userId);
         await tx.notification.create({
           data: {
             recipientUserId: hr.userId,
@@ -418,6 +422,7 @@ export class PublicRecruitmentService {
       fallbackSubject: `MAFED Academy — Teaching Application Received (${applicationCode})`,
       result: rawEmailResult,
     });
+    this.realtime?.pushNotifications(notified); // after commit
 
     const hrRecipientEmail = this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail();
     const hrReviewUrl = `${this.getWebBaseUrl()}/hr/candidates?applicationId=${encodeURIComponent(created.application.id)}`;
@@ -808,6 +813,7 @@ export class PublicRecruitmentService {
       take: 50,
     });
 
+    const notified: string[] = [];
     const updated = await this.prisma.$transaction(async (tx) => {
       const consumed = await tx.recruitmentApplication.updateMany({
         where: {
@@ -847,6 +853,7 @@ export class PublicRecruitmentService {
       );
       for (const hr of hrUsers) {
         if (!notifiedHr.has(hr.userId)) continue;
+        notified.push(hr.userId);
         await tx.notification.create({
           data: {
             recipientUserId: hr.userId,
@@ -875,6 +882,7 @@ export class PublicRecruitmentService {
 
       return tx.recruitmentApplication.findUniqueOrThrow({ where: { id: app.id } });
     });
+    this.realtime?.pushNotifications(notified); // after commit
 
     // Notifications happen after commit: a delivery failure never undoes the recorded response.
     const hrEmail = this.mailer?.getHrRecruitmentEmail() || getHrRecruitmentEmail();

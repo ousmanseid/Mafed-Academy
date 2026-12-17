@@ -8,6 +8,7 @@ import {
   BookOpen,
   CheckCircle2,
   Cpu,
+  FileUp,
   Layers,
   Pencil,
   Plus,
@@ -25,6 +26,7 @@ import {
   getKelemeDocumentChunks,
   getKelemeFeedbackReview,
   getKelemeMonitoring,
+  ingestBaselineKelemeKb,
   listManagedKelemeDocuments,
   probeKelemeConfig,
   reindexKelemeDocument,
@@ -32,6 +34,7 @@ import {
   runKelemeRetrievalTest,
   updateKelemeConfig,
   updateKelemeDocument,
+  uploadKelemePdfDocument,
   type KelemeChunkRecord,
   type KelemeDocumentRecord,
   type KelemeEffectiveConfig,
@@ -53,6 +56,14 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
   const [audienceScope, setAudienceScope] = useState<'Public' | 'Staff' | 'Parent' | 'Student' | 'All'>('All');
   const [contentText, setContentText] = useState('');
   const [submittingDoc, setSubmittingDoc] = useState(false);
+
+  // PDF upload & baseline knowledge sync state
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
+  const [pdfOffice, setPdfOffice] = useState<'Director' | 'Academics' | 'Finance' | 'Registrar'>('Director');
+  const [pdfAutoApprove, setPdfAutoApprove] = useState(true);
+  const [pdfPartition, setPdfPartition] = useState(true);
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [syncingBaseline, setSyncingBaseline] = useState(false);
 
   const [selectedDocChunks, setSelectedDocChunks] = useState<{
     documentId: string;
@@ -228,6 +239,56 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
     }
   };
 
+  const handleUploadPdf = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pdfFile) return;
+    setUploadingPdf(true);
+    setDocError(null);
+    setDocFeedback(null);
+    try {
+      const arrayBuf = await pdfFile.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuf);
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]!);
+      }
+      const fileBase64 = btoa(binary);
+      const res = await uploadKelemePdfDocument({
+        fileBase64,
+        fileName: pdfFile.name,
+        sourceOffice: pdfOffice,
+        autoApprove: pdfAutoApprove,
+        partitionBySection: pdfPartition,
+      });
+      setDocFeedback(
+        `Extracted ${res.pageCount} page(s) into ${res.documents.length} knowledge document(s) (${res.totalChunksIndexed} chunks indexed).`,
+      );
+      setPdfFile(null);
+      await refreshAll();
+    } catch (err: any) {
+      setDocError(err?.message || 'PDF ingestion failed.');
+    } finally {
+      setUploadingPdf(false);
+    }
+  };
+
+  const handleSyncBaselineKb = async () => {
+    setSyncingBaseline(true);
+    setDocError(null);
+    setDocFeedback(null);
+    try {
+      const res = await ingestBaselineKelemeKb();
+      setDocFeedback(
+        `Synced MAFED Knowledge Base (${res.mode}): created/updated ${res.documentsCreated} doc(s), skipped ${res.documentsSkipped} unchanged, indexed ${res.totalChunksIndexed} chunk(s).`,
+      );
+      await refreshAll();
+    } catch (err: any) {
+      setDocError(err?.message || 'Baseline Knowledge Base sync failed.');
+    } finally {
+      setSyncingBaseline(false);
+    }
+  };
+
   const handleProbeProvider = async () => {
     setProbingAi(true);
     try {
@@ -394,6 +455,59 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{docFeedback}</div>
         )}
 
+        {/* PDF Upload & Canonical Knowledge Base Sync */}
+        <form onSubmit={handleUploadPdf} className="grid grid-cols-1 md:grid-cols-6 gap-3 bg-[#F2F4FA]/70 p-4 rounded-2xl border border-[#D4DCF0] items-center">
+          <div className="md:col-span-2">
+            <label className="text-[11px] font-bold text-[#0B1843] block mb-1">Upload Institutional Policy PDF</label>
+            <input
+              type="file"
+              accept="application/pdf"
+              onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
+              className="block w-full text-xs text-slate-700 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-semibold file:bg-white hover:file:bg-slate-50"
+            />
+          </div>
+          <div>
+            <label className="text-[11px] font-bold text-slate-600 block mb-1">Source Office</label>
+            <select
+              value={pdfOffice}
+              onChange={(e) => setPdfOffice(e.target.value as any)}
+              className="w-full h-9 rounded-md border border-slate-200 bg-white px-2 text-xs"
+            >
+              <option value="Director">Director</option>
+              <option value="Academics">Academics</option>
+              <option value="Registrar">Registrar</option>
+              <option value="Finance">Finance</option>
+            </select>
+          </div>
+          <div className="space-y-1 text-[11px] text-slate-700">
+            <label className="flex items-center gap-1.5 font-medium">
+              <input type="checkbox" checked={pdfPartition} onChange={(e) => setPdfPartition(e.target.checked)} />
+              <span>Split by Sections</span>
+            </label>
+            <label className="flex items-center gap-1.5 font-medium">
+              <input type="checkbox" checked={pdfAutoApprove} onChange={(e) => setPdfAutoApprove(e.target.checked)} />
+              <span>Auto-Approve &amp; Index</span>
+            </label>
+          </div>
+          <Button
+            type="submit"
+            disabled={uploadingPdf || !pdfFile}
+            className="bg-[#0B1843] text-white text-xs font-bold h-9 cursor-pointer flex items-center justify-center gap-1.5"
+          >
+            <FileUp className="w-3.5 h-3.5" />
+            <span>{uploadingPdf ? 'Extracting PDF...' : 'Ingest PDF'}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={syncingBaseline}
+            onClick={() => void handleSyncBaselineKb()}
+            className="text-xs font-bold h-9 cursor-pointer border-[#0B1843]/30 text-[#0B1843]"
+          >
+            {syncingBaseline ? 'Syncing KB...' : 'Sync Official MAFED KB'}
+          </Button>
+        </form>
+
         <form onSubmit={handleSaveDoc} className="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-2xl border border-slate-200">
           <Input
             value={title}
@@ -474,6 +588,16 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                     <span className="text-xs font-bold text-slate-900">{doc.title}</span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700">{doc.sourceOffice}</span>
                     <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-blue-50 text-blue-800">Scope: {doc.audienceScope}</span>
+                    {doc.collectionName && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]">
+                        {doc.collectionName}
+                      </span>
+                    )}
+                    {doc.conflictFlag && (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                        Unresolved/Conflict Flag
+                      </span>
+                    )}
                     <span className="px-2 py-0.5 rounded text-[10px] font-mono bg-slate-50 text-slate-600">
                       v{doc.versionNo} · {doc.chunkCount ?? 0} chunks
                     </span>
@@ -481,9 +605,11 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
                       className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                         doc.approvalStatus === 'Approved'
                           ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                          : doc.approvalStatus === 'Retired'
-                            ? 'bg-slate-100 text-slate-500'
-                            : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          : doc.approvalStatus === 'Superseded'
+                            ? 'bg-purple-50 text-purple-800 border border-purple-200'
+                            : doc.approvalStatus === 'Retired'
+                              ? 'bg-slate-100 text-slate-500'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
                       }`}
                     >
                       {doc.approvalStatus}

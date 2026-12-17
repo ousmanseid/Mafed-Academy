@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Optional, Logger } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
@@ -62,6 +63,7 @@ export class NotificationDispatcherService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditLogService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   /**
@@ -170,7 +172,7 @@ export class NotificationDispatcherService {
     }
     const channels = requestedChannels.filter((channel) => channel !== 'Email' || emailAllowed);
 
-    return await this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       // 3. Create Notification record
       const notification = await tx.notification.create({
         data: {
@@ -231,6 +233,8 @@ export class NotificationDispatcherService {
         deliveries,
       };
     });
+    this.realtime?.pushNotifications([result.recipientUserId]); // after commit
+    return result;
   }
 
   /**
@@ -293,6 +297,14 @@ export class NotificationDispatcherService {
       orderBy: { createdAt: 'desc' },
       take: 50,
     });
+  }
+
+  /** Unread count for the header bell (index: recipient_user_id, read_at). */
+  async getUnreadCount(userId: string) {
+    const unreadCount = await this.prisma.notification.count({
+      where: { recipientUserId: userId, readAt: null },
+    });
+    return { unreadCount };
   }
 
   /**

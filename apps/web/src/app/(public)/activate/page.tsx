@@ -63,6 +63,30 @@ function AccountActivationContent() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
+  // Expired or replaced activation link: its owner can ask for a fresh one (sent to the account's address).
+  const [canRequestNew, setCanRequestNew] = useState(false);
+  const [renewState, setRenewState] = useState<{ busy: boolean; message: string | null; error: string | null }>({
+    busy: false,
+    message: null,
+    error: null,
+  });
+  const requestNewLink = async () => {
+    setRenewState({ busy: true, message: null, error: null });
+    try {
+      const res = await fetch('/api/v1/auth/activate/request-new', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+      const body = await res.json().catch(() => ({}));
+      const data = body?.data ?? body;
+      if (!res.ok) throw new Error(body?.error?.message || 'A new link could not be sent.');
+      setRenewState({ busy: false, message: `A new activation link was sent to ${data?.toEmailMasked ?? 'your email address'}. It is valid for 72 hours.`, error: null });
+      setCanRequestNew(false);
+    } catch (err) {
+      setRenewState({ busy: false, message: null, error: (err as Error).message });
+    }
+  };
 
   // Live password complexity evaluations
   const checks = useMemo(() => {
@@ -97,6 +121,7 @@ function AccountActivationContent() {
         if (res.ok && data?.valid) {
           setTokenData(data);
         } else {
+          setCanRequestNew(Boolean((data?.data ?? data)?.canRequestNew));
           setTokenError(extractErrorMessage(data, 'Activation or recovery link is invalid or has expired.'));
         }
       })
@@ -184,6 +209,26 @@ function AccountActivationContent() {
               <p className="text-xs text-slate-600 leading-relaxed max-w-xs mx-auto">{tokenError}</p>
             </div>
             <div className="pt-2 border-t border-slate-100 flex flex-col gap-2">
+              {renewState.message && (
+                <p role="status" className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl p-3">
+                  {renewState.message}
+                </p>
+              )}
+              {renewState.error && (
+                <p role="alert" className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl p-3">
+                  {renewState.error}
+                </p>
+              )}
+              {canRequestNew && (
+                <button
+                  type="button"
+                  onClick={() => void requestNewLink()}
+                  disabled={renewState.busy}
+                  className="w-full py-3 bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white text-xs font-bold rounded-xl transition-colors"
+                >
+                  {renewState.busy ? 'Sending…' : 'Email me a new activation link'}
+                </button>
+              )}
               <Link
                 href="/login"
                 className="w-full py-3 bg-[#162A63] hover:bg-[#122359] text-white text-xs font-bold rounded-xl transition-colors flex items-center justify-center gap-2"

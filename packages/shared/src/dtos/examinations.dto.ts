@@ -5,7 +5,8 @@ export const CreateAssessmentComponentSchema = z.object({
   subjectId: z.string().uuid(),
   name: z.string().min(2).max(80),
   maxScore: z.number().positive('Component max score must be greater than zero (TC-034)'),
-  weightPercent: z.number().min(0.01).max(100, 'Weight percentage must be between 0.01 and 100'),
+  // Ignored by the API: a component's weight equals its marks (Test + Assignment + Final = 100).
+  weightPercent: z.number().min(0.01).max(100, 'Weight percentage must be between 0.01 and 100').optional(),
 });
 export type CreateAssessmentComponentDto = z.infer<typeof CreateAssessmentComponentSchema>;
 

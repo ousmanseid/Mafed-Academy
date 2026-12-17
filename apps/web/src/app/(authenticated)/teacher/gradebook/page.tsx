@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTeacherStore, type TeacherGradebookData } from '@/lib/use-teacher-store';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { parseMarkCell, fmtMark } from '@/components/teacher/mark-cell';
 import {
-  Award,
   Save,
   Send,
   CheckCircle2,
@@ -16,17 +17,52 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
+type CellMap = Record<string, Record<string, string>>;
+
+const WORKFLOW = ['Draft', 'Complete', 'Submitted', 'Under Review', 'Approved', 'Published'] as const;
+const WORKFLOW_HELP: Record<(typeof WORKFLOW)[number], string> = {
+  Draft: 'Marks saved as a draft — some are still missing',
+  Complete: 'Every mark is entered — ready to submit',
+  Submitted: 'With the Department Head',
+  'Under Review': 'Approved by the Department Head — with the Head of Grade',
+  Approved: 'Approved by the Head of Grade — with the Registrar',
+  Published: 'Published to students and guardians',
+};
+
+/** Typed-but-unsaved marks survive a refresh or navigation: kept per mark sheet in this browser only. */
+const unsavedKey = (examId: string, sectionId: string, subjectId: string) => `mafed.gradebook.unsaved:${examId}:${sectionId}:${subjectId}`;
+function readUnsaved(key: string): CellMap {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as CellMap) : {};
+  } catch {
+    return {};
+  }
+}
+function writeUnsaved(key: string, value: CellMap | null) {
+  try {
+    if (!value || Object.keys(value).length === 0) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* storage unavailable: unsaved marks just are not kept */
+  }
+}
+
 export default function TeacherGradebookPage() {
-  const { loadGradebook, saveDraftMarks, submitMarks, requestCorrection } = useTeacherStore();
+  const { loadGradebook, saveAllDraftMarks, submitMarks, requestCorrection } = useTeacherStore();
   const [data, setData] = useState<TeacherGradebookData | null>(null);
   const [selectedSectionKey, setSelectedSectionKey] = useState('');
   const [selectedExamId, setSelectedExamId] = useState('');
-  const [draftScores, setDraftScores] = useState<Record<string, Record<string, number>>>({});
+  const [cells, setCells] = useState<CellMap>({});
+  const [savedCells, setSavedCells] = useState<CellMap>({});
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [restored, setRestored] = useState(0);
+  const [semesterFilter, setSemesterFilter] = useState('');
 
   // Post-publication correction state
   const [correctingStudent, setCorrectingStudent] = useState<{
@@ -39,105 +75,228 @@ export default function TeacherGradebookPage() {
   const [sendingCorrection, setSendingCorrection] = useState(false);
 
   const hydrateGradebook = useCallback(
-    async (examinationId?: string, sectionId?: string, subjectId?: string) => {
-      setLoading(true);
-      setError(null);
+    async (examinationId?: string, sectionId?: string, subjectId?: string, quiet = false, academicYearId?: string) => {
+      if (!quiet) setLoading(true);
+      if (!quiet) setError(null);
       try {
-        const res = await loadGradebook({ examinationId, sectionId, subjectId });
+        const res = await loadGradebook({ examinationId, sectionId, subjectId, academicYearId });
         setData(res);
         if (res.activeAssignment) {
-          setSelectedSectionKey(`${res.activeAssignment.sectionId}::${res.activeAssignment.subjectId}`);
+          setSelectedSectionKey(`${res.activeAssignment.academicYearId ?? ''}::${res.activeAssignment.sectionId}::${res.activeAssignment.subjectId}`);
         }
-        if (res.activeExaminationId) {
-          setSelectedExamId(res.activeExaminationId);
-        }
-        const initial: Record<string, Record<string, number>> = {};
+        setSelectedExamId(res.activeExaminationId ?? '');
+        // Blank = not entered yet; a saved 0 shows as 0.
+        const initial: CellMap = {};
         for (const row of res.roster) {
           initial[row.studentEnrollmentId] = {};
           for (const comp of res.components) {
-            initial[row.studentEnrollmentId]![comp.id] = row.scoresByComponent[comp.id]?.rawScore ?? 0;
+            const raw = row.scoresByComponent[comp.id]?.rawScore;
+            initial[row.studentEnrollmentId]![comp.id] = raw === null || raw === undefined ? '' : fmtMark(raw);
           }
         }
-        setDraftScores(initial);
+        // The saved baseline is its own copy: restored typing below must count as unsaved.
+        setSavedCells(Object.fromEntries(Object.entries(initial).map(([k, v]) => [k, { ...v }])));
+        // Bring back marks typed but not saved before a refresh or navigation (only while the sheet is editable).
+        const editableNow = Boolean(res.marksOpen) && !res.isLocked;
+        let restoredCount = 0;
+        if (res.activeExaminationId && res.activeAssignment && editableNow) {
+          const pending = readUnsaved(unsavedKey(res.activeExaminationId, res.activeAssignment.sectionId, res.activeAssignment.subjectId));
+          for (const [enrId, comps] of Object.entries(pending)) {
+            if (!initial[enrId]) continue;
+            for (const [compId, value] of Object.entries(comps)) {
+              if (compId in initial[enrId]! && initial[enrId]![compId] !== value) {
+                initial[enrId] = { ...initial[enrId]!, [compId]: value };
+                restoredCount += 1;
+              }
+            }
+          }
+        }
+        setRestored(restoredCount);
+        setCells(initial);
+        // The selection lives in the address bar, so a refresh reopens the same class and examination.
+        if (res.activeAssignment) {
+          const url = new URL(window.location.href);
+          url.searchParams.set('year', res.activeAssignment.academicYearId ?? '');
+          url.searchParams.set('section', res.activeAssignment.sectionId);
+          url.searchParams.set('subject', res.activeAssignment.subjectId);
+          if (res.activeExaminationId) url.searchParams.set('exam', res.activeExaminationId);
+          else url.searchParams.delete('exam');
+          window.history.replaceState(window.history.state, '', url.toString());
+        }
+        const activeSem = res.examinations.find((e) => e.id === res.activeExaminationId)?.semester ?? '';
+        setSemesterFilter(activeSem ?? '');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load classroom gradebook.');
+        setError(err instanceof Error ? err.message : 'Unable to load the gradebook.');
       } finally {
-        setLoading(false);
+        if (!quiet) setLoading(false);
       }
     },
     [loadGradebook],
   );
 
   useEffect(() => {
-    void hydrateGradebook();
+    const q = new URLSearchParams(window.location.search);
+    void hydrateGradebook(
+      q.get('exam') || undefined,
+      q.get('section') || undefined,
+      q.get('subject') || undefined,
+      false,
+      q.get('year') || undefined,
+    );
   }, [hydrateGradebook]);
 
+  const changedEntries = useMemo(() => {
+    if (!data) return [];
+    const out: { studentEnrollmentId: string; assessmentComponentId: string; value: string }[] = [];
+    for (const row of data.roster) {
+      for (const comp of data.components) {
+        const now = cells[row.studentEnrollmentId]?.[comp.id] ?? '';
+        const before = savedCells[row.studentEnrollmentId]?.[comp.id] ?? '';
+        if (now.trim() !== before.trim()) {
+          out.push({ studentEnrollmentId: row.studentEnrollmentId, assessmentComponentId: comp.id, value: now });
+        }
+      }
+    }
+    return out;
+  }, [cells, savedCells, data]);
+  const dirty = changedEntries.length > 0;
+
+  // Keep unsaved typing in this browser until it is saved, and warn before leaving the page with it.
+  useEffect(() => {
+    if (!data?.activeExaminationId || !data.activeAssignment) return;
+    const key = unsavedKey(data.activeExaminationId, data.activeAssignment.sectionId, data.activeAssignment.subjectId);
+    const pending: CellMap = {};
+    for (const e of changedEntries) {
+      pending[e.studentEnrollmentId] = { ...(pending[e.studentEnrollmentId] || {}), [e.assessmentComponentId]: e.value };
+    }
+    writeUnsaved(key, pending);
+  }, [changedEntries, data?.activeExaminationId, data?.activeAssignment]);
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
+
+  // Reviewer decisions (Department Head, Head of Grade, Registrar) reload the sheet, never over unsaved typing.
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+  useRealtimeSync(['academics', 'results'], () => {
+    if (dirtyRef.current || !data?.activeAssignment) return;
+    void hydrateGradebook(
+      data.activeExaminationId || undefined,
+      data.activeAssignment.sectionId,
+      data.activeAssignment.subjectId,
+      true,
+      data.activeAssignment.academicYearId,
+    );
+  });
+
+  const confirmLeave = () => {
+    if (!dirty) return true;
+    if (!window.confirm('You have unsaved marks. Leave them without saving?')) return false;
+    if (data?.activeExaminationId && data.activeAssignment) {
+      writeUnsaved(unsavedKey(data.activeExaminationId, data.activeAssignment.sectionId, data.activeAssignment.subjectId), null);
+    }
+    return true;
+  };
+
   const handleAssignmentChange = (key: string) => {
+    if (!confirmLeave()) return;
     setSelectedSectionKey(key);
-    const [sectionId, subjectId] = key.split('::');
-    void hydrateGradebook(selectedExamId || undefined, sectionId, subjectId);
+    const [academicYearId, sectionId, subjectId] = key.split('::');
+    // Keep the examination only when the new class is in the same grade; otherwise the server picks that grade's.
+    const next = data?.assignments.find((a) => a.sectionId === sectionId && a.subjectId === subjectId);
+    const currentExam = data?.examinations.find((e) => e.id === selectedExamId);
+    const keepExam = currentExam && next && currentExam.gradeId === next.gradeId ? selectedExamId : undefined;
+    void hydrateGradebook(keepExam || undefined, sectionId, subjectId, false, academicYearId);
+  };
+
+  const handleSemesterChange = (sem: string) => {
+    const first = data?.examinations.find((e) => (e.semester ?? '') === sem && e.status === 'Active') ?? data?.examinations.find((e) => (e.semester ?? '') === sem);
+    setSemesterFilter(sem);
+    if (first && first.id !== selectedExamId) {
+      setSelectedExamId(first.id);
+      const [academicYearId, sectionId, subjectId] = selectedSectionKey.split('::');
+      void hydrateGradebook(first.id, sectionId, subjectId, false, academicYearId);
+    }
   };
 
   const handleExamChange = (examId: string) => {
+    if (!confirmLeave()) return;
     setSelectedExamId(examId);
-    const [sectionId, subjectId] = selectedSectionKey.split('::');
-    void hydrateGradebook(examId, sectionId, subjectId);
+    const [academicYearId, sectionId, subjectId] = selectedSectionKey.split('::');
+    void hydrateGradebook(examId, sectionId, subjectId, false, academicYearId);
   };
 
-  const handleScoreInput = (enrollmentId: string, componentId: string, maxScore: number, val: string) => {
-    const num = Number(val || 0);
-    if (Number.isNaN(num)) return;
-    if (num > maxScore) {
-      setError(`Entered mark (${num}) cannot exceed component maximum score (${maxScore}).`);
+  const handleCell = (enrollmentId: string, componentId: string, value: string) => {
+    setCells((prev) => ({ ...prev, [enrollmentId]: { ...(prev[enrollmentId] || {}), [componentId]: value } }));
+  };
+
+  const invalidCount = useMemo(() => {
+    if (!data) return 0;
+    let n = 0;
+    for (const row of data.roster)
+      for (const comp of data.components)
+        if (!parseMarkCell(cells[row.studentEnrollmentId]?.[comp.id] ?? '', comp.maxScore).ok) n += 1;
+    return n;
+  }, [cells, data]);
+
+  const handleSaveAll = async (onlyComponentId?: string) => {
+    if (!data?.activeAssignment || !data.activeExaminationId || !dirty) return;
+    const scope = onlyComponentId ? changedEntries.filter((e) => e.assessmentComponentId === onlyComponentId) : changedEntries;
+    if (scope.length === 0) return;
+    const badInScope = scope.filter((e) => {
+      const comp = data.components.find((c) => c.id === e.assessmentComponentId);
+      return !parseMarkCell(e.value, comp?.maxScore ?? 0).ok;
+    }).length;
+    if (badInScope > 0) {
+      setError(`${badInScope} mark${badInScope === 1 ? ' is' : 's are'} out of range (marked in red). Fix ${badInScope === 1 ? 'it' : 'them'} before saving.`);
       return;
     }
-    setError(null);
-    const parsed = Math.max(0, num);
-    setDraftScores((prev) => ({
-      ...prev,
-      [enrollmentId]: {
-        ...(prev[enrollmentId] || {}),
-        [componentId]: parsed,
-      },
-    }));
-  };
-
-  const handleSaveComponent = async (componentId: string) => {
-    if (!data?.activeAssignment || !data.activeExaminationId) return;
-    const comp = data.components.find((c) => c.id === componentId);
-    if (comp) {
-      const invalid = data.roster.find(
-        (r) => (draftScores[r.studentEnrollmentId]?.[componentId] ?? 0) > comp.maxScore,
-      );
-      if (invalid) {
-        setError(`Score for ${invalid.studentName} exceeds component maximum (${comp.maxScore}).`);
-        return;
-      }
-    }
-
+    const compMax = new Map(data.components.map((c) => [c.id, c.maxScore]));
+    const entries = scope.map((e) => {
+      const parsed = parseMarkCell(e.value, compMax.get(e.assessmentComponentId) ?? 0);
+      return {
+        studentEnrollmentId: e.studentEnrollmentId,
+        assessmentComponentId: e.assessmentComponentId,
+        rawScore: parsed.ok ? parsed.score : null,
+      };
+    });
     setSaving(true);
     setError(null);
     try {
-      const scores = data.roster.map((row) => ({
-        studentEnrollmentId: row.studentEnrollmentId,
-        rawScore: draftScores[row.studentEnrollmentId]?.[componentId] ?? 0,
-      }));
-      await saveDraftMarks({
+      await saveAllDraftMarks({
         examinationId: data.activeExaminationId,
         sectionId: data.activeAssignment.sectionId,
         subjectId: data.activeAssignment.subjectId,
-        assessmentComponentId: componentId,
-        scores,
+        entries,
       });
-      setFeedback('Draft assessment scores saved to PostgreSQL.');
+      const compName = onlyComponentId ? data.components.find((c) => c.id === onlyComponentId)?.name : null;
+      setFeedback(
+        `Saved ${entries.length} ${compName ? `${compName} ` : ''}mark${entries.length === 1 ? '' : 's'} as a draft. Nothing is sent to the Department Head until you submit.`,
+      );
+      // Saved marks are now on the server; keep only what is still unsaved (other columns) in this browser.
+      const key = unsavedKey(data.activeExaminationId, data.activeAssignment.sectionId, data.activeAssignment.subjectId);
+      const rest: CellMap = {};
+      for (const e of changedEntries.filter((x) => !scope.includes(x))) {
+        rest[e.studentEnrollmentId] = { ...(rest[e.studentEnrollmentId] || {}), [e.assessmentComponentId]: e.value };
+      }
+      writeUnsaved(key, rest);
       await hydrateGradebook(
         data.activeExaminationId,
         data.activeAssignment.sectionId,
         data.activeAssignment.subjectId,
+        true,
+        data.activeAssignment.academicYearId,
       );
       setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save draft scores.');
+      // Nothing was saved; the typed marks stay on screen.
+      setError(err instanceof Error ? err.message : 'Unable to save the marks.');
     } finally {
       setSaving(false);
     }
@@ -145,6 +304,16 @@ export default function TeacherGradebookPage() {
 
   const handleSubmitForModeration = async () => {
     if (!data?.activeAssignment || !data.activeExaminationId) return;
+    if (dirty) {
+      setError('Save your marks before submitting.');
+      return;
+    }
+    if (
+      !window.confirm(
+        `Submit ${data.activeAssignment.subjectName} — ${data.activeAssignment.sectionName} marks to the Department Head for approval? You cannot change them unless they are returned to you.`,
+      )
+    )
+      return;
     setSubmitting(true);
     setError(null);
     try {
@@ -153,11 +322,13 @@ export default function TeacherGradebookPage() {
         sectionId: data.activeAssignment.sectionId,
         subjectId: data.activeAssignment.subjectId,
       });
-      setFeedback('Marks locked and submitted to Department Head for Tier 1 moderation (WF-07).');
+      setFeedback('Marks submitted. They are now with the Department Head for approval.');
       await hydrateGradebook(
         data.activeExaminationId,
         data.activeAssignment.sectionId,
         data.activeAssignment.subjectId,
+        true,
+        data.activeAssignment.academicYearId,
       );
       setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
@@ -187,6 +358,8 @@ export default function TeacherGradebookPage() {
         data.activeExaminationId || undefined,
         data.activeAssignment.sectionId,
         data.activeAssignment.subjectId,
+        false,
+        data.activeAssignment.academicYearId,
       );
       setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
@@ -201,115 +374,272 @@ export default function TeacherGradebookPage() {
     Boolean(data?.isLocked) ||
     Boolean(
       latestSubmission &&
-        ['Submitted', 'SubjectApproved', 'GradeApproved', 'Published'].includes(latestSubmission.status),
+        ['Submitted', 'SubjectApproved', 'ReturnedToDeptHead', 'GradeApproved', 'Published'].includes(latestSubmission.status),
     );
+  const activeExam = data?.examinations.find((e) => e.id === data.activeExaminationId) ?? null;
+  const marksOpen = Boolean(data?.marksOpen);
+  const editable = marksOpen && !isLocked;
+  const completeCount = data
+    ? data.roster.filter((r) =>
+        data.components.every((c) => {
+          const p = parseMarkCell(cells[r.studentEnrollmentId]?.[c.id] ?? '', c.maxScore);
+          return p.ok && p.score !== null;
+        }),
+      ).length
+    : 0;
+  const allComplete = Boolean(data && data.roster.length > 0 && completeCount === data.roster.length);
+  const canSubmit =
+    editable && !dirty && allComplete && !data?.structureProblem && (data?.components.length ?? 0) > 0;
+  const submitHint = !data?.activeExaminationId
+    ? null
+    : isLocked
+      ? null
+      : !marksOpen
+        ? null
+        : data?.structureProblem
+          ? 'The assessments are not fully set up.'
+          : dirty
+            ? 'Save your marks first.'
+            : !allComplete
+              ? `${(data?.roster.length ?? 0) - completeCount} student${(data?.roster.length ?? 0) - completeCount === 1 ? ' has' : 's have'} missing marks.`
+              : null;
+  const query = search.trim().toLowerCase();
+  const visibleRoster = (data?.roster ?? []).filter(
+    (r) => !query || r.studentName.toLowerCase().includes(query) || r.studentCode.toLowerCase().includes(query),
+  );
+  const statusLabel: Record<string, string> = {
+    Draft: 'Draft',
+    Submitted: 'With the Department Head',
+    ReturnedToTeacher: 'Returned to you for correction',
+    SubjectApproved: 'Approved by the Department Head — with the Head of Grade',
+    ReturnedToDeptHead: 'Returned to the Department Head',
+    GradeApproved: 'Approved by the Head of Grade — with the Registrar',
+    Published: 'Published to students',
+  };
 
   return (
-    <div className="space-y-8 max-w-7xl mx-auto pb-12">
+    <div className="space-y-6 max-w-7xl mx-auto pb-12">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-slate-200 pb-5">
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-[#0B1843] bg-[#F2F4FA] px-2.5 py-1 rounded-md border border-[#D4DCF0]">
-            Examinations &amp; Weighted Gradebook · MOD-08 / WF-07
-          </span>
-          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900 mt-2">
-            Classroom Gradebook &amp; Mark Entry
-          </h1>
+          <h1 className="text-2xl sm:text-3xl font-serif font-black text-slate-900">Mark Entry</h1>
           <p className="text-xs sm:text-sm text-slate-600 mt-1">
-            Weighted assessment entry, validation against component max scores, versioned moderation submissions, and post-publication correction requests.
+            Test + Assignment + Final Examination (60) = 100. Enter and save each assessment whenever you are ready — saving keeps a
+            draft and never sends anything. When every student has all three marks, submit them for Department Head approval.
           </p>
         </div>
 
-        <Button
-          onClick={handleSubmitForModeration}
-          disabled={submitting || !data?.activeExaminationId || data.components.length === 0 || Boolean(isLocked)}
-          className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
-        >
-          <Send className="w-4 h-4 text-[#B07D4F]" />
-          <span>
-            {submitting
-              ? 'Submitting...'
-              : isLocked
-                ? `Locked (${latestSubmission?.status})`
-                : latestSubmission?.status === 'ReturnedToTeacher'
-                  ? 'Resubmit Corrected Marks'
-                  : 'Submit for Moderation'}
-          </span>
-        </Button>
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex gap-2">
+            {editable && (
+              <Button
+                onClick={() => void handleSaveAll()}
+                disabled={saving || !dirty}
+                variant="outline"
+                className={`rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer ${
+                  dirty && invalidCount === 0
+                    ? 'border-[#0B1843] bg-[#F2F4FA] text-[#0B1843] hover:bg-[#E4E9F5]'
+                    : ''
+                }`}
+              >
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                <span>{saving ? 'Saving…' : dirty ? `Save draft (${changedEntries.length})` : 'All marks saved'}</span>
+              </Button>
+            )}
+            <Button
+              onClick={handleSubmitForModeration}
+              disabled={submitting || !canSubmit}
+              className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 rounded-xl px-4 py-2 text-xs font-bold flex items-center gap-2 cursor-pointer"
+            >
+              <Send className="w-4 h-4 text-[#B07D4F]" />
+              <span>
+                {submitting
+                  ? 'Submitting…'
+                  : isLocked
+                    ? 'Submitted'
+                    : latestSubmission?.status === 'ReturnedToTeacher'
+                      ? 'Resubmit corrected marks'
+                      : 'Submit for Department Head approval'}
+              </span>
+            </Button>
+          </div>
+          {submitHint && <span className="text-[11px] text-slate-500">{submitHint}</span>}
+        </div>
       </div>
 
       {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
+        <div role="status" className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback}</span>
         </div>
       )}
 
       {error && (
-        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
+        <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
       {/* Selectors */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
         <div>
-          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
-            Assigned Class &amp; Subject
+          <label htmlFor="gb-class" className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+            Class &amp; subject
           </label>
           <select
+            id="gb-class"
             value={selectedSectionKey}
             onChange={(e) => handleAssignmentChange(e.target.value)}
             className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
           >
             {(data?.assignments || []).map((a) => (
-              <option key={a.id} value={`${a.sectionId}::${a.subjectId}`}>
-                {a.subjectName} — {a.sectionName} ({a.academicYearName})
+              <option key={a.id} value={`${a.academicYearId ?? ''}::${a.sectionId}::${a.subjectId}`}>
+                {a.subjectName} — {a.sectionName}{a.academicYearName ? ` (${a.academicYearName})` : ''}
               </option>
             ))}
           </select>
         </div>
         <div>
-          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
-            Examination Window
+          <label htmlFor="gb-semester" className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+            Semester
           </label>
           <select
+            id="gb-semester"
+            value={semesterFilter}
+            onChange={(e) => {
+              if (confirmLeave()) handleSemesterChange(e.target.value);
+            }}
+            className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
+          >
+            {[...new Set((data?.examinations || []).map((e) => e.semester ?? ''))].map((sem) => (
+              <option key={sem || 'none'} value={sem}>
+                {sem || 'Other'}
+              </option>
+            ))}
+            {(data?.examinations || []).length === 0 && <option value="">—</option>}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="gb-exam" className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+            Examination
+          </label>
+          <select
+            id="gb-exam"
             value={selectedExamId}
             onChange={(e) => handleExamChange(e.target.value)}
             className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs font-medium bg-white"
           >
-            {(data?.examinations || []).map((ex) => (
+            {(data?.examinations || []).length === 0 && <option value="">No examination is open yet</option>}
+            {(data?.examinations || [])
+              .filter((ex) => !semesterFilter || (ex.semester ?? '') === semesterFilter || ex.id === selectedExamId)
+              .map((ex) => (
               <option key={ex.id} value={ex.id}>
-                {ex.name} ({ex.status})
+                {ex.name}
+                {ex.semester ? ` · ${ex.semester}` : ''}
+                {ex.status === 'Active' ? '' : ` (${ex.status})`}
               </option>
-            ))}
+              ))}
           </select>
+        </div>
+        <div className="text-xs text-slate-700 flex flex-col justify-end gap-1">
+          <span>
+            <span className="font-bold text-slate-500 uppercase text-[11px]">Academic year </span>
+            {data?.activeAssignment?.academicYearName ?? '—'}
+          </span>
+          <span>
+            <span className="font-bold text-slate-500 uppercase text-[11px]">Grade · Section </span>
+            {data?.activeAssignment ? `${data.activeAssignment.gradeName ?? ''} · ${data.activeAssignment.sectionName}` : '—'}
+          </span>
         </div>
       </div>
 
-      {/* Latest Moderation Status & Returned Feedback Banner */}
-      {latestSubmission && (
+      {/* Status of this mark sheet */}
+      {data?.activeExaminationId && (
         <Card
           className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${
-            latestSubmission.status === 'ReturnedToTeacher'
-              ? 'bg-red-50 border-red-200'
-              : 'bg-slate-50 border-slate-200'
+            latestSubmission?.status === 'ReturnedToTeacher' ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'
           }`}
         >
           <div>
-            <span className="font-bold text-slate-800">
-              Latest Submission (v{latestSubmission.versionNo ?? data?.submissions.length ?? 1}):{' '}
+            <span className="font-bold text-slate-800">Status: </span>
+            <span className="font-bold text-[#0B1843]">
+              {!marksOpen && !latestSubmission
+                ? activeExam?.status === 'Active'
+                  ? 'Open'
+                  : `Examination ${activeExam?.status ?? ''} — view only`
+                : statusLabel[latestSubmission?.status ?? 'Draft'] ?? latestSubmission?.status}
             </span>
-            <span className="font-mono font-bold text-[#0B1843]">{latestSubmission.status}</span>
+            {!isLocked && marksOpen && data.roster.length > 0 && (
+              <span className="text-slate-600"> · {completeCount} of {data.roster.length} students complete</span>
+            )}
           </div>
-          {latestSubmission.approvals[0]?.comments && (
+          {latestSubmission?.approvals[0]?.comments && (
             <span className="text-slate-700">
-              Reviewer Note ({latestSubmission.approvals[0].approverName || latestSubmission.approvals[0].approvalStage}):{' '}
+              {latestSubmission.approvals[0].approverName || latestSubmission.approvals[0].approvalStage}:{' '}
               <strong>{latestSubmission.approvals[0].comments}</strong>
             </span>
           )}
         </Card>
+      )}
+
+      {data?.activeExaminationId && data.workflowStage && (
+        <Card className="p-4 bg-white border-slate-200 space-y-3" data-testid="gradebook-workflow">
+          <ol className="flex flex-wrap items-center gap-1.5 text-[11px]" aria-label="Mark sheet progress">
+            {WORKFLOW.map((step, i) => {
+              const current = WORKFLOW.indexOf(data.workflowStage!);
+              const state = i < current ? 'done' : i === current ? 'current' : 'todo';
+              return (
+                <li key={step} className="flex items-center gap-1.5">
+                  <span
+                    aria-current={state === 'current' ? 'step' : undefined}
+                    className={`px-2.5 py-1 rounded-full font-bold ${
+                      state === 'current'
+                        ? 'bg-[#0B1843] text-white'
+                        : state === 'done'
+                          ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    {step}
+                  </span>
+                  {i < WORKFLOW.length - 1 && <span className="text-slate-300">→</span>}
+                </li>
+              );
+            })}
+          </ol>
+          <p className="text-xs text-slate-700">
+            {data.returnedForCorrection ? (
+              <strong className="text-red-700">Returned to you for correction — fix the marks, save, then resubmit.</strong>
+            ) : (
+              WORKFLOW_HELP[data.workflowStage]
+            )}
+          </p>
+          {(data.componentProgress?.length ?? 0) > 0 && (
+            <div className="flex flex-wrap gap-2" aria-label="Assessment completion">
+              {data.componentProgress!.map((cp) => (
+                <span
+                  key={cp.componentId}
+                  className={`text-[11px] font-bold px-2.5 py-1 rounded-lg border ${
+                    cp.complete ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  {cp.name}: {cp.complete ? 'complete' : `${cp.entered} of ${cp.entered + cp.missing} entered · ${cp.missing} missing`}
+                </span>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {restored > 0 && (
+        <div role="status" className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-bold text-amber-900">
+          {restored} mark{restored === 1 ? '' : 's'} you typed earlier but did not save {restored === 1 ? 'was' : 'were'} brought back. Save them to keep them.
+        </div>
+      )}
+
+      {data?.structureProblem && data.activeExaminationId && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900">{data.structureProblem}</div>
       )}
 
       {/* Post-Publication Correction Request Modal/Panel */}
@@ -358,89 +688,123 @@ export default function TeacherGradebookPage() {
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500 flex items-center justify-center gap-2">
             <Loader2 className="w-4 h-4 animate-spin text-[#0B1843]" />
-            <span>Loading assessment components and student scores...</span>
+            <span>Loading students and marks…</span>
           </div>
         ) : !data || data.assignments.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">You have no teaching assignments.</div>
+        ) : !data.activeExaminationId ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            No active teaching assignments exist for gradebook entry.
+            {(data.draftExaminationNames?.length ?? 0) > 0
+              ? `Examination "${data.draftExaminationNames!.join(', ')}" is still in Draft status. Ask the Registrar to open it for mark entry.`
+              : 'No examination is open for this grade yet. The Registrar opens examinations for marks.'}
           </div>
         ) : data.components.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            No assessment components configured for this examination and subject yet. Ask Registrar/Department Head to configure 100% weighted components.
+            No assessments are set up for this subject in this examination yet.
           </div>
         ) : data.roster.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
-            No enrolled students found in the selected section.
+            {(data.sectionEnrolledCount ?? 0) > 0
+              ? `${data.sectionEnrolledCount} student${data.sectionEnrolledCount === 1 ? ' is' : 's are'} enrolled in ${data.activeAssignment?.sectionName ?? 'this section'}, but none ${data.sectionEnrolledCount === 1 ? 'is' : 'are'} registered in ${data.activeAssignment?.subjectName ?? 'this course'}${data.semester ? ` for ${data.semester}` : ''}. The Registrar adds the course to each student's enrollment.`
+              : `No students are enrolled in ${data.activeAssignment?.sectionName ?? 'this section'} yet.`}
           </div>
         ) : (
-          <div className="space-y-4">
+          <div>
+            <div className="p-3 border-b border-slate-100 flex items-center justify-between gap-3">
+              <Input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search student name or ID"
+                aria-label="Search students"
+                className="max-w-xs h-8 text-xs"
+              />
+              <span className="text-[11px] text-slate-500">
+                {visibleRoster.length} of {data.roster.length} students · blank = not entered
+              </span>
+            </div>
             <table className="w-full text-left border-collapse min-w-[760px]">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  <th className="py-3.5 px-5">Student</th>
-                  {data.components.map((comp) => (
-                    <th key={comp.id} className="py-3.5 px-4">
-                      <div>{comp.name}</div>
-                      <div className="text-[10px] text-[#0B1843] font-normal">
-                        Max {comp.maxScore} ({comp.weightPercent}%)
-                      </div>
-                      {!isLocked && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={saving}
-                          onClick={() => handleSaveComponent(comp.id)}
-                          className="mt-1.5 h-6 px-2 text-[10px] font-bold cursor-pointer"
-                        >
-                          <Save className="w-3 h-3 mr-1" /> Save Draft
-                        </Button>
-                      )}
-                    </th>
-                  ))}
-                  <th className="py-3.5 px-5 text-right">Weighted Total</th>
-                  {data.publication && <th className="py-3.5 px-5 text-right">Published / Correction</th>}
+                  <th className="py-3 px-4 w-10">No.</th>
+                  <th className="py-3 px-4">Student</th>
+                  {data.components.map((comp) => {
+                    const pendingHere = changedEntries.filter((e) => e.assessmentComponentId === comp.id).length;
+                    return (
+                      <th key={comp.id} className="py-3 px-4 align-bottom">
+                        <span>
+                          {comp.name} <span className="font-normal text-[#0B1843]">({fmtMark(comp.maxScore)})</span>
+                        </span>
+                        {editable && pendingHere > 0 && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => void handleSaveAll(comp.id)}
+                            className="block mt-1 text-[10px] font-bold normal-case tracking-normal text-[#0B1843] underline cursor-pointer"
+                          >
+                            Save {comp.name} ({pendingHere})
+                          </button>
+                        )}
+                      </th>
+                    );
+                  })}
+                  <th className="py-3 px-4 text-right">Total (100)</th>
+                  {data.publication && <th className="py-3 px-4 text-right">Published</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {data.roster.map((stu) => {
-                  const computedTotal = data.components.reduce((sum, comp) => {
-                    const val = draftScores[stu.studentEnrollmentId]?.[comp.id] ?? 0;
-                    return comp.maxScore > 0 ? sum + (val / comp.maxScore) * comp.weightPercent : sum;
-                  }, 0);
+                {visibleRoster.map((stu) => {
+                  let total = 0;
+                  let entered = 0;
+                  for (const comp of data.components) {
+                    const p = parseMarkCell(cells[stu.studentEnrollmentId]?.[comp.id] ?? '', comp.maxScore);
+                    if (p.ok && p.score !== null && comp.maxScore > 0) {
+                      total += (p.score / comp.maxScore) * comp.weightPercent;
+                      entered += 1;
+                    }
+                  }
+                  const rowComplete = entered === data.components.length;
                   const pubResult = data.publication?.resultsByEnrollment?.[stu.studentEnrollmentId];
+                  const no = data.roster.indexOf(stu) + 1;
 
                   return (
                     <tr key={stu.studentEnrollmentId} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-5">
+                      <td className="py-2.5 px-4 text-slate-500 font-mono">{no}</td>
+                      <td className="py-2.5 px-4">
                         <p className="font-bold text-slate-900">{stu.studentName}</p>
                         <p className="text-[11px] font-mono text-slate-500">{stu.studentCode}</p>
                       </td>
-                      {data.components.map((comp) => (
-                        <td key={comp.id} className="py-3 px-4">
-                          <Input
-                            type="number"
-                            min={0}
-                            max={comp.maxScore}
-                            step="0.5"
-                            disabled={Boolean(isLocked)}
-                            value={draftScores[stu.studentEnrollmentId]?.[comp.id] ?? 0}
-                            onChange={(e) =>
-                              handleScoreInput(stu.studentEnrollmentId, comp.id, comp.maxScore, e.target.value)
-                            }
-                            className="w-24 h-8 text-xs font-mono"
-                          />
-                        </td>
-                      ))}
-                      <td className="py-3 px-5 text-right font-mono font-bold text-sm text-[#0B1843]">
-                        {(Math.round(computedTotal * 10) / 10).toFixed(1)}%
+                      {data.components.map((comp) => {
+                        const value = cells[stu.studentEnrollmentId]?.[comp.id] ?? '';
+                        const bad = !parseMarkCell(value, comp.maxScore).ok;
+                        return (
+                          <td key={comp.id} className="py-2.5 px-4">
+                            <Input
+                              type="number"
+                              inputMode="decimal"
+                              min={0}
+                              max={comp.maxScore}
+                              step="0.5"
+                              disabled={!editable}
+                              value={value}
+                              placeholder="—"
+                              aria-label={`${comp.name} for ${stu.studentName}`}
+                              aria-invalid={bad || undefined}
+                              onChange={(e) => handleCell(stu.studentEnrollmentId, comp.id, e.target.value)}
+                              className={`w-20 h-8 text-xs font-mono ${bad ? 'border-red-500 bg-red-50 text-red-700' : ''}`}
+                            />
+                          </td>
+                        );
+                      })}
+                      <td
+                        className={`py-2.5 px-4 text-right font-mono font-bold text-sm ${rowComplete ? 'text-[#0B1843]' : 'text-slate-400'}`}
+                      >
+                        {entered === 0 ? '—' : fmtMark(Math.round(total * 100) / 100)}
                       </td>
                       {data.publication && (
-                        <td className="py-3 px-5 text-right">
+                        <td className="py-2.5 px-4 text-right">
                           {pubResult ? (
                             <div className="inline-flex flex-col items-end gap-1">
-                              <span className="font-mono font-bold text-slate-800">
-                                {pubResult.finalScore}% ({pubResult.letterGrade || '-'})
-                              </span>
+                              <span className="font-mono font-bold text-slate-800">{pubResult.finalScore} / 100</span>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -454,11 +818,11 @@ export default function TeacherGradebookPage() {
                                 }}
                                 className="text-[10px] font-bold text-[#0B1843] hover:underline inline-flex items-center gap-1 cursor-pointer"
                               >
-                                <FileEdit className="w-3 h-3" /> Request Correction
+                                <FileEdit className="w-3 h-3" /> Request correction
                               </button>
                             </div>
                           ) : (
-                            <span className="text-[10px] text-slate-400">Not in pub v{data.publication.versionNo}</span>
+                            <span className="text-[10px] text-slate-400">—</span>
                           )}
                         </td>
                       )}
@@ -476,7 +840,7 @@ export default function TeacherGradebookPage() {
         <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
           <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <History className="w-4 h-4 text-[#0B1843]" />
-            <span>Submission Versions &amp; Approval History ({data?.submissions.length})</span>
+            <span>Submission history ({data?.submissions.length})</span>
           </h2>
           <div className="space-y-3">
             {data?.submissions.map((sub, idx) => (
@@ -490,7 +854,7 @@ export default function TeacherGradebookPage() {
                   </span>
                 </div>
                 {sub.approvals.length === 0 ? (
-                  <p className="text-[11px] text-slate-500">Awaiting Department Head review.</p>
+                  <p className="text-[11px] text-slate-500">Waiting for the Department Head.</p>
                 ) : (
                   <div className="space-y-1">
                     {sub.approvals.map((app, aIdx) => (

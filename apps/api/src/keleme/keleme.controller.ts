@@ -4,11 +4,13 @@ import {
   Get,
   Put,
   Delete,
+  Patch,
   Param,
   Body,
   Query,
   UseGuards,
   Req,
+  Res,
   HttpCode,
   HttpStatus,
   Logger,
@@ -16,7 +18,12 @@ import {
   BadRequestException,
   NotFoundException,
   Optional,
+  Inject,
 } from '@nestjs/common';
+import type { Response } from 'express';
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { ActorCode } from '@mafed/shared';
 import { KnowledgeDocumentService, type CreateKnowledgeDocumentDto } from './knowledge-document.service.js';
 import { KnowledgeChunkerService } from './knowledge-chunker.service.js';
@@ -27,6 +34,8 @@ import { LlmAdapterService, KelemeProviderUnavailableException } from './llm-ada
 import { PiiOutputGuardService } from './pii-output-guard.service.js';
 import { KelemeContextResolverService, type KelemeCredentials } from './keleme-context-resolver.service.js';
 import { KelemeConversationService } from './keleme-conversation.service.js';
+import { KelemeAgentService, KelemeRequestAbortedError, type KelemeStreamEvent } from './keleme-agent.service.js';
+import { KelemeToolRegistryService } from './keleme-tool-registry.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { SystemConfigService } from '../config/system-config.service.js';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
@@ -38,7 +47,13 @@ export interface KelemeQueryDto {
   prompt?: string;
   query?: string;
   conversationId?: string;
+  history?: Array<{ sender?: 'user' | 'keleme'; content?: string }>;
+  /** Replace the conversation's last answer instead of adding a new turn (Regenerate). */
+  regenerate?: boolean;
 }
+
+/** Longest prompt accepted (matches the chat box limit). */
+const MAX_PROMPT_CHARS = 8000;
 
 export interface RetrievalTestDto {
   query: string;
@@ -67,6 +82,14 @@ export class KelemeController {
   private readonly MAX_QUERIES_PER_WINDOW = 15;
   private readonly WINDOW_DURATION_MS = 60 * 1000;
 
+  @Optional()
+  @Inject(KelemeAgentService)
+  private readonly agentService?: KelemeAgentService;
+
+  @Optional()
+  @Inject(KelemeToolRegistryService)
+  private readonly toolRegistry?: KelemeToolRegistryService;
+
   constructor(
     private readonly docService: KnowledgeDocumentService,
     private readonly chunker: KnowledgeChunkerService,
@@ -79,22 +102,151 @@ export class KelemeController {
     @Optional() private readonly contextResolver?: KelemeContextResolverService,
     @Optional() private readonly conversationService?: KelemeConversationService,
     @Optional() private readonly systemConfig?: SystemConfigService,
-  ) {}
+    @Optional() agentService?: KelemeAgentService,
+    @Optional() toolRegistry?: KelemeToolRegistryService,
+  ) {
+    if (agentService) this.agentService = agentService;
+    if (toolRegistry) this.toolRegistry = toolRegistry;
+  }
 
   /**
-   * Main conversational query endpoint with 5-stage security pipeline (SC-25..SC-28, SC-34)
+   * List backend tools currently permitted for the signed-in caller session.
+   */
+  @Get('tools')
+  @UseGuards(KelemeRbacGuard)
+  async listPermittedTools(@Req() req: any) {
+    const callerContext: KelemeCallerContext = req.kelemeContext;
+    if (!this.toolRegistry) return { actorCode: callerContext.actorCode, tools: [] };
+    return {
+      actorCode: callerContext.actorCode,
+      tools: this.toolRegistry.listPermittedTools(callerContext).map((t) => ({
+        name: t.name,
+        category: t.category,
+        mode: t.mode,
+        requiresConfirmation: Boolean(t.requiresConfirmation),
+        description: t.description,
+      })),
+    };
+  }
+
+  /**
+   * Main conversational query endpoint with safety, RAG, live tool-calling agent, and PII guard (SC-25..SC-28, SC-34)
    */
   @Post('query')
   @HttpCode(HttpStatus.OK)
   @UseGuards(KelemeRbacGuard)
   async handleQuery(@Body() dto: KelemeQueryDto, @Req() req: any) {
+    return this.executeQueryPipeline(dto, req);
+  }
+
+  /**
+   * Progressive Server-Sent Events (SSE) query endpoint streaming tool status, text chunks, and verified sources.
+   */
+  @Post('query/stream')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(KelemeRbacGuard)
+  async streamQuery(@Body() dto: KelemeQueryDto, @Req() req: any, @Res() res: Response) {
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    if (typeof (res as any).flushHeaders === 'function') {
+      (res as any).flushHeaders();
+    }
+
+    const writeEvent = (payload: Record<string, unknown>) => {
+      if (res.writableEnded) return;
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+
+    // Stop the provider request as soon as the user presses Stop or closes the page.
+    const abort = new AbortController();
+    res.on('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
+
+    // Text is masked by the PII guard *before* it is streamed: a short tail is held back so a
+    // phone number or ID split across two chunks is never sent unmasked.
+    const callerContext: KelemeCallerContext | undefined = req.kelemeContext;
+    const masker = this.createStreamingMasker(callerContext, (text) => writeEvent({ type: 'delta', text }));
+    const onEvent = (ev: KelemeStreamEvent) => {
+      if (ev.type === 'delta') masker.push(String((ev as any).text ?? ''));
+      else writeEvent(ev as unknown as Record<string, unknown>);
+    };
+
+    try {
+      const finalPayload = await this.executeQueryPipeline(dto, req, onEvent, abort.signal);
+      masker.flush();
+      writeEvent({ type: 'done', payload: finalPayload });
+    } catch (err: any) {
+      if (err instanceof KelemeRequestAbortedError || abort.signal.aborted) {
+        return; // the caller is gone; nothing to send
+      }
+      const providerErr = err instanceof KelemeProviderUnavailableException ? err : null;
+      writeEvent({
+        type: 'error',
+        code: providerErr?.kelemeErrorCode || (err instanceof HttpException ? `HTTP_${err.getStatus()}` : 'KELEME_STREAM_ERROR'),
+        message: err?.message || 'Keleme stream interrupted.',
+        missingEnvVars: providerErr?.missingEnvVars ?? [],
+      });
+    } finally {
+      if (!res.writableEnded) res.end();
+    }
+  }
+
+  /**
+   * Masks streamed text with the same PII guard as the final answer. Emits only the part of the
+   * masked text that can no longer change: everything up to a word break at least 48 characters
+   * before the end, and never a break that sits between two digits.
+   */
+  private createStreamingMasker(callerContext: KelemeCallerContext | undefined, emit: (text: string) => void) {
+    let raw = '';
+    let emitted = '';
+    const HOLD_BACK = 48;
+    const mask = (text: string) =>
+      callerContext ? this.piiGuard.sanitizeOutput(text, callerContext).sanitizedText : this.piiGuard.sanitizeForStorage(text).sanitizedText;
+    const emitUpTo = (cut: number) => {
+      const masked = mask(raw.slice(0, cut));
+      if (masked.length > emitted.length && masked.startsWith(emitted)) {
+        emit(masked.slice(emitted.length));
+        emitted = masked;
+      }
+    };
+    return {
+      push(text: string) {
+        if (!text) return;
+        raw += text;
+        let cut = raw.length - HOLD_BACK;
+        while (cut > 0) {
+          const ch = raw[cut]!;
+          if (/\s/.test(ch) && !(/[0-9+]/.test(raw[cut - 1] ?? '') && /[0-9]/.test(raw[cut + 1] ?? ''))) break;
+          cut--;
+        }
+        if (cut > 0) emitUpTo(cut);
+      },
+      flush() {
+        if (raw.length > 0) emitUpTo(raw.length);
+      },
+    };
+  }
+
+  private async executeQueryPipeline(
+    dto: KelemeQueryDto,
+    req: any,
+    onStream?: (ev: KelemeStreamEvent) => void,
+    signal?: AbortSignal,
+  ) {
     const callerContext: KelemeCallerContext = req.kelemeContext;
     const classification = req.kelemeClassification;
     const credentials: KelemeCredentials | undefined = req.kelemeCredentials;
+    const correlationId = randomUUID();
     const prompt = (dto.prompt ?? dto.query ?? '').trim();
 
     if (!prompt) {
       throw new BadRequestException('Please enter a question for Keleme.');
+    }
+    if (prompt.length > MAX_PROMPT_CHARS) {
+      throw new BadRequestException(`Your message is too long (${prompt.length} characters). Keep it under ${MAX_PROMPT_CHARS}.`);
     }
 
     // Stage 1: Enforce per-user AI rate limiter (SC-34)
@@ -103,13 +255,15 @@ export class KelemeController {
     // Stage 2: Strict Read-Only Safety & Privacy Gates (Section F, SC-25, SC-27)
     const mutationBlock = this.queryClassifier.detectForbiddenActionOrBypass(prompt);
     if (mutationBlock.blocked) {
+      onStream?.({ type: 'delta', text: mutationBlock.message! });
       const persisted = await this.tryAppendTurn(callerContext, dto.conversationId, {
+        replaceLastTurn: Boolean(dto.regenerate),
         prompt,
         answerText: mutationBlock.message!,
         citedSources: [],
         isEscalated: false,
         escalationOffice: mutationBlock.escalationOffice,
-        providerMode: 'err13_escalation',
+        providerMode: 'safety_refusal',
         confidenceScore: 0,
         classification: classification.classification,
         piiRedacted: false,
@@ -119,6 +273,7 @@ export class KelemeController {
         callerUserId: this.safeUuid(callerContext.userId),
         actorCode: String(callerContext.actorCode),
         conversationId: persisted?.conversationId,
+        correlationId,
         queryClassification: classification.classification,
         outcome: mutationBlock.outcome || 'RefusedMutation',
         errorCode: mutationBlock.reasonCode,
@@ -141,6 +296,8 @@ export class KelemeController {
         citations: [],
         citedDocumentIds: [],
         citedSources: [],
+        toolsUsed: [],
+        unresolvedNotices: [],
         confidence: 0,
         confidenceScore: 0,
         piiRedacted: false,
@@ -151,7 +308,9 @@ export class KelemeController {
 
     const privacyBlock = this.queryClassifier.detectCrossPartyPrivacyViolation(prompt, callerContext);
     if (privacyBlock.blocked) {
+      onStream?.({ type: 'delta', text: privacyBlock.message! });
       const persisted = await this.tryAppendTurn(callerContext, dto.conversationId, {
+        replaceLastTurn: Boolean(dto.regenerate),
         prompt,
         answerText: privacyBlock.message!,
         citedSources: [],
@@ -166,6 +325,7 @@ export class KelemeController {
         callerUserId: this.safeUuid(callerContext.userId),
         actorCode: String(callerContext.actorCode),
         conversationId: persisted?.conversationId,
+        correlationId,
         queryClassification: 'Personal',
         outcome: 'RefusedUnauthorised',
         errorCode: privacyBlock.reasonCode,
@@ -188,6 +348,8 @@ export class KelemeController {
         citations: [],
         citedDocumentIds: [],
         citedSources: [],
+        toolsUsed: [],
+        unresolvedNotices: [],
         confidence: 0,
         confidenceScore: 0,
         piiRedacted: false,
@@ -196,40 +358,79 @@ export class KelemeController {
       };
     }
 
-    // Stage 3: Load owner-scoped conversation history (if authenticated), RAG chunks & Authorized Backend API Context
-    const recentHistory =
+    // Stage 3: Load owner-scoped conversation history (authenticated DB history, or sanitized short client turns for guest sessions)
+    const dbHistory =
       callerContext.userId && !callerContext.isAnonymous && dto.conversationId && this.conversationService
-        ? await this.conversationService.getRecentTurnsForOwner(dto.conversationId, callerContext.userId, 6)
+        ? await this.conversationService.getRecentTurnsForOwner(dto.conversationId, callerContext.userId, 16)
         : [];
+    if (dto.regenerate && dbHistory.length >= 2 && dbHistory[dbHistory.length - 1]!.sender === 'keleme' && dbHistory[dbHistory.length - 2]!.sender === 'user') {
+      dbHistory.splice(-2, 2);
+    }
+    const guestHistory =
+      callerContext.isAnonymous && Array.isArray(dto.history)
+        ? dto.history
+            .filter(
+              (t): t is { sender: 'user' | 'keleme'; content: string } =>
+                Boolean(t) &&
+                (t.sender === 'user' || t.sender === 'keleme') &&
+                typeof t.content === 'string' &&
+                t.content.trim().length > 0,
+            )
+            .slice(-14)
+            .map((t) => ({
+              sender: t.sender,
+              content: t.content.slice(0, 6000),
+            }))
+        : [];
+    const recentHistory = dbHistory.length > 0 ? dbHistory : guestHistory;
 
-    const [ragResult, authorizedApiContext] = await Promise.all([
-      this.ragRetriever.retrieveGroundedContext(prompt, callerContext),
-      this.contextResolver
-        ? this.contextResolver.resolveAuthorizedApiContext(prompt, callerContext, credentials)
-        : Promise.resolve({ hasData: false, contextText: '', sources: [] }),
-    ]);
+    // Stage 4: Run intelligent multi-tool + RAG Agent Orchestrator (or legacy single-shot adapter in isolated 7-arg unit tests)
+    let rawGeneration: any;
+    let ragResultFallback: any = null;
+    let apiContextFallback: any = null;
 
-    const navigationContext = this.contextResolver
-      ? this.contextResolver.getPermittedNavigationGuide(prompt, callerContext)
-      : '';
-
-    // Stage 4: Real LLM Synthesis grounded strictly in RAG + Authorized Backend APIs (or ERR-13 escalation)
-    let rawGeneration;
     try {
-      rawGeneration = await this.llmAdapter.generateResponse({
-        prompt,
-        ragResult,
-        callerContext,
-        authorizedApiContext,
-        navigationContext,
-        conversationHistory: recentHistory,
-      });
+      if (this.agentService) {
+        rawGeneration = await this.agentService.orchestrate(
+          {
+            prompt,
+            callerContext,
+            credentials,
+            conversationHistory: recentHistory,
+            signal,
+          },
+          onStream,
+        );
+      } else {
+        const [ragResult, authorizedApiContext] = await Promise.all([
+          this.ragRetriever.retrieveGroundedContext(prompt, callerContext),
+          this.contextResolver
+            ? this.contextResolver.resolveAuthorizedApiContext(prompt, callerContext, credentials)
+            : Promise.resolve({ hasData: false, contextText: '', sources: [] }),
+        ]);
+        ragResultFallback = ragResult;
+        apiContextFallback = authorizedApiContext;
+        const navigationContext = this.contextResolver
+          ? this.contextResolver.getPermittedNavigationGuide(prompt, callerContext)
+          : '';
+        rawGeneration = await this.llmAdapter.generateResponse({
+          prompt,
+          ragResult,
+          callerContext,
+          authorizedApiContext,
+          navigationContext,
+          conversationHistory: recentHistory,
+        });
+        onStream?.({ type: 'delta', text: rawGeneration.answerText });
+      }
     } catch (err: any) {
+      if (err instanceof KelemeRequestAbortedError || signal?.aborted) throw new KelemeRequestAbortedError();
       const providerErr = err instanceof KelemeProviderUnavailableException ? err : null;
       await this.logInteraction({
         callerUserId: this.safeUuid(callerContext.userId),
         actorCode: String(callerContext.actorCode),
         conversationId: this.safeUuid(dto.conversationId),
+        correlationId,
         queryClassification: classification.classification,
         outcome: 'ProviderUnavailable',
         providerName: providerErr?.provider,
@@ -252,7 +453,7 @@ export class KelemeController {
         : 'Answered';
 
     const finalSources = rawGeneration.citedSources ?? [
-      ...(ragResult.retrievedChunks ?? []).map((c) => ({
+      ...(ragResultFallback?.retrievedChunks ?? []).map((c: any) => ({
         documentId: c.documentId,
         documentTitle: c.documentTitle,
         sourceOffice: c.sourceOffice,
@@ -260,11 +461,12 @@ export class KelemeController {
         relevanceScore: c.relevanceScore,
         kind: 'knowledge_document' as const,
       })),
-      ...(authorizedApiContext.sources ?? []),
+      ...(apiContextFallback?.sources ?? []),
     ];
 
     // Stage 6: Persist sanitized turn for authenticated users according to retention policy
     const persisted = await this.tryAppendTurn(callerContext, dto.conversationId, {
+      replaceLastTurn: Boolean(dto.regenerate),
       prompt,
       answerText: piiResult.sanitizedText,
       citedSources: finalSources,
@@ -281,12 +483,16 @@ export class KelemeController {
       callerUserId: this.safeUuid(callerContext.userId),
       actorCode: String(callerContext.actorCode),
       conversationId: persisted?.conversationId,
+      correlationId,
       queryClassification: classification.classification,
       outcome,
       providerName: rawGeneration.providerName,
       modelName: rawGeneration.modelName,
       latencyMs: rawGeneration.latencyMs,
+      retrievalLatencyMs: rawGeneration.retrievalLatencyMs,
+      toolLatencyMs: rawGeneration.toolLatencyMs,
       citedDocIds: rawGeneration.citedDocumentIds,
+      toolsUsed: rawGeneration.toolsUsed,
       redactedSummary: piiResult.auditSummary,
     });
 
@@ -304,6 +510,8 @@ export class KelemeController {
       citations: rawGeneration.citedDocumentIds,
       citedDocumentIds: rawGeneration.citedDocumentIds,
       citedSources: finalSources,
+      toolsUsed: rawGeneration.toolsUsed ?? [],
+      unresolvedNotices: rawGeneration.unresolvedNotices ?? [],
       confidence: rawGeneration.confidenceScore,
       confidenceScore: rawGeneration.confidenceScore,
       piiRedacted: piiResult.piiDetected,
@@ -312,6 +520,9 @@ export class KelemeController {
       providerName: rawGeneration.providerName ?? null,
       modelName: rawGeneration.modelName ?? null,
       latencyMs: rawGeneration.latencyMs ?? null,
+      retrievalLatencyMs: rawGeneration.retrievalLatencyMs ?? null,
+      toolLatencyMs: rawGeneration.toolLatencyMs ?? null,
+      ragCacheHit: rawGeneration.ragCacheHit ?? false,
     };
   }
 
@@ -345,6 +556,37 @@ export class KelemeController {
       throw new NotFoundException('Conversation not found.');
     }
     return this.conversationService.getConversationForOwner(id, session.userId);
+  }
+
+  @Patch('conversations/:id')
+  @UseGuards(SmisAuthzGuard)
+  async renameConversation(
+    @Param('id') id: string,
+    @Body() body: { title?: unknown },
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.conversationService) throw new NotFoundException('Conversation not found.');
+    return this.conversationService.renameConversationForOwner(id, session.userId, body?.title);
+  }
+
+  /** Clear history: permanently deletes all of the caller's own conversations. */
+  @Delete('conversations')
+  @UseGuards(SmisAuthzGuard)
+  async clearConversations(@CurrentSession() session: SmisSession) {
+    if (!this.conversationService) return { deleted: 0 };
+    const res = await this.conversationService.clearConversationsForOwner(session.userId);
+    if (this.audit) {
+      await this.audit.log({
+        entityType: 'KelemeConversation',
+        entityId: session.userId,
+        eventCategory: 'AI_PRIVACY',
+        action: 'KELEME_HISTORY_CLEARED',
+        actorUserId: session.userId,
+        actorCode: session.actorCode,
+        afterState: { deleted: res.deleted },
+      });
+    }
+    return res;
   }
 
   @Delete('conversations/:id')
@@ -431,12 +673,104 @@ export class KelemeController {
           title: created.title,
           sourceOffice: created.sourceOffice,
           audienceScope: created.audienceScope,
+          collectionName: created.collectionName,
           approvalStatus: created.approvalStatus,
         },
       });
     }
 
     return created;
+  }
+
+  /**
+   * Extract text from an uploaded PDF (base64 encoded), partition into section-aware knowledge docs,
+   * and optionally auto-approve + generate vector embeddings & FTS indexes.
+   */
+  @Post('documents/upload-pdf')
+  @UseGuards(SmisAuthzGuard)
+  @RequireActor(ActorCode.ACT_01, ActorCode.ACT_03)
+  async uploadPdfDocument(
+    @Body()
+    body: {
+      fileBase64?: string;
+      fileName?: string;
+      title?: string;
+      sourceOffice?: 'Registrar' | 'Finance' | 'Academics' | 'Director';
+      audienceScope?: 'Public' | 'Student' | 'Parent' | 'Staff' | 'All';
+      collectionName?: any;
+      module?: string;
+      effectiveFrom?: string;
+      effectiveTo?: string;
+      autoApprove?: boolean;
+      partitionBySection?: boolean;
+    },
+    @CurrentSession() session: SmisSession,
+  ) {
+    const rawB64 = String(body?.fileBase64 || '').replace(/^data:application\/pdf;base64,/i, '').trim();
+    if (!rawB64) {
+      throw new BadRequestException('fileBase64 PDF payload is required.');
+    }
+    const buffer = Buffer.from(rawB64, 'base64');
+    const result = await this.docService.ingestPdfBuffer(buffer, {
+      title: body.title || body.fileName?.replace(/\.pdf$/i, '') || 'Uploaded Policy PDF',
+      sourceOffice: body.sourceOffice || 'Director',
+      audienceScope: body.audienceScope,
+      collectionName: body.collectionName,
+      module: body.module,
+      sourceUri: body.fileName ? `upload:${body.fileName}` : 'upload:pdf',
+      effectiveFrom: body.effectiveFrom,
+      effectiveTo: body.effectiveTo,
+      autoApprove: Boolean(body.autoApprove),
+      partitionBySection: body.partitionBySection !== false,
+      actorUserId: session.userId,
+    });
+
+    if (this.audit) {
+      await this.audit.log({
+        entityType: 'AiKnowledgeDocument',
+        entityId: result.documents[0]?.id || result.sourceHash,
+        eventCategory: 'AI_GOVERNANCE',
+        action: 'KELEME_PDF_INGESTED',
+        actorUserId: session.userId,
+        actorCode: session.actorCode,
+        afterState: {
+          pageCount: result.pageCount,
+          sourceHash: result.sourceHash,
+          documentCount: result.documents.length,
+          totalChunksIndexed: result.totalChunksIndexed,
+        },
+      });
+    }
+
+    return result;
+  }
+
+  /**
+   * Sync canonical MAFED Academy Knowledge Base (from supplied PDF path when present on host, or built-in v1.0 baseline pack).
+   */
+  @Post('documents/ingest-baseline-kb')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(SmisAuthzGuard)
+  @RequireActor(ActorCode.ACT_01, ActorCode.ACT_03)
+  async ingestBaselineKnowledgeBase(@CurrentSession() session: SmisSession) {
+    const candidatePaths = [
+      path.resolve(process.cwd(), 'docs/Mafed_Academy_Keleme_AI_RAG_Knowledge_Base.pdf'),
+      path.resolve(process.cwd(), 'Mafed_Academy_Keleme_AI_RAG_Knowledge_Base.pdf'),
+    ];
+    const existingPdf = candidatePaths.find((p) => fs.existsSync(p));
+    const res = await this.docService.ingestBaselineKnowledgePack(session.userId, existingPdf);
+    if (this.audit) {
+      await this.audit.log({
+        entityType: 'AiKnowledgeDocument',
+        entityId: 'mafed-kb-v1',
+        eventCategory: 'AI_GOVERNANCE',
+        action: 'KELEME_BASELINE_KB_SYNCED',
+        actorUserId: session.userId,
+        actorCode: session.actorCode,
+        afterState: res,
+      });
+    }
+    return res;
   }
 
   @Put('documents/:id')
@@ -449,7 +783,11 @@ export class KelemeController {
   ) {
     const updated = await this.docService.updateDocument(id, dto);
     if (updated.approvalStatus === 'Approved' && updated.rawContent) {
-      await this.chunker.chunkDocument(updated.id, updated.rawContent, updated.audienceScope);
+      await this.chunker.chunkDocument(updated.id, updated.rawContent, updated.audienceScope, 780, 90, {
+        module: updated.module,
+        collectionName: updated.collectionName,
+        roleVisibility: updated.roleVisibility,
+      });
     }
 
     if (this.audit && session) {
@@ -477,13 +815,20 @@ export class KelemeController {
   @RequireActor(ActorCode.ACT_01, ActorCode.ACT_03)
   async approveDocument(
     @Param('id') id: string,
-    @Body() body: { approvedByUserId?: string },
+    @Body() body: { approvedByUserId?: string; supersedesDocumentId?: string; supersedeSameTitle?: boolean },
     @CurrentSession() session?: SmisSession,
   ) {
     const approverId = session?.userId ?? body?.approvedByUserId ?? 'system';
-    const doc = await this.docService.approveDocument(id, approverId);
+    const doc = await this.docService.approveDocument(id, approverId, {
+      supersedesDocumentId: body?.supersedesDocumentId,
+      supersedeSameTitle: body?.supersedeSameTitle,
+    });
     if (doc.rawContent) {
-      await this.chunker.chunkDocument(doc.id, doc.rawContent, doc.audienceScope);
+      await this.chunker.chunkDocument(doc.id, doc.rawContent, doc.audienceScope, 780, 90, {
+        module: doc.module,
+        collectionName: doc.collectionName,
+        roleVisibility: doc.roleVisibility,
+      });
     }
 
     if (this.audit && session) {
@@ -575,7 +920,11 @@ export class KelemeController {
     if (!doc.rawContent) {
       throw new BadRequestException('Document has no rawContent available to re-index.');
     }
-    const chunks = await this.chunker.chunkDocument(doc.id, doc.rawContent, doc.audienceScope);
+    const chunks = await this.chunker.chunkDocument(doc.id, doc.rawContent, doc.audienceScope, 780, 90, {
+      module: doc.module,
+      collectionName: doc.collectionName,
+      roleVisibility: doc.roleVisibility,
+    });
 
     if (this.audit && session) {
       await this.audit.log({
@@ -789,6 +1138,7 @@ export class KelemeController {
     callerContext: KelemeCallerContext,
     conversationId: string | undefined,
     params: {
+      replaceLastTurn?: boolean;
       prompt: string;
       answerText: string;
       citedSources: any[];
@@ -808,6 +1158,7 @@ export class KelemeController {
         ownerUserId: callerContext.userId!,
         actorCode: String(callerContext.actorCode),
         conversationId: this.safeUuid(conversationId),
+        replaceLastTurn: params.replaceLastTurn,
         userPrompt: params.prompt,
         assistantText: params.answerText,
         citedSources: params.citedSources,
@@ -832,6 +1183,11 @@ export class KelemeController {
    */
   private enforceRateLimit(clientKey: string): void {
     const now = Date.now();
+    if (this.rateLimits.size > 2000) {
+      for (const [key, e] of this.rateLimits) {
+        if (now - e.windowStart > this.WINDOW_DURATION_MS) this.rateLimits.delete(key);
+      }
+    }
     const entry = this.rateLimits.get(clientKey);
 
     if (!entry || now - entry.windowStart > this.WINDOW_DURATION_MS) {
@@ -857,14 +1213,18 @@ export class KelemeController {
     callerUserId?: string;
     actorCode?: string;
     conversationId?: string;
+    correlationId?: string;
     queryClassification: string;
     outcome: string;
     providerName?: string;
     modelName?: string;
     latencyMs?: number;
+    retrievalLatencyMs?: number;
+    toolLatencyMs?: number;
     errorCode?: string;
     errorDetail?: string;
     citedDocIds: string[];
+    toolsUsed?: unknown[];
     redactedSummary: string;
   }): Promise<void> {
     try {
@@ -873,21 +1233,45 @@ export class KelemeController {
           callerUserId: data.callerUserId,
           actorCode: data.actorCode,
           conversationId: data.conversationId,
+          correlationId: data.correlationId,
           queryClassification: data.queryClassification,
           outcome: data.outcome,
           providerName: data.providerName,
           modelName: data.modelName,
           latencyMs: data.latencyMs,
+          retrievalLatencyMs: data.retrievalLatencyMs,
+          toolLatencyMs: data.toolLatencyMs,
           errorCode: data.errorCode,
           errorDetail: data.errorDetail,
           citedDocIdsJson: data.citedDocIds as any,
+          toolsUsedJson: data.toolsUsed as any,
           redactedSummary: data.redactedSummary,
         },
       });
     } catch {
-      this.logger.log(
-        `AI Interaction Logged: [${data.queryClassification}] -> ${data.outcome} (${data.redactedSummary})`,
-      );
+      // Fallback for legacy/minimal mock Prisma objects that omit new columns
+      try {
+        await this.prisma.aiInteractionLog.create({
+          data: {
+            callerUserId: data.callerUserId,
+            actorCode: data.actorCode,
+            conversationId: data.conversationId,
+            queryClassification: data.queryClassification,
+            outcome: data.outcome,
+            providerName: data.providerName,
+            modelName: data.modelName,
+            latencyMs: data.latencyMs,
+            errorCode: data.errorCode,
+            errorDetail: data.errorDetail,
+            citedDocIdsJson: data.citedDocIds as any,
+            redactedSummary: data.redactedSummary,
+          },
+        });
+      } catch {
+        this.logger.log(
+          `AI Interaction Logged: [${data.queryClassification}] -> ${data.outcome} (${data.redactedSummary})`,
+        );
+      }
     }
   }
 }

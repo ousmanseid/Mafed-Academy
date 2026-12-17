@@ -84,15 +84,15 @@ export const CampusLocationContent: React.FC = () => {
         setIsSubmitted(false);
         setSubmitError(
           data?.message ||
-            data?.error?.message ||
-            `Your message could not be delivered right now. Please try again or email ${OFFICIAL_EMAIL}.`,
+          data?.error?.message ||
+          `Your message could not be delivered right now. Please try again or email ${OFFICIAL_EMAIL}.`,
         );
         return;
       }
       setIsSubmitted(true);
       setSubmitFeedback(
         data.message ||
-          `Your inquiry has been delivered to ${OFFICIAL_EMAIL} and recorded by MAFED Academy.`,
+        `Your inquiry has been delivered to ${OFFICIAL_EMAIL} and recorded by MAFED Academy.`,
       );
       setFormData({ name: '', email: '', subject: '', message: '', website: '' });
     } catch {

@@ -9,14 +9,16 @@ import { billingPost, type BillingReference } from './billing-client';
 const ONE_TIME = new Set(['Application', 'Registration', 'Enrollment']);
 
 export interface PostFeeResult {
+  /** 'revised': the published tariff already had this fee (same category and grade) and it was changed, not added again. */
+  action?: 'added' | 'revised';
   feeVersion?: { id: string; name: string; versionNo: number; status: string };
   basedOn?: { id: string; name: string; versionNo: number } | null;
 }
 
 /**
- * Finance posts one fee for the School Director's approval (POST finance/billing/fees). The API adds it to a
- * revision of the published tariff (every published fee is kept) and submits that revision; nothing is billed
- * or shown to payers until the Director approves it.
+ * Finance posts one fee for the School Director's approval (POST finance/billing/fees). The API puts it in a
+ * revision of the published tariff: a fee the tariff already has (same category and grade) is changed, a new one
+ * is added. Nothing is billed or shown to payers until the Director approves it.
  */
 export function PostFeeCard({
   reference,
@@ -69,9 +71,7 @@ export function PostFeeCard({
     <Card className="p-5 border-slate-200 bg-white" data-testid="post-fee-card">
       <h2 className="text-sm font-bold text-slate-900">Post a fee for {yearName ?? 'this academic year'}</h2>
       <p className="text-xs text-slate-500 mt-1 mb-3">
-        Enter the fee once. It is sent to the School Director for approval together with every fee already published, and
-        after approval it applies automatically to every eligible student and applicant (by grade), who see it in their
-        portal and pay it with Chapa. Nothing is billed before the Director approves it.
+        Posting a fee the tariff already has (same category and grade) changes that fee; it is never added twice. Applies after the School Director approves.
       </p>
       {blockedReason && (
         <p role="note" className="mb-3 p-2.5 rounded-lg border border-amber-200 bg-amber-50 text-[11px] text-amber-800">
@@ -159,7 +159,7 @@ export function PostFeeCard({
         </label>
         <div className="sm:col-span-2 lg:col-span-4 flex items-end justify-end">
           <Button type="submit" size="sm" disabled={busy || !academicYearId || !!blockedReason}>
-            <Send className="w-3.5 h-3.5 mr-1" /> {busy ? 'Posting…' : 'Post for Director approval'}
+            <Send className="w-3.5 h-3.5 mr-1" /> {busy ? 'Sending…' : 'Send for approval'}
           </Button>
         </div>
       </form>

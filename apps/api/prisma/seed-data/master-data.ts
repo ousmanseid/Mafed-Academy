@@ -92,20 +92,23 @@ export const SEED_DEPARTMENTS = [
   { code: 'SOC_SCI', name: 'Social Sciences & Humanities' },
   { code: 'LANG', name: 'Languages Department' },
   { code: 'TECH', name: 'Information Technology & Vocational' },
+  { code: 'HPE', name: 'Health & Physical Education' },
 ];
 
 export const SEED_SUBJECTS = [
-  { deptCode: 'MATH', code: 'MATH', name: 'Mathematics' },
-  { deptCode: 'NAT_SCI', code: 'PHYS', name: 'Physics' },
-  { deptCode: 'NAT_SCI', code: 'CHEM', name: 'Chemistry' },
-  { deptCode: 'NAT_SCI', code: 'BIO', name: 'Biology' },
   { deptCode: 'LANG', code: 'ENG', name: 'English' },
-  { deptCode: 'LANG', code: 'AMH', name: 'Amharic' },
-  { deptCode: 'SOC_SCI', code: 'HIST', name: 'History' },
+  { deptCode: 'LANG', code: 'MTL', name: 'Amharic (or regional mother tongue)' },
+  { deptCode: 'MATH', code: 'MATH', name: 'Mathematics' },
+  { deptCode: 'NAT_SCI', code: 'BIO', name: 'Biology' },
+  { deptCode: 'NAT_SCI', code: 'CHEM', name: 'Chemistry' },
+  { deptCode: 'NAT_SCI', code: 'PHYS', name: 'Physics' },
+  { deptCode: 'NAT_SCI', code: 'AGRI', name: 'Agriculture' },
   { deptCode: 'SOC_SCI', code: 'GEOG', name: 'Geography' },
+  { deptCode: 'SOC_SCI', code: 'HIST', name: 'History' },
   { deptCode: 'SOC_SCI', code: 'ECON', name: 'Economics' },
-  { deptCode: 'SOC_SCI', code: 'CIVICS', name: 'Civics & Ethical Education' },
-  { deptCode: 'TECH', code: 'IT', name: 'Information Technology' },
+  { deptCode: 'SOC_SCI', code: 'CITZ', name: 'Citizenship Education' },
+  { deptCode: 'TECH', code: 'IT', name: 'Information Technology (IT)' },
+  { deptCode: 'HPE', code: 'HPE', name: 'Health and Physical Education (HPE)' },
 ];
 
 export const SEED_ROLE_PERMISSIONS: Record<string, string[]> = {

@@ -1,172 +1,66 @@
 'use client';
 
 import React from 'react';
-import {
-  Sparkles,
-  Send,
-  ShieldCheck,
-  Bot,
-  User,
-  Lightbulb,
-} from 'lucide-react';
+import { Sparkles, ShieldCheck, Lightbulb } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useKelemeChat } from '@/lib/use-keleme-chat';
-import { KelemeConversationToolbar, KelemeMessageExtras } from '@/components/keleme/keleme-chat-controls';
+import { KelemeWorkspaceChat } from '@/components/keleme/keleme-workspace-chat';
 
 const REGISTRAR_QUICK_TOPICS = [
-  'What is the MoE 85% attendance rule for semester final exam clearance?',
-  'What are the requirements for issuing an official leaving certificate (WF-18)?',
-  'How does the dual-certification marks publication process work (UC-27, IC-05, IC-06)?',
-  'What are the rules for permanent Student ID generation (IC-01)?',
-  'What criteria must be verified before approving guardian-student links (IC-03, IC-04)?',
+  'How do I register an approved applicant as a student?',
+  'How do I verify a guardian-student link?',
+  'What marks packages are waiting for Registrar publication?',
+  'Explain the Mafed Academy assessment and semester ranking rules',
+  'Write an official circular reminding parents of enrollment verification',
 ];
 
 const INITIAL_MESSAGES = [
   {
     id: 'm1',
     sender: 'keleme' as const,
-    text: `Selam! I am Keleme, your Regulatory Compliance & Academic Records Companion. I can assist you with Ethiopian Ministry of Education (MoE) directives, curriculum standards, enrollment lifecycle state machines (UC-13, WF-18), and graduation audits. How can I assist your docket today?`,
+    text: `Hello! I'm Keleme, your Registrar & Academic Records Companion. I can help with enrollment pipelines, guardian verification rules, published marks oversight, official communications, or general questions.`,
     timestamp: 'Just now',
   },
 ];
 
 export default function RegistrarKelemePage() {
-  const {
-    messages,
-    conversations,
-    activeConversationId,
-    inputText,
-    setInputText,
-    isLoading,
-    historyLoading,
-    sendMessage,
-    selectConversation,
-    startNewConversation,
-    removeConversation,
-    rateMessage,
-  } = useKelemeChat({
+  const chat = useKelemeChat({
     persistentConversations: true,
     initialMessages: INITIAL_MESSAGES,
   });
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Title Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-stitch-primary-950 p-6 rounded-2xl border border-stitch-primary-800 text-white">
         <div>
           <div className="flex items-center gap-2 text-stitch-gold text-xs font-bold uppercase tracking-wider mb-1">
             <Sparkles className="w-4 h-4" />
-            <span>AI Regulatory &amp; Academic Compliance Advisor</span>
+            <span>Regulatory &amp; Academic Records Advisor</span>
           </div>
           <h1 className="text-2xl font-bold font-heading text-white">Keleme Regulatory Companion</h1>
           <p className="text-stitch-primary-200 text-xs mt-1">
-            Specialized statutory guidance grounded in Ethiopian MoE directives, school bylaws, and lifecycle state machines
+            Enrollment workflows, guardian verification rules, marks publication standards, and official writing assistance
           </p>
         </div>
       </div>
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority: Statutory verification of regulatory policies and compliance checks before releasing official records."
+        customNotice="Registrar Authority: Verification of enrollment, guardian links, and marks publication rules before releasing official records."
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Chat Stream (2 Cols) */}
-        <div className="lg:col-span-2 space-y-4">
-          <Card className="p-5 bg-white border-stitch-border shadow-xs flex flex-col h-[580px]">
-            <KelemeConversationToolbar
-              conversations={conversations}
-              activeConversationId={activeConversationId}
-              historyLoading={historyLoading}
-              onSelectConversation={(id) => void selectConversation(id)}
-              onNewConversation={startNewConversation}
-              onDeleteConversation={(id) => void removeConversation(id)}
-            />
-
-            <div className="flex-1 overflow-y-auto space-y-4 pr-2">
-              {messages.map((msg) => (
-                <div
-                  key={msg.id}
-                  className={`flex items-start gap-3 ${
-                    msg.sender === 'user' ? 'flex-row-reverse' : 'flex-row'
-                  }`}
-                >
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 text-xs font-bold ${
-                      msg.sender === 'user'
-                        ? 'bg-stitch-primary text-white'
-                        : 'bg-stitch-gold text-stitch-primary-950 font-black'
-                    }`}
-                  >
-                    {msg.sender === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
-                  </div>
-
-                  <div
-                    className={`max-w-[85%] rounded-2xl p-4 text-xs leading-relaxed ${
-                      msg.sender === 'user'
-                        ? 'bg-stitch-primary text-white rounded-tr-none'
-                        : 'bg-slate-50 border border-slate-200 text-slate-800 rounded-tl-none shadow-xs'
-                    }`}
-                  >
-                    <div className="whitespace-pre-wrap">{msg.text}</div>
-                    {msg.sender === 'keleme' && (
-                      <KelemeMessageExtras
-                        message={msg}
-                        onRetry={(prompt) => void sendMessage(prompt)}
-                        onRate={rateMessage}
-                      />
-                    )}
-                    <div
-                      className={`text-[10px] mt-2 font-mono ${
-                        msg.sender === 'user' ? 'text-stitch-primary-200' : 'text-slate-400'
-                      }`}
-                    >
-                      {msg.timestamp}
-                    </div>
-                  </div>
-                </div>
-              ))}
-
-              {isLoading && (
-                <div className="flex items-center gap-2 text-stitch-primary text-xs italic">
-                  <Bot className="w-4 h-4 animate-pulse" />
-                  <span>Keleme is referencing MoE and institutional statutes...</span>
-                </div>
-              )}
-            </div>
-
-            <div className="pt-3 border-t border-slate-100 mt-3">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void sendMessage();
-                }}
-                className="flex items-center gap-2"
-              >
-                <input
-                  type="text"
-                  value={inputText}
-                  onChange={(e) => setInputText(e.target.value)}
-                  placeholder="Ask Keleme about MoE compliance, exam thresholds, or transfer rules..."
-                  className="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-stitch-primary"
-                />
-                <Button
-                  type="submit"
-                  disabled={!inputText.trim() || isLoading}
-                  className="bg-stitch-primary hover:bg-stitch-primary-800 text-white px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5 mr-1" />
-                  Ask
-                </Button>
-              </form>
-            </div>
-          </Card>
+        <div className="lg:col-span-2">
+          <KelemeWorkspaceChat
+            chat={chat}
+            emptyTitle="Ask Keleme anything for the Registrar Office"
+            emptySubtitle="Check enrollment and marks readiness, regulatory policies, or draft official notices."
+            placeholder="Ask about student registration, guardian links, publication rules, or general topics..."
+          />
         </div>
 
-        {/* Sidebar Topics */}
         <div className="space-y-4">
           <Card className="p-5 bg-white border-stitch-border shadow-xs space-y-3">
             <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
@@ -179,7 +73,7 @@ export default function RegistrarKelemePage() {
                 <button
                   key={i}
                   type="button"
-                  onClick={() => void sendMessage(topic)}
+                  onClick={() => void chat.sendMessage(topic)}
                   className="w-full text-left p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-xs text-slate-700 transition-all leading-snug cursor-pointer"
                 >
                   {topic}
@@ -191,10 +85,10 @@ export default function RegistrarKelemePage() {
           <Card className="p-5 bg-white border-stitch-border shadow-xs space-y-2 text-xs text-slate-600">
             <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-600" />
-              <span>Statutory References</span>
+              <span>Registrar Guidelines</span>
             </h3>
             <p className="text-[11px] leading-relaxed">
-              Keleme references the authoritative Ethiopian Education &amp; Training Policy (EETP), Addis Ababa Education Bureau circulars, and MAFED SMIS specifications.
+              Includes Mafed Academy bylaws, Ethiopian MoE curriculum standards, and official record verification rules.
             </p>
           </Card>
         </div>

@@ -27,11 +27,14 @@ describe('FeeItemService (MOD-10, BR-006, TC-041)', () => {
       },
       feeItem: {
         findUnique: vi.fn(),
-        findMany: vi.fn(),
+        // The tariff's other fees, checked for a duplicate before a fee is added or changed.
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn(),
         delete: vi.fn(),
         update: vi.fn(),
       },
+      // Row locks (SELECT ... FOR UPDATE) taken inside the transaction.
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'locked' }]),
       $transaction: vi.fn(async (cb) => cb(mockPrisma)),
     };
 

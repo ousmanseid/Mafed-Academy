@@ -45,81 +45,92 @@ describe('AssessmentWeightingService (MOD-08, BR-004, TC-030)', () => {
   });
 
   describe('createComponent', () => {
-    it('should create an assessment component when weight total <= 100%', async () => {
-      mockPrisma.assessmentComponent.create.mockResolvedValue({
-        id: 'comp-1',
-        examinationId: examId,
-        subjectId,
-        name: 'Midterm Exam',
-        maxScore: new Prisma.Decimal(50),
-        weightPercent: new Prisma.Decimal(40),
-      });
+    it('creates a Test component; its weight equals its marks', async () => {
+      mockPrisma.assessmentComponent.create.mockImplementation(async ({ data }: any) => ({ id: 'comp-1', ...data }));
 
       const result = await service.createComponent(
-        {
-          examinationId: examId,
-          subjectId,
-          name: 'Midterm Exam',
-          maxScore: 50,
-          weightPercent: 40,
-        },
+        { examinationId: examId, subjectId, name: 'test', maxScore: 20 } as any,
         userId,
       );
 
       expect(result.id).toBe('comp-1');
+      const data = mockPrisma.assessmentComponent.create.mock.calls[0][0].data;
+      expect(data.name).toBe('Test');
+      expect(Number(data.maxScore)).toBe(20);
+      expect(Number(data.weightPercent)).toBe(20);
       expect(mockAudit.log).toHaveBeenCalled();
+    });
+
+    it('rejects a component that is not Test, Assignment or Final Examination (e.g. a midterm)', async () => {
+      await expect(
+        service.createComponent({ examinationId: examId, subjectId, name: 'Midterm Exam', maxScore: 30 } as any, userId),
+      ).rejects.toThrow(SmisDomainError);
+      expect(mockPrisma.assessmentComponent.create).not.toHaveBeenCalled();
+    });
+
+    it('requires the Final Examination to be out of 60', async () => {
+      await expect(
+        service.createComponent({ examinationId: examId, subjectId, name: 'Final Exam', maxScore: 50 } as any, userId),
+      ).rejects.toThrow(SmisDomainError);
+      mockPrisma.assessmentComponent.create.mockImplementation(async ({ data }: any) => ({ id: 'comp-f', ...data }));
+      const ok = await service.createComponent(
+        { examinationId: examId, subjectId, name: 'Final Exam', maxScore: 60 } as any,
+        userId,
+      );
+      expect(ok.name).toBe('Final Examination');
     });
 
     it('should reject component if maxScore is <= 0', async () => {
       await expect(
-        service.createComponent(
-          {
-            examinationId: examId,
-            subjectId,
-            name: 'Midterm Exam',
-            maxScore: 0,
-            weightPercent: 40,
-          },
-          userId,
-        ),
+        service.createComponent({ examinationId: examId, subjectId, name: 'Assignment', maxScore: 0 } as any, userId),
       ).rejects.toThrow(SmisDomainError);
     });
 
-    it('should reject component if total weight exceeds 100%', async () => {
+    it('rejects a second component of the same kind', async () => {
       mockPrisma.assessmentComponent.findMany.mockResolvedValue([
-        {
-          id: 'c1',
-          weightPercent: new Prisma.Decimal(60),
-        },
+        { id: 'c1', name: 'Assignment', maxScore: new Prisma.Decimal(20), weightPercent: new Prisma.Decimal(20) },
       ]);
-
       await expect(
-        service.createComponent(
-          {
-            examinationId: examId,
-            subjectId,
-            name: 'Final Exam',
-            maxScore: 100,
-            weightPercent: 50, // 60 + 50 = 110%
-          },
-          userId,
-        ),
+        service.createComponent({ examinationId: examId, subjectId, name: 'Assignment', maxScore: 10 } as any, userId),
+      ).rejects.toThrow(SmisDomainError);
+    });
+
+    it('rejects a component that would take the course past 100 marks', async () => {
+      mockPrisma.assessmentComponent.findMany.mockResolvedValue([
+        { id: 'c1', name: 'Final Examination', maxScore: new Prisma.Decimal(60), weightPercent: new Prisma.Decimal(60) },
+        { id: 'c2', name: 'Test', maxScore: new Prisma.Decimal(25), weightPercent: new Prisma.Decimal(25) },
+      ]);
+      await expect(
+        service.createComponent({ examinationId: examId, subjectId, name: 'Assignment', maxScore: 20 } as any, userId),
       ).rejects.toThrow(SmisDomainError);
     });
   });
 
   describe('validateSubjectWeighting', () => {
-    it('should return isValid: true when component weights strictly sum to 100%', async () => {
+    it('should return isValid: true for Test + Assignment + Final Examination (60) = 100', async () => {
       mockPrisma.assessmentComponent.findMany.mockResolvedValue([
-        { id: 'c1', name: 'Midterm', weightPercent: new Prisma.Decimal(40) },
-        { id: 'c2', name: 'Final Exam', weightPercent: new Prisma.Decimal(60) },
+        { id: 'c1', name: 'Test', maxScore: new Prisma.Decimal(20), weightPercent: new Prisma.Decimal(20) },
+        { id: 'c2', name: 'Assignment', maxScore: new Prisma.Decimal(20), weightPercent: new Prisma.Decimal(20) },
+        { id: 'c3', name: 'Final Examination', maxScore: new Prisma.Decimal(60), weightPercent: new Prisma.Decimal(60) },
       ]);
 
       const result = await service.validateSubjectWeighting(examId, subjectId);
 
       expect(result.isValid).toBe(true);
       expect(result.totalWeight).toBe(100);
-      expect(result.componentCount).toBe(2);
+      expect(result.componentCount).toBe(3);
+    });
+
+    it('should return isValid: false for a legacy Midterm + Final structure even when it sums to 100%', async () => {
+      mockPrisma.assessmentComponent.findMany.mockResolvedValue([
+        { id: 'c1', name: 'Midterm', maxScore: new Prisma.Decimal(40), weightPercent: new Prisma.Decimal(40) },
+        { id: 'c2', name: 'Final Exam', maxScore: new Prisma.Decimal(60), weightPercent: new Prisma.Decimal(60) },
+      ]);
+
+      const result = await service.validateSubjectWeighting(examId, subjectId);
+
+      expect(result.isValid).toBe(false);
+      expect(result.totalWeight).toBe(100);
     });
 
     it('should return isValid: false when component weights sum to less than 100%', async () => {

@@ -1,6 +1,7 @@
 import { Injectable, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ActorCode, CorrectAttendanceSchema, Errors } from '@mafed/shared';
+import { liveTimetableIdsForCurrentYears } from '../academics/grade-timetable.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { FileValidationService } from '../storage/file-validation.service.js';
@@ -12,6 +13,8 @@ import type { MafedAttendanceStatus } from '../attendance/daily-attendance.servi
 import { MarksAuditAdjustmentService } from '../examinations/marks-audit-adjustment.service.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { parseStringList } from '../staff/recruitment-helpers.js';
+import { bumpSyncEpoch } from '../common/sync-epoch.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { TeacherOpsService } from './teacher-ops.service.js';
 
 const ASN_PREFIX_REGEX = /^\[ASN:([0-9a-f-]+)\]\s*/i;
@@ -42,6 +45,7 @@ export class TeacherMaterialsService {
     private readonly teacherOps: TeacherOpsService,
     @Optional() private readonly attendanceCorrection?: AttendanceCorrectionService,
     @Optional() private readonly marksAdjustment?: MarksAuditAdjustmentService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   private buildSignedDownloadUrl(documentFileId: string): string {
@@ -539,6 +543,13 @@ export class TeacherMaterialsService {
       afterState: { status },
     });
 
+    bumpSyncEpoch('academics');
+    bumpSyncEpoch('students');
+    this.realtime?.publish({ domain: 'academics', action: 'ASSIGNMENT_STATUS_UPDATED' });
+    if (status === 'Published') {
+      this.realtime?.publish({ domain: 'students', action: 'ASSIGNMENT_PUBLISHED' });
+    }
+
     return updated;
   }
 
@@ -555,7 +566,8 @@ export class TeacherMaterialsService {
         where: { teacherAssignmentId: { in: taIds } },
         include: {
           assignmentSubmissions: {
-            include: { feedbacks: true },
+            include: { feedbacks: { orderBy: { createdAt: 'desc' }, take: 1 } },
+            orderBy: { versionNo: 'desc' },
           },
         },
         orderBy: { dueAt: 'desc' },
@@ -584,9 +596,15 @@ export class TeacherMaterialsService {
       teacherAssignments: assignments,
       coursework: coursework.map((a) => {
         const ta = taMap.get(a.teacherAssignmentId);
-        const totalSubs = a.assignmentSubmissions.length;
-        const lateSubs = a.assignmentSubmissions.filter((s) => s.isLate).length;
-        const gradedSubs = a.assignmentSubmissions.filter((s) => s.feedbacks.length > 0).length;
+        // Deduplicate to latest submission version per studentEnrollmentId so resubmissions never inflate pending counts.
+        const latestByStudent = new Map<string, (typeof a.assignmentSubmissions)[number]>();
+        for (const s of a.assignmentSubmissions) {
+          if (!latestByStudent.has(s.studentEnrollmentId)) latestByStudent.set(s.studentEnrollmentId, s);
+        }
+        const latestList = [...latestByStudent.values()];
+        const totalSubs = latestList.length;
+        const lateSubs = latestList.filter((s) => s.isLate).length;
+        const gradedSubs = latestList.filter((s) => s.feedbacks.length > 0 && s.feedbacks[0]!.score !== null).length;
         const attachedMaterials = materials
           .filter((m) => m.description?.includes(`[ASN:${a.id}]`))
           .map((m) => {
@@ -619,6 +637,8 @@ export class TeacherMaterialsService {
           allowLate: a.allowLate,
           status: a.status,
           submissionsCount: totalSubs,
+          expectedStudentsCount: ta?.enrolledStudentsCount ?? 0,
+          missingCount: Math.max(0, (ta?.enrolledStudentsCount ?? 0) - totalSubs),
           lateSubmissionsCount: lateSubs,
           gradedCount: gradedSubs,
           pendingCount: totalSubs - gradedSubs,
@@ -628,7 +648,7 @@ export class TeacherMaterialsService {
     };
   }
 
-  async listEnrichedSubmissions(session: SmisSession, assignmentId?: string) {
+  async listEnrichedSubmissions(session: SmisSession, assignmentId?: string, includeMissing = false) {
     const employee = await this.getEmployeeOrThrow(session.personId);
     const assignments = await this.getActiveAssignmentsEnriched(employee.id);
     if (assignments.length === 0) return [];
@@ -647,11 +667,24 @@ export class TeacherMaterialsService {
         submissionFiles: true,
         feedbacks: { orderBy: { createdAt: 'desc' } },
       },
-      orderBy: [{ submittedAt: 'desc' }, { versionNo: 'desc' }],
+      orderBy: [{ versionNo: 'desc' }, { submittedAt: 'desc' }],
     });
 
+    // Keep latest version per (assignmentId, studentEnrollmentId) so resubmissions don't duplicate/inflate pending queue
+    const latestMap = new Map<string, { sub: (typeof rows)[number]; versionsCount: number }>();
+    for (const row of rows) {
+      const key = `${row.assignmentId}::${row.studentEnrollmentId}`;
+      const existing = latestMap.get(key);
+      if (!existing) {
+        latestMap.set(key, { sub: row, versionsCount: 1 });
+      } else {
+        existing.versionsCount += 1;
+      }
+    }
+    const latestEntries = [...latestMap.values()];
+
     const docIds = [
-      ...new Set(rows.flatMap((r) => r.submissionFiles.map((f) => f.documentFileId))),
+      ...new Set(latestEntries.flatMap(({ sub }) => sub.submissionFiles.map((f) => f.documentFileId))),
     ];
     const docs =
       docIds.length > 0
@@ -659,27 +692,39 @@ export class TeacherMaterialsService {
         : [];
     const docMap = new Map(docs.map((d) => [d.id, d]));
 
-    return rows.map((sub) => {
+    const submittedRows = latestEntries.map(({ sub, versionsCount }) => {
       const ta = taMap.get(sub.assignment.teacherAssignmentId);
       const latestFb = sub.feedbacks[0] || null;
+      const isResubmitRequested =
+        Boolean(latestFb) && latestFb?.score === null && Boolean(latestFb?.comment?.startsWith('[RESUBMIT_REQUESTED]'));
+      const displayComment = latestFb?.comment
+        ? latestFb.comment.replace(/^\[RESUBMIT_REQUESTED\]\s*/i, '')
+        : null;
       const stu = sub.studentEnrollment.student;
       return {
         id: sub.id,
         assignmentId: sub.assignmentId,
+        studentEnrollmentId: sub.studentEnrollmentId,
         assignmentTitle: sub.assignment.title,
         maxScore: Number(sub.assignment.maxScore),
+        dueDate: sub.assignment.dueAt.toISOString(),
         sectionName: ta?.sectionName || '',
         subjectName: ta?.subjectName || '',
         academicYearName: ta?.academicYearName || '',
         studentCode: stu.studentCode,
         studentName: [stu.person.firstName, stu.person.lastName].filter(Boolean).join(' '),
         versionNo: sub.versionNo,
+        versionsCount,
         submittedAt: sub.submittedAt.toISOString(),
         isLate: sub.isLate,
         notes: sub.notes || null,
-        status: latestFb ? 'Graded' : 'Pending Review',
+        status: latestFb
+          ? isResubmitRequested
+            ? 'Resubmission Requested'
+            : 'Graded'
+          : 'Pending Review',
         score: latestFb?.score != null ? Number(latestFb.score) : null,
-        comment: latestFb?.comment || null,
+        comment: displayComment,
         gradedAt: latestFb?.createdAt?.toISOString() || null,
         files: sub.submissionFiles.map((sf) => {
           const doc = docMap.get(sf.documentFileId);
@@ -694,6 +739,73 @@ export class TeacherMaterialsService {
         }),
       };
     });
+
+    if (!includeMissing || typeof (this.prisma as any).assignment?.findMany !== 'function') {
+      return submittedRows;
+    }
+
+    const publishedAssignments = await this.prisma.assignment.findMany({
+      where: {
+        teacherAssignmentId: { in: assignments.map((a) => a.id) },
+        status: { in: ['Published', 'Closed'] },
+        ...(assignmentId ? { id: assignmentId } : {}),
+      },
+      orderBy: { dueAt: 'desc' },
+      take: 200,
+    });
+    if (publishedAssignments.length === 0) return submittedRows;
+
+    const sectionEnrollments = await this.prisma.studentEnrollment.findMany({
+      where: {
+        OR: assignments.map((a) => ({ academicYearId: a.academicYearId, sectionId: a.sectionId })),
+        status: { in: ['Active', 'Repeating'] },
+      },
+      select: {
+        id: true,
+        academicYearId: true,
+        sectionId: true,
+        student: { select: { studentCode: true, person: { select: { firstName: true, lastName: true } } } },
+        courseRegistrations: { where: { status: 'Registered' }, select: { subjectId: true } },
+      },
+      take: 1500,
+    });
+
+    const missingRows: typeof submittedRows = [];
+    for (const asn of publishedAssignments) {
+      const ta = taMap.get(asn.teacherAssignmentId);
+      if (!ta) continue;
+      for (const enr of sectionEnrollments) {
+        if (enr.academicYearId !== ta.academicYearId || enr.sectionId !== ta.sectionId) continue;
+        if (!enr.courseRegistrations.some((cr) => cr.subjectId === ta.subjectId)) continue;
+        const key = `${asn.id}::${enr.id}`;
+        if (latestMap.has(key)) continue;
+        missingRows.push({
+          id: `missing:${asn.id}:${enr.id}`,
+          assignmentId: asn.id,
+          studentEnrollmentId: enr.id,
+          assignmentTitle: asn.title,
+          maxScore: Number(asn.maxScore),
+          dueDate: asn.dueAt.toISOString(),
+          sectionName: ta.sectionName || '',
+          subjectName: ta.subjectName || '',
+          academicYearName: ta.academicYearName || '',
+          studentCode: enr.student.studentCode,
+          studentName: [enr.student.person.firstName, enr.student.person.lastName].filter(Boolean).join(' '),
+          versionNo: 0,
+          versionsCount: 0,
+          submittedAt: '',
+          isLate: Date.now() > asn.dueAt.getTime(),
+          notes: null,
+          status: 'Missing',
+          score: null,
+          comment: null,
+          gradedAt: null,
+          files: [],
+        });
+      }
+    }
+
+    return [...submittedRows, ...missingRows];
   }
 
   // =========================================================================
@@ -1092,6 +1204,8 @@ export class TeacherMaterialsService {
 
   async getTimetableWithConflicts(session: SmisSession) {
     if (typeof (this.prisma as any).$queryRaw === 'function') {
+      // Only live published timetables (current semester of the current year): no drafts, no archived versions.
+      const liveIds = await liveTimetableIdsForCurrentYears(this.prisma);
       const [row] = await this.prisma.$queryRaw<
         Array<{ hasEmployee: boolean; slots: any; peers: any }>
       >`
@@ -1120,7 +1234,7 @@ export class TeacherMaterialsService {
             true AS "readOnly"
           FROM emp
           JOIN timetable_slot ts ON ts.teacher_employee_id = emp.id
-          JOIN timetable tt ON tt.id = ts.timetable_id AND tt.status IN ('Published', 'Active')
+          JOIN timetable tt ON tt.id = ts.timetable_id AND tt.id = ANY(${liveIds}::uuid[])
           JOIN subject sub ON sub.id = ts.subject_id
           JOIN section sec ON sec.id = ts.section_id
           JOIN grade gr ON gr.id = sec.grade_id
@@ -1250,7 +1364,7 @@ export class TeacherMaterialsService {
   // =========================================================================
 
   async getGradebookDetails(
-    query: { examinationId?: string; sectionId?: string; subjectId?: string },
+    query: { examinationId?: string; sectionId?: string; subjectId?: string; academicYearId?: string },
     session: SmisSession,
   ) {
     const base = await this.teacherOps.getGradebookWorkbench(session, query);
@@ -1323,9 +1437,13 @@ export class TeacherMaterialsService {
       .reverse();
 
     const latestStatus = versionedSubmissions[0]?.status || 'Draft';
-    const isLocked = ['Submitted', 'SubjectApproved', 'GradeApproved', 'Published'].includes(
-      latestStatus,
-    );
+    const isLocked = [
+      'Submitted',
+      'ReturnedToDeptHead',
+      'SubjectApproved',
+      'GradeApproved',
+      'Published',
+    ].includes(latestStatus);
 
     const section = await this.prisma.section.findUnique({
       where: { id: activeSectionId },
@@ -1551,6 +1669,7 @@ export class TeacherMaterialsService {
     const todayWeekday = getIsoWeekday(todayDate);
 
     if (typeof (this.prisma as any).$queryRaw === 'function') {
+      const liveIds = await liveTimetableIdsForCurrentYears(this.prisma);
       const [bundle] = await this.prisma.$queryRaw<
         Array<{
           teacher: any;
@@ -1657,7 +1776,7 @@ export class TeacherMaterialsService {
             true AS "readOnly"
           FROM emp
           JOIN timetable_slot ts ON ts.teacher_employee_id = emp."employeeId"
-          JOIN timetable tt ON tt.id = ts.timetable_id AND tt.status IN ('Published', 'Active')
+          JOIN timetable tt ON tt.id = ts.timetable_id AND tt.id = ANY(${liveIds}::uuid[])
           JOIN subject sub ON sub.id = ts.subject_id
           JOIN section sec ON sec.id = ts.section_id
           JOIN grade gr ON gr.id = sec.grade_id
@@ -1768,10 +1887,14 @@ export class TeacherMaterialsService {
             WHERE se.section_id IN (SELECT DISTINCT "sectionId" FROM ta_raw) AND se.status IN ('Active', 'Repeating')
           ), 0) AS "totalStudentsCount",
           COALESCE((
-            SELECT COUNT(*)::int FROM assignment_submission asub
-            JOIN assignment asn ON asn.id = asub.assignment_id
-            WHERE asn.teacher_assignment_id IN (SELECT id FROM ta_raw)
-              AND NOT EXISTS (SELECT 1 FROM feedback f WHERE f.assignment_submission_id = asub.id)
+            SELECT COUNT(*)::int FROM (
+              SELECT DISTINCT ON (asub.assignment_id, asub.student_enrollment_id) asub.id
+              FROM assignment_submission asub
+              JOIN assignment asn ON asn.id = asub.assignment_id
+              WHERE asn.teacher_assignment_id IN (SELECT id FROM ta_raw)
+              ORDER BY asub.assignment_id, asub.student_enrollment_id, asub.version_no DESC
+            ) latest_asub
+            WHERE NOT EXISTS (SELECT 1 FROM feedback f WHERE f.assignment_submission_id = latest_asub.id)
           ), 0) AS "pendingGradingCount",
           COALESCE((
             SELECT COUNT(*)::int FROM lesson_plan lp WHERE lp.teacher_assignment_id IN (SELECT id FROM ta_raw)
@@ -1822,14 +1945,25 @@ export class TeacherMaterialsService {
               CASE
                 WHEN da."departmentId" IS NULL THEN NULL
                 ELSE (
-                  WITH ds AS (
-                    SELECT id FROM subject WHERE department_id = da."departmentId" AND is_active = true
+                  WITH asec AS (
+                    SELECT s.id, s.academic_year_id, s.grade_id, s.stream_id
+                    FROM section s
+                    JOIN academic_year ay ON ay.id = s.academic_year_id
+                    WHERE ay.is_current = true AND s.is_active = true
                   ),
-                  asec AS (
-                    SELECT s.id FROM section s JOIN academic_year ay ON ay.id = s.academic_year_id WHERE ay.is_current = true
+                  expected_pairs AS (
+                    SELECT DISTINCT sec.id AS section_id, cur.subject_id
+                    FROM asec sec
+                    JOIN curriculum cur
+                      ON cur.academic_year_id = sec.academic_year_id
+                     AND cur.grade_id = sec.grade_id
+                     AND cur.is_active = true
+                     AND (cur.section_id IS NULL OR cur.section_id = sec.id)
+                     AND (cur.stream_id IS NULL OR cur.stream_id = sec.stream_id)
+                    JOIN subject sub ON sub.id = cur.subject_id AND sub.department_id = da."departmentId" AND sub.is_active = true
                   )
                   SELECT CASE
-                    WHEN (SELECT COUNT(*) FROM ds) * (SELECT COUNT(*) FROM asec) = 0 THEN 100
+                    WHEN (SELECT COUNT(*) FROM expected_pairs) = 0 THEN 100
                     ELSE LEAST(
                       100,
                       ROUND(
@@ -1838,10 +1972,9 @@ export class TeacherMaterialsService {
                             SELECT DISTINCT ta3.section_id, ta3.subject_id
                             FROM teacher_assignment ta3
                             WHERE ta3.is_active = true
-                              AND ta3.subject_id IN (SELECT id FROM ds)
-                              AND ta3.section_id IN (SELECT id FROM asec)
+                              AND (ta3.section_id, ta3.subject_id) IN (SELECT section_id, subject_id FROM expected_pairs)
                           ) cov
-                        ) * 100.0 / ((SELECT COUNT(*) FROM ds) * (SELECT COUNT(*) FROM asec))
+                        ) * 100.0 / (SELECT COUNT(*) FROM expected_pairs)
                       )::int
                     )
                   END
@@ -2053,7 +2186,7 @@ export class TeacherMaterialsService {
         if (!latestStatus || latestStatus === 'Draft' || latestStatus === 'ReturnedToTeacher') {
           marksOutstanding += 1;
         }
-        if (latestStatus === 'ReturnedToTeacher') {
+        if (latestStatus === 'ReturnedToTeacher' || latestStatus === 'ReturnedToDeptHead') {
           returnedMarkSubmissions += 1;
         }
       }
@@ -2063,19 +2196,39 @@ export class TeacherMaterialsService {
     let teachingAssignmentCoverage: number | null = null;
     const deptHeadApt = profileDetails.appointments.find((a) => a.appointmentType === 'DepartmentHead');
     if (deptHeadApt?.departmentId) {
-      const [deptSubjects, activeSections] = await Promise.all([
+      const [deptSubjects, activeSections, currentYear] = await Promise.all([
         this.prisma.subject.findMany({
           where: { departmentId: deptHeadApt.departmentId, isActive: true },
           select: { id: true },
         }),
         this.prisma.section.findMany({
-          where: { academicYear: { isCurrent: true } },
-          select: { id: true },
+          where: { academicYear: { isCurrent: true }, isActive: true },
+          select: { id: true, academicYearId: true, gradeId: true, streamId: true },
         }),
+        this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }),
       ]);
       const deptSubjectIds = deptSubjects.map((s) => s.id);
-      const totalExpectedPairs = deptSubjectIds.length * activeSections.length;
-      if (totalExpectedPairs > 0 && deptSubjectIds.length > 0) {
+      const currRows =
+        currentYear && deptSubjectIds.length > 0 && typeof (this.prisma as any).curriculum?.findMany === 'function'
+          ? await this.prisma.curriculum.findMany({
+              where: { academicYearId: currentYear.id, subjectId: { in: deptSubjectIds }, isActive: true },
+              select: { gradeId: true, streamId: true, sectionId: true, subjectId: true },
+            })
+          : [];
+      const expectedPairs = new Set<string>();
+      for (const sec of activeSections) {
+        if (currRows.length > 0) {
+          for (const c of currRows) {
+            if (c.gradeId !== sec.gradeId) continue;
+            if (c.sectionId && c.sectionId !== sec.id) continue;
+            if (c.streamId !== null && c.streamId !== (sec as any).streamId) continue;
+            expectedPairs.add(`${sec.id}::${c.subjectId}`);
+          }
+        } else {
+          for (const sid of deptSubjectIds) expectedPairs.add(`${sec.id}::${sid}`);
+        }
+      }
+      if (expectedPairs.size > 0) {
         const coveredAssignments = await this.prisma.teacherAssignment.findMany({
           where: {
             subjectId: { in: deptSubjectIds },
@@ -2085,11 +2238,13 @@ export class TeacherMaterialsService {
           select: { subjectId: true, sectionId: true },
         });
         const uniqueCovered = new Set(
-          coveredAssignments.map((ca) => `${ca.sectionId}::${ca.subjectId}`),
+          coveredAssignments
+            .map((ca) => `${ca.sectionId}::${ca.subjectId}`)
+            .filter((k) => expectedPairs.has(k)),
         ).size;
         teachingAssignmentCoverage = Math.min(
           100,
-          Math.round((uniqueCovered / totalExpectedPairs) * 100),
+          Math.round((uniqueCovered / expectedPairs.size) * 100),
         );
       } else {
         teachingAssignmentCoverage = 100;

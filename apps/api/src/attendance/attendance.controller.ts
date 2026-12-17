@@ -291,6 +291,30 @@ export class AttendanceController {
     @Body() dto: SubmitAbsenceExplanationDto,
     @CurrentSession() session: SmisSession,
   ) {
+    // A student may explain only their own absences; a parent only those of a verified linked child.
+    if (session.actorCode === ActorCode.ACT_11 || session.actorCode === ActorCode.ACT_12) {
+      const owned = await this.prisma.attendanceRecord.findFirst({
+        where: {
+          id: String(dto?.attendanceRecordId || ''),
+          studentEnrollment: {
+            student:
+              session.actorCode === ActorCode.ACT_11
+                ? { person: { userAccount: { id: session.userId } } }
+                : {
+                    parentStudentLinks: {
+                      some: {
+                        verificationStatus: 'Verified',
+                        isActive: true,
+                        guardian: { person: { userAccount: { id: session.userId } } },
+                      },
+                    },
+                  },
+          },
+        },
+        select: { id: true },
+      });
+      if (!owned) throw Errors.notFound(`Attendance record ${dto?.attendanceRecordId} not found.`);
+    }
     return await this.correctionService.submitAbsenceExplanation(dto, session.userId);
   }
 

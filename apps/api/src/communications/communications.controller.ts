@@ -16,6 +16,7 @@ import {
 } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
 import { ActorCode, Errors } from '@mafed/shared';
+import { MessagingPolicyService } from '../messaging/messaging-policy.service.js';
 
 /** Actors who draft and approve announcements (same list as POST announcements). */
 const ANNOUNCEMENT_MANAGERS = [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04];
@@ -55,6 +56,7 @@ export class CommunicationsController {
     private readonly announcementService: AnnouncementService,
     private readonly requestService: InstitutionalRequestService,
     private readonly notificationDispatcher: NotificationDispatcherService,
+    private readonly messagingPolicy: MessagingPolicyService,
   ) {}
 
   // ==========================================
@@ -273,6 +275,11 @@ export class CommunicationsController {
     @Body() dto: DispatchNotificationDto,
     @CurrentSession() session: SmisSession,
   ) {
+    // A free-text notice may go only to someone the sender is allowed to contact (same rules as messages),
+    // about a child that contact concerns. Before, any of these roles could notify any user.
+    const me = await this.messagingPolicy.profile(session.userId);
+    if (!me || me.kind === 'none') throw Errors.forbidden('Your account cannot send notifications.', 'MESSAGING_NOT_ALLOWED');
+    await this.messagingPolicy.assertCanContact(me, dto.recipientUserId, dto.studentContextId ?? null);
     return await this.notificationDispatcher.dispatchNotification(dto, session.userId);
   }
 
@@ -285,6 +292,11 @@ export class CommunicationsController {
       session.userId,
       unreadOnly === 'true',
     );
+  }
+
+  @Get('notifications/unread-count')
+  async getUnreadNotificationCount(@CurrentSession() session: SmisSession) {
+    return await this.notificationDispatcher.getUnreadCount(session.userId);
   }
 
   @Post('notifications/:id/read')

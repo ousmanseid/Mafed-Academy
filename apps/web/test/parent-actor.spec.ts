@@ -26,7 +26,7 @@ describe('ACT-12: Parent / Guardian Actor Specification & Data Integrity', () =>
   it('defines the official 10 dedicated parent navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(PARENT_NAV_ITEMS).toHaveLength(8);
+    expect(PARENT_NAV_ITEMS).toHaveLength(9);
 
     const labels = PARENT_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
@@ -37,6 +37,7 @@ describe('ACT-12: Parent / Guardian Actor Specification & Data Integrity', () =>
     expect(labels).toContain('School Circulars');
     expect(labels).toContain('Alerts & Messages');
     expect(labels).toContain('Requests & Inquiries');
+    expect(labels).toContain('Class Timetable');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_12]?.href).toBe('/parent/keleme');
     expect(labels.some((l) => /profile/i.test(l))).toBe(false);

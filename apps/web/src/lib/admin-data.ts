@@ -26,54 +26,59 @@ export interface AdminProfile {
   authorityStatement: string;
 }
 
+/** Subject from GET /academics/subjects. */
 export interface MasterCourseItem {
+  id: string;
   courseCode: string;
   title: string;
-  gradeLevel: string;
-  stream: 'Common' | 'Natural Science (STEM)' | 'Social Science';
-  credits: number;
-  weeklyPeriods: number;
-  departmentLead: string;
-  status: 'ACTIVE' | 'ARCHIVED';
+  department: string;
+  description: string;
+  status: 'ACTIVE' | 'INACTIVE';
 }
 
+/** Term of the current academic year from GET /academics/years/current. */
 export interface AcademicCalendarTerm {
   id: string;
-  termCode: string;
-  termName: string;
-  academicYearEthiopic: string;
-  academicYearGregorian: string;
+  name: string;
+  sequenceNo: number;
   startDate: string;
   endDate: string;
-  examStartDate: string;
-  examEndDate: string;
-  status: 'CURRENT_ACTIVE' | 'UPCOMING' | 'CONCLUDED';
-  currentWeek: number;
-  totalWeeks: number;
+  academicYear: string;
+  /** Derived from today's date against the term's start/end dates. */
+  status: 'CURRENT' | 'UPCOMING' | 'CONCLUDED';
 }
 
+/** Section from GET /academics/sections (occupied = active enrollments). */
+export interface SectionRosterItem {
+  id: string;
+  name: string;
+  gradeName: string;
+  gradeNumber: number | null;
+  streamName: string;
+  academicYear: string;
+  capacity: number;
+  occupied: number;
+  classroomId: string | null;
+}
+
+/** Slot from GET /academics/timetables/section/:id (latest published timetable). */
 export interface TimetableSlotItem {
   id: string;
-  sectionCode: string;
-  dayOfWeek: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday';
-  periodNumber: number;
+  dayOfWeek: number; // 1..7 Monday..Sunday
+  periodNo: number;
   startTime: string;
   endTime: string;
   subject: string;
-  instructorName: string;
-  roomAllocation: string;
-  status: 'CONFIRMED' | 'CONFLICT_DETECTED';
+  roomCode: string;
 }
 
+/** Classroom from GET /admin/facilities. */
 export interface CampusFacilityItem {
-  facilityCode: string;
-  facilityName: string;
-  category: 'CLASSROOM' | 'STEM_LAB' | 'ICT_CENTER' | 'AUDITORIUM' | 'SPORTS_FACILITY' | 'LIBRARY';
+  id: string;
+  roomCode: string;
+  building: string;
+  roomType: string;
   capacity: number;
-  buildingWing: string;
-  status: 'OPERATIONAL' | 'RESERVED' | 'MAINTENANCE_REQUIRED';
-  currentBooking?: string;
-  lastInspected: string;
 }
 
 export interface FacilityBookingItem {
@@ -89,17 +94,14 @@ export interface FacilityBookingItem {
   status: 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED' | 'CONCLUDED';
 }
 
+/** Published announcement from GET /communications/announcements/feed. */
 export interface AnnouncementItem {
   id: string;
-  announcementCode: string;
   title: string;
   content: string;
-  audience: 'ALL' | 'STUDENTS' | 'PARENTS' | 'FACULTY_STAFF';
-  priority: 'ROUTINE' | 'URGENT_NOTICE' | 'EMERGENCY_BROADCAST';
+  audienceScope: string; // Public | AllAuthenticated | Role | Grade | Section
+  status: string; // Draft | PendingApproval | Scheduled | Published | Expired | Withdrawn
   publishedAt: string;
-  publishedBy: string;
-  pinned: boolean;
-  status: 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
 }
 
 export interface AssetIssuanceItem {
@@ -116,13 +118,11 @@ export interface AssetIssuanceItem {
 
 export interface AdminMetrics {
   totalFacilities: number;
-  operationalFacilities: number;
   totalSections: number;
-  currentTermWeek: number;
+  /** Week number within the current term, or null when no term is in session. */
+  currentTermWeek: number | null;
   publishedNoticesCount: number;
-  pendingFacilityBookings: number;
   activeCoursesCount: number;
-  timetableParityPct: number;
 }
 
 export const INITIAL_ADMIN_PROFILE: AdminProfile = {
@@ -152,11 +152,8 @@ export const INITIAL_ASSET_ISSUANCES: AssetIssuanceItem[] = []; // ZERO-MOCK: fa
 
 export const INITIAL_ADMIN_METRICS: AdminMetrics = {
   totalFacilities: 0,
-  operationalFacilities: 0,
   totalSections: 0,
-  currentTermWeek: 0,
+  currentTermWeek: null,
   publishedNoticesCount: 0,
-  pendingFacilityBookings: 0,
   activeCoursesCount: 0,
-  timetableParityPct: 0,
 }; // ZERO-MOCK: fabricated records removed

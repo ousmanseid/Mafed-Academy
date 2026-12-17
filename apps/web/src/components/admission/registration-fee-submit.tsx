@@ -1,8 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { CheckCircle2, Loader2, Lock, Send, ShieldAlert } from 'lucide-react';
-import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY, REGISTRATION_FEE_POLICY } from './applicant-fee-payment';
+import { CheckCircle2, Loader2, Lock, Send } from 'lucide-react';
+import { ApplicantFeePayment, APPLICANT_PAY_EMAIL_KEY } from './applicant-fee-payment';
 import type { GuardianInvitationResult } from './guardian-invitation-panel';
 
 /**
@@ -112,21 +112,9 @@ export function RegistrationFeeSubmit({
 
   return (
     <section className="space-y-4" data-testid="registration-fee-submit">
-      <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-950 space-y-1">
-        <p className="font-bold">Your application {applicationNumber} is saved but not submitted yet.</p>
-        <p className="text-xs">
-          1. Pay the registration fee online with Chapa. 2. Once the payment is verified, submit the application to the Admissions Office.
-          If you close this page, come back to <strong>Apply</strong> or the <strong>application status</strong> page with your application
-          number and email: a fee already paid is never charged again.
-        </p>
-      </div>
-
-      <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 flex gap-2">
-        <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
-        <p>
-          <strong>Registration fee policy:</strong> {REGISTRATION_FEE_POLICY}
-        </p>
-      </div>
+      <p className="text-sm text-slate-700">
+        <span className="font-semibold">Application {applicationNumber}</span> is saved. Pay the registration fee, then submit.
+      </p>
 
       <ApplicantFeePayment
         applicationNumber={applicationNumber}
@@ -144,7 +132,7 @@ export function RegistrationFeeSubmit({
         {feePaid ? (
           <>
             <p className="text-xs text-emerald-700 flex items-center gap-1">
-              <CheckCircle2 className="w-4 h-4" /> Registration fee verified. You can submit your application now.
+              <CheckCircle2 className="w-4 h-4" /> Registration fee verified.
             </p>
             <label className="flex items-start gap-2 text-xs text-slate-700">
               <input type="checkbox" className="mt-0.5" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
@@ -152,10 +140,7 @@ export function RegistrationFeeSubmit({
             </label>
           </>
         ) : (
-          <p className="text-xs text-slate-600">
-            The Submit button is enabled once the registration fee is paid and verified by the school. A payment that is still waiting for
-            confirmation, failed or was cancelled does not count.
-          </p>
+          <p className="text-xs text-slate-600">Available once the registration fee is paid and verified.</p>
         )}
         {error && (
           <p className="text-xs text-rose-700" role="alert">

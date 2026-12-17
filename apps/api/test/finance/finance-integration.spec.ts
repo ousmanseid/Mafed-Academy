@@ -53,6 +53,8 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
   beforeEach(() => {
     mockPrisma = {
       $transaction: vi.fn(async (cb) => cb(mockPrisma)),
+      // Row locks (SELECT ... FOR UPDATE) taken while a tariff is proposed or changed.
+      $queryRaw: vi.fn().mockResolvedValue([{ id: 'locked' }]),
       academicYear: {
         findUnique: vi.fn().mockResolvedValue({ id: 'ay-2026', code: '2026/27', name: '2026/27 Academic Year' }),
       },
@@ -66,7 +68,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
       feeItem: {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
-        findMany: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         create: vi.fn(),
       },
       invoice: {

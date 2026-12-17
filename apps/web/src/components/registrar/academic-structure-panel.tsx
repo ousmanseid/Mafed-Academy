@@ -77,6 +77,9 @@ export function AcademicStructurePanel({
   const [subjCode, setSubjCode] = useState('');
   const [subjName, setSubjName] = useState('');
   const [subjDeptId, setSubjDeptId] = useState(departments[0]?.id || '');
+  const [editSubjId, setEditSubjId] = useState<string | null>(null);
+  const [editSubjName, setEditSubjName] = useState('');
+  const [editSubjDeptId, setEditSubjDeptId] = useState('');
 
   const selectedSecGrade = grades.find((g) => g.id === secGradeId);
 
@@ -111,7 +114,7 @@ export function AcademicStructurePanel({
       <div className="flex flex-wrap gap-2">
         {[
           { key: 'YEARS', label: 'Academic Years & Semesters', icon: Calendar },
-          { key: 'GRADES_SECTIONS', label: 'Grades & Sections (1–12)', icon: Layers },
+          { key: 'GRADES_SECTIONS', label: 'Grades & Sections (9–12)', icon: Layers },
           { key: 'SUBJECTS_CURRICULUM', label: 'Subjects & Grade Course Catalog', icon: BookOpen },
         ].map((item) => {
           const Icon = item.icon;
@@ -232,7 +235,25 @@ export function AcademicStructurePanel({
                         {y.status}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(y.terms || []).length < 2 && y.status !== 'Closed' && y.status !== 'Archived' && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={() =>
+                            void runApi(
+                              `/api/v1/academics/years/${y.id}?action=semesters`,
+                              'POST',
+                              { action: 'semesters' },
+                              `Added Semester 1 and Semester 2 for "${y.name}".`,
+                            )
+                          }
+                          className="text-[11px] border-[#0B1843] text-[#0B1843]"
+                        >
+                          <Plus className="w-3 h-3 mr-1" /> Add Semester 1 &amp; 2
+                        </Button>
+                      )}
                       {!y.isCurrent && (
                         <Button
                           size="sm"
@@ -240,7 +261,7 @@ export function AcademicStructurePanel({
                           disabled={busy}
                           onClick={() =>
                             void runApi(
-                              `/api/v1/academics/years/${y.id}`,
+                              `/api/v1/academics/years/${y.id}?action=set-current`,
                               'POST',
                               { action: 'set-current' },
                               `Set "${y.name}" as current active academic year.`,
@@ -257,7 +278,7 @@ export function AcademicStructurePanel({
                           disabled={busy}
                           onClick={() =>
                             void runApi(
-                              `/api/v1/academics/years/${y.id}`,
+                              `/api/v1/academics/years/${y.id}?action=activate`,
                               'POST',
                               { action: 'activate', makeCurrent: true },
                               `Academic year "${y.name}" activated.`,
@@ -275,7 +296,7 @@ export function AcademicStructurePanel({
                           disabled={busy}
                           onClick={() =>
                             void runApi(
-                              `/api/v1/academics/years/${y.id}`,
+                              `/api/v1/academics/years/${y.id}?action=close`,
                               'POST',
                               { action: 'close' },
                               `Academic year "${y.name}" closed.`,
@@ -604,6 +625,147 @@ export function AcademicStructurePanel({
             </Card>
 
           </div>
+
+          <Card className="p-5 bg-white border-slate-200 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Master Courses &amp; Subjects ({subjects.length})</h3>
+                <p className="text-[11px] text-slate-500">
+                  Deactivating prevents new assignments and coursework while preserving all historical marks and results.
+                </p>
+              </div>
+            </div>
+            <div className="overflow-x-auto rounded-lg border border-slate-200">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 border-b text-[10px] uppercase text-slate-500">
+                  <tr>
+                    <th className="py-2 px-3">Code</th>
+                    <th className="py-2 px-3">Subject Name</th>
+                    <th className="py-2 px-3">Department</th>
+                    <th className="py-2 px-3">Status</th>
+                    <th className="py-2 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {subjects.map((sub) => {
+                    const isEditingSubj = editSubjId === sub.id;
+                    const isSubjActive = sub.isActive !== false;
+                    return (
+                      <tr key={sub.id} className={isSubjActive ? '' : 'bg-slate-50 text-slate-400'}>
+                        <td className="py-2 px-3 font-mono font-bold text-[#0B1843]">{sub.code}</td>
+                        <td className="py-2 px-3 font-semibold text-slate-900">
+                          {isEditingSubj ? (
+                            <input
+                              type="text"
+                              value={editSubjName}
+                              onChange={(e) => setEditSubjName(e.target.value)}
+                              className="w-full p-1 rounded border border-slate-300 text-xs bg-white"
+                            />
+                          ) : (
+                            sub.name
+                          )}
+                        </td>
+                        <td className="py-2 px-3">
+                          {isEditingSubj ? (
+                            <select
+                              value={editSubjDeptId}
+                              onChange={(e) => setEditSubjDeptId(e.target.value)}
+                              className="p-1 rounded border border-slate-300 text-xs bg-white"
+                            >
+                              {departments.map((d) => (
+                                <option key={d.id} value={d.id}>{d.name}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            sub.department?.name || departments.find((d) => d.id === sub.departmentId)?.name || '—'
+                          )}
+                        </td>
+                        <td className="py-2 px-3">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${isSubjActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}`}>
+                            {isSubjActive ? 'Active' : 'Inactive'}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-right space-x-2 whitespace-nowrap">
+                          {isEditingSubj ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={busy || !editSubjName.trim()}
+                                onClick={() =>
+                                  void runApi(
+                                    `/api/v1/academics/subjects/${sub.id}`,
+                                    'PATCH',
+                                    { name: editSubjName.trim(), departmentId: editSubjDeptId || undefined },
+                                    `Subject "${editSubjName.trim()}" updated.`,
+                                  ).then((ok) => {
+                                    if (ok) setEditSubjId(null);
+                                  })
+                                }
+                                className="font-bold text-emerald-700 hover:underline"
+                              >
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditSubjId(null)}
+                                className="font-bold text-slate-500 hover:underline"
+                              >
+                                Cancel
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditSubjId(sub.id);
+                                  setEditSubjName(sub.name);
+                                  setEditSubjDeptId(sub.departmentId);
+                                }}
+                                className="font-bold text-[#0B1843] hover:underline"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runApi(
+                                    `/api/v1/academics/subjects/${sub.id}`,
+                                    'PATCH',
+                                    { isActive: !isSubjActive },
+                                    `Subject "${sub.name}" ${isSubjActive ? 'deactivated' : 'activated'}.`,
+                                  )
+                                }
+                                className={`font-bold hover:underline ${isSubjActive ? 'text-amber-700' : 'text-emerald-700'}`}
+                              >
+                                {isSubjActive ? 'Deactivate' : 'Activate'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  void runApi(
+                                    `/api/v1/academics/subjects/${sub.id}`,
+                                    'DELETE',
+                                    null,
+                                    `Subject "${sub.name}" removed from catalog.`,
+                                  )
+                                }
+                                className="font-bold text-rose-600 hover:underline"
+                              >
+                                Remove
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </Card>
 
           {/* Grade course catalog: subjects per academic year, grade and stream (database-driven). */}
           <GradeCourseCatalog

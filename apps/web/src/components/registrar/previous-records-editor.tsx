@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Award, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { extractApiError } from './types';
@@ -13,7 +13,6 @@ interface SubjectRow {
   semester2: string;
   yearlyAverage: string;
   rank: string;
-  score: string;
   maxMarks: string;
 }
 
@@ -23,14 +22,21 @@ const emptyRow = (): SubjectRow => ({
   semester2: '',
   yearlyAverage: '',
   rank: '',
-  score: '',
   maxMarks: '100',
 });
 
 const toNum = (v: string) => (v.trim() === '' ? null : Number(v));
 
+export interface ExistingMinistryRecord {
+  academicYear: string;
+  schoolName: string | null;
+  score: number | null;
+  rank: string | null;
+}
+
 /**
- * Registrar entry of a student's previous academic history: the Grade 8 Ministry examination, and
+ * Registrar entry of a student's previous academic history: the Grade 8 Ministry examination (ONE score
+ * out of 100, one record per student: saving again corrects it instead of adding a second), and
  * for each earlier grade the previous school's Semester 1 / Semester 2 report card with yearly
  * averages and ranks exactly as printed. Saved atomically through
  * POST /registrar/students/:id/previous-records. Blank cells stay blank (never invented).
@@ -39,17 +45,24 @@ export function PreviousRecordsEditor({
   studentId,
   gradeOptions,
   defaultSchool,
+  existingMinistry,
+  initialKind,
   onSaved,
 }: {
   studentId: string;
   gradeOptions: string[];
   defaultSchool?: string;
+  existingMinistry?: ExistingMinistryRecord | null;
+  initialKind?: RecordKind;
   onSaved?: () => void | Promise<void>;
 }) {
-  const [kind, setKind] = useState<RecordKind>('TransferHistorical');
+  // Grade 8 is only ever the Ministry examination, never a school report card.
+  const reportGrades = gradeOptions.filter((g) => g.trim().toLowerCase() !== 'grade 8');
+  const [kind, setKind] = useState<RecordKind>(initialKind ?? 'TransferHistorical');
   const [academicYear, setAcademicYear] = useState('');
-  const [gradeLevel, setGradeLevel] = useState(gradeOptions[0] || 'Grade 9');
+  const [gradeLevel, setGradeLevel] = useState(reportGrades[0] || 'Grade 9');
   const [schoolName, setSchoolName] = useState(defaultSchool || '');
+  const [ministryScore, setMinistryScore] = useState('');
   const [rows, setRows] = useState<SubjectRow[]>([emptyRow()]);
   const [s1Rank, setS1Rank] = useState('');
   const [s2Rank, setS2Rank] = useState('');
@@ -60,7 +73,20 @@ export function PreviousRecordsEditor({
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   const isMinistry = kind === 'MinistryExam';
-  const grades = isMinistry ? ['Grade 8'] : gradeOptions;
+  const grades = isMinistry ? ['Grade 8'] : reportGrades;
+
+  useEffect(() => {
+    if (initialKind) setKind(initialKind);
+  }, [initialKind]);
+
+  // Ministry mode edits the one existing record (prefilled) rather than adding another.
+  useEffect(() => {
+    if (!isMinistry) return;
+    setMinistryScore(existingMinistry?.score !== null && existingMinistry?.score !== undefined ? String(existingMinistry.score) : '');
+    setOverallRank(existingMinistry?.rank ?? '');
+    if (existingMinistry?.academicYear) setAcademicYear(existingMinistry.academicYear);
+    if (existingMinistry?.schoolName) setSchoolName(existingMinistry.schoolName);
+  }, [isMinistry, existingMinistry]);
 
   const update = (idx: number, patch: Partial<SubjectRow>) =>
     setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
@@ -78,7 +104,7 @@ export function PreviousRecordsEditor({
     e.preventDefault();
     setMessage(null);
     const filled = rows.filter((r) => r.subjectName.trim());
-    if (filled.length === 0) {
+    if (!isMinistry && filled.length === 0) {
       setMessage({ ok: false, text: 'Add at least one subject.' });
       return;
     }
@@ -90,20 +116,17 @@ export function PreviousRecordsEditor({
     };
     const records: any[] = [];
     if (isMinistry) {
-      const missing = filled.filter((r) => r.score.trim() === '');
-      if (missing.length) {
-        setMessage({ ok: false, text: `Enter the Ministry score for ${missing.map((r) => r.subjectName).join(', ')}.` });
+      const score = toNum(ministryScore);
+      if (score === null || !Number.isFinite(score) || score < 0 || score > 100) {
+        setMessage({ ok: false, text: 'Enter the Grade 8 Ministry examination result: one score between 0 and 100.' });
         return;
       }
       records.push({
         ...base,
         termName: 'Ministry Examination',
         semesterRank: overallRank || null,
-        subjects: filled.map((r) => ({
-          subjectName: r.subjectName.trim(),
-          score: toNum(r.score),
-          maxMarks: toNum(r.maxMarks) ?? 100,
-        })),
+        ministryScore: score,
+        subjects: [],
       });
     } else {
       const sem = (key: 'semester1' | 'semester2') =>
@@ -146,10 +169,10 @@ export function PreviousRecordsEditor({
       setMessage({
         ok: true,
         text: isMinistry
-          ? `Saved Grade 8 Ministry examination results (${base.academicYear}).`
+          ? `${existingMinistry ? 'Updated' : 'Saved'} the Grade 8 Ministry examination result: ${ministryScore} / 100.`
           : `Saved ${base.gradeLevel} report card (${base.academicYear}, ${base.schoolName}).`,
       });
-      reset();
+      if (!isMinistry) reset();
       await onSaved?.();
     } finally {
       setSaving(false);
@@ -180,7 +203,7 @@ export function PreviousRecordsEditor({
           <span className="text-[10px] font-bold text-slate-500 uppercase">Record type</span>
           <select value={kind} onChange={(e) => setKind(e.target.value as RecordKind)} className={`${input} w-full bg-white`}>
             <option value="TransferHistorical">Previous school report card</option>
-            <option value="MinistryExam">Grade 8 Ministry examination</option>
+            <option value="MinistryExam">Grade 8 Ministry examination (one score)</option>
             <option value="DirectEntry">Registrar entry (legacy record)</option>
           </select>
         </label>
@@ -202,21 +225,40 @@ export function PreviousRecordsEditor({
         </label>
       </div>
 
+      {isMinistry ? (
+        <div className="flex flex-wrap items-end gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
+          <label className="space-y-1">
+            <span className="text-[10px] font-bold text-slate-500 uppercase">Ministry examination result</span>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="100"
+                required
+                aria-label="Grade 8 Ministry examination score"
+                value={ministryScore}
+                onChange={(e) => setMinistryScore(e.target.value)}
+                className={`${input} w-24 text-right font-mono text-sm`}
+              />
+              <span className="font-mono font-bold text-slate-600">/ 100</span>
+            </div>
+          </label>
+          <p className="text-[11px] text-slate-500 max-w-sm">
+            One national score for the whole examination. A student has one Grade 8 Ministry record
+            {existingMinistry ? ': saving corrects the existing one.' : '.'}
+          </p>
+        </div>
+      ) : (
       <div className="overflow-x-auto">
         <table className="w-full">
           <thead className="text-[10px] uppercase text-slate-500">
             <tr>
               <th className="text-left py-1">Subject</th>
-              {isMinistry ? (
-                <th className="text-right py-1">Score</th>
-              ) : (
-                <>
-                  <th className="text-right py-1">Semester 1</th>
-                  <th className="text-right py-1">Semester 2</th>
-                  <th className="text-right py-1">Yearly avg.</th>
-                  <th className="text-right py-1">Rank</th>
-                </>
-              )}
+              <th className="text-right py-1">Semester 1</th>
+              <th className="text-right py-1">Semester 2</th>
+              <th className="text-right py-1">Yearly avg.</th>
+              <th className="text-right py-1">Rank</th>
               <th className="text-right py-1">Out of</th>
               <th />
             </tr>
@@ -227,22 +269,14 @@ export function PreviousRecordsEditor({
                 <td className="py-1 pr-2">
                   <input value={r.subjectName} onChange={(e) => update(idx, { subjectName: e.target.value })} placeholder="Subject" className={`${input} w-full`} />
                 </td>
-                {isMinistry ? (
-                  <td className="py-1 px-1">
-                    <input type="number" step="0.01" min="0" value={r.score} onChange={(e) => update(idx, { score: e.target.value })} className={`${input} w-20 text-right font-mono`} />
+                {(['semester1', 'semester2', 'yearlyAverage'] as const).map((k) => (
+                  <td key={k} className="py-1 px-1">
+                    <input type="number" step="0.01" min="0" value={r[k]} onChange={(e) => update(idx, { [k]: e.target.value })} className={`${input} w-20 text-right font-mono`} />
                   </td>
-                ) : (
-                  <>
-                    {(['semester1', 'semester2', 'yearlyAverage'] as const).map((k) => (
-                      <td key={k} className="py-1 px-1">
-                        <input type="number" step="0.01" min="0" value={r[k]} onChange={(e) => update(idx, { [k]: e.target.value })} className={`${input} w-20 text-right font-mono`} />
-                      </td>
-                    ))}
-                    <td className="py-1 px-1">
-                      <input type="number" min="1" value={r.rank} onChange={(e) => update(idx, { rank: e.target.value })} className={`${input} w-16 text-right font-mono`} />
-                    </td>
-                  </>
-                )}
+                ))}
+                <td className="py-1 px-1">
+                  <input type="number" min="1" value={r.rank} onChange={(e) => update(idx, { rank: e.target.value })} className={`${input} w-16 text-right font-mono`} />
+                </td>
                 <td className="py-1 px-1">
                   <input type="number" min="1" value={r.maxMarks} onChange={(e) => update(idx, { maxMarks: e.target.value })} className={`${input} w-16 text-right font-mono`} />
                 </td>
@@ -259,6 +293,7 @@ export function PreviousRecordsEditor({
           <Plus className="w-3.5 h-3.5" /> Add subject
         </button>
       </div>
+      )}
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
         {!isMinistry && (
@@ -295,7 +330,7 @@ export function PreviousRecordsEditor({
 
       <div className="flex justify-end">
         <Button type="submit" disabled={saving} className="bg-[#0B1843] text-white font-bold">
-          {saving ? 'Saving…' : 'Save previous record'}
+          {saving ? 'Saving…' : isMinistry ? (existingMinistry ? 'Update Ministry result' : 'Save Ministry result') : 'Save previous record'}
         </Button>
       </div>
     </form>

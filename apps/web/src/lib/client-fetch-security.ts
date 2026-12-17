@@ -1,6 +1,6 @@
 'use client';
 
-import { invalidateClientCache } from './client-cache';
+import { invalidateClientCache, markClientCacheWrite } from './client-cache';
 import { apiPathOf, CONNECTION_RESTORED_EVENT, createConnectionTracker, createRecoveryProbe } from './connection-recovery';
 
 const CSRF_COOKIE_NAME = 'XSRF-TOKEN';
@@ -143,6 +143,9 @@ export function installCsrfFetchInterceptor(): void {
       }
     }
 
+    // Any write may change what the open reads will return: stop forced refreshes from joining them.
+    markClientCacheWrite();
+
     let csrfToken = readCsrfCookie();
     if (!csrfToken) {
       csrfToken = await fetchFreshCsrfToken(originalFetch);
@@ -161,6 +164,7 @@ export function installCsrfFetchInterceptor(): void {
       headers,
       credentials: init?.credentials ?? 'include',
     });
+    markClientCacheWrite(); // and again once it has landed: reads started during the write are stale too
 
     // Recover seamlessly once if a backend restart rotated or cleared the CSRF cookie
     if (response.status === 403 && !headers.has('x-csrf-retried')) {

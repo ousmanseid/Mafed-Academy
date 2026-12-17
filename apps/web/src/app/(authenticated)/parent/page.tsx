@@ -51,7 +51,12 @@ export default function ParentPortalPage() {
   const handleAbsenceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!absenceReason.trim()) return;
-    await submitAbsenceExplanation(activeWard.studentCode, absenceDate, absenceReason.trim());
+    try {
+      await submitAbsenceExplanation(activeWard.studentCode, absenceDate, absenceReason.trim());
+    } catch (err: any) {
+      window.alert(err?.message || 'Unable to submit the absence note.');
+      return;
+    }
     setAbsenceSuccess(true);
     setTimeout(() => {
       setAbsenceSuccess(false);
@@ -63,13 +68,19 @@ export default function ParentPortalPage() {
   const handleConferenceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!conferenceNotes.trim()) return;
-    const ticket = await createParentRequest(
-      activeWard.studentCode,
-      'Teacher Conference',
-      'MEDIUM',
-      conferenceSubject,
-      conferenceNotes.trim(),
-    );
+    let ticket: string;
+    try {
+      ticket = await createParentRequest(
+        activeWard.studentCode,
+        'Teacher Conference',
+        'MEDIUM',
+        conferenceSubject,
+        conferenceNotes.trim(),
+      );
+    } catch (err: any) {
+      window.alert(err?.message || 'Unable to submit the conference request.');
+      return;
+    }
     setConferenceSuccess(ticket);
     setTimeout(() => {
       setConferenceSuccess(null);
@@ -351,6 +362,7 @@ export default function ParentPortalPage() {
                           <span className="font-bold text-slate-900 block">{sub.name}</span>
                           <span className="text-[10px] font-mono text-slate-500">
                             {sub.code} · {sub.semester}
+                            {sub.teacherName ? ` · ${sub.teacherName}` : ''}
                           </span>
                         </div>
                         <span className="font-mono text-[11px] text-[#0B1843] font-bold">
@@ -388,8 +400,7 @@ export default function ParentPortalPage() {
                           <th className="py-2 px-3">Subject</th>
                           <th className="py-2 px-3">Score</th>
                           <th className="py-2 px-3">Max Marks</th>
-                          <th className="py-2 px-3">Percentage</th>
-                          <th className="py-2 px-3 text-right">Subject Rank</th>
+                          <th className="py-2 px-3 text-right">Percentage</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -401,8 +412,7 @@ export default function ParentPortalPage() {
                               <td className="py-2.5 px-3 font-bold text-slate-900">{s.subjectName}</td>
                               <td className="py-2.5 px-3 font-mono font-bold text-slate-900">{s.score}</td>
                               <td className="py-2.5 px-3 font-mono text-slate-600">{maxM}</td>
-                              <td className="py-2.5 px-3 font-mono text-[#0B1843] font-bold">{pct.toFixed(1)}%</td>
-                              <td className="py-2.5 px-3 font-mono text-right">{s.rank ? `#${s.rank}` : '—'}</td>
+                              <td className="py-2.5 px-3 font-mono text-[#0B1843] font-bold text-right">{pct.toFixed(1)}%</td>
                             </tr>
                           );
                         })}

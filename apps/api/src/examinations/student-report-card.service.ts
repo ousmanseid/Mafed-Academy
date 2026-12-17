@@ -86,7 +86,7 @@ export interface StudentReportCard {
  *
  * Rules:
  * - Only includes published_result records from isCurrent publications (P-8, TC-035, TC-036)
- * - Computes term GPA, pass/fail totals, and section ranking
+ * - Computes numerical totals, percentage average, and overall cohort ranking (no letter grades or per-subject ranks)
  * - Integrates term attendance totals (present, absent, late, attendance percentage)
  */
 @Injectable()
@@ -155,10 +155,22 @@ export class StudentReportCardService {
     const subjects =
       subjectRepository && typeof subjectRepository.findMany === 'function'
         ? await subjectRepository.findMany({
-          select: { id: true, name: true, code: true },
-        })
+            select: { id: true, name: true, code: true },
+            take: 500,
+          })
         : [];
     const subjectById = new Map(subjects.map((subject) => [subject.id, subject]));
+
+    const regRepo = (this.prisma as any).studentCourseRegistration;
+    const courseRegs: Array<{ subjectId: string; maxMarks: any }> =
+      regRepo && typeof regRepo.findMany === 'function'
+        ? await regRepo.findMany({
+            where: { studentEnrollmentId, status: { not: 'Dropped' } },
+            select: { subjectId: true, maxMarks: true },
+            take: 100,
+          })
+        : [];
+    const maxMarksBySubject = new Map(courseRegs.map((r) => [r.subjectId, Number(r.maxMarks || 100)]));
 
     if (publishedResults.length === 0) {
       throw Errors.notFound('No published results found for this student and examination.');
@@ -170,7 +182,9 @@ export class StudentReportCardService {
 
     for (const res of publishedResults) {
       const score = Number(res.finalScore);
-      const evalResult = this.gradeScale.evaluateScore(score);
+      const customMax = maxMarksBySubject.get(res.subjectId) ?? 100;
+      const defaultPassing = Math.round((customMax * 0.5) * 100) / 100;
+      const evalResult = this.gradeScale.evaluateScore(score, defaultPassing, customMax);
       const legacyResult = res as unknown as LegacyPublishedResult;
       const subject = legacyResult.subject ?? subjectById.get(res.subjectId);
 
@@ -188,16 +202,19 @@ export class StudentReportCardService {
       scoreInputs.push({
         subjectId: res.subjectId,
         score,
+        maxScore: customMax,
       });
     }
 
     // Calculate numerical totals, percentage average, and promotion status
     const summaryResult = this.gradeScale.calculateNumericalSummary(scoreInputs);
 
-    // Calculate Section Rank & Attendance Summary concurrently
+    // Calculate Grade/Section Cohort Rank (including Active & Repeating enrollments) & Attendance Summary concurrently
     const [sectionRank, attendanceMetrics] = await Promise.all([
       this.calculateSectionRank(
         enrollment.sectionId ?? undefined,
+        enrollment.academicYearId,
+        enrollment.gradeId,
         examinationId,
         summaryResult.averageScore,
       ),
@@ -257,22 +274,29 @@ export class StudentReportCardService {
   }
 
   /**
-   * Helper to compute a student's rank within their section
+   * Helper to compute a student's rank within their grade cohort (or section fallback), including Active & Repeating students
    */
   private async calculateSectionRank(
     sectionId: string | undefined,
+    academicYearId: string | undefined,
+    gradeId: string | undefined,
     examinationId: string,
     studentAvgScore: number,
   ) {
+    const peerFilter =
+      academicYearId && gradeId
+        ? { academicYearId, gradeId, status: { in: ['Active', 'Repeating', 'Completed'] } }
+        : { sectionId, status: { in: ['Active', 'Repeating'] } };
     const peers = await this.prisma.studentEnrollment.findMany({
-      where: { sectionId, status: 'Active' },
+      where: peerFilter,
       select: { id: true },
+      take: 2000,
     });
 
     const totalStudents = peers.length;
     let rank = 1;
 
-    // One query for the whole section instead of one sequential query per classmate (N+1).
+    // One query for the whole cohort instead of one sequential query per classmate (N+1).
     const peerResults =
       peers.length > 0
         ? await this.prisma.publishedResult.findMany({
@@ -281,6 +305,7 @@ export class StudentReportCardService {
               resultPublication: { examinationId, isCurrent: true },
             },
             select: { studentEnrollmentId: true, finalScore: true },
+            take: 15000,
           })
         : [];
     const scoresByPeer = new Map<string, number[]>();

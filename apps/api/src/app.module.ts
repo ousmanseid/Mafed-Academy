@@ -17,6 +17,7 @@ import { FinanceModule } from './finance/finance.module.js';
 import { GovernanceModule } from './governance/governance.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { CommunicationsModule } from './communications/communications.module.js';
+import { MessagingModule } from './messaging/messaging.module.js';
 import { StudentServicesModule } from './student-services/student-services.module.js';
 import { HealthModule } from './health/health.module.js';
 import { KelemeModule } from './keleme/keleme.module.js';
@@ -54,6 +55,7 @@ import { RequestMetricsMiddleware } from './observability/request-metrics.middle
     GovernanceModule,
     ReportsModule,
     CommunicationsModule,
+    MessagingModule,
     StudentServicesModule,
     HealthModule,
     KelemeModule,

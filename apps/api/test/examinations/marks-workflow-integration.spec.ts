@@ -75,20 +75,29 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
 
     // Mock in-memory state for integration test
     const components = [
+      // The school's marking policy: Test + Assignment + Final Examination (out of 60) = 100.
       {
         id: 'comp-midterm',
         examinationId: examId,
         subjectId,
-        name: 'Midterm Exam',
-        maxScore: new Prisma.Decimal(50),
-        weightPercent: new Prisma.Decimal(40),
+        name: 'Test',
+        maxScore: new Prisma.Decimal(20),
+        weightPercent: new Prisma.Decimal(20),
+      },
+      {
+        id: 'comp-assignment',
+        examinationId: examId,
+        subjectId,
+        name: 'Assignment',
+        maxScore: new Prisma.Decimal(20),
+        weightPercent: new Prisma.Decimal(20),
       },
       {
         id: 'comp-final',
         examinationId: examId,
         subjectId,
-        name: 'Final Exam',
-        maxScore: new Prisma.Decimal(100),
+        name: 'Final Examination',
+        maxScore: new Prisma.Decimal(60),
         weightPercent: new Prisma.Decimal(60),
       },
     ];
@@ -338,7 +347,7 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
           subjectId,
           assessmentComponentId: 'comp-midterm',
           employeeId: teacherEmployeeId,
-          scores: [{ studentEnrollmentId, rawScore: 45 }],
+          scores: [{ studentEnrollmentId, rawScore: 18 }],
         },
         teacherUserId,
       );

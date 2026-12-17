@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'node:crypto';
@@ -107,6 +108,31 @@ export class IamMailerService {
   }
 
   private smtpWarningsLogged = false;
+  private pooled: { key: string; transporter: ReturnType<typeof nodemailer.createTransport> } | null = null;
+
+  /**
+   * One pooled SMTP connection per configuration, reused across emails (a new TLS + AUTH handshake to Gmail
+   * costs about a second per message). Rebuilt when the configuration changes.
+   */
+  private transporterFor(smtp: ReturnType<IamMailerService['getSmtpConfig']>): ReturnType<typeof nodemailer.createTransport> {
+    const key = createHash('sha256').update([smtp.host, smtp.port, smtp.secure, smtp.user, smtp.pass].join('|')).digest('hex');
+    if (this.pooled?.key === key) return this.pooled.transporter;
+    this.pooled?.transporter.close();
+    const transporter = nodemailer.createTransport({
+      pool: true,
+      maxConnections: 3,
+      maxMessages: 100,
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      auth: { user: smtp.user, pass: smtp.pass },
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 15_000,
+    });
+    this.pooled = { key, transporter };
+    return transporter;
+  }
 
   /**
    * Safe, secret-free configuration checks. Gmail rewrites the From header to the
@@ -115,7 +141,13 @@ export class IamMailerService {
   public getSmtpConfigWarnings(): string[] {
     const smtp = this.getSmtpConfig();
     const warnings: string[] = [];
-    if (!smtp.configured) return warnings;
+    if (/localhost|127\.0\.0\.1/i.test(smtp.webBaseUrl)) {
+      warnings.push(`Links in emails point to ${smtp.webBaseUrl}; set PUBLIC_WEB_BASE_URL to the public address of the portal so recipients can open them.`);
+    }
+    if (!smtp.configured) {
+      warnings.push('SMTP is not configured (SMTP_HOST, SMTP_USER, SMTP_PASS); no email is being sent.');
+      return warnings;
+    }
     if (!Number.isInteger(smtp.port) || smtp.port <= 0) warnings.push('SMTP_PORT is not a valid port number.');
     if (smtp.port === 465 && !smtp.secure) warnings.push('SMTP_PORT 465 requires SMTP_SECURE=true (implicit TLS).');
     if (smtp.port === 587 && smtp.secure) warnings.push('SMTP_PORT 587 uses STARTTLS; set SMTP_SECURE=false.');
@@ -435,18 +467,7 @@ export class IamMailerService {
     }
 
     try {
-      const transporter = nodemailer.createTransport({
-        host: smtp.host,
-        port: smtp.port,
-        secure: smtp.secure,
-        auth: {
-          user: smtp.user,
-          pass: smtp.pass,
-        },
-        connectionTimeout: 10_000,
-        greetingTimeout: 10_000,
-        socketTimeout: 15_000,
-      });
+      const transporter = this.transporterFor(smtp);
 
       const fromHeader = `"${effectiveFromName}" <${senderEmail}>`;
       const info = await transporter.sendMail({
@@ -515,9 +536,12 @@ export class IamMailerService {
       return [];
     }
     const take = Math.min(Math.max(Number(params?.limit || 100), 1), 300);
+    // Status is filtered in the database (not after the newest N rows), so older failures are never hidden.
+    const status = params?.status?.trim();
     const logs = await this.prisma.auditLog.findMany({
       where: {
         targetEntity: 'EmailDelivery',
+        ...(status ? { afterRedacted: { path: ['deliveryStatus'], equals: status } } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take,
@@ -540,11 +564,12 @@ export class IamMailerService {
           providerMessageId: after.providerMessageId || null,
           errorMessage: after.errorMessage || row.reason || null,
           retryable: Boolean(after.retryable && after.retryPayload),
+          // Activation / credential emails are never replayed (their links are single-use); they are re-issued.
+          sensitive: Boolean(after.sensitiveCredential),
           createdAt: row.createdAt,
         };
       })
       .filter((item) => {
-        if (params?.status && item.deliveryStatus !== params.status) return false;
         if (params?.search) {
           const q = params.search.trim().toLowerCase();
           return (
@@ -555,6 +580,18 @@ export class IamMailerService {
         }
         return true;
       });
+  }
+
+  /** Delivery totals of the last N days (for the administrator's email page). */
+  public async emailDeliverySummary(days = 7) {
+    if (!this.prisma) return { days, sent: 0, failed: 0, notConfigured: 0 };
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const rows = await this.prisma.$queryRaw<Array<{ status: string | null; n: number }>>`
+      SELECT after_redacted->>'deliveryStatus' AS status, count(*)::int AS n
+      FROM audit_log WHERE target_entity = 'EmailDelivery' AND created_at >= ${since}
+      GROUP BY 1`;
+    const get = (k: string) => rows.find((r) => r.status === k)?.n ?? 0;
+    return { days, sent: get('SENT'), failed: get('SEND_FAILED'), notConfigured: get('SMTP_NOT_CONFIGURED') };
   }
 
   public async retryEmailByAuditId(auditId: string, actorUserId?: string): Promise<EmailDispatchResult> {
@@ -747,7 +784,8 @@ export class IamMailerService {
       replyTo: OFFICIAL_SCHOOL_EMAIL,
       templateType: params.purpose === 'Recovery' ? 'PASSWORD_RECOVERY' : 'ACCOUNT_ACTIVATION',
       sensitiveCredential: true,
-      dedupeKey: `iam_${params.purpose.toLowerCase()}_${params.username}_${params.activationToken.slice(0, 12)}`,
+      // Never put any part of the raw token in the audit log: the key uses a hash of it.
+      dedupeKey: `iam_${params.purpose.toLowerCase()}_${params.username}_${createHash('sha256').update(params.activationToken).digest('hex').slice(0, 16)}`,
     });
   }
 

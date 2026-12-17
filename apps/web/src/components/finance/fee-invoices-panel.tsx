@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle, Clock, CreditCard, Loader2, Receipt, XCircle 
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { checkChapaPayment, goToChapaCheckout, startChapaCheckout } from '@/lib/chapa-checkout';
 
 export interface PayableInvoice {
   invoiceId: string;
@@ -105,6 +106,8 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
   const [method, setMethod] = useState<string>('');
   const [paying, setPaying] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
+  /** The payment reference once the server has created the attempt (shown while leaving for Chapa). */
+  const [startedRef, setStartedRef] = useState<string | null>(null);
   /** 0 = whole balance; N = the first N unpaid periods. */
   const [periods, setPeriods] = useState(0);
   const requestId = useRef(0);
@@ -136,11 +139,25 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
 
   useRealtimeSync(['finance'], () => void load());
 
+  // Back from Chapa without its redirect (no public return address): check each open payment with Chapa once,
+  // then reload, so a completed payment shows as paid without waiting for the background check.
+  const checkedRefs = useRef(new Set<string>());
+  useEffect(() => {
+    const refs = (data?.invoices ?? [])
+      .map((i) => i.openAttempt?.txRef)
+      .filter((r): r is string => !!r && !checkedRefs.current.has(r));
+    if (refs.length === 0) return;
+    refs.forEach((r) => checkedRefs.current.add(r));
+    void Promise.all(refs.map((r) => checkChapaPayment(`/api/v1/finance/chapa/transactions/${encodeURIComponent(r)}`))).then((statuses) => {
+      if (statuses.some((st) => st && st !== 'Pending' && st !== 'Initiated')) void load();
+    });
+  }, [data, load]);
+
   const openPay = (inv: PayableInvoice) => {
     setSelected(inv);
     setPayError(null);
     setMethod(data?.onlinePayment.methods[0]?.slug ?? '');
-    // Continuing an open checkout: keep its amount, so the same TEST transaction is reused.
+    // Continuing an open checkout: keep its amount, so the same transaction is reused.
     const open = inv.openPeriods ?? [];
     let n = 0;
     if (inv.openAttempt?.amountEtb !== undefined && inv.openAttempt.amountEtb < inv.remainingEtb) {
@@ -153,38 +170,18 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
     if (!selected || paying) return;
     setPaying(true);
     setPayError(null);
-    // Opened synchronously in the click so browsers allow it; used only when Chapa cannot redirect
-    // back to this site (no public HTTPS return URL, e.g. local development).
-    const checkoutTab = typeof window !== 'undefined' ? window.open('', '_blank') : null;
+    setStartedRef(null);
     try {
-      const res = await fetch('/api/v1/finance/chapa/checkout', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'content-type': 'application/json' },
-        // No amount is sent: the server charges the balance, or the first N unpaid periods.
-        body: JSON.stringify({ invoiceId: selected.invoiceId, method: method || undefined, periods: periods > 0 ? periods : undefined }),
+      // No amount is sent: the server charges the balance, or the first N unpaid periods.
+      const out = await startChapaCheckout('/api/v1/finance/chapa/checkout', {
+        invoiceId: selected.invoiceId,
+        method: method || undefined,
+        periods: periods > 0 ? periods : undefined,
       });
-      const body = await res.json().catch(() => null);
-      const out = unwrap(body);
-      if (!res.ok || typeof out?.checkoutUrl !== 'string') {
-        checkoutTab?.close();
-        setPayError(body?.error?.message || body?.message || 'The payment could not be started.');
-        setPaying(false);
-        return;
-      }
-      const statusPage = `/payments/chapa/return?ref=${encodeURIComponent(out.txRef)}`;
-      if (out.returnsToSite === false && checkoutTab) {
-        // Chapa TEST checkout in the new tab; this tab shows the server-verified status.
-        checkoutTab.location.href = out.checkoutUrl;
-        window.location.assign(statusPage);
-        return;
-      }
-      checkoutTab?.close();
-      // Leave for Chapa's hosted checkout; the return page verifies the result with the server.
-      window.location.assign(out.checkoutUrl);
-    } catch {
-      checkoutTab?.close();
-      setPayError('Unable to reach the server. Nothing was charged.');
+      setStartedRef(out.txRef);
+      goToChapaCheckout(out);
+    } catch (e: any) {
+      setPayError(e?.message || 'The payment could not be started.');
       setPaying(false);
     }
   };
@@ -252,7 +249,7 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   </tr>
                 ))}
               {!loading && invoices.length === 0 && !error && (
-                <tr><td colSpan={10} className="py-6 text-center text-slate-500">No fees have been billed yet. Fees appear here as soon as the School Director approves them.</td></tr>
+                <tr><td colSpan={10} className="py-6 text-center text-slate-500">No fees billed yet.</td></tr>
               )}
               {invoices.map((inv) => (
                 <tr key={inv.invoiceId} className="border-b border-slate-50 align-top">
@@ -309,13 +306,13 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                   <td className="py-2.5 pr-3">
                     {statusBadge(inv.status)}
                     {inv.openAttempt && inv.remainingEtb > 0 && (
-                      <div className="mt-1 text-[10px] text-amber-700 flex items-center gap-1"><Clock className="w-3 h-3" /> Payment awaiting confirmation</div>
+                      <div className="mt-1 text-[10px] text-amber-700 flex items-center gap-1"><Clock className="w-3 h-3" /> Payment being confirmed</div>
                     )}
                   </td>
                   <td className="py-2.5 text-right">
                     {inv.remainingEtb > 0 && online?.available && (
                       <Button className="h-7 text-[11px] font-bold bg-stitch-primary text-white hover:bg-stitch-primary-700" onClick={() => openPay(inv)}>
-                        {inv.openAttempt ? 'Continue payment' : 'Pay with Chapa'}
+                        {inv.openAttempt ? 'Continue payment' : 'Pay now'}
                       </Button>
                     )}
                   </td>
@@ -425,14 +422,18 @@ export function FeeInvoicesPanel({ studentId, payerLabel }: { studentId?: string
                 </label>
               ))}
             </fieldset>
-            <p className="text-[11px] text-slate-500">
-              You will complete the payment on Chapa&apos;s secure checkout page. The invoice is updated only after the school verifies the transaction with Chapa.
-            </p>
+            <p className="text-[11px] text-slate-500">Secure checkout by Chapa. The invoice updates once the payment is verified.</p>
+            {paying && (
+              <div className="text-xs bg-sky-50 border border-sky-200 text-sky-900 rounded-lg p-2.5 flex gap-2" role="status" aria-live="polite">
+                <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                <span>{startedRef ? 'Opening Chapa checkout…' : 'Starting payment…'}</span>
+              </div>
+            )}
             {payError && <div className="text-xs bg-rose-50 border border-rose-200 text-rose-800 rounded-lg p-2.5 flex gap-2"><XCircle className="w-4 h-4 shrink-0" /> {payError}</div>}
             <div className="flex justify-end gap-2">
               <Button variant="outline" className="text-xs" disabled={paying} onClick={() => setSelected(null)}>Cancel</Button>
               <Button className="text-xs font-bold bg-stitch-primary text-white hover:bg-stitch-primary-700" disabled={paying || !method} onClick={() => void startCheckout()}>
-                {paying ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> Opening Chapa…</> : <><CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Continue to Chapa checkout</>}
+                {paying ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> {startedRef ? 'Redirecting…' : 'Starting payment…'}</> : <><CheckCircle className="w-3.5 h-3.5 mr-1.5" /> Pay now</>}
               </Button>
             </div>
           </Card>

@@ -119,9 +119,25 @@ export interface DeptAssignmentOptionsData {
     gradeName: string;
     label: string;
     gradeId?: string;
+    streamId?: string | null;
+    streamName?: string | null;
     academicYearId?: string | null;
   }>;
   grades?: Array<{ id: string; name: string; gradeNumber?: number }>;
+  streams?: Array<{ id: string; code: string; name: string }>;
+  curricula?: Array<{
+    id: string;
+    academicYearId: string;
+    gradeId: string;
+    streamId: string | null;
+    subjectId: string;
+    subjectCode: string;
+    subjectName: string;
+    semester: string;
+    weeklyPeriods: number;
+    passingMark: number;
+    maxMarks: number;
+  }>;
   academicYears: Array<{ id: string; name: string; isActive: boolean }>;
   faculty: DeptFacultyItem[];
   coverage?: {
@@ -164,18 +180,27 @@ export interface DeptTimetableSlot {
 }
 
 export interface DeptCurriculumState {
+  academicYearId?: string | null;
   subjects: { id: string; code: string; name: string }[];
-  grades: { id: string; gradeNumber: number; name: string }[];
-  academicYears: { id: string; code: string; name: string; isCurrent: boolean }[];
+  grades: { id: string; gradeNumber: number; name: string; requiresStream?: boolean }[];
+  streams?: { id: string; code: string; name: string }[];
+  academicYears: { id: string; code: string; name: string; isCurrent: boolean; status?: string }[];
   curricula: {
     id: string;
+    academicYearId?: string;
     academicYearName: string;
+    gradeId?: string;
     gradeName: string;
+    streamId?: string | null;
     streamName: string;
+    subjectId?: string;
     subjectCode: string;
     subjectName: string;
+    semester?: string;
     weeklyPeriods: number;
     passingMark: number;
+    maxMarks?: number;
+    isActive?: boolean;
   }[];
 }
 
@@ -398,9 +423,9 @@ function useDeptHeadStoreState(enabled = true) {
   }, [refresh, enabled]);
 
   const postJson = useCallback(
-    async (url: string, body: unknown) => {
+    async (url: string, body: unknown, method: 'POST' | 'PATCH' = 'POST') => {
       const res = await fetch(url, {
-        method: 'POST',
+        method,
         headers: { 'content-type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify(body),
@@ -411,11 +436,44 @@ function useDeptHeadStoreState(enabled = true) {
       const data = await res.json();
       invalidateClientCache('/api/v1/depthead/');
       invalidateClientCache('/api/v1/teacher/');
+      invalidateClientCache('/api/v1/academics/');
       invalidateClientCache('/api/v1/hr/');
       await refresh(true);
       return data;
     },
     [refresh],
+  );
+
+  const loadAssignmentOptions = useCallback(async (academicYearId?: string) => {
+    const q = academicYearId ? `?academicYearId=${encodeURIComponent(academicYearId)}` : '';
+    const { ok, data } = await cachedSectionJson<DeptAssignmentOptionsData>(
+      `/api/v1/depthead/assignment-options${q}`,
+      { force: true },
+    );
+    if (ok && data) {
+      setAssignmentOptions(data);
+    }
+    return data;
+  }, []);
+
+  const loadCurriculum = useCallback(
+    async (filters?: { academicYearId?: string; gradeId?: string; streamId?: string; semester?: string }) => {
+      const qs = new URLSearchParams();
+      if (filters?.academicYearId) qs.set('academicYearId', filters.academicYearId);
+      if (filters?.gradeId) qs.set('gradeId', filters.gradeId);
+      if (filters?.streamId) qs.set('streamId', filters.streamId);
+      if (filters?.semester) qs.set('semester', filters.semester);
+      const query = qs.toString();
+      const { ok, data } = await cachedSectionJson<DeptCurriculumState>(
+        `/api/v1/depthead/curriculum${query ? `?${query}` : ''}`,
+        { force: true },
+      );
+      if (ok && data) {
+        setCurriculum(data);
+      }
+      return data;
+    },
+    [],
   );
 
   const reviewModerationBatch = useCallback(
@@ -434,12 +492,29 @@ function useDeptHeadStoreState(enabled = true) {
     (payload: {
       academicYearId?: string;
       gradeId: string;
+      streamId?: string;
+      semester?: string;
       subjectId?: string;
       subjectCode?: string;
       subjectName?: string;
       weeklyPeriods: number;
       passingMark?: number;
+      maxMarks?: number;
     }) => postJson('/api/v1/depthead/curriculum', payload),
+    [postJson],
+  );
+
+  const updateCurriculumMapping = useCallback(
+    (
+      curriculumId: string,
+      payload: {
+        weeklyPeriods?: number;
+        passingMark?: number;
+        maxMarks?: number;
+        semester?: string;
+        isActive?: boolean;
+      },
+    ) => postJson(`/api/v1/depthead/curriculum/${curriculumId}`, payload, 'PATCH'),
     [postJson],
   );
 
@@ -452,6 +527,14 @@ function useDeptHeadStoreState(enabled = true) {
       employeeId: string;
       assignmentRole?: 'Primary' | 'CoTeacher';
     }) => postJson('/api/v1/depthead/assignments', payload),
+    [postJson],
+  );
+
+  const reassignAssignment = useCallback(
+    (
+      assignmentId: string,
+      payload: { employeeId?: string; assignmentRole?: 'Primary' | 'CoTeacher' },
+    ) => postJson(`/api/v1/depthead/assignments/${assignmentId}`, payload, 'PATCH'),
     [postJson],
   );
 
@@ -474,15 +557,26 @@ function useDeptHeadStoreState(enabled = true) {
     curriculum,
     analytics,
     discrepancies,
+    loadAssignmentOptions,
+    loadCurriculum,
     reviewModerationBatch,
     reviewLessonPlan,
     addCurriculumMapping,
+    updateCurriculumMapping,
     assignTeacher,
+    reassignAssignment,
     deactivateAssignment,
   };
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedDeptHeadStore = createSharedRoleStore(useDeptHeadStoreState, (store) => void store.refresh(true));
+const sharedDeptHeadStore = createSharedRoleStore(
+  useDeptHeadStoreState,
+  (store) => void store.refresh(true),
+  {
+    domains: ['academics', 'results', 'notifications'],
+    refresh: (store) => void store.refresh(true),
+  },
+);
 export const DeptHeadStoreProvider = sharedDeptHeadStore.Provider;
 export const useDeptHeadStore = sharedDeptHeadStore.useStore;

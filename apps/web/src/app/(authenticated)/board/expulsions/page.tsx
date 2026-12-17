@@ -1,23 +1,94 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
-import {
-  ShieldAlert,
-  ArrowLeft,
-  CheckCircle,
-  AlertTriangle,
-  Scale,
-  UserX,
-  FileText,
-  Gavel,
-} from 'lucide-react';
+import { ArrowLeft, AlertTriangle, Scale, Gavel } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { useBoardStore } from '@/lib/use-board-store';
+import { useBoardStore, EXPULSION_OUTCOME_LABELS, type ExpulsionOutcome } from '@/lib/use-board-store';
+
+function DecisionForm({ caseId, onDone }: { caseId: string; onDone: () => void }) {
+  const { ratifyExpulsionCase } = useBoardStore();
+  const [outcome, setOutcome] = useState<ExpulsionOutcome>('RATIFIED_EXPULSION');
+  const [decisionNumber, setDecisionNumber] = useState('');
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!decisionNumber.trim()) {
+      setError('A decision number is required.');
+      return;
+    }
+    setSubmitting(true);
+    const result = await ratifyExpulsionCase(caseId, outcome, decisionNumber, notes);
+    setSubmitting(false);
+    if (!result.ok) {
+      setError(result.error || 'Decision could not be recorded.');
+      return;
+    }
+    onDone();
+  };
+
+  return (
+    <form onSubmit={submit} className="pt-3 border-t border-slate-100 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+      <div>
+        <label className="block font-bold text-slate-700 mb-1">Board determination</label>
+        <select
+          value={outcome}
+          onChange={(e) => setOutcome(e.target.value as ExpulsionOutcome)}
+          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+        >
+          {(Object.keys(EXPULSION_OUTCOME_LABELS) as ExpulsionOutcome[]).map((k) => (
+            <option key={k} value={k}>
+              {EXPULSION_OUTCOME_LABELS[k]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label className="block font-bold text-slate-700 mb-1">Decision number *</label>
+        <input
+          type="text"
+          required
+          maxLength={40}
+          value={decisionNumber}
+          onChange={(e) => setDecisionNumber(e.target.value)}
+          placeholder="e.g. BRD-EXP-2026-003"
+          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-mono"
+        />
+      </div>
+      <div className="md:col-span-3">
+        <label className="block font-bold text-slate-700 mb-1">Reasons / conditions</label>
+        <textarea
+          rows={2}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs"
+        />
+      </div>
+      {error && <div className="md:col-span-3 text-red-700 font-bold">{error}</div>}
+      <div className="md:col-span-3 flex justify-end gap-2">
+        <button type="button" onClick={onDone} className="px-3 py-1.5 border border-slate-300 text-slate-700 rounded-lg font-bold">
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-red-700 text-white hover:bg-red-800 font-bold disabled:opacity-60"
+        >
+          <Gavel className="w-3.5 h-3.5" />
+          <span>{submitting ? 'Recording…' : 'Record Board Decision'}</span>
+        </button>
+      </div>
+    </form>
+  );
+}
 
 export default function BoardExpulsionsPage() {
-  const { expulsions, ratifyExpulsionCase, feedbackNotice, setFeedbackNotice } = useBoardStore();
+  const { expulsions, feedbackNotice, feedbackIsError, setFeedbackNotice, loadError, isLoaded } = useBoardStore();
+  const [openCaseId, setOpenCaseId] = useState<string | null>(null);
 
   const pendingCount = expulsions.filter((e) => e.boardDecision === 'PENDING_RATIFICATION').length;
 
@@ -34,57 +105,65 @@ export default function BoardExpulsionsPage() {
             <span>/</span>
             <span>Statutory Disciplinary Oversight</span>
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">
-            Disciplinary Expulsion Ratification Panel
-          </h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Disciplinary Expulsion Ratification Panel</h1>
           <p className="text-xs text-slate-500 mt-1">
-            Quorum review of Level 3 disciplinary recommendations escalated by School Director pursuant to Institutional Code
+            Major and Severe disciplinary cases on record, with any board determination recorded against them
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1.5">
-            <AlertTriangle className="w-4 h-4 text-amber-600" />
-            <span>{pendingCount} Awaiting Board Determination</span>
-          </span>
-        </div>
+        <span className="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1.5 self-start md:self-center">
+          <AlertTriangle className="w-4 h-4 text-amber-600" />
+          <span>{pendingCount} Without Board Decision</span>
+        </span>
       </div>
 
       {feedbackNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
+            feedbackIsError ? 'bg-red-50 border-red-200 text-red-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
           <span>{feedbackNotice}</span>
-          <button onClick={() => setFeedbackNotice(null)} className="text-emerald-700 font-bold hover:underline">
+          <button onClick={() => setFeedbackNotice(null)} className="font-bold hover:underline">
             Dismiss
           </button>
         </div>
       )}
 
-      {/* Statutory Requirement Warning */}
+      {loadError && (
+        <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">{loadError}</div>
+      )}
+
       <Card className="p-5 bg-amber-50/70 border border-amber-200 text-amber-900 rounded-xl space-y-2">
         <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-wider text-amber-800">
           <Scale className="w-4 h-4 text-amber-700" />
-          <span>Statutory Authority: Permanent Student Expulsion Mandate</span>
+          <span>How board determinations are recorded</span>
         </div>
         <p className="text-xs text-amber-800/90 leading-relaxed">
-          Pursuant to MAFED Academy Institutional Bylaws Article 19 and Addis Ababa Regional Education Bureau Disciplinary Directives,
-          neither teachers nor the School Director may execute a final, permanent student expulsion. The Board of Trustees holds the sole
-          statutory authority to ratify permanent expulsions after verifying that fair-hearing due process was fully accorded.
+          A determination is stored as a governance decision of type Expulsion linked to the case. The case status itself
+          (for example DecisionMade or Closed) is advanced by the Director&apos;s office.
         </p>
       </Card>
 
-      {/* Escalation Cases List */}
+      {isLoaded && expulsions.length === 0 && !loadError && (
+        <Card className="p-6 bg-white border-stitch-border text-xs text-slate-500">
+          No Major or Severe disciplinary cases are on record.
+        </Card>
+      )}
+
       <div className="space-y-4">
         {expulsions.map((c) => (
-          <Card key={c.caseId} className="p-6 bg-white border-stitch-border space-y-4 hover:shadow-md transition-shadow">
+          <Card key={c.caseId} className="p-6 bg-white border-stitch-border space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-mono font-bold text-slate-800 text-xs px-2 py-0.5 rounded bg-slate-100">
-                  {c.caseId}
+                  {c.caseId.slice(0, 8)}
                 </span>
                 <h3 className="font-bold text-slate-900 text-sm">{c.studentName}</h3>
-                <span className="font-mono text-xs text-slate-500">({c.studentId})</span>
+                <span className="font-mono text-xs text-slate-500">({c.studentId || '—'})</span>
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">{c.severity}</span>
                 <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold">
-                  {c.gradeLevel}
+                  Case: {c.caseStatus || '—'}
                 </span>
               </div>
 
@@ -92,59 +171,42 @@ export default function BoardExpulsionsPage() {
                 className={
                   c.boardDecision === 'PENDING_RATIFICATION'
                     ? 'px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-200'
-                    : c.boardDecision === 'RATIFIED_EXPULSION'
-                    ? 'px-2.5 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800 border border-red-200'
                     : 'px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200'
                 }
               >
-                {c.boardDecision}
+                {c.boardDecision === 'PENDING_RATIFICATION' ? 'No board decision' : 'Board decision recorded'}
               </span>
             </div>
 
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs text-slate-700">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">Incident Finding & Severity:</span>
+              <span className="text-[10px] uppercase font-bold text-slate-400 block">Case summary (recorded {c.recordedAt || '—'}):</span>
               <p className="leading-relaxed font-medium">{c.incidentSummary}</p>
             </div>
 
-            <div className="space-y-1 text-xs">
-              <span className="text-[10px] uppercase font-bold text-slate-400 block">Director Recommendation:</span>
-              <p className="text-slate-700 leading-relaxed">{c.directorRecommendation}</p>
-            </div>
-
-            <div className="p-3 rounded-lg bg-stitch-surface border border-stitch-border text-xs text-slate-700 space-y-1">
-              <span className="font-bold text-slate-900 flex items-center gap-1.5">
-                <Gavel className="w-3.5 h-3.5 text-stitch-gold" />
-                <span>Legal Counsel Due Process Review:</span>
-              </span>
-              <p className="text-slate-600">{c.legalCounselReview}</p>
-            </div>
-
-            {c.boardDecision === 'PENDING_RATIFICATION' ? (
-              <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-slate-500">Formal Hearing Date: {c.hearingDate}</span>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => ratifyExpulsionCase(c.caseId, 'COMMUTED_TO_SUSPENSION')}
-                    className="px-3.5 py-1.5 rounded-lg border border-amber-300 text-amber-800 hover:bg-amber-50 text-xs font-bold transition-colors"
-                  >
-                    Commute to 2-Week Suspension
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => ratifyExpulsionCase(c.caseId, 'RATIFIED_EXPULSION')}
-                    className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-red-700 text-white hover:bg-red-800 text-xs font-bold transition-colors shadow-2xs"
-                  >
-                    <Gavel className="w-3.5 h-3.5" />
-                    <span>Ratify Expulsion</span>
-                  </button>
+            {c.boardDecision === 'DECISION_RECORDED' ? (
+              <div className="pt-2 border-t border-slate-100 space-y-1 text-[11px] text-slate-500">
+                <div className="flex items-center justify-between">
+                  <span>
+                    Decision: <strong className="text-slate-800 font-mono">{c.decisionNumber}</strong>
+                  </span>
+                  <span>
+                    Date: <strong className="text-slate-800">{c.ratificationDate || '—'}</strong>
+                  </span>
                 </div>
+                <p className="text-slate-700">{c.decisionSummary}</p>
               </div>
+            ) : openCaseId === c.caseId ? (
+              <DecisionForm caseId={c.caseId} onDone={() => setOpenCaseId(null)} />
             ) : (
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                <span>Ratified by: <strong className="text-slate-800">{c.ratifiedBy}</strong></span>
-                <span>Date of Determination: <strong className="text-slate-800">{c.ratificationDate}</strong></span>
+              <div className="pt-3 border-t border-slate-100 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => setOpenCaseId(c.caseId)}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-red-700 text-white hover:bg-red-800 text-xs font-bold"
+                >
+                  <Gavel className="w-3.5 h-3.5" />
+                  <span>Record Board Determination</span>
+                </button>
               </div>
             )}
           </Card>

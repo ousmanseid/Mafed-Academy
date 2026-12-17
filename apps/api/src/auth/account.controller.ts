@@ -64,9 +64,32 @@ export class AccountController {
     try {
       this.accountService.validateTokenRecord(tokenRecord);
     } catch (error: any) {
+      // A known link that expired or was replaced can be renewed by its owner while the account still waits
+      // for activation; an unknown token cannot (nothing is revealed about it).
+      const account = tokenRecord?.user;
+      const used = Boolean(tokenRecord?.consumedAt || (tokenRecord as any)?.usedAt);
+      const code = !tokenRecord
+        ? 'TOKEN_INVALID'
+        : account?.status === 'Active' && !(account as any)?.mustChangePassword
+          ? 'ACCOUNT_ALREADY_ACTIVE'
+          : used
+            ? 'TOKEN_USED'
+            : 'TOKEN_EXPIRED';
       return {
         valid: false,
-        reason: error?.message || 'Activation token is expired or already consumed.',
+        code,
+        canRequestNew:
+          Boolean(tokenRecord) &&
+          tokenRecord!.purpose === 'Activation' &&
+          (account?.status === 'PendingActivation' || account?.status === 'Invited'),
+        reason:
+          code === 'ACCOUNT_ALREADY_ACTIVE'
+            ? 'This account is already activated. Sign in with your username and password.'
+            : code === 'TOKEN_USED'
+              ? 'This activation link has been replaced by a newer one or was already used.'
+              : code === 'TOKEN_EXPIRED'
+                ? 'This activation link has expired.'
+                : error?.message || 'Activation token is expired or already consumed.',
       };
     }
 
@@ -186,6 +209,10 @@ export class AccountController {
     });
 
     const activatedUser = tokenRecord?.user as any;
+    const confirmPerson = activatedUser?.personId
+      ? await this.prisma.person.findUnique({ where: { id: activatedUser.personId }, select: { firstName: true, lastName: true } })
+      : null;
+    const confirmName = [confirmPerson?.firstName, confirmPerson?.lastName].filter(Boolean).join(' ');
     // Teachers and parents / guardians: confirm activation to the registered address (never includes a password).
     const confirmRole =
       user.actorCode === ActorCode.ACT_08 ? 'Teacher' : user.actorCode === ActorCode.ACT_12 ? 'Parent / Guardian' : null;
@@ -193,7 +220,7 @@ export class AccountController {
       void this.mailer
         .sendAccountActivatedConfirmation({
           toEmail: activatedUser.email,
-          fullName: activatedUser.username,
+          fullName: confirmName || activatedUser.username,
           username: activatedUser.username,
           roleTitle: confirmRole,
         })
@@ -201,6 +228,83 @@ export class AccountController {
     }
 
     return { success: true, message: 'Account successfully activated. You may now log in.' };
+  }
+
+  /**
+   * The owner of an expired (or replaced) activation link asks for a new one. Works only from a link this
+   * system issued, only while the account still waits for activation, at most once every 2 minutes; the new
+   * link goes to the email address on the account (never to an address given in the request).
+   */
+  @PublicRoute()
+  @UseGuards(RateLimiterGuard)
+  @AuthRateLimit()
+  @Post('activate/request-new')
+  @HttpCode(HttpStatus.OK)
+  async requestNewActivationLink(@Body() body: { token?: string }, @Req() req?: Request) {
+    const clientIp = req?.ip || 'unknown';
+    const rateCheck = this.rateLimiter?.checkLimit(`activate-renew:${clientIp}`, 5, 600);
+    if (rateCheck && !rateCheck.isAllowed) throw Errors.rateLimitExceeded(rateCheck.resetSeconds);
+    const raw = String(body?.token ?? '').trim();
+    if (raw.length < 16) throw Errors.validation('This link is not valid.');
+    const record = await this.prisma.activationToken.findUnique({
+      where: { tokenHash: this.accountService.hashToken(raw) },
+      include: {
+        user: {
+          include: {
+            person: { select: { firstName: true, lastName: true, primaryEmail: true } },
+            userRoles: { where: { revokedAt: null }, include: { role: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+    const user = record?.user;
+    if (!record || record.purpose !== 'Activation' || !user || (user.status !== 'PendingActivation' && user.status !== 'Invited')) {
+      throw Errors.validation('A new link cannot be sent for this account. Contact the school office.', undefined, 'RENEW_NOT_ALLOWED');
+    }
+    const toEmail = (user.email || user.person?.primaryEmail || '').trim();
+    if (!toEmail.includes('@')) throw Errors.validation('No email address is on file for this account. Contact the school office.');
+    const recent = await this.prisma.activationToken.findFirst({
+      where: { userId: user.id, purpose: 'Activation', consumedAt: null, createdAt: { gt: new Date(Date.now() - 2 * 60 * 1000) } },
+      select: { id: true },
+    });
+    if (recent) throw Errors.conflict('A new link was sent less than 2 minutes ago. Check your inbox (and spam folder).', 'INVITATION_RECENTLY_SENT');
+
+    await this.prisma.activationToken.updateMany({
+      where: { userId: user.id, purpose: 'Activation', consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+    const { rawToken, tokenHash, expiresAt } = this.accountService.generateSecureToken(72);
+    const created = await this.prisma.activationToken.create({
+      data: { userId: user.id, tokenHash, purpose: 'Activation', channel: 'Email', expiresAt },
+      select: { id: true },
+    });
+    const mail = this.mailer
+      ? await this.mailer.sendActivationInvite({
+          toEmail,
+          fullName: [user.person?.firstName, user.person?.lastName].filter(Boolean).join(' ') || user.username,
+          username: user.username,
+          roleTitle: user.userRoles?.[0]?.role?.name || 'Mafed Academy user',
+          activationToken: rawToken,
+          expiresAt,
+          purpose: 'Activation',
+        })
+      : { sent: false, status: 'SMTP_NOT_CONFIGURED' as const };
+    if (!mail.sent) {
+      await this.prisma.activationToken.update({ where: { id: created.id }, data: { consumedAt: new Date() } });
+    }
+    await this.audit.log({
+      entityType: 'UserAccount',
+      entityId: user.id,
+      eventCategory: 'Auth',
+      action: 'ACTIVATION_LINK_RENEWED',
+      actorUserId: user.id,
+      afterState: { emailSent: mail.sent, emailStatus: mail.status },
+    } as any);
+    if (!mail.sent) {
+      throw Errors.conflict('The email could not be sent right now. Try again later or contact the school office.', 'EMAIL_NOT_SENT');
+    }
+    const masked = toEmail.replace(/^(.)(.*)(.@.*)$/, (_m, a, mid, b) => `${a}${'*'.repeat(Math.max(1, mid.length))}${b}`);
+    return { sent: true, toEmailMasked: masked, expiresAt: expiresAt.toISOString() };
   }
 
   /**

@@ -29,14 +29,20 @@ export default function SchoolBoardConsolePage() {
     projects,
     accreditation,
     feedbackNotice,
+    feedbackIsError,
     setFeedbackNotice,
     exportBoardPack,
   } = useBoardStore();
 
   const currentFiduciary = fiduciary[0];
   const pendingExpulsionsCount = expulsions.filter((e) => e.boardDecision === 'PENDING_RATIFICATION').length;
-  const ratifiedResolutionsCount = resolutions.filter((r) => r.status === 'RATIFIED').length;
-  const fiscalSolvency = `ETB ${((currentFiduciary?.netOperatingSurplusEtb ?? 0) / 1_000_000).toFixed(1)}M`;
+  const recordedDecisionsCount = resolutions.length;
+  const policyApprovalsCount = resolutions.filter((r) => r.decisionType === 'PolicyApproval').length;
+  const fiscalSolvency = currentFiduciary
+    ? `${currentFiduciary.collectionRatePercent}% collected`
+    : '—';
+  const etb = (value: number | undefined) =>
+    value === undefined ? '—' : `ETB ${value.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
   const academicQuality = benchmarks[0]?.currentValue || '—';
   const accreditationStanding = accreditation.regulatoryBody
     ? accreditation.standing.replace(/_/g, ' ')
@@ -48,22 +54,26 @@ export default function SchoolBoardConsolePage() {
         actions={
           <button
             type="button"
-            onClick={() => exportBoardPack()}
+            onClick={() => void exportBoardPack()}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-stitch-primary text-white text-xs font-bold hover:bg-stitch-primary-600 transition-colors shadow-2xs self-start sm:self-auto"
           >
             <Download className="w-4 h-4 text-stitch-gold" />
-            <span>Export Board Pack (PDF)</span>
+            <span>Generate Board Pack</span>
           </button>
         }
       />
 
       {feedbackNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between animate-in fade-in duration-200">
+        <div
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between animate-in fade-in duration-200 ${
+            feedbackIsError ? 'bg-red-50 border-red-200 text-red-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
           <span className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
+            <CheckCircle className="w-4 h-4" />
             {feedbackNotice}
           </span>
-          <button onClick={() => setFeedbackNotice(null)} className="text-emerald-700 font-bold hover:underline ml-4">
+          <button onClick={() => setFeedbackNotice(null)} className="font-bold hover:underline ml-4">
             Dismiss
           </button>
         </div>
@@ -75,10 +85,10 @@ export default function SchoolBoardConsolePage() {
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Academic Quality</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">{academicQuality}</span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">MoE Benchmark</span>
+            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Live</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>University entrance rate</span>
+            <span>{benchmarks[0]?.title || 'No academic benchmark on record'}</span>
             <Link href="/board/academics" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
               <span>View</span>
               <ArrowRight className="w-3 h-3" />
@@ -87,13 +97,13 @@ export default function SchoolBoardConsolePage() {
         </Card>
 
         <Card className="p-5 bg-white border-stitch-border hover:shadow-md transition-shadow">
-          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Fiscal Solvency (ETB)</span>
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Fee Collection</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">{fiscalSolvency}</span>
-            <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">Awaiting live data</span>
+            <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">Live</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Operating surplus on target</span>
+            <span>Outstanding: {etb(currentFiduciary?.totalOutstandingEtb)}</span>
             <Link href="/board/fiduciary" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
               <span>Ledgers</span>
               <ArrowRight className="w-3 h-3" />
@@ -108,7 +118,7 @@ export default function SchoolBoardConsolePage() {
             <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Standing</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Addis Ababa Education Bureau</span>
+            <span>{accreditation.regulatoryBody || 'No accreditation record on file'}</span>
             <Link href="/board/accreditation" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
               <span>License</span>
               <ArrowRight className="w-3 h-3" />
@@ -123,7 +133,7 @@ export default function SchoolBoardConsolePage() {
             <span className="text-xs font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded">Awaiting live enrollment data</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">
-            <span>Bole Bulbula Campus Infrastructure</span>
+            <span>Not computed by the system yet</span>
             <Link href="/board/strategic" className="text-stitch-primary hover:underline font-bold flex items-center gap-0.5">
               <span>Expansion</span>
               <ArrowRight className="w-3 h-3" />
@@ -140,12 +150,12 @@ export default function SchoolBoardConsolePage() {
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
           {[
-            { title: 'Fiduciary & Solvency', href: '/board/fiduciary', desc: 'Audited ETB balance sheets', icon: DollarSign, badge: fiscalSolvency },
-            { title: 'Academic Benchmarks', href: '/board/academics', desc: 'MoE Grade 12 cutoffs', icon: Award, badge: academicQuality },
-            { title: 'Resolutions & Minutes', href: '/board/governance', desc: 'Quorum votes & filings', icon: FileText, badge: `${ratifiedResolutionsCount} Ratified` },
-            { title: 'Policy Ratification', href: '/board/policies', desc: 'Tuition tariff BR-023 approval', icon: CheckCircle, badge: 'BR-023' },
-            { title: 'Expulsion Ratifications', href: '/board/expulsions', desc: 'Statutory Level 3 reviews', icon: ShieldAlert, badge: `${pendingExpulsionsCount} Pending` },
-            { title: 'Capital Projects', href: '/board/strategic', desc: 'STEM Phase 2 & Solar Grid', icon: Building, badge: `${projects.length} Projects` },
+            { title: 'Fee Billing & Collection', href: '/board/fiduciary', desc: 'Invoiced, collected, outstanding', icon: DollarSign, badge: fiscalSolvency },
+            { title: 'Academic Benchmarks', href: '/board/academics', desc: 'Live academic indicators', icon: Award, badge: academicQuality },
+            { title: 'Resolutions & Minutes', href: '/board/governance', desc: 'Recorded governance decisions', icon: FileText, badge: `${recordedDecisionsCount} Recorded` },
+            { title: 'Policy Ratification', href: '/board/policies', desc: 'Recorded policy approvals', icon: CheckCircle, badge: `${policyApprovalsCount} Approved` },
+            { title: 'Expulsion Ratifications', href: '/board/expulsions', desc: 'Major and Severe case reviews', icon: ShieldAlert, badge: `${pendingExpulsionsCount} Pending` },
+            { title: 'Capital Projects', href: '/board/strategic', desc: 'Not tracked by the system yet', icon: Building, badge: `${projects.length} Projects` },
             { title: 'Accreditation Standing', href: '/board/accreditation', desc: 'MoE accreditation certificate', icon: Shield, badge: accreditationStanding },
             { title: 'Keleme Board Copilot', href: '/board/keleme', desc: 'AI scenario & fiscal forecasts', icon: Sparkles, badge: 'MOD-16' },
             { title: 'Profile', href: '/profile', desc: 'Personal details, settings and security', icon: User, badge: 'Account' },
@@ -186,40 +196,34 @@ export default function SchoolBoardConsolePage() {
             <div>
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <DollarSign className="w-4 h-4 text-stitch-gold-700" />
-                Quarterly Fiduciary Performance (Q1 2017 E.C.)
+                Fee Billing & Collection{currentFiduciary?.label ? ` (${currentFiduciary.label})` : ''}
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                Audited financial breakdown across tuition revenues, capital expenditures, and faculty payroll
+                Student fee invoicing and collection as computed by the finance ledger
               </p>
             </div>
             <Link href="/board/fiduciary" className="text-xs font-bold text-stitch-primary hover:underline">
-              Detailed Audit →
+              Details →
             </Link>
           </div>
 
           <div className="space-y-3 text-xs">
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-              <span className="text-slate-600 font-medium">Gross Tuition & Admissions Revenue</span>
-              <span className="font-bold text-slate-900 font-mono">
-                ETB {(currentFiduciary?.grossTuitionRevenueEtb ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-              </span>
+              <span className="text-slate-600 font-medium">Total Invoiced</span>
+              <span className="font-bold text-slate-900 font-mono">{etb(currentFiduciary?.totalInvoicedEtb)}</span>
             </div>
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-              <span className="text-slate-600 font-medium">Faculty & Pedagogical Payroll</span>
-              <span className="font-bold text-slate-900 font-mono">
-                ETB {(currentFiduciary?.facultyPayrollEtb ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-              </span>
+              <span className="text-slate-600 font-medium">Total Collected</span>
+              <span className="font-bold text-slate-900 font-mono">{etb(currentFiduciary?.totalCollectedEtb)}</span>
             </div>
             <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50">
-              <span className="text-slate-600 font-medium">Campus Operations & STEM Lab Infrastructure</span>
-              <span className="font-bold text-slate-900 font-mono">
-                ETB {(currentFiduciary?.campusOperationsEtb ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-              </span>
+              <span className="text-slate-600 font-medium">Outstanding</span>
+              <span className="font-bold text-slate-900 font-mono">{etb(currentFiduciary?.totalOutstandingEtb)}</span>
             </div>
             <div className="flex items-center justify-between p-3 rounded-lg bg-emerald-50 border border-emerald-100">
-              <span className="text-emerald-900 font-bold">Net Operating Reserve</span>
+              <span className="text-emerald-900 font-bold">Collection Rate</span>
               <span className="font-bold text-emerald-700 font-mono">
-                ETB {(currentFiduciary?.netOperatingSurplusEtb ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                {currentFiduciary ? `${currentFiduciary.collectionRatePercent}%` : '—'}
               </span>
             </div>
           </div>

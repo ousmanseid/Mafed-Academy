@@ -169,6 +169,7 @@ export interface TeacherCourseworkItem {
 export interface TeacherSubmissionItem {
   id: string;
   assignmentId: string;
+  studentEnrollmentId?: string;
   assignmentTitle: string;
   maxScore: number;
   sectionName: string;
@@ -177,10 +178,11 @@ export interface TeacherSubmissionItem {
   studentCode: string;
   studentName: string;
   versionNo: number;
-  submittedAt: string;
+  submittedAt: string | null;
   isLate: boolean;
+  isMissing?: boolean;
   notes?: string | null;
-  status: 'Pending Review' | 'Graded';
+  status: 'Pending Review' | 'Graded' | 'ResubmissionRequested' | 'Not Submitted';
   score: number | null;
   comment: string | null;
   gradedAt?: string | null;
@@ -217,6 +219,7 @@ export interface TeacherStudentItem {
   gender: string;
   sectionId: string | null;
   sectionName: string;
+  registeredSubjectIds?: string[];
   attendanceRate: number;
   absenceCount: number;
   pastoralNotes: {
@@ -232,15 +235,39 @@ export interface TeacherGradebookData {
   employeeId: string;
   activeAssignment?: TeacherAssignmentSummary;
   assignments: TeacherAssignmentSummary[];
-  examinations: { id: string; name: string; status: string; gradeId: string }[];
+  examinations: {
+    id: string;
+    name: string;
+    status: string;
+    gradeId: string;
+    termName?: string | null;
+    semester?: string | null;
+  }[];
+  draftExaminationNames?: string[];
   activeExaminationId: string | null;
+  /** Draft → Complete → Submitted → Under Review → Approved → Published. */
+  workflowStage?: 'Draft' | 'Complete' | 'Submitted' | 'Under Review' | 'Approved' | 'Published';
+  /** The latest version was returned by the Department Head for correction. */
+  returnedForCorrection?: boolean;
+  /** Per component: students with a mark entered and still missing. */
+  componentProgress?: { componentId: string; name: string; entered: number; missing: number; complete: boolean }[];
+  /** Students enrolled in the section (registered in this course or not). */
+  sectionEnrolledCount?: number;
+  /** The examination's semester (the roster is the students registered in the course for it). */
+  semester?: string | null;
+  /** Marks can be entered only while the Registrar has the examination open. */
+  marksOpen?: boolean;
+  /** Why marks cannot be submitted because of the assessment set-up, or null. */
+  structureProblem?: string | null;
   components: { id: string; name: string; maxScore: number; weightPercent: number }[];
   roster: {
     studentEnrollmentId: string;
     studentCode: string;
     studentName: string;
-    scoresByComponent: Record<string, { rawScore: number; status: string }>;
+    /** rawScore null = not entered yet. */
+    scoresByComponent: Record<string, { rawScore: number | null; status: string }>;
     weightedTotal: number;
+    complete?: boolean;
   }[];
   latestStatus?: string;
   isLocked?: boolean;
@@ -343,7 +370,7 @@ function useTeacherStoreState(enabled = true) {
   } | null>(null);
 
   const refresh = useCallback(
-    async (force = false) => {
+    async (force = false, quiet = false) => {
       if (!enabled) return;
       if (force) {
         loadedSlicesRef.current.clear();
@@ -357,7 +384,7 @@ function useTeacherStoreState(enabled = true) {
         return;
       }
 
-      setLoading(true);
+      if (!quiet) setLoading(true); // a live refresh keeps the current data on screen
       setError(null);
       const failedSections: string[] = [];
       try {
@@ -539,12 +566,34 @@ function useTeacherStoreState(enabled = true) {
     [refresh],
   );
 
+  const loadSubmissions = useCallback(
+    async (params?: { assignmentId?: string; includeMissing?: boolean }): Promise<TeacherSubmissionItem[]> => {
+      const sp = new URLSearchParams();
+      if (params?.assignmentId && params.assignmentId !== 'ALL') sp.set('assignmentId', params.assignmentId);
+      if (params?.includeMissing) sp.set('includeMissing', 'true');
+      const q = sp.toString();
+      const res = await fetch(`/api/v1/teacher/submissions${q ? `?${q}` : ''}`, {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Unable to load student submissions.'));
+      }
+      const data = await res.json();
+      const rows = Array.isArray(data) ? data : [];
+      setSubmissions(rows);
+      return rows;
+    },
+    [],
+  );
+
   const loadGradebook = useCallback(
-    async (params?: { examinationId?: string; sectionId?: string; subjectId?: string }): Promise<TeacherGradebookData> => {
+    async (params?: { examinationId?: string; sectionId?: string; subjectId?: string; academicYearId?: string }): Promise<TeacherGradebookData> => {
       const sp = new URLSearchParams();
       if (params?.examinationId) sp.set('examinationId', params.examinationId);
       if (params?.sectionId) sp.set('sectionId', params.sectionId);
       if (params?.subjectId) sp.set('subjectId', params.subjectId);
+      if (params?.academicYearId) sp.set('academicYearId', params.academicYearId);
       const q = sp.toString();
       const res = await fetch(`/api/v1/teacher/marks${q ? `?${q}` : ''}`, {
         cache: 'no-store',
@@ -580,6 +629,28 @@ function useTeacherStoreState(enabled = true) {
     [],
   );
 
+  /** Saves every cell of the gradebook at once; a null rawScore clears a mark that was not entered. */
+  const saveAllDraftMarks = useCallback(
+    async (payload: {
+      examinationId: string;
+      sectionId: string;
+      subjectId: string;
+      entries: { studentEnrollmentId: string; assessmentComponentId: string; rawScore: number | null }[];
+    }): Promise<{ saved: number; cleared: number; students: number }> => {
+      const res = await fetch('/api/v1/teacher/marks/all', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        throw new Error(await extractApiError(res, 'Unable to save the marks.'));
+      }
+      return await res.json();
+    },
+    [],
+  );
+
   const submitMarks = useCallback(
     async (payload: { examinationId: string; sectionId: string; subjectId: string }) => {
       const res = await fetch('/api/v1/teacher/marks/submit', {
@@ -599,18 +670,27 @@ function useTeacherStoreState(enabled = true) {
   const createAssignment = useCallback(
     (payload: {
       teacherAssignmentId: string;
+      termId?: string;
       title: string;
       instructions: string;
       maxScore: number;
       dueAt: string;
       allowLate?: boolean;
+      status?: 'Draft' | 'Published';
     }) => postJson('/api/v1/teacher/assignments', payload),
     [postJson],
   );
 
   const gradeSubmission = useCallback(
-    (submissionId: string, payload: { score: number; comment?: string }) =>
-      postJson(`/api/v1/teacher/submissions/${submissionId}/grade`, payload),
+    (
+      submissionId: string,
+      payload: {
+        score?: number | null;
+        comment?: string;
+        action?: 'Graded' | 'ReturnForResubmission';
+        syncToGradebook?: boolean;
+      },
+    ) => postJson(`/api/v1/teacher/submissions/${submissionId}/grade`, payload),
     [postJson],
   );
 
@@ -747,8 +827,10 @@ function useTeacherStoreState(enabled = true) {
     materials,
     students,
     profile,
+    loadSubmissions,
     loadGradebook,
     saveDraftMarks,
+    saveAllDraftMarks,
     submitMarks,
     requestCorrection,
     createAssignment,
@@ -765,6 +847,9 @@ function useTeacherStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedTeacherStore = createSharedRoleStore(useTeacherStoreState, (store) => void store.refresh(true));
+const sharedTeacherStore = createSharedRoleStore(useTeacherStoreState, (store) => void store.refresh(true), {
+  domains: ['notifications', 'academics', 'results', 'students'],
+  refresh: (store) => void store.refresh(true, true),
+});
 export const TeacherStoreProvider = sharedTeacherStore.Provider;
 export const useTeacherStore = sharedTeacherStore.useStore;

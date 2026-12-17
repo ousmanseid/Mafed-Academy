@@ -220,7 +220,7 @@ function useHrStoreState(enabled = true) {
   const loadedSlicesRef = useRef<Set<string>>(new Set());
 
   const refresh = useCallback(
-    async (force = false) => {
+    async (force = false, quiet = false) => {
       if (!enabled) return;
       if (force) {
         loadedSlicesRef.current.clear();
@@ -234,7 +234,7 @@ function useHrStoreState(enabled = true) {
         return;
       }
 
-      setLoading(true);
+      if (!quiet) setLoading(true); // a live refresh keeps the current data on screen
       setError(null);
       const failedSections: string[] = [];
       try {
@@ -936,6 +936,9 @@ function useHrStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedHrStore = createSharedRoleStore(useHrStoreState, (store) => void store.refresh(true));
+const sharedHrStore = createSharedRoleStore(useHrStoreState, (store) => void store.refresh(true), {
+  domains: ['notifications'],
+  refresh: (store) => void store.refresh(true, true),
+});
 export const HrStoreProvider = sharedHrStore.Provider;
 export const useHrStore = sharedHrStore.useStore;

@@ -1,5 +1,7 @@
 'use client';
 
+import { extractApiError } from './api-error';
+
 // ZERO-MOCK: Guardian portal state is hydrated strictly from PostgreSQL via /api/v1/parents/portal.
 
 import { useState, useEffect, useCallback } from 'react';
@@ -317,7 +319,7 @@ function useParentStoreState(enabled = true) {
     void loadPortal();
   }, [loadPortal, enabled]);
 
-  useRealtimeSync(['parents', 'students', 'results', 'registrar'], () => void loadPortal(true), enabled);
+  useRealtimeSync(['parents', 'students', 'results', 'registrar', 'academics', 'finance', 'notifications'], () => void loadPortal(true), enabled);
 
   const selectChild = useCallback((studentCode: string) => {
     setSelectedChildCode(studentCode);
@@ -428,8 +430,8 @@ function useParentStoreState(enabled = true) {
       reason: string,
       evidenceFileId?: string,
     ) => {
-      if (!activeWard.studentId) return;
-      await fetch('/api/v1/parents/portal-actions', {
+      if (!activeWard.studentId) throw new Error('Select a linked child first.');
+      const res = await fetch('/api/v1/parents/portal-actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -441,6 +443,7 @@ function useParentStoreState(enabled = true) {
           documentFileId: evidenceFileId,
         }),
       });
+      if (!res.ok) throw new Error(await extractApiError(res, 'Unable to submit the absence note.'));
       await loadPortal(true);
     },
     [activeWard.studentId, loadPortal],
@@ -454,8 +457,8 @@ function useParentStoreState(enabled = true) {
       transactionRef: string,
       slipFileId?: string,
     ) => {
-      if (!activeWard.studentId) return;
-      await fetch('/api/v1/parents/portal-actions', {
+      if (!activeWard.studentId) throw new Error('Select a linked child first.');
+      const res = await fetch('/api/v1/parents/portal-actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
@@ -468,6 +471,7 @@ function useParentStoreState(enabled = true) {
           documentFileId: slipFileId,
         }),
       });
+      if (!res.ok) throw new Error(await extractApiError(res, 'Unable to submit the payment slip.'));
       await loadPortal(true);
     },
     [activeWard.studentId, loadPortal],
@@ -481,7 +485,7 @@ function useParentStoreState(enabled = true) {
       subject: string,
       description: string,
     ) => {
-      if (!activeWard.studentId) return '';
+      if (!activeWard.studentId) throw new Error('Select a linked child first.');
       const res = await fetch('/api/v1/parents/portal-actions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -493,6 +497,7 @@ function useParentStoreState(enabled = true) {
           message: description,
         }),
       });
+      if (!res.ok) throw new Error(await extractApiError(res, 'Unable to submit the request.'));
       const json = await res.json().catch(() => null);
       await loadPortal(true);
       return json?.referenceId || 'SUBMITTED';
@@ -500,9 +505,29 @@ function useParentStoreState(enabled = true) {
     [activeWard.studentId, loadPortal],
   );
 
-  const addParentRequestComment = useCallback((_ticketId: string, _body: string) => {
-    // Handled via inquiry action; kept for interface compatibility
-  }, []);
+  /**
+   * Parent inquiries are stored as school document requests, which have no comment thread,
+   * so a reply is saved as a follow-up inquiry that references the original ticket.
+   */
+  const addParentRequestComment = useCallback(
+    async (ticketId: string, body: string) => {
+      if (!activeWard.studentId) throw new Error('Select a linked child first.');
+      const res = await fetch('/api/v1/parents/portal-actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          actionType: 'INQUIRY',
+          studentId: activeWard.studentId,
+          subject: `Follow-up to ${ticketId}`,
+          message: body,
+        }),
+      });
+      if (!res.ok) throw new Error(await extractApiError(res, 'Unable to send your reply.'));
+      await loadPortal(true);
+    },
+    [activeWard.studentId, loadPortal],
+  );
 
   const markNotificationAsRead = useCallback((id: string) => {
     setReadIds((prev) => new Set(prev).add(id));
@@ -550,6 +575,13 @@ function useParentStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the parent layout); see shared-role-store.tsx.
-const sharedParentStore = createSharedRoleStore(useParentStoreState, (store) => void store.revalidatePortal());
+const sharedParentStore = createSharedRoleStore(
+  useParentStoreState,
+  (store) => void store.revalidatePortal(),
+  {
+    domains: ['parents', 'students', 'results', 'registrar', 'academics', 'finance', 'notifications'],
+    refresh: (store) => void store.revalidatePortal(),
+  },
+);
 export const ParentStoreProvider = sharedParentStore.Provider;
 export const useParentStore = sharedParentStore.useStore;

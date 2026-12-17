@@ -23,6 +23,7 @@ import { AcademicYearService } from './academic-year.service.js';
 import { CurriculumService } from './curriculum.service.js';
 import { ClassroomService } from './classroom.service.js';
 import { TimetableService } from './timetable.service.js';
+import { GradeTimetableService } from './grade-timetable.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 
 @Controller('academics')
@@ -33,8 +34,9 @@ export class AcademicStructureController {
     private readonly curriculumService: CurriculumService,
     private readonly classroomService: ClassroomService,
     private readonly timetableService: TimetableService,
+    private readonly gradeTimetables: GradeTimetableService,
     @Optional() private readonly realtime?: RealtimeService,
-  ) {}
+  ) { }
 
   // ==========================================
   // ACADEMIC YEARS & TERMS
@@ -108,6 +110,15 @@ export class AcademicStructureController {
     @CurrentSession() session: SmisSession,
   ) {
     return await this.academicYearService.closeAcademicYear(id, session.userId);
+  }
+
+  @Post('years/:id/semesters')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_03)
+  async ensureYearSemesters(
+    @Param('id') id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.academicYearService.ensureStandardSemesters(id, session.userId);
   }
 
   @Post('terms')
@@ -265,6 +276,9 @@ export class AcademicStructureController {
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
+    if (session.actorCode === ActorCode.ACT_09) {
+      await this.curriculumService.assertDepartmentHeadAuthorized(session.userId, { departmentId: body?.departmentId });
+    }
     return await this.curriculumService.createSubject(body, session.userId);
   }
 
@@ -278,12 +292,24 @@ export class AcademicStructureController {
     return await this.curriculumService.updateSubject(id, body, session.userId);
   }
 
+  @Delete('subjects/:id')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async deleteSubject(
+    @Param('id') id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.curriculumService.deleteSubject(id, session.userId);
+  }
+
   @Post('curriculum')
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_05, ActorCode.ACT_03, ActorCode.ACT_09)
   async mapCurriculum(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
   ) {
+    if (session.actorCode === ActorCode.ACT_09) {
+      await this.curriculumService.assertDepartmentHeadAuthorized(session.userId, { subjectId: body?.subjectId });
+    }
     return await this.curriculumService.mapCurriculumSubject(body, session.userId);
   }
 
@@ -301,12 +327,13 @@ export class AcademicStructureController {
     @Query('gradeId') gradeId?: string,
     @Query('streamId') streamId?: string,
     @Query('includeInactive') includeInactive?: string,
+    @Query('semester') semester?: string,
   ) {
     return await this.curriculumService.getCurriculumForGrade(
       academicYearId,
       gradeId,
       streamId,
-      undefined,
+      semester,
       includeInactive === 'true',
     );
   }
@@ -394,11 +421,16 @@ export class AcademicStructureController {
     return await this.timetableService.publishTimetable(id, session.userId);
   }
 
+  /**
+   * The live published timetable of a section (the same record students, guardians and teachers see).
+   * Students and guardians use students/me/timetable, which is scoped to their own enrollment.
+   */
   @Get('timetables/section/:id')
-  async getSectionTimetable(
-    @Param('id') sectionId: string,
-    @Query('academicYearId') academicYearId: string,
-  ) {
-    return await this.timetableService.getSectionTimetable(sectionId, academicYearId);
+  @RequireActor(
+    ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_05,
+    ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_14, ActorCode.ACT_16,
+  )
+  async getSectionTimetable(@Param('id') sectionId: string) {
+    return await this.gradeTimetables.sectionTimetable(sectionId);
   }
 }

@@ -105,4 +105,47 @@ describe('AdmissionsController (MOD-02, UC-05..UC-11)', () => {
     expect(res.success).toBe(true);
     expect(mockOfferAcceptance.declineOffer).toHaveBeenCalledWith('off_1', 'Relocating');
   });
+  it('lists website contact inquiries newest first with clamped paging and mapped fields', async () => {
+    const prisma = {
+      systemConfig: {
+        count: vi.fn().mockResolvedValue(1),
+        findMany: vi.fn().mockResolvedValue([
+          {
+            key: 'contact.inquiry.INQ-2026-ABC123',
+            updatedAt: new Date('2026-12-01T10:00:00Z'),
+            valueJson: {
+              referenceId: 'INQ-2026-ABC123',
+              senderName: 'Abebe',
+              senderEmail: 'abebe@example.com',
+              subject: 'Grade 9 seats',
+              message: 'Are seats still open?',
+              status: 'Delivered',
+              destinationEmail: 'office@example.com',
+              submittedAt: '2026-12-01T10:00:00.000Z',
+            },
+          },
+        ]),
+      },
+    };
+    const withPrisma = new AdmissionsController(
+      mockCampaign,
+      mockApplication,
+      mockDocVerification,
+      mockDecision,
+      mockReservation,
+      mockOfferAcceptance,
+      undefined,
+      undefined,
+      prisma as any,
+    );
+    const res = await withPrisma.listContactInquiries('seats', '500', '-3');
+    expect(res.total).toBe(1);
+    expect(res.rows[0]).toMatchObject({ referenceId: 'INQ-2026-ABC123', senderEmail: 'abebe@example.com', deliveryStatus: 'Delivered' });
+    const args = prisma.systemConfig.findMany.mock.calls[0][0];
+    expect(args.take).toBe(100);
+    expect(args.skip).toBe(0);
+    expect(args.where.category).toBe('ContactInquiries');
+    expect(args.where.key).toEqual({ startsWith: 'contact.inquiry.' });
+    expect(args.orderBy).toEqual({ updatedAt: 'desc' });
+  });
 });

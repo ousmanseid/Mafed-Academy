@@ -1,4 +1,5 @@
 import {
+  Delete,
   Body,
   Headers,
   Controller,
@@ -7,6 +8,7 @@ import {
   HttpStatus,
   Optional,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -26,6 +28,8 @@ import type { SmisSession } from '../auth/session.service.js';
 import { EnrollmentWorkflowService } from './enrollment-workflow.service.js';
 import { AcademicRecordsService } from './academic-records.service.js';
 import { StudentAcademicResultsService } from './student-academic-results.service.js';
+import { StudentCourseManagementService } from './student-course-management.service.js';
+import { StudentPortalService } from './student-portal.service.js';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 
 /** Registrar edits store the student's phone in international form; an empty value clears it. */
@@ -227,7 +231,40 @@ export class RegistrarWorkflowController {
   constructor(
     private readonly workflow: EnrollmentWorkflowService,
     @Optional() private readonly academicRecords?: AcademicRecordsService,
+    @Optional() private readonly studentCourses?: StudentCourseManagementService,
   ) {}
+
+  /** One student's registered courses and the curriculum courses they can still take (dropdown source). */
+  @Get('students/:id/courses')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async listStudentCourses(
+    @Param('id') studentId: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('enrollmentId') enrollmentId?: string,
+  ) {
+    if (!this.studentCourses) throw Errors.internal('Course management unavailable.');
+    return { success: true, data: await this.studentCourses.listStudentCourses(studentId, { academicYearId, enrollmentId }) };
+  }
+
+  @Post('students/:id/courses')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async addStudentCourse(@Param('id') studentId: string, @Body() body: any, @CurrentSession() session: SmisSession) {
+    if (!this.studentCourses) throw Errors.internal('Course management unavailable.');
+    const data = await this.studentCourses.addStudentCourse(studentId, body ?? {}, { userId: session.userId, actorCode: session.actorCode });
+    return { success: true, data };
+  }
+
+  @Delete('students/:id/courses/:registrationId')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async dropStudentCourse(
+    @Param('id') studentId: string,
+    @Param('registrationId') registrationId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.studentCourses) throw Errors.internal('Course management unavailable.');
+    const data = await this.studentCourses.dropStudentCourse(studentId, registrationId, { userId: session.userId, actorCode: session.actorCode });
+    return { success: true, data };
+  }
 
   @Get('enrollments')
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
@@ -402,6 +439,24 @@ export class RegistrarWorkflowController {
     return { success: true, data: saved };
   }
 
+  /** Registrar correction: removes one previous-school or Grade 8 Ministry record entered by mistake. */
+  @Delete('students/:id/previous-records/:recordId')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async deleteStudentPreviousRecord(
+    @Param('id') studentId: string,
+    @Param('recordId') recordId: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.academicRecords) {
+      throw Errors.internal('Academic records service unavailable.');
+    }
+    const result = await this.academicRecords.deleteStudentPreviousRecord(studentId, recordId, {
+      userId: session.userId,
+      actorCode: session.actorCode,
+    });
+    return { success: true, data: result };
+  }
+
   @Get('students/:id/records')
   @RequireActor(
     ActorCode.ACT_04,
@@ -528,11 +583,17 @@ export class StudentWorkflowController {
   constructor(
     private readonly workflow: EnrollmentWorkflowService,
     @Optional() private readonly academicResults?: StudentAcademicResultsService,
+    @Optional() private readonly studentPortal?: StudentPortalService,
   ) {}
 
   private get results(): StudentAcademicResultsService {
     if (!this.academicResults) throw Errors.internal('Student academic results service unavailable.');
     return this.academicResults;
+  }
+
+  private get portal(): StudentPortalService {
+    if (!this.studentPortal) throw Errors.internal('Student portal service unavailable.');
+    return this.studentPortal;
   }
 
   /** One connected table: registered courses with Registrar-approved S1/S2 marks, yearly averages, ranks. */
@@ -546,6 +607,25 @@ export class StudentWorkflowController {
     return { success: true, data: await this.results.getRegisteredCourses(id) };
   }
 
+  /**
+   * One semester's published results: Test, Assignment, Final Examination (/60) and Total per course,
+   * a summary and one overall semester rank within the grade. `?academicYearId=&semester=1|2`.
+   */
+  @Get('me/semester-results')
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
+  async getMySemesterResults(
+    @CurrentSession() session: SmisSession,
+    @Query('studentId') studentId?: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('semester') semester?: string,
+  ) {
+    const id = await this.results.resolveStudentForSession(session, studentId);
+    if (academicYearId && !/^[0-9a-f-]{36}$/i.test(academicYearId)) {
+      throw Errors.validation('academicYearId must be a UUID.');
+    }
+    return { success: true, data: await this.results.getSemesterResults(id, { academicYearId, semester }) };
+  }
+
   @Get('me/academic-history')
   @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
   async getMyAcademicHistory(
@@ -554,6 +634,48 @@ export class StudentWorkflowController {
   ) {
     const id = await this.results.resolveStudentForSession(session, studentId);
     return { success: true, data: await this.results.getAcademicHistory(id) };
+  }
+
+  /** The signed-in student's (or verified guardian's) published class timetable. */
+  @Get('me/timetable')
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12)
+  async getMyTimetable(
+    @CurrentSession() session: SmisSession,
+    @Query('studentId') studentId?: string,
+  ) {
+    return { success: true, data: await this.portal.getMyTimetable(session, studentId) };
+  }
+
+  /** Coursework of the signed-in student's (or verified guardian's) class with latest submission. */
+  @Get('me/assignments')
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12)
+  async getMyAssignments(
+    @CurrentSession() session: SmisSession,
+    @Query('studentId') studentId?: string,
+  ) {
+    return { success: true, data: await this.portal.getMyAssignments(session, studentId) };
+  }
+
+  /** Submits a new version of the student's work: `{ documentFileIds: string[], notes?: string }`. */
+  @Post('me/assignments/:assignmentId/submissions')
+  @RequireActor(ActorCode.ACT_11)
+  @HttpCode(HttpStatus.CREATED)
+  async submitMyAssignment(
+    @Param('assignmentId', ParseUUIDPipe) assignmentId: string,
+    @Body() body: { documentFileIds?: unknown; notes?: unknown },
+    @CurrentSession() session: SmisSession,
+  ) {
+    return { success: true, data: await this.portal.submitMyAssignment(session, assignmentId, body) };
+  }
+
+  /** Examinations (non-draft) of the signed-in student's (or verified guardian's) grade and academic year. */
+  @Get('me/examinations')
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12)
+  async getMyExaminations(
+    @CurrentSession() session: SmisSession,
+    @Query('studentId') studentId?: string,
+  ) {
+    return { success: true, data: await this.portal.getMyExaminations(session, studentId) };
   }
 
   @Get('me')

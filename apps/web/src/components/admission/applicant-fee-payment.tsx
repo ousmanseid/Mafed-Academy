@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle, CreditCard, Loader2, Printer, RefreshCw } from 'lucide-react';
+import { checkChapaPayment, goToChapaCheckout, startChapaCheckout } from '@/lib/chapa-checkout';
 
 interface ApplicantPaymentRow {
   txRef: string;
@@ -72,7 +73,7 @@ const STATUS_TEXT: Record<string, string> = {
   Allocated: 'Verified',
   Receipted: 'Verified · receipt issued',
   Failed: 'Not completed',
-  Timeout: 'Not confirmed by Chapa',
+  Timeout: 'Expired',
   Refunded: 'Refunded',
 };
 
@@ -132,35 +133,33 @@ export function ApplicantFeePayment({
     void load();
   }, [load]);
 
+  // Back from Chapa without its redirect: check each open payment with Chapa once, then refresh.
+  const checkedRefs = useRef(new Set<string>());
+  useEffect(() => {
+    const refs = (summary?.stages ?? [])
+      .map((st) => st.openAttempt?.txRef)
+      .filter((r): r is string => !!r && !checkedRefs.current.has(r));
+    if (refs.length === 0) return;
+    refs.forEach((r) => checkedRefs.current.add(r));
+    void Promise.all(refs.map((r) => checkChapaPayment(`${base}/transactions/${encodeURIComponent(r)}`, headers()))).then((statuses) => {
+      if (statuses.some((st) => st && st !== 'Pending' && st !== 'Initiated')) void load();
+    });
+  }, [summary, base, headers, load]);
+
   const pay = async (stage: 'application' | 'registration') => {
+    if (busy) return;
     setBusy(stage);
     setError(null);
     try {
-      const res = await fetch(`${base}/checkout`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', ...headers() },
-        credentials: 'include',
-        body: JSON.stringify({ stage }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(body?.error?.message || body?.message || 'Could not start the payment.');
-      const out = unwrap<{ txRef: string; checkoutUrl: string; returnsToSite: boolean }>(body);
+      const out = await startChapaCheckout(`${base}/checkout`, { stage }, headers());
       try {
         if (email?.trim()) sessionStorage.setItem(APPLICANT_PAY_EMAIL_KEY, email.trim());
       } catch {
         // Private mode: the return page asks for the email again.
       }
-      if (out.returnsToSite) {
-        window.location.assign(out.checkoutUrl);
-      } else {
-        // No HTTPS return URL (local development): Chapa cannot send the payer back, so open it in a new tab.
-        window.open(out.checkoutUrl, '_blank', 'noopener');
-        window.location.assign(
-          `/payments/chapa/return?ref=${encodeURIComponent(out.txRef)}&application=${encodeURIComponent(applicationNumber)}`,
-        );
-      }
+      goToChapaCheckout(out);
     } catch (e: any) {
-      setError(e.message);
+      setError(e?.message || 'Could not start the payment.');
       setBusy(null);
     }
   };
@@ -197,9 +196,12 @@ export function ApplicantFeePayment({
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 text-sm" aria-labelledby="applicant-fee-heading">
       <div className="flex items-center justify-between gap-2">
-        <h3 id="applicant-fee-heading" className="font-bold text-slate-900 flex items-center gap-2">
-          <CreditCard className="w-4 h-4 text-indigo-600" /> Admission fees
-        </h3>
+        <div>
+          <h3 id="applicant-fee-heading" className="font-bold text-slate-900 flex items-center gap-2">
+            <CreditCard className="w-4 h-4 text-indigo-600" /> Admission fees
+          </h3>
+          <p className="text-[11px] text-slate-500 font-mono">{applicationNumber}</p>
+        </div>
         <button type="button" onClick={() => void load()} className="text-[11px] text-slate-500 hover:text-slate-800 flex items-center gap-1">
           <RefreshCw className="w-3 h-3" /> Refresh
         </button>
@@ -271,11 +273,9 @@ export function ApplicantFeePayment({
                 <CheckCircle className="w-4 h-4" />
                 {st.stage === 'application'
                   ? summary?.applicationStatus === 'Draft'
-                    ? ' Registration fee paid and verified. You can now submit your application.'
-                    : ['Submitted', 'UnderReview', 'NeedsCorrection'].includes(summary?.applicationStatus ?? '')
-                      ? ' Registration fee paid and verified. Your application is with the Admissions Office for review.'
-                      : ' Registration fee paid and verified. Your application is with the Registrar.'
-                  : ' Enrollment fees paid and verified. The Registrar can now complete your registration.'}
+                    ? ' Paid and verified. You can now submit your application.'
+                    : ' Paid and verified.'
+                  : ' Paid and verified. The Registrar can complete your registration.'}
               </p>
             ) : st.canPayOnline ? (
               <div className="space-y-2">
@@ -288,9 +288,7 @@ export function ApplicantFeePayment({
                       onChange={(e) => setPolicyAccepted(e.target.checked)}
                       data-testid="registration-fee-policy"
                     />
-                    <span>
-                      <strong>Non-refundable.</strong> {REGISTRATION_FEE_POLICY} I understand and agree.
-                    </span>
+                    <span>{REGISTRATION_FEE_POLICY} I agree.</span>
                   </label>
                 )}
                 <button
@@ -300,10 +298,10 @@ export function ApplicantFeePayment({
                   className="w-full text-xs font-bold px-3 py-2.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-60"
                 >
                   {busy === st.stage
-                    ? 'Opening Chapa…'
+                    ? 'Opening Chapa checkout…'
                     : st.openAttempt
-                      ? `Continue payment of ${etb(st.openAttempt.amountEtb)} with Chapa`
-                      : `Pay ${etb(st.amountDueEtb)} with Chapa`}
+                      ? `Continue payment · ${etb(st.openAttempt.amountEtb)}`
+                      : `Pay now · ${etb(st.amountDueEtb)}`}
                 </button>
               </div>
             ) : (

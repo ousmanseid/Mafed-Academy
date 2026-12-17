@@ -43,7 +43,7 @@ export interface StudentProfile {
 
 export interface TimetablePeriod {
   periodNo: number;
-  dayOfWeek: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday';
+  dayOfWeek: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
   startTime: string;
   endTime: string;
   subjectName: string;
@@ -81,10 +81,12 @@ export interface AssignmentItem {
   maxScore: number;
   allowLate: boolean;
   status: 'Published' | 'Closed';
+  subjectCode?: string;
   learningMaterials?: { name: string; size: string; url: string }[];
   
   // Student Submission state
   submission?: {
+    id?: string;
     versionNo: number;
     submittedAt: string;
     isLate: boolean;
@@ -96,6 +98,8 @@ export interface AssignmentItem {
     teacherFeedback?: string;
     gradedAt?: string;
     allowResubmit?: boolean;
+    /** Every file of this version, with a short-lived signed download link. */
+    files?: { name: string; size: string; url: string }[];
   };
 }
 
@@ -103,7 +107,7 @@ export interface ExaminationScheduleItem {
   id: string;
   title: string;
   subjectName: string;
-  examType: 'Midterm' | 'Final' | 'National Model' | 'Practical';
+  examType: 'Test' | 'Final' | 'National Model' | 'Practical';
   date: string;
   startTime: string;
   durationMinutes: number;
@@ -118,6 +122,9 @@ export interface ExaminationScheduleItem {
   seatNumber?: string;
   invigilator?: string;
   allowedAids?: string[];
+  /** Examination window (from the examination setup) when no per-paper sitting is scheduled. */
+  windowStart?: string;
+  windowEnd?: string;
 }
 
 export interface PublishedResultItem {

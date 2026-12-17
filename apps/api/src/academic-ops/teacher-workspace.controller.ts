@@ -103,9 +103,10 @@ export class TeacherWorkspaceController {
   @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
   listEnrichedSubmissions(
     @Query('assignmentId') assignmentId: string | undefined,
+    @Query('includeMissing') includeMissing: string | undefined,
     @CurrentSession() session: SmisSession,
   ) {
-    return this.materialsService.listEnrichedSubmissions(session, assignmentId);
+    return this.materialsService.listEnrichedSubmissions(session, assignmentId, includeMissing === 'true');
   }
 
   @Get('attendance/records')
@@ -170,10 +171,11 @@ export class TeacherWorkspaceController {
     @Query('examinationId') examinationId: string | undefined,
     @Query('sectionId') sectionId: string | undefined,
     @Query('subjectId') subjectId: string | undefined,
+    @Query('academicYearId') academicYearId: string | undefined,
     @CurrentSession() session: SmisSession,
   ) {
     return this.materialsService.getGradebookDetails(
-      { examinationId, sectionId, subjectId },
+      { examinationId, sectionId, subjectId, academicYearId },
       session,
     );
   }

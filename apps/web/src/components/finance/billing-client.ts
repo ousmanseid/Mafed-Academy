@@ -107,7 +107,39 @@ export interface Tariff {
   effectiveTo?: string | null;
   createdAt: string;
   invoiceCount: number;
+  /** Never used for an invoice and not billing now: Finance may delete it permanently. */
+  deletable?: boolean;
+  /** Why it cannot be deleted (invoices issued, or billing now). */
+  deleteBlockedReason?: string | null;
+  /** Superseded or Deactivated: listed under Archive. */
+  archived?: boolean;
+  /** Money on the tariff's live invoices. */
+  money?: { liveInvoices: number; billedEtb: number; paidEtb: number; outstandingEtb: number };
+  /** Lines repeating another fee of this tariff (older data): never billed; a revision merges them. */
+  duplicateFeeItemIds?: string[];
   feeItems: TariffItem[];
+}
+
+export interface IntegrityInvoiceIssue {
+  kind: 'DuplicateFeeLine' | 'RegistrationFeeOnStudent';
+  invoiceId: string;
+  invoiceNumber: string;
+  status: string;
+  payer: string;
+  applicationNumber: string | null;
+  totalEtb: number;
+  correctEtb: number;
+  paidEtb: number;
+  outstandingEtb: number;
+  openOnlinePayments: number;
+  lines: Array<{ label: string; amountEtb: number; duplicate: boolean }>;
+  resolution: 'CancelAndReissue' | 'Cancel' | 'RefundOrAdjust';
+}
+
+export interface IntegrityReport {
+  tariffs: Array<{ feeVersionId: string; name: string; versionNo: number; status: string; duplicates: Array<{ feeItemId: string; label: string; amountEtb: number }> }>;
+  invoices: IntegrityInvoiceIssue[];
+  totals: { tariffsWithDuplicates: number; invoices: number; overchargedEtb: number; needRefundOrAdjustment: number };
 }
 
 export interface TariffHistoryEntry {

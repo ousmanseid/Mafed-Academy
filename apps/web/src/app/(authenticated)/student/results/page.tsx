@@ -41,7 +41,7 @@ export default function StudentResultsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_11}
-        customNotice="MAFED Numerical Grading Standard: Official transcripts strictly present numerical scores, total marks, percentages, cohort rankings, and annual combined averages."
+        customNotice="MAFED Numerical Grading Standard: Each course shows Test, Assignment and Final Examination (out of 60) marks and the total; each semester has one overall rank within your grade. No letter grades or course ranks."
       />
 
       <Card className="p-6 bg-white border-stitch-border">

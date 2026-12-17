@@ -530,16 +530,33 @@ export default function StudentInvoicesPage() {
   const [open, setOpen] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
 
+  // Reference first (once), then one invoices + summary request per filter change. load() used to set
+  // ref/yearId itself, which re-triggered the effect and fetched both lists twice on every visit.
+  useEffect(() => {
+    let cancelled = false;
+    billingGet<BillingReference>('reference')
+      .then((r) => {
+        if (cancelled) return;
+        setRef(r);
+        setYearId((cur) => cur || r.academicYears.find((a) => a.isCurrent)?.id || r.academicYears[0]?.id || '');
+      })
+      .catch((e: any) => {
+        if (cancelled) return;
+        setMsg({ tone: 'error', text: e.message });
+        setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const load = useCallback(async () => {
+    if (!yearId) return;
     setLoading(true);
     try {
-      const r = ref ?? (await billingGet<BillingReference>('reference'));
-      if (!ref) setRef(r);
-      const y = yearId || r.academicYears.find((a) => a.isCurrent)?.id || r.academicYears[0]?.id || '';
-      if (!yearId && y) setYearId(y);
       const [list, s] = await Promise.all([
-        billingGet<{ total: number; rows: InvoiceRow[] }>('invoices', { academicYearId: y, gradeId, status, q: q.trim(), take: 100 }),
-        billingGet<BillingSummary>('summary', { academicYearId: y }),
+        billingGet<{ total: number; rows: InvoiceRow[] }>('invoices', { academicYearId: yearId, gradeId, status, q: q.trim(), take: 100 }),
+        billingGet<BillingSummary>('summary', { academicYearId: yearId }),
       ]);
       setRows(list.rows);
       setTotal(list.total);
@@ -549,13 +566,13 @@ export default function StudentInvoicesPage() {
     } finally {
       setLoading(false);
     }
-  }, [ref, yearId, gradeId, status, q]);
+  }, [yearId, gradeId, status, q]);
 
   useEffect(() => {
     void load();
     // Reload when filters change; the search box reloads on submit.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ref, yearId, gradeId, status]);
+  }, [yearId, gradeId, status]);
   useRealtimeSync(['finance'], () => void load());
 
   const bulk = async () => {

@@ -15,37 +15,77 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 export default function TeacherSubmissionsPage() {
-  const { submissions, coursework, loading, error, gradeSubmission } = useTeacherStore();
+  const { submissions, coursework, loading, error, gradeSubmission, loadSubmissions } = useTeacherStore();
   const [scores, setScores] = useState<Record<string, string>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'GRADED' | 'LATE'>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'GRADED' | 'LATE' | 'MISSING'>('ALL');
   const [assignmentFilter, setAssignmentFilter] = useState<string>('ALL');
   const [submittingId, setSubmittingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const handleFilterChange = (nextStatus: 'ALL' | 'PENDING' | 'GRADED' | 'LATE' | 'MISSING') => {
+    setStatusFilter(nextStatus);
+    void loadSubmissions({
+      assignmentId: assignmentFilter === 'ALL' ? undefined : assignmentFilter,
+      includeMissing: nextStatus === 'MISSING',
+    });
+  };
+
   const filteredSubmissions = useMemo(() => {
     return submissions.filter((sub) => {
       if (assignmentFilter !== 'ALL' && sub.assignmentId !== assignmentFilter) return false;
-      if (statusFilter === 'PENDING' && sub.status !== 'Pending Review') return false;
+      if (statusFilter === 'MISSING') return Boolean(sub.isMissing);
+      if (sub.isMissing) return false;
+      if (statusFilter === 'PENDING' && !['Pending Review', 'ResubmissionRequested'].includes(sub.status)) return false;
       if (statusFilter === 'GRADED' && sub.status !== 'Graded') return false;
       if (statusFilter === 'LATE' && !sub.isLate) return false;
       return true;
     });
   }, [submissions, assignmentFilter, statusFilter]);
 
-  const handleGrade = async (subId: string) => {
+  const handleGrade = async (subId: string, action: 'Graded' | 'ReturnForResubmission' = 'Graded') => {
+    const comment = comments[subId]?.trim() || undefined;
+    if (action === 'ReturnForResubmission') {
+      if (!comment) {
+        setFormError('Enter feedback comments explaining what needs to be revised before returning for resubmission.');
+        return;
+      }
+      setSubmittingId(subId);
+      setFormError(null);
+      try {
+        await gradeSubmission(subId, {
+          score: null,
+          comment,
+          action: 'ReturnForResubmission',
+        });
+        setFeedback('Returned to student with revision request and notification.');
+        setTimeout(() => setFeedback(null), 4000);
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'Unable to return submission.');
+      } finally {
+        setSubmittingId(null);
+      }
+      return;
+    }
+
     const score = Number(scores[subId]);
     if (isNaN(score)) return;
     setSubmittingId(subId);
     setFormError(null);
     try {
-      await gradeSubmission(subId, {
+      const res = await gradeSubmission(subId, {
         score,
-        comment: comments[subId]?.trim() || undefined,
+        comment,
+        action: 'Graded',
       });
-      setFeedback('Submission graded and student notified.');
-      setTimeout(() => setFeedback(null), 3500);
+      const synced = res?.gradebookSync?.synced;
+      setFeedback(
+        synced
+          ? 'Submission graded, student & verified guardians notified, and Assignment gradebook mark updated.'
+          : 'Submission graded and student & verified guardians notified.',
+      );
+      setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to grade submission.');
     } finally {
@@ -76,12 +116,13 @@ export default function TeacherSubmissionsPage() {
               ['PENDING', 'Pending Review'],
               ['GRADED', 'Graded'],
               ['LATE', 'Late Only'],
+              ['MISSING', 'Not Submitted'],
             ] as const
           ).map(([val, label]) => (
             <button
               key={val}
               type="button"
-              onClick={() => setStatusFilter(val)}
+              onClick={() => handleFilterChange(val)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
                 statusFilter === val
                   ? 'bg-[#0B1843] text-white border-[#0B1843]'
@@ -94,7 +135,13 @@ export default function TeacherSubmissionsPage() {
         </div>
         <select
           value={assignmentFilter}
-          onChange={(e) => setAssignmentFilter(e.target.value)}
+          onChange={(e) => {
+            const val = e.target.value;
+            setAssignmentFilter(val);
+            if (statusFilter === 'MISSING') {
+              void loadSubmissions({ assignmentId: val === 'ALL' ? undefined : val, includeMissing: true });
+            }
+          }}
           className="h-9 px-3 rounded-lg border border-slate-200 text-xs font-semibold bg-slate-50"
         >
           <option value="ALL">All Assignments</option>
@@ -140,12 +187,16 @@ export default function TeacherSubmissionsPage() {
                     <h3 className="text-base font-bold text-slate-900">{sub.studentName}</h3>
                     <span
                       className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                        sub.status === 'Graded'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                        sub.isMissing
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : sub.status === 'Graded'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : sub.status === 'ResubmissionRequested'
+                              ? 'bg-purple-50 text-purple-800 border-purple-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
-                      {sub.status} (v{sub.versionNo})
+                      {sub.isMissing ? 'Not Submitted Yet' : `${sub.status} (v${sub.versionNo})`}
                     </span>
                     {sub.isLate && (
                       <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
@@ -157,9 +208,15 @@ export default function TeacherSubmissionsPage() {
                     {sub.assignmentTitle} · {sub.subjectName} ({sub.sectionName})
                     {sub.academicYearName ? ` · ${sub.academicYearName}` : ''}
                   </p>
-                  <p className="text-[11px] font-mono text-slate-400 mt-1 flex items-center gap-1">
-                    <Clock className="w-3 h-3" /> Submitted {new Date(sub.submittedAt).toLocaleString()}
-                  </p>
+                  {sub.submittedAt ? (
+                    <p className="text-[11px] font-mono text-slate-400 mt-1 flex items-center gap-1">
+                      <Clock className="w-3 h-3" /> Submitted {new Date(sub.submittedAt).toLocaleString()}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] font-mono text-rose-600 mt-1">
+                      Student has not uploaded any deliverable for this assignment yet.
+                    </p>
+                  )}
                   {sub.notes && (
                     <p className="text-xs text-slate-600 mt-2 italic">Student Note: &quot;{sub.notes}&quot;</p>
                   )}
@@ -192,32 +249,43 @@ export default function TeacherSubmissionsPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
-                <Input
-                  type="number"
-                  min={0}
-                  max={sub.maxScore}
-                  step="0.5"
-                  placeholder={`Score (0-${sub.maxScore})`}
-                  value={scores[sub.id] ?? (sub.score !== null ? String(sub.score) : '')}
-                  onChange={(e) => setScores((prev) => ({ ...prev, [sub.id]: e.target.value }))}
-                  className="text-xs"
-                />
-                <Input
-                  placeholder="Formative feedback comment..."
-                  value={comments[sub.id] ?? (sub.comment || '')}
-                  onChange={(e) => setComments((prev) => ({ ...prev, [sub.id]: e.target.value }))}
-                  className="md:col-span-2 text-xs"
-                />
-                <Button
-                  disabled={submittingId === sub.id}
-                  onClick={() => handleGrade(sub.id)}
-                  className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold cursor-pointer"
-                >
-                  <FileCheck className="w-4 h-4 mr-1.5" />
-                  {submittingId === sub.id ? 'Saving...' : sub.status === 'Graded' ? 'Update Grade' : 'Record Grade'}
-                </Button>
-              </div>
+              {!sub.isMissing && (
+                <div className="grid grid-cols-1 md:grid-cols-5 gap-3 pt-2 border-t border-slate-100">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={sub.maxScore}
+                    step="0.5"
+                    placeholder={`Score (0-${sub.maxScore})`}
+                    value={scores[sub.id] ?? (sub.score !== null ? String(sub.score) : '')}
+                    onChange={(e) => setScores((prev) => ({ ...prev, [sub.id]: e.target.value }))}
+                    className="text-xs"
+                  />
+                  <Input
+                    placeholder="Formative feedback comment..."
+                    value={comments[sub.id] ?? (sub.comment || '')}
+                    onChange={(e) => setComments((prev) => ({ ...prev, [sub.id]: e.target.value }))}
+                    className="md:col-span-2 text-xs"
+                  />
+                  <Button
+                    disabled={submittingId === sub.id}
+                    onClick={() => void handleGrade(sub.id, 'Graded')}
+                    className="bg-[#0B1843] text-white hover:bg-[#0B1843]/90 text-xs font-bold cursor-pointer"
+                  >
+                    <FileCheck className="w-4 h-4 mr-1.5" />
+                    {submittingId === sub.id ? 'Saving...' : sub.status === 'Graded' ? 'Update Grade' : 'Record Grade'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={submittingId === sub.id}
+                    onClick={() => void handleGrade(sub.id, 'ReturnForResubmission')}
+                    className="border-amber-300 text-amber-900 hover:bg-amber-50 text-xs font-bold cursor-pointer"
+                  >
+                    Return for Revision
+                  </Button>
+                </div>
+              )}
             </Card>
           ))}
         </div>

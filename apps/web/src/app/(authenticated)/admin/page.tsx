@@ -22,7 +22,9 @@ export default function AdministratorConsolePage() {
     announcements,
     metrics,
     terms,
+    profile,
   } = useAdminStore();
+  const currentTerm = terms.find((t) => t.status === 'CURRENT');
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -44,7 +46,7 @@ export default function AdministratorConsolePage() {
         >
           <Calendar className="w-5 h-5 mx-auto text-amber-600 group-hover:scale-110 transition-transform mb-1.5" />
           <span className="block text-xs font-bold text-slate-900">Calendar</span>
-          <span className="block text-[10px] text-slate-500 mt-0.5">2017 E.C.</span>
+          <span className="block text-[10px] text-slate-500 mt-0.5">{profile.academicYear || '—'}</span>
         </Link>
         <Link
           href="/admin/timetables"
@@ -86,13 +88,13 @@ export default function AdministratorConsolePage() {
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Campus Facilities</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">
-              {metrics.operationalFacilities} / {metrics.totalFacilities}
+              {metrics.totalFacilities}
             </span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Active</span>
+            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Registered</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
             <Building className="w-3.5 h-3.5 text-slate-400" />
-            <span>Classrooms, Labs & Auditoriums</span>
+            <span>Classrooms and labs</span>
           </div>
         </Card>
 
@@ -100,13 +102,15 @@ export default function AdministratorConsolePage() {
           <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Academic Term</span>
           <div className="flex items-baseline justify-between mt-2">
             <span className="text-2xl font-extrabold text-slate-900 font-heading">
-              Week {metrics.currentTermWeek}
+              {metrics.currentTermWeek ? `Week ${metrics.currentTermWeek}` : '—'}
             </span>
-            <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">Semester I</span>
+            <span className="text-xs font-bold text-stitch-gold-700 bg-amber-50 px-2 py-0.5 rounded">
+              {currentTerm?.name || 'No term in session'}
+            </span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
             <Calendar className="w-3.5 h-3.5 text-slate-400" />
-            <span>2017 E.C. Regular Calendar</span>
+            <span>{profile.academicYear || 'No current academic year'}</span>
           </div>
         </Card>
 
@@ -118,7 +122,7 @@ export default function AdministratorConsolePage() {
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
             <BellRing className="w-3.5 h-3.5 text-slate-400" />
-            <span>No live broadcast service connected</span>
+            <span>Published announcements</span>
           </div>
         </Card>
 
@@ -128,11 +132,11 @@ export default function AdministratorConsolePage() {
             <span className="text-2xl font-extrabold text-slate-900 font-heading">
               {metrics.totalSections} Sections
             </span>
-            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Balanced</span>
+            <span className="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded">Active</span>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center gap-1">
             <Layers className="w-3.5 h-3.5 text-slate-400" />
-            <span>Awaiting live enrollment data</span>
+            <span>Active class sections</span>
           </div>
         </Card>
       </div>
@@ -166,24 +170,16 @@ export default function AdministratorConsolePage() {
                 <div>
                   <div className="flex items-center gap-2 mb-1 flex-wrap">
                     <span className="font-bold text-slate-900">{item.title}</span>
-                    {item.pinned && (
-                      <span className="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
-                        PINNED
-                      </span>
-                    )}
-                    <span className="px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 text-[10px] font-mono">
-                      {item.announcementCode}
-                    </span>
                   </div>
                   <p className="text-slate-600 text-xs mb-1.5 line-clamp-2">{item.content}</p>
                   <div className="flex items-center gap-2 text-slate-500 text-[11px]">
-                    <span className="font-semibold text-stitch-gold-700">{item.audience}</span>
+                    <span className="font-semibold text-stitch-gold-700">{item.audienceScope || '—'}</span>
                     <span>•</span>
-                    <span className="font-mono text-slate-400">{item.publishedAt}</span>
+                    <span className="font-mono text-slate-400">{item.publishedAt || '—'}</span>
                   </div>
                 </div>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold shrink-0">
-                  LIVE
+                  {item.status || '—'}
                 </span>
               </div>
             ))}

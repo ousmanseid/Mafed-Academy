@@ -29,6 +29,25 @@ export interface NumericalSubjectScoreInput {
 /** Record sources whose ranks and averages come from another authority and must be stored as entered. */
 export const EXTERNAL_RECORD_SOURCES = new Set(['TransferHistorical', 'Transfer', 'DirectEntry', 'MinistryExam', 'ExcelImport']);
 export const MINISTRY_EXAM_TERM = 'Ministry Examination';
+export const MINISTRY_EXAM_GRADE = 'Grade 8';
+export const MINISTRY_MAX_SCORE = 100;
+
+/** "2024/2025", "2024 - 2025", "2024-25" → "2024-2025"; other labels (e.g. "2017 E.C.") are kept, trimmed. */
+export function canonicalYearLabel(label: string | null | undefined): string {
+  const raw = String(label ?? '').trim().replace(/\s+/g, ' ');
+  const full = raw.match(/^(\d{4})\s*[-/–]\s*(\d{4})$/);
+  if (full) return `${full[1]}-${full[2]}`;
+  const short = raw.match(/^(\d{4})\s*[-/–]\s*(\d{2})$/);
+  if (short) return `${short[1]}-${short[1]!.slice(0, 2)}${short[2]}`;
+  return raw;
+}
+
+/** "grade 9", "G9", "9" → "Grade 9". */
+export function canonicalGradeLabel(label: string | null | undefined): string {
+  const raw = String(label ?? '').trim();
+  const n = raw.match(/(\d{1,2})/);
+  return n ? `Grade ${Number(n[1])}` : raw;
+}
 
 export interface SaveAcademicRecordDto {
   studentId: string;
@@ -44,6 +63,8 @@ export interface SaveAcademicRecordDto {
   promotionStatus?: string;
   remarks?: string;
   subjects: NumericalSubjectScoreInput[];
+  /** Grade 8 Ministry examination: the one national score (0..100). Required for sourceType MinistryExam. */
+  ministryScore?: number | string | null;
   /** Entered rank for external records, e.g. "4" or "4 / 52". */
   semesterRank?: string | number | null;
   annualAverage?: number | null;
@@ -216,7 +237,7 @@ export class AcademicRecordsService {
     } else if (latestEnrollment) {
       ay = await db.academicYear.findUnique({ where: { id: latestEnrollment.academicYearId } });
     }
-    const ayLabel = dto.academicYear?.trim() || ay?.code || ay?.name || '2026-2027';
+    const ayLabel = canonicalYearLabel(dto.academicYear?.trim() || ay?.code || ay?.name || '2026-2027');
 
     let grade: { id: string; name: string; gradeNumber: number } | null = null;
     if (dto.gradeId) {
@@ -230,7 +251,12 @@ export class AcademicRecordsService {
     } else if (latestEnrollment) {
       grade = await db.grade.findUnique({ where: { id: latestEnrollment.gradeId } });
     }
-    const gradeLabel = dto.gradeLevel?.trim() || grade?.name || 'Grade 9';
+    const sourceTypeEarly = String(dto.sourceType || 'MAFED');
+    // The Grade 8 Ministry examination always belongs to Grade 8, whatever grade label was sent.
+    const gradeLabel =
+      sourceTypeEarly === 'MinistryExam'
+        ? MINISTRY_EXAM_GRADE
+        : canonicalGradeLabel(dto.gradeLevel?.trim() || grade?.name || 'Grade 9');
 
     let section: { id: string; name: string } | null = null;
     if (dto.sectionId) {
@@ -245,6 +271,30 @@ export class AcademicRecordsService {
     const isExternal = EXTERNAL_RECORD_SOURCES.has(sourceType);
     if (semesterName === MINISTRY_EXAM_TERM && sourceType !== 'MinistryExam') {
       throw Errors.validation('Ministry examination results must use sourceType MinistryExam.');
+    }
+    const isMinistry = sourceType === 'MinistryExam';
+    if (isMinistry && semesterName !== MINISTRY_EXAM_TERM) {
+      throw Errors.validation('A Grade 8 Ministry examination record uses the term "Ministry Examination".');
+    }
+    if (!isMinistry && isExternal && gradeLabel === MINISTRY_EXAM_GRADE) {
+      // Grade 8 history is the Ministry examination result only, kept apart from school report cards.
+      throw Errors.validation(
+        'Grade 8 is recorded as the Grade 8 Ministry examination result (one score out of 100), not as a school report card.',
+        undefined,
+        'GRADE8_IS_MINISTRY_ONLY',
+      );
+    }
+    let ministryScore: number | null = null;
+    if (isMinistry) {
+      const raw = dto.ministryScore;
+      if (raw === null || raw === undefined || String(raw).trim() === '') {
+        throw Errors.validation('Enter the Grade 8 Ministry examination result: one score out of 100.', undefined, 'MINISTRY_SCORE_REQUIRED');
+      }
+      ministryScore = Number(raw);
+      if (!Number.isFinite(ministryScore) || ministryScore < 0 || ministryScore > MINISTRY_MAX_SCORE) {
+        throw Errors.validation('The Grade 8 Ministry examination score must be between 0 and 100.', undefined, 'MINISTRY_SCORE_RANGE');
+      }
+      ministryScore = Math.round(ministryScore * 100) / 100;
     }
     const textOrNull = (v: unknown) =>
       v !== undefined && v !== null && String(v).trim() ? String(v).trim().slice(0, 30) : null;
@@ -272,18 +322,23 @@ export class AcademicRecordsService {
         );
       }
     }
-    const { subjects, totalMarks, maxTotalMarks, average } = this.normalizeSubjects(dto.subjects);
+    // The Ministry examination is one score; report cards are per-subject marks.
+    const { subjects, totalMarks, maxTotalMarks, average } = isMinistry
+      ? { subjects: [], totalMarks: ministryScore!, maxTotalMarks: MINISTRY_MAX_SCORE, average: ministryScore! }
+      : this.normalizeSubjects(dto.subjects);
 
-    const existing = await db.studentAcademicRecord.findUnique({
-      where: {
-        studentId_academicYear_grade_semester: {
-          studentId: student.id,
-          academicYear: ayLabel,
-          grade: gradeLabel,
-          semester: semesterName,
-        },
-      },
-    });
+    // Update-or-create: a student has ONE Ministry record (whatever year label was typed), and one report card
+    // per year/grade/semester where years written "2024/2025" and "2024-2025" are the same year.
+    const existing = isMinistry
+      ? await db.studentAcademicRecord.findFirst({ where: { studentId: student.id, sourceType: 'MinistryExam' } })
+      : await db.studentAcademicRecord
+          .findMany({ where: { studentId: student.id, semester: semesterName } })
+          .then(
+            (rows) =>
+              rows.find(
+                (r) => canonicalYearLabel(r.academicYear) === ayLabel && canonicalGradeLabel(r.grade) === gradeLabel,
+              ) ?? null,
+          );
 
     if (existing && dto.preserveExisting) {
       // Historical academic records are immutable during registration (preserve prior years).
@@ -294,6 +349,9 @@ export class AcademicRecordsService {
       ? await db.studentAcademicRecord.update({
         where: { id: existing.id },
         data: {
+          academicYear: ayLabel,
+          grade: gradeLabel,
+          ...(isMinistry ? { ministryScore: new Prisma.Decimal(ministryScore!), ministryMaxScore: new Prisma.Decimal(MINISTRY_MAX_SCORE) } : {}),
           academicYearId: ay?.id ?? existing.academicYearId,
           gradeId: grade?.id ?? existing.gradeId,
           sectionId: section?.id ?? existing.sectionId,
@@ -324,6 +382,7 @@ export class AcademicRecordsService {
           semester: semesterName,
           semesterRank: isExternal ? enteredRank : null,
           overallRank: isExternal ? enteredOverallRank : null,
+          ...(isMinistry ? { ministryScore: new Prisma.Decimal(ministryScore!), ministryMaxScore: new Prisma.Decimal(MINISTRY_MAX_SCORE) } : {}),
           subjectsJson: subjects as unknown as Prisma.InputJsonValue,
           totalMarks: new Prisma.Decimal(totalMarks),
           maxTotalMarks: new Prisma.Decimal(maxTotalMarks),
@@ -338,7 +397,7 @@ export class AcademicRecordsService {
       await this.recalculateCohortRanks(ayLabel, gradeLabel, semesterName, db);
     }
     if (semesterName !== MINISTRY_EXAM_TERM) {
-      await this.recalculateAnnualSummaryForStudent(student.id, ayLabel, gradeLabel, db);
+      await this.recalculateAnnualSummaryForStudent(student.id, ayLabel, gradeLabel, db, isExternal);
     }
     if (isExternal && (enteredAnnualAverage !== null || enteredOverallRank)) {
       // Report-card figures from the previous school are authoritative: store them as entered.
@@ -366,6 +425,7 @@ export class AcademicRecordsService {
         maxTotalMarks,
         average,
         sourceType,
+        ministryScore,
         semesterRank: enteredRank,
         annualAverage: enteredAnnualAverage,
         overallRank: enteredOverallRank,
@@ -448,6 +508,49 @@ export class AcademicRecordsService {
   }
 
   /**
+   * Removes one previous-school / Ministry record entered by mistake (Registrar correction). MAFED records
+   * built from approved results are never removed here.
+   */
+  async deleteStudentPreviousRecord(studentIdOrCode: string, recordId: string, caller: { userId: string; actorCode: string }) {
+    if (!/^[0-9a-f-]{36}$/i.test(recordId || '')) throw Errors.notFound('Record not found.');
+    const student = await this.prisma.student.findFirst({
+      where: { OR: [{ id: studentIdOrCode }, { studentCode: studentIdOrCode }] },
+      select: { id: true, studentCode: true },
+    });
+    if (!student) throw Errors.notFound(`Student '${studentIdOrCode}' not found.`);
+    const record = await this.prisma.studentAcademicRecord.findFirst({ where: { id: recordId, studentId: student.id } });
+    if (!record) throw Errors.notFound('Record not found.');
+    if (!EXTERNAL_RECORD_SOURCES.has(record.sourceType) && record.sourceType !== 'SupersededMinistryExam') {
+      throw Errors.forbidden('MAFED academic records come from approved results and cannot be deleted.', 'RECORD_NOT_REMOVABLE');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.studentAcademicRecord.delete({ where: { id: record.id } });
+      await this.audit.log(
+        {
+          entityType: 'StudentAcademicRecord',
+          entityId: record.id,
+          action: 'DELETE',
+          actorCode: caller.actorCode,
+          actorUserId: caller.userId,
+          beforeState: {
+            studentCode: student.studentCode,
+            sourceType: record.sourceType,
+            academicYear: record.academicYear,
+            grade: record.grade,
+            semester: record.semester,
+            schoolName: record.schoolName,
+            ministryScore: record.ministryScore !== null ? Number(record.ministryScore) : null,
+            subjects: record.subjectsJson,
+          },
+        },
+        tx,
+      );
+    });
+    this.realtime?.publish({ domain: 'results', action: 'ACADEMIC_RECORD_SAVED', targetStudentId: student.id, actorCode: caller.actorCode });
+    return { deleted: true, id: record.id };
+  }
+
+  /**
    * Computes dense numerical rankings (total & per-subject) across a cohort
    */
   async recalculateCohortRanks(academicYear: string, grade: string, semester: string, client?: PrismaService) {
@@ -471,47 +574,18 @@ export class AcademicRecordsService {
       overallRankMap.set(rec.id, currentRank);
     });
 
-    const subjectScores = new Map<string, Array<{ recId: string; percentage: number }>>();
-    for (const rec of records) {
-      const list = Array.isArray(rec.subjectsJson) ? (rec.subjectsJson as any[]) : [];
-      for (const s of list) {
-        const key = String(s.subjectName || '').trim().toLowerCase();
-        if (!key) continue;
-        const maxM = Number(s.maxMarks || 100);
-        const pct = maxM > 0 ? (Number(s.score) / maxM) * 100 : 0;
-        const arr = subjectScores.get(key) || [];
-        arr.push({ recId: rec.id, percentage: pct });
-        subjectScores.set(key, arr);
-      }
-    }
-
-    const subjectRankLookup = new Map<string, Map<string, number>>();
-    for (const [subjKey, entries] of subjectScores.entries()) {
-      entries.sort((a, b) => b.percentage - a.percentage);
-      const map = new Map<string, number>();
-      let r = 1;
-      entries.forEach((entry, idx) => {
-        const prev = idx > 0 ? entries[idx - 1] : undefined;
-        if (prev && entry.percentage < prev.percentage) {
-          r = idx + 1;
-        }
-        map.set(entry.recId, r);
-      });
-      subjectRankLookup.set(subjKey, map);
-    }
-
+    // Overall semester rank only — MAFED policy does not assign per-subject ranks.
     const updates = records.map((rec) => {
       const rankNum = overallRankMap.get(rec.id);
       const list = Array.isArray(rec.subjectsJson) ? (rec.subjectsJson as any[]) : [];
-      const updatedSubjects = list.map((s) => {
-        const subjKey = String(s.subjectName || '').trim().toLowerCase();
-        const subjRank = subjectRankLookup.get(subjKey)?.get(rec.id) ?? s.rank ?? null;
-        return { ...s, rank: subjRank };
+      const cleanedSubjects = list.map((s) => {
+        const { rank: _dropSubjectRank, ...rest } = s || {};
+        return rest;
       });
       return {
         id: rec.id,
         semesterRank: rankNum ? `${rankNum} / ${records.length}` : null,
-        subjectsJson: updatedSubjects,
+        subjectsJson: cleanedSubjects,
       };
     });
 
@@ -548,6 +622,7 @@ export class AcademicRecordsService {
     academicYear: string,
     grade: string,
     client?: PrismaService,
+    external = false,
   ) {
     const db = client ?? this.prisma;
     const semRecords = await db.studentAcademicRecord.findMany({
@@ -575,7 +650,8 @@ export class AcademicRecordsService {
         ? Math.round(((Number(sem1.averageMarks ?? 0) + Number(sem2.averageMarks ?? 0)) / 2) * 100) / 100
         : Number(firstRec?.averageMarks ?? 0);
 
-    const promoStatus = sem1 && sem2 ? (annualAvg >= 50 ? 'Promoted' : 'Retained') : null;
+    // A previous school's promotion decision is stored as printed, never derived here.
+    const promoStatus = !external && sem1 && sem2 ? (annualAvg >= 50 ? 'Promoted' : 'Retained') : null;
 
     await db.studentAcademicRecord.updateMany({
       where: { studentId, academicYear, grade, semester: { in: ['Semester 1', 'Semester 2'] } },

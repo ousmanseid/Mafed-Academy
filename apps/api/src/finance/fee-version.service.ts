@@ -3,7 +3,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { OutboxService } from '../events/outbox.service.js';
 import { Errors, OutboxEventType } from '@mafed/shared';
-import { loadEffectiveFeeVersion } from './invoice-builder.js';
+import { dedupeFeeItems, loadEffectiveFeeVersion } from './invoice-builder.js';
 
 export interface ProposeFeeVersionDto {
   academicYearId: string;
@@ -38,6 +38,20 @@ export interface ApproveFeeVersionDto {
  *   version's effectiveFrom, then ends. Issued invoices keep their amounts; only new invoices use the new version.
  * - Emits EV-09 (fee_version.approved)
  */
+/**
+ * Why a tariff cannot be deleted, or null when it can: it is billing now (Active or Approved), or invoices were
+ * issued from it. One rule for the delete action and for the tariff list's "deletable" flag.
+ */
+export function tariffDeleteBlocker(status: string, invoiceCount: number): string | null {
+  if (invoiceCount > 0) {
+    return `${invoiceCount} invoice${invoiceCount === 1 ? ' was' : 's were'} issued from this tariff, so it is kept for the financial record. It stays in the archive and is never billed again.`;
+  }
+  if (['Active', 'Approved'].includes(status)) {
+    return 'This tariff is billing now. Publish a replacement or deactivate it first, then delete it.';
+  }
+  return null;
+}
+
 @Injectable()
 export class FeeVersionService {
   private readonly logger = new Logger(FeeVersionService.name);
@@ -88,6 +102,8 @@ export class FeeVersionService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
+      // One version number at a time per year: concurrent revisions wait here instead of colliding.
+      await tx.$queryRaw`SELECT id FROM academic_year WHERE id = ${dto.academicYearId}::uuid FOR UPDATE`;
       // Find latest version number for this academic year
       const latest = await tx.feeVersion.findFirst({
         where: { academicYearId: dto.academicYearId },
@@ -111,6 +127,7 @@ export class FeeVersionService {
       });
 
       let copiedItems = 0;
+      let mergedDuplicates: Array<{ id: string; category: string; description: string | null; amountEtb: number }> = [];
       if (dto.copyFromFeeVersionId) {
         const source = await tx.feeVersion.findUnique({
           where: { id: dto.copyFromFeeVersionId },
@@ -119,8 +136,11 @@ export class FeeVersionService {
         if (!source || source.academicYearId !== dto.academicYearId) {
           throw Errors.validation('The version to copy from must belong to the same academic year.');
         }
+        // A revision starts from one line per fee: a duplicated line of the source tariff is merged here.
+        const { items: sourceItems, duplicates } = dedupeFeeItems(source.feeItems);
+        mergedDuplicates = duplicates.map((d) => ({ id: d.id, category: d.category, description: d.description, amountEtb: Number(d.amountEtb) }));
         await tx.feeItem.createMany({
-          data: source.feeItems.map((item) => ({
+          data: sourceItems.map((item) => ({
             feeVersionId: feeVersion.id,
             gradeId: item.gradeId,
             category: item.category,
@@ -130,7 +150,7 @@ export class FeeVersionService {
             dueDate: item.dueDate,
           })),
         });
-        copiedItems = source.feeItems.length;
+        copiedItems = sourceItems.length;
       }
 
       await this.audit.log(
@@ -146,6 +166,7 @@ export class FeeVersionService {
             periodCount,
             copiedFromFeeVersionId: dto.copyFromFeeVersionId ?? null,
             copiedItems,
+            ...(mergedDuplicates.length ? { mergedDuplicateFeeItems: mergedDuplicates } : {}),
           },
         },
         tx,
@@ -277,6 +298,19 @@ export class FeeVersionService {
       throw Errors.validation('Add at least one fee before submitting this tariff for approval.', undefined, 'FEE_VERSION_EMPTY');
     }
     return await this.prisma.$transaction(async (tx) => {
+      // One revision waits for the Director at a time per year: concurrent submits are serialised on the year,
+      // so two changes can never be approved one over the other.
+      await tx.$queryRaw`SELECT id FROM academic_year WHERE id = ${feeVersion.academicYearId}::uuid FOR UPDATE`;
+      const waiting = await tx.feeVersion.findFirst({
+        where: { academicYearId: feeVersion.academicYearId, status: 'Proposed', id: { not: feeVersionId } },
+        select: { name: true, versionNo: true },
+      });
+      if (waiting) {
+        throw Errors.conflict(
+          `"${waiting.name}" (v${waiting.versionNo}) is already waiting for the School Director's decision. Submit this one after it is approved or rejected.`,
+          'TARIFF_AWAITING_APPROVAL',
+        );
+      }
       // Conditional update: a concurrent submit or decision on the same version cannot both succeed.
       const moved = await tx.feeVersion.updateMany({
         where: { id: feeVersionId, status: feeVersion.status },
@@ -299,6 +333,51 @@ export class FeeVersionService {
         tx,
       );
       return tx.feeVersion.findUniqueOrThrow({ where: { id: feeVersionId } });
+    });
+  }
+
+  /**
+   * Finance permanently deletes a tariff no invoice was ever issued from, whatever its status (Draft, Rejected,
+   * awaiting approval, Superseded or Deactivated). Its fees go with it; the audit log keeps what it contained.
+   * The tariff billing now (Active or Approved) must be replaced or deactivated first, and a tariff with invoices
+   * is kept for the financial record (the database refuses it too: invoices restrict deletion).
+   */
+  async deleteUnusedFeeVersion(feeVersionId: string, userId: string) {
+    return await this.prisma.$transaction(async (tx) => {
+      const [locked] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM fee_version WHERE id = ${feeVersionId}::uuid FOR UPDATE`;
+      if (!locked) throw Errors.notFound('Tariff not found.');
+      const version = await tx.feeVersion.findUniqueOrThrow({
+        where: { id: feeVersionId },
+        select: {
+          id: true,
+          name: true,
+          versionNo: true,
+          status: true,
+          academicYearId: true,
+          feeItems: { select: { category: true, description: true, gradeId: true, amountEtb: true } },
+          _count: { select: { invoices: true } },
+        },
+      });
+      const blocked = tariffDeleteBlocker(version.status, version._count.invoices);
+      if (blocked) throw Errors.conflict(blocked, 'TARIFF_NOT_DELETABLE');
+      await tx.feeVersion.delete({ where: { id: feeVersionId } });
+      await this.audit.log(
+        {
+          actorUserId: userId,
+          action: 'FEE_VERSION_DELETED',
+          entityType: 'FeeVersion',
+          entityId: feeVersionId,
+          details: {
+            academicYearId: version.academicYearId,
+            versionNo: version.versionNo,
+            name: version.name,
+            status: version.status,
+            feeItems: version.feeItems.map((i) => ({ ...i, amountEtb: Number(i.amountEtb) })),
+          },
+        },
+        tx,
+      );
+      return { deleted: true, id: feeVersionId, name: version.name, versionNo: version.versionNo };
     });
   }
 

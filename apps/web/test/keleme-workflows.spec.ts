@@ -27,7 +27,14 @@ import ItSupportKelemePage from '../src/app/(authenticated)/it-support/keleme/pa
 import SuperAdminKelemePage from '../src/app/(authenticated)/admin/super/keleme/page';
 import BoardKelemePage from '../src/app/(authenticated)/board/keleme/page';
 import IntegrationsPage from '../src/app/(authenticated)/admin/super/integrations/page';
-import { queryKelemeAssistant } from '../src/lib/keleme-client';
+import { POST as postKelemeStream } from '../src/app/api/v1/keleme/query/stream/route';
+import { POST as postUploadPdf } from '../src/app/api/v1/keleme/documents/upload-pdf/route';
+import { POST as ingestBaselineKb } from '../src/app/api/v1/keleme/documents/ingest-baseline-kb/route';
+import { GET as getPermittedTools } from '../src/app/api/v1/keleme/tools/route';
+import { KelemeChatComposer, KelemeMessageExtras } from '../src/components/keleme/keleme-chat-controls';
+import { KelemeGovernanceConsole } from '../src/components/keleme/keleme-governance-console';
+import { KelemeMarkdownContent } from '../src/components/keleme/keleme-markdown';
+import { queryKelemeAssistant, queryKelemeAssistantStream } from '../src/lib/keleme-client';
 
 vi.mock('next/headers', () => ({ headers: () => ({ get: () => null }) }));
 
@@ -202,5 +209,223 @@ describe('Prompt 3 & Stage 5 Keleme AI, Conversations & Governance BFF + SSR Ver
 
     const itHtml = renderToStaticMarkup(React.createElement(ItSupportKelemePage));
     expect(itHtml).toContain('Keleme Technical Operations Assistant');
+  });
+
+  it('proxies streaming SSE, PDF upload, baseline KB sync, and permitted tools BFF routes cleanly', async () => {
+    const encoder = new TextEncoder();
+    const fetchSpy = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/keleme/query/stream')) {
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(encoder.encode('data: {"type":"status","detail":"Searching..."}\n\n'));
+            controller.enqueue(
+              encoder.encode(
+                'data: {"type":"done","payload":{"answer":"Verified from DB","messageId":"m-1","conversationId":"c-1","citedSources":[],"toolsUsed":[]}}\n\n',
+              ),
+            );
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }
+      return new Response(JSON.stringify({ ok: true, url, method: init?.method }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const streamRes = await postKelemeStream(
+      new Request('http://localhost:3000/api/v1/keleme/query/stream', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer jwt-abc' },
+        body: JSON.stringify({ query: 'What is my semester rank?' }),
+      }),
+    );
+    expect(streamRes.status).toBe(200);
+    expect(streamRes.headers.get('content-type')).toContain('text/event-stream');
+    const sseText = await streamRes.text();
+    expect(sseText).toContain('Verified from DB');
+
+    const pdfRes = await postUploadPdf(
+      new Request('http://localhost:3000/api/v1/keleme/documents/upload-pdf', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer jwt-abc' },
+        body: JSON.stringify({ fileName: 'kb.pdf', fileBase64: 'JVBERi0=', sourceOffice: 'Director' }),
+      }),
+    );
+    expect(pdfRes.status).toBe(200);
+
+    const baselineRes = await ingestBaselineKb(
+      new Request('http://localhost:3000/api/v1/keleme/documents/ingest-baseline-kb', {
+        method: 'POST',
+        headers: { authorization: 'Bearer jwt-abc' },
+      }),
+    );
+    expect(baselineRes.status).toBe(200);
+
+    const toolsRes = await getPermittedTools(
+      new Request('http://localhost:3000/api/v1/keleme/tools', {
+        method: 'GET',
+        headers: { authorization: 'Bearer jwt-abc' },
+      }),
+    );
+    expect(toolsRes.status).toBe(200);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).endsWith('/keleme/documents/upload-pdf'))).toBe(true);
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).endsWith('/keleme/documents/ingest-baseline-kb'))).toBe(true);
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).endsWith('/keleme/tools'))).toBe(true);
+  });
+
+  it('parses status, tool, delta, and done frames in queryKelemeAssistantStream and renders live metadata UI', async () => {
+    const encoder = new TextEncoder();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const sseFrames = [
+          'data: {"type":"status","detail":"Checking live MAFED records..."}\n\n',
+          'data: {"type":"tool","toolName":"get_student_academic_results","sourceLabel":"Student Results API"}\n\n',
+          'data: {"type":"delta","text":"Your Semester 1 average is "}\n\n',
+          'data: {"type":"delta","text":"91.4% (Rank 2)."}\n\n',
+          `data: ${JSON.stringify({
+            type: 'done',
+            payload: {
+              answer: 'Your Semester 1 average is 91.4% (Rank 2).',
+              messageId: 'msg-live-1',
+              conversationId: 'conv-live-1',
+              toolsUsed: [
+                {
+                  toolName: 'get_student_academic_results',
+                  sourceLabel: 'Student Results API',
+                  office: 'Registrar',
+                  ok: true,
+                  latencyMs: 14,
+                  scope: 'Own student record',
+                  observedAt: '2026-12-15T06:00:00.000Z',
+                },
+              ],
+              citedSources: [
+                {
+                  documentId: 'tool:get_student_academic_results',
+                  documentTitle: 'Student Results API',
+                  sourceOffice: 'LiveSystem',
+                  kind: 'authorized_api',
+                  chunkIndex: 0,
+                  score: 1,
+                },
+                {
+                  documentId: 'doc-exam-1',
+                  documentTitle: 'Assessment & Exam Policy v1.0',
+                  sourceOffice: 'Academics',
+                  kind: 'policy',
+                  section: 'Section 8',
+                  chunkIndex: 0,
+                  score: 0.91,
+                },
+              ],
+              unresolvedNotices: ['DEC-05 pending official committee sign-off'],
+            },
+          })}\n\n`,
+        ];
+
+        const stream = new ReadableStream({
+          start(controller) {
+            for (const f of sseFrames) controller.enqueue(encoder.encode(f));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      }),
+    );
+
+    const events: string[] = [];
+    const streamedTexts: string[] = [];
+    const finalMsg = await queryKelemeAssistantStream('What is my semester rank?', null, (ev) => {
+      events.push(ev.type);
+      if (ev.type === 'delta' && ev.text) streamedTexts.push(ev.text);
+    });
+
+    expect(events).toEqual(['status', 'tool', 'delta', 'delta', 'done']);
+    expect(streamedTexts[1]).toBe('Your Semester 1 average is 91.4% (Rank 2).');
+    expect(finalMsg.text).toContain('91.4%');
+    expect(finalMsg.toolsUsed?.[0]?.toolName).toBe('get_student_academic_results');
+    expect(finalMsg.citedSources?.some((s) => s.kind === 'authorized_api')).toBe(true);
+    expect(finalMsg.unresolvedNotices).toEqual(['DEC-05 pending official committee sign-off']);
+
+    const extrasHtml = renderToStaticMarkup(
+      React.createElement(KelemeMessageExtras, {
+        message: finalMsg,
+        onRegenerate: () => {},
+      }),
+    );
+    expect(extrasHtml).toContain('Copy');
+    expect(extrasHtml).toContain('Regenerate');
+    expect(extrasHtml).toContain('Sources');
+    expect(extrasHtml).toContain('Note: DEC-05 pending official committee sign-off');
+    expect(extrasHtml).not.toContain('Read-Only RAG');
+    expect(extrasHtml).not.toContain('Mode:');
+
+    // Markdown rendering check (headings, bold, GFM tables, math, code blocks with copy button)
+    const mdHtml = renderToStaticMarkup(
+      React.createElement(KelemeMarkdownContent, {
+        text: [
+          '## Semester Summary',
+          '',
+          'Here is your **JavaScript** example and *comparison* table:',
+          '',
+          '| Subject | Score |',
+          '| --- | --- |',
+          '| Physics | 90 |',
+          '',
+          '```js',
+          'const total = 25 * 48;',
+          '```',
+          '',
+          'Formula: $25 \\times 48 = 1200$',
+        ].join('\n'),
+      }),
+    );
+    expect(mdHtml).toContain('Semester Summary');
+    expect(mdHtml).not.toContain('## Semester Summary');
+    expect(mdHtml).toContain('<strong');
+    expect(mdHtml).toContain('<table');
+    expect(mdHtml).toContain('Copy code');
+    expect(mdHtml).toContain('const');
+
+    // Stop-generation composer check + jargon-free KelemeDrawer check
+    const stopHtml = renderToStaticMarkup(
+      React.createElement(KelemeChatComposer, {
+        value: 'Hi',
+        onChange: () => {},
+        onSend: () => {},
+        onStop: () => {},
+        isLoading: true,
+      }),
+    );
+    expect(stopHtml).toContain('Stop generating');
+
+    const drawerHtml = renderToStaticMarkup(
+      React.createElement(KelemeDrawer, {
+        isOpen: true,
+        onClose: () => {},
+        userRole: 'Public Visitor',
+      }),
+    );
+    expect(drawerHtml).toContain('Mafed Academy Assistant');
+    expect(drawerHtml).not.toContain('Read-Only RAG');
+    expect(drawerHtml).not.toContain('Grounded exclusively');
+
+    const governanceHtml = renderToStaticMarkup(
+      React.createElement(KelemeGovernanceConsole, { mode: 'director' }),
+    );
+    expect(governanceHtml).toContain('Ingest PDF');
+    expect(governanceHtml).toContain('Sync Official MAFED KB');
   });
 });

@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { ActorCode, Errors } from '@mafed/shared';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
 import { PrismaService } from '../database/prisma.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamMailerService } from '../iam/iam-mailer.service.js';
 import { AccountService } from '../auth/account.service.js';
@@ -89,6 +90,7 @@ export class StaffProfileService {
     @Optional() private readonly accountService?: AccountService,
     @Optional() private readonly sessionService?: SessionService,
     @Optional() private readonly passwordService?: PasswordService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   private async hashTemporaryPassword(password: string): Promise<string> {
@@ -397,6 +399,7 @@ export class StaffProfileService {
         : [];
 
     const qualifiedSubjectIds = parseStringList(dto.qualifiedSubjectIds);
+    const notified: string[] = [];
     const created = await this.prisma.$transaction(async (tx) => {
       const person =
         existingPersonEmail ||
@@ -555,6 +558,7 @@ export class StaffProfileService {
       );
       for (const dir of directors) {
         if (!notifiedDirectors.has(dir.userId)) continue;
+        notified.push(dir.userId);
         await tx.notification.create({
           data: {
             recipientUserId: dir.userId,
@@ -617,6 +621,7 @@ export class StaffProfileService {
         body: `Your MAFED Academy teacher account (${created.userAccount.username}) has been created.`,
       },
     });
+    this.realtime?.pushNotifications(notified); // after commit
     if (typeof (this.prisma as any).notificationDelivery?.create === 'function') {
       await (this.prisma as any).notificationDelivery.create({
         data: {

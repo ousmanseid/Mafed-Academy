@@ -12,7 +12,9 @@ import { filterRecipientsByPreference } from '../notification-preferences/notifi
  *   Head of Grade approve -> Registrar(s)
  *   Head of Grade return  -> Department Head(s)
  *   Registrar return      -> Department Head(s)
- *   Registrar publish     -> students (+ verified parents) of the published enrollments
+ *   Registrar publish     -> students (+ verified parents) of the published enrollments, and the teachers
+ *   The submitting teacher is also told each time their marks move on or come back (Department Head approval,
+ *   Head of Grade or Registrar return), so the teacher always knows where the mark sheet is.
  *
  * Notifications are best-effort: a delivery failure never rolls back the approval decision.
  */
@@ -75,6 +77,7 @@ export class MarksWorkflowNotifierService {
         body,
       })),
     });
+    this.realtime?.pushNotifications(unique);
     return unique.length;
   }
 
@@ -144,9 +147,59 @@ export class MarksWorkflowNotifierService {
           break;
       }
       await this.createMany(recipients, title, body);
+
+      // Keep the submitting teacher informed of where their mark sheet is (DeptReturned already went to them).
+      const teacherNotice: Partial<Record<MarksWorkflowStep, { title: string; body: string }>> = {
+        DeptApproved: { title: 'Your marks were approved by the Department Head', body: `${label} is now with the Head of Grade.` },
+        GradeApproved: { title: 'Your marks were approved by the Head of Grade', body: `${label} is now with the Registrar.` },
+        GradeReturned: {
+          title: 'Your marks were returned by the Head of Grade',
+          body: `${label} went back to the Department Head for review. They may return it to you for correction.${note}`,
+        },
+        RegistrarReturned: {
+          title: 'Your marks were returned by the Registrar',
+          body: `${label} went back to the Department Head for review. They may return it to you for correction.${note}`,
+        },
+      };
+      const notice = teacherNotice[step];
+      if (notice && submission.submittedByUserId && !recipients.includes(submission.submittedByUserId)) {
+        await this.createMany([submission.submittedByUserId], notice.title, notice.body);
+      }
       this.realtime?.publish({ domain: 'academics', action: `marks.${step}` });
+      this.realtime?.publish({ domain: 'results', action: `marks.${step}` });
     } catch (err) {
       this.logger.warn(`Marks workflow notification failed (${step}): ${(err as Error).message}`);
+    }
+  }
+
+  /** Tells each teacher whose mark sheets were in a publication that their marks are now published. */
+  async notifyTeachersPublished(submissionIds: string[], examName: string) {
+    if (submissionIds.length === 0) return;
+    try {
+      const subs = await this.prisma.markSubmission.findMany({
+        where: { id: { in: submissionIds } },
+        select: { submittedByUserId: true, subjectId: true, sectionId: true },
+      });
+      const [subjects, sections] = await Promise.all([
+        this.prisma.subject.findMany({ where: { id: { in: [...new Set(subs.map((s) => s.subjectId))] } }, select: { id: true, name: true } }),
+        this.prisma.section.findMany({ where: { id: { in: [...new Set(subs.map((s) => s.sectionId))] } }, select: { id: true, name: true } }),
+      ]);
+      const subjectName = new Map(subjects.map((s) => [s.id, s.name]));
+      const sectionName = new Map(sections.map((s) => [s.id, s.name]));
+      const byTeacher = new Map<string, string[]>();
+      for (const s of subs) {
+        if (!s.submittedByUserId) continue;
+        const list = byTeacher.get(s.submittedByUserId) ?? [];
+        list.push(`${subjectName.get(s.subjectId) ?? 'Subject'} · ${sectionName.get(s.sectionId) ?? 'Section'}`);
+        byTeacher.set(s.submittedByUserId, list);
+      }
+      for (const [userId, classes] of byTeacher) {
+        await this.createMany([userId], 'Your marks were published', `${examName}: ${classes.join(', ')} published to students.`);
+      }
+      this.realtime?.publish({ domain: 'academics', action: 'marks.Published' });
+      this.realtime?.publish({ domain: 'results', action: 'marks.Published' });
+    } catch (err) {
+      this.logger.warn(`Teacher publish notification failed: ${(err as Error).message}`);
     }
   }
 
@@ -191,9 +244,11 @@ export class MarksWorkflowNotifierService {
             body: `Approved results for ${examName} are now available in Registered Courses and Academic History.`,
           })),
         });
+        this.realtime?.pushNotifications(deliverable.map((r) => r.recipientUserId));
       }
       for (const e of enrollments) {
         this.realtime?.publish({ domain: 'results', action: 'results.published', targetStudentId: e.studentId });
+        this.realtime?.publish({ domain: 'parents', action: 'results.published', targetStudentId: e.studentId });
       }
     } catch (err) {
       this.logger.warn(`Results-published notification failed: ${(err as Error).message}`);

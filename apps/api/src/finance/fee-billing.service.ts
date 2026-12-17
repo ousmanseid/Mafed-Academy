@@ -3,12 +3,13 @@ import { Prisma } from '@prisma/client';
 import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
-import { FeeVersionService } from './fee-version.service.js';
+import { FeeVersionService, tariffDeleteBlocker } from './fee-version.service.js';
 import { FeeItemService } from './fee-item.service.js';
 import { BILLABLE_ENROLLMENT_STATUSES, MonthlyObligationService } from './monthly-obligation.service.js';
 import {
   ADMISSION_ONLY_CATEGORIES,
   BILLABLE_FEE_VERSION_STATUSES,
+  dedupeFeeItems,
   derivedInvoiceStatus,
   feeItemLabel,
   feeKey,
@@ -35,6 +36,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export interface InvoiceListQuery {
   status?: string;
+  /** Only invoices issued from this tariff. */
+  feeVersionId?: string;
   academicYearId?: string;
   gradeId?: string;
   q?: string;
@@ -63,10 +66,12 @@ export class FeeBillingService {
 
   /**
    * Finance posts one fee (for example "Registration fee 800 ETB, all grades") for the School Director's
-   * approval. A tariff holds all of the year's fees and publishing one replaces the one in force, so the fee
-   * is added to a new revision that starts with every fee already published; that revision is submitted at
-   * once. When the Director approves it, the fee is billed to every eligible enrollment (and shown to
-   * applicants for admission fees). Nothing is billed before that approval.
+   * approval. A tariff holds all of the year's fees and publishing one replaces the one in force, so the change
+   * goes into a revision that starts with every fee already published; that revision is submitted at once.
+   *
+   * A fee is identified by its category and grade (feeKey). When the published tariff already has that fee, the
+   * revision CHANGES it (amount, name, deadline, billing) instead of adding a second charge; otherwise the fee is
+   * added. Nothing is billed before the Director approves; invoices already issued keep their amounts.
    */
   async postFee(
     dto: {
@@ -84,30 +89,136 @@ export class FeeBillingService {
       dto.academicYearId ||
       (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id;
     if (!yearId) throw Errors.validation('Choose the academic year of the fee: no current academic year is set.');
+    const description = dto.description?.trim() || null;
+    const fee = { category: dto.category, description, gradeId: dto.gradeId || null };
+    return this.reviseTariff(yearId, userId, async (draft, published) => {
+      const key = feeKey(fee);
+      const current = published?.feeItems.find((i) => feeKey(i) === key);
+      const target = current ? draft.feeItems.find((i) => feeKey(i) === key) : undefined;
+      if (current && target) {
+        const oneTime = ['application', 'registration', 'enrollment'].includes(String(dto.category).toLowerCase());
+        const recurring = oneTime ? false : dto.isRecurringPeriodized === true;
+        const currentDue = current.dueDate ? current.dueDate.toISOString().slice(0, 10) : null;
+        // A blank name or deadline keeps the fee's current one (the Edit action can clear them).
+        const name = description ?? (current.description?.trim() || null);
+        const due = dto.dueDate ? dto.dueDate : currentDue;
+        const unchanged =
+          round2(Number(current.amountEtb)) === round2(Number(dto.amountEtb)) &&
+          (current.description?.trim() || null) === name &&
+          currentDue === due &&
+          current.isRecurringPeriodized === recurring;
+        if (unchanged) {
+          throw Errors.conflict(
+            `This fee is already published with these details (${feeItemLabel(current)}, ${Number(current.amountEtb).toLocaleString('en-US')} ETB).`,
+            'FEE_UNCHANGED',
+          );
+        }
+        const item = await this.feeItems.updateFeeItem(
+          target.id,
+          { amountEtb: Number(dto.amountEtb), description: name, dueDate: due, isRecurringPeriodized: recurring },
+          userId,
+        );
+        return {
+          action: 'revised' as const,
+          feeItem: item,
+          previous: {
+            amountEtb: round2(Number(current.amountEtb)),
+            description: current.description,
+            dueDate: current.dueDate ? current.dueDate.toISOString().slice(0, 10) : null,
+          },
+        };
+      }
+      const item = await this.feeItems.createFeeItem(
+        {
+          feeVersionId: draft.id,
+          category: dto.category as any,
+          description: description ?? undefined,
+          gradeId: dto.gradeId || undefined,
+          amountEtb: Number(dto.amountEtb),
+          dueDate: dto.dueDate ?? undefined,
+          isRecurringPeriodized: dto.isRecurringPeriodized,
+        },
+        userId,
+      );
+      return { action: 'added' as const, feeItem: item, previous: null };
+    });
+  }
+
+  /**
+   * Finance changes (or removes) one fee of the tariff. On a Draft or Rejected tariff the fee is edited in place.
+   * On a published tariff the change goes into a revision for the School Director, exactly like postFee: the
+   * same fee is revised, never duplicated, and issued invoices keep their amounts.
+   */
+  async reviseFee(
+    feeItemId: string,
+    change: { amountEtb?: number; description?: string | null; dueDate?: string | null; remove?: boolean },
+    userId: string,
+  ) {
+    const item = await this.prisma.feeItem.findUnique({
+      where: { id: feeItemId },
+      include: { feeVersion: { select: { id: true, status: true, academicYearId: true } } },
+    });
+    if (!item) throw Errors.notFound('Fee not found.');
+    const status = item.feeVersion.status;
+    if (['Draft', 'Rejected'].includes(status)) {
+      if (change.remove) return { action: 'removed' as const, ...(await this.feeItems.deleteFeeItem(feeItemId, userId)) };
+      return { action: 'edited' as const, feeItem: await this.feeItems.updateFeeItem(feeItemId, change, userId) };
+    }
+    if (status === 'Proposed') {
+      throw Errors.conflict('This tariff is waiting for the School Director. Change it after the decision.', 'TARIFF_AWAITING_APPROVAL');
+    }
+    if (!BILLABLE_FEE_VERSION_STATUSES.includes(status)) {
+      throw Errors.conflict(`A ${status} tariff cannot be changed.`, 'TARIFF_LOCKED');
+    }
+    return this.reviseTariff(item.feeVersion.academicYearId, userId, async (draft, published) => {
+      if (published?.id !== item.feeVersionId) {
+        throw Errors.conflict('This fee is not in the tariff in force. Refresh the page and change the current fee.', 'FEE_NOT_IN_FORCE');
+      }
+      const target = draft.feeItems.find((i) => feeKey(i) === feeKey(item));
+      if (!target) throw Errors.notFound('Fee not found in the revision.');
+      if (change.remove) {
+        await this.feeItems.deleteFeeItem(target.id, userId);
+        return { action: 'removed' as const, feeItem: null, previous: { amountEtb: round2(Number(item.amountEtb)), description: item.description } };
+      }
+      const updated = await this.feeItems.updateFeeItem(target.id, change, userId);
+      return {
+        action: 'revised' as const,
+        feeItem: updated,
+        previous: {
+          amountEtb: round2(Number(item.amountEtb)),
+          description: item.description,
+          dueDate: item.dueDate ? item.dueDate.toISOString().slice(0, 10) : null,
+        },
+      };
+    });
+  }
+
+  /**
+   * Creates a revision of the year's tariff in force (one line per fee), applies `change` to it and submits it
+   * to the School Director. Refused while another revision waits for the Director. The revision is removed again
+   * when the change is refused, so a failed edit leaves nothing behind.
+   */
+  private async reviseTariff<R extends { action: string; feeItem: unknown; previous: unknown }>(
+    yearId: string,
+    userId: string,
+    change: (
+      draft: { id: string; feeItems: Array<{ id: string; category: string; description: string | null; gradeId: string | null }> },
+      published: Awaited<ReturnType<typeof loadEffectiveFeeVersion>>,
+    ) => Promise<R>,
+  ) {
     const pending = await this.prisma.feeVersion.findFirst({
       where: { academicYearId: yearId, status: 'Proposed' },
       select: { name: true, versionNo: true },
     });
     if (pending) {
       throw Errors.conflict(
-        `"${pending.name}" (v${pending.versionNo}) is waiting for the School Director's decision. Post this fee once it is approved or rejected, so neither change replaces the other.`,
+        `"${pending.name}" (v${pending.versionNo}) is waiting for the School Director's decision. Make this change once it is approved or rejected, so neither change replaces the other.`,
         'TARIFF_AWAITING_APPROVAL',
       );
     }
-    const published = await loadEffectiveFeeVersion(this.prisma, yearId);
     const year = await this.prisma.academicYear.findUnique({ where: { id: yearId }, select: { name: true } });
     if (!year) throw Errors.notFound('Academic year not found.');
-    if (published) {
-      const key = feeKey({ category: dto.category, description: dto.description?.trim() || null, gradeId: dto.gradeId || null });
-      const same = published.feeItems.find((i) => feeKey(i) === key);
-      if (same) {
-        throw Errors.conflict(
-          `This fee is already published (${feeItemLabel(same)}, ${Number(same.amountEtb).toLocaleString('en-US')} ETB). To change its amount, revise the published tariff.`,
-          'FEE_ALREADY_PUBLISHED',
-        );
-      }
-    }
-
+    const published = await loadEffectiveFeeVersion(this.prisma, yearId);
     const draft = await this.feeVersions.proposeFeeVersion(
       {
         academicYearId: yearId,
@@ -119,30 +230,28 @@ export class FeeBillingService {
       userId,
     );
     try {
-      const item = await this.feeItems.createFeeItem(
-        {
-          feeVersionId: draft.id,
-          category: dto.category as any,
-          description: dto.description,
-          gradeId: dto.gradeId || undefined,
-          amountEtb: Number(dto.amountEtb),
-          dueDate: dto.dueDate ?? undefined,
-          isRecurringPeriodized: dto.isRecurringPeriodized,
-        },
-        userId,
-      );
+      const draftItems = await this.prisma.feeItem.findMany({
+        where: { feeVersionId: draft.id },
+        select: { id: true, category: true, description: true, gradeId: true },
+        take: 500,
+      });
+      const out = await change({ id: draft.id, feeItems: draftItems }, published);
       const submitted = await this.feeVersions.submitFeeVersion(draft.id, userId);
       return {
+        ...out,
         feeVersion: submitted,
-        feeItem: item,
         basedOn: published ? { id: published.id, name: published.name, versionNo: published.versionNo } : null,
       };
     } catch (err) {
-      // The fee was refused (invalid amount, grade, ...): remove the revision created for it.
-      await this.prisma.feeItem.deleteMany({ where: { feeVersionId: draft.id } });
+      // The change was refused (invalid amount, duplicate, a concurrent revision...): remove the revision made for it.
       await this.prisma.feeVersion.deleteMany({ where: { id: draft.id, status: 'Draft' } });
       throw err;
     }
+  }
+
+  /** Permanently deletes a tariff no invoice uses and that is not billing now (see FeeVersionService.deleteUnusedFeeVersion). */
+  deleteTariff(feeVersionId: string, userId: string) {
+    return this.feeVersions.deleteUnusedFeeVersion(feeVersionId, userId);
   }
 
   /** Academic years and grades for the billing forms. */
@@ -200,6 +309,47 @@ export class FeeBillingService {
         })
       : [];
     const lastStep = (id: string, action: string) => steps.find((st) => st.targetId === id && st.action === action);
+    // Money per tariff from its live (not cancelled) invoices, computed as the invoice screens compute it.
+    const money = new Map<string, { liveInvoices: number; billedEtb: number; paidEtb: number; outstandingEtb: number }>();
+    if (versions.length) {
+      const settled = Prisma.join([...SETTLED_PAYMENT_STATUSES]);
+      const rows = await this.prisma.$queryRaw<
+        Array<{ fee_version_id: string; live: number; billed: number; paid: number; outstanding: number }>
+      >`
+        WITH inv AS (
+          SELECT i.id, i.fee_version_id, i.status, i.total_amount_etb
+            FROM invoice i
+           WHERE i.fee_version_id IN (${Prisma.join(versions.map((v) => Prisma.sql`${v.id}::uuid`))})
+             AND i.status <> 'Cancelled'
+        ), ob AS (
+          SELECT mo.invoice_id, COUNT(*)::int AS n, SUM(mo.amount_allocated) AS paid,
+                 SUM(CASE WHEN mo.status <> 'Adjusted' THEN GREATEST(0, mo.amount_due - mo.amount_allocated) ELSE 0 END) AS outst
+            FROM monthly_obligation mo JOIN inv ON inv.id = mo.invoice_id
+           GROUP BY mo.invoice_id
+        ), pay AS (
+          SELECT p.invoice_id, SUM(p.amount) AS paid
+            FROM payment p JOIN inv ON inv.id = p.invoice_id
+           WHERE p.status IN (${settled})
+           GROUP BY p.invoice_id
+        )
+        SELECT inv.fee_version_id::text AS fee_version_id,
+               COUNT(*)::int AS live,
+               COALESCE(SUM(inv.total_amount_etb), 0)::float AS billed,
+               COALESCE(SUM(CASE WHEN ob.n > 0 THEN ob.paid ELSE COALESCE(pay.paid, 0) END), 0)::float AS paid,
+               COALESCE(SUM(CASE WHEN ob.n > 0 THEN ob.outst
+                                 WHEN inv.status = 'Paid' THEN 0
+                                 ELSE GREATEST(0, inv.total_amount_etb - COALESCE(pay.paid, 0)) END), 0)::float AS outstanding
+          FROM inv LEFT JOIN ob ON ob.invoice_id = inv.id LEFT JOIN pay ON pay.invoice_id = inv.id
+         GROUP BY inv.fee_version_id`;
+      for (const r of rows) {
+        money.set(r.fee_version_id, {
+          liveInvoices: Number(r.live),
+          billedEtb: round2(Number(r.billed)),
+          paidEtb: round2(Number(r.paid)),
+          outstandingEtb: round2(Number(r.outstanding)),
+        });
+      }
+    }
     const userIds = [
       ...new Set([
         ...versions.flatMap((v) => [v.proposedByUserId, v.approvedByUserId, v.deactivatedByUserId].filter(Boolean) as string[]),
@@ -260,6 +410,14 @@ export class FeeBillingService {
       rejectionReason: rejected?.reason ?? null,
       createdAt: v.createdAt,
       invoiceCount: v._count.invoices,
+      /** Any tariff never used for an invoice and not billing now can be deleted permanently. */
+      deletable: tariffDeleteBlocker(v.status, v._count.invoices) === null,
+      deleteBlockedReason: tariffDeleteBlocker(v.status, v._count.invoices),
+      /** Replaced or withdrawn: shown under Archive, never billed again. */
+      archived: ['Superseded', 'Deactivated'].includes(v.status),
+      money: money.get(v.id) ?? { liveInvoices: 0, billedEtb: 0, paidEtb: 0, outstandingEtb: 0 },
+      /** Lines that repeat another fee of this tariff (older tariffs): never billed; a revision merges them. */
+      duplicateFeeItemIds: dedupeFeeItems(v.feeItems).duplicates.map((d) => d.id),
       feeItems: v.feeItems.map((i) => ({
         id: i.id,
         category: i.category,
@@ -456,7 +614,7 @@ export class FeeBillingService {
     const take = Math.min(Math.max(Number(query.take) || 50, 1), 200);
     const skip = Math.max(Number(query.skip) || 0, 0);
     // Student invoices, applicants' admission invoices and returning students' re-enrollment invoices.
-    const where: Prisma.InvoiceWhereInput = { OR: [...BILLED_TARGETS] };
+    const where: Prisma.InvoiceWhereInput = { OR: [...BILLED_TARGETS], ...(query.feeVersionId ? { feeVersionId: query.feeVersionId } : {}) };
     const q = (query.q ?? '').trim();
     if (query.academicYearId || query.gradeId || q) {
       const enrollments = await this.prisma.studentEnrollment.findMany({

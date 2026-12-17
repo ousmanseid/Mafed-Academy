@@ -10,7 +10,75 @@ export type RealtimeSyncDomain =
   | 'students'
   | 'parents'
   | 'results'
-  | 'director';
+  | 'director'
+  /** Sent only to the recipients of a new notification. */
+  | 'notifications'
+  /** Sent only to the members of a conversation that changed. */
+  | 'messages';
+
+type Listener = (domain: string | null) => void;
+
+/**
+ * One shared EventSource per browser tab. Every useRealtimeSync instance used to open its own
+ * /realtime/stream connection; a page with several panels held 3-5 long-lived requests, and over
+ * HTTP/1.1 (6 connections per origin) the remaining API calls of the page queued behind them.
+ * Subscribers now share a single stream that opens with the first subscriber and closes with the last
+ * (and at sign-out).
+ */
+const listeners = new Set<Listener>();
+let sharedSource: EventSource | null = null;
+
+function openSharedStream() {
+  if (sharedSource || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+  try {
+    sharedSource = new EventSource('/api/v1/realtime/stream', { withCredentials: true });
+    sharedSource.addEventListener('smis_update', (evt) => {
+      let domain: string | null = null;
+      try {
+        domain = JSON.parse((evt as MessageEvent).data)?.domain ?? null;
+      } catch {
+        domain = null;
+      }
+      for (const l of [...listeners]) l(domain);
+    });
+    // The browser reconnects by itself after a dropped connection; events sent while it was down are not
+    // replayed, so after a reconnect every subscriber reloads once (the database is the source of truth).
+    let dropped = false;
+    sharedSource.addEventListener('error', () => {
+      dropped = true;
+    });
+    sharedSource.addEventListener('open', () => {
+      if (!dropped) return;
+      dropped = false;
+      for (const l of [...listeners]) l(null);
+    });
+  } catch {
+    sharedSource = null; // Fallback to focus/visibility refresh when SSE is unavailable in test/SSR
+  }
+}
+
+function closeSharedStream() {
+  if (sharedSource) {
+    sharedSource.close();
+    sharedSource = null;
+  }
+}
+
+function subscribe(listener: Listener): () => void {
+  listeners.add(listener);
+  openSharedStream();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) closeSharedStream();
+  };
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('mafed:logout', () => {
+    listeners.clear();
+    closeSharedStream();
+  });
+}
 
 /**
  * Subscribes to Server-Sent Events (/api/v1/realtime/stream) and invokes onUpdate()
@@ -22,10 +90,8 @@ export function useRealtimeSync(
   enabled = true,
 ) {
   const domainsKey = domains.join(',');
-  // Callers pass inline callbacks (a new function every render). Keeping the latest one in a ref means
-  // the EventSource lives as long as the domains/enabled flag stay the same, instead of being closed and
-  // reopened on every render (each reopen was a new /realtime/stream request and session check, and
-  // events published during the reconnect gap were lost).
+  // Callers pass inline callbacks (a new function every render); the latest one lives in a ref so the
+  // subscription survives re-renders.
   const onUpdateRef = useRef(onUpdate);
   onUpdateRef.current = onUpdate;
 
@@ -36,8 +102,10 @@ export function useRealtimeSync(
     const MIN_FOCUS_REVALIDATE_MS = 30_000;
     let lastRefreshAt = Date.now();
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let active = true;
 
     const scheduleRefresh = () => {
+      if (!active) return;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
         lastRefreshAt = Date.now();
@@ -50,31 +118,15 @@ export function useRealtimeSync(
       scheduleRefresh();
     };
 
-    let es: EventSource | null = null;
-    try {
-      es = new EventSource('/api/v1/realtime/stream', { withCredentials: true });
-      es.addEventListener('smis_update', (evt) => {
-        try {
-          const parsed = JSON.parse((evt as MessageEvent).data);
-          if (!parsed?.domain || allowed.has(parsed.domain)) {
-            scheduleRefresh();
-          }
-        } catch {
-          scheduleRefresh();
-        }
-      });
-    } catch {
-      // Fallback to focus/visibility refresh when SSE is unavailable in test/SSR
-    }
+    const unsubscribe = subscribe((domain) => {
+      if (!domain || allowed.has(domain)) scheduleRefresh();
+    });
 
-    const closeStream = () => {
+    const stop = () => {
+      active = false;
       if (timer) {
         clearTimeout(timer);
         timer = null;
-      }
-      if (es) {
-        es.close();
-        es = null;
       }
     };
 
@@ -86,13 +138,14 @@ export function useRealtimeSync(
 
     window.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('focus', scheduleFocusRefresh);
-    window.addEventListener('mafed:logout', closeStream);
+    window.addEventListener('mafed:logout', stop);
 
     return () => {
-      closeStream();
+      stop();
+      unsubscribe();
       window.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('focus', scheduleFocusRefresh);
-      window.removeEventListener('mafed:logout', closeStream);
+      window.removeEventListener('mafed:logout', stop);
     };
   }, [domainsKey, enabled]);
 }

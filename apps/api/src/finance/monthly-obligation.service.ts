@@ -10,6 +10,7 @@ import {
   ADMISSION_ONLY_CATEGORIES,
   createInvoiceWithObligations,
   feeItemLabel,
+  dedupeFeeItems,
   feeKey,
   lockInvoicing,
 } from './invoice-builder.js';
@@ -147,7 +148,8 @@ export class MonthlyObligationService {
     }
 
     const feeVersion = await this.feeVersionService.getActiveFeeVersion(enrollment.academicYearId);
-    const applicable = (await this.feeItemService.getFeeItemsByVersion(feeVersion.id, enrollment.gradeId)).filter(
+    // One line per fee: a duplicated line of an older tariff is not billed twice.
+    const applicable = dedupeFeeItems(await this.feeItemService.getFeeItemsByVersion(feeVersion.id, enrollment.gradeId)).items.filter(
       (item) => !ADMISSION_ONLY_CATEGORIES.has(String(item.category).toLowerCase()),
     );
     if (applicable.length === 0) {

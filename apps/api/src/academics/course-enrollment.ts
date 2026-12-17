@@ -232,3 +232,368 @@ export function semesterForTerm(
   if (term.sequenceNo === 2) return 'Semester 2';
   return null;
 }
+
+/**
+ * Synchronizes active/repeating StudentCourseRegistration rows when a Curriculum course
+ * is created, activated, updated, or deactivated in a non-closed academic year.
+ * Strictly protects historical records: enrollments with marks, submissions, or published
+ * results for the subject NEVER have their registrations deleted or overwritten.
+ */
+export async function syncCourseRegistrationsForScope(
+  db: any,
+  params: {
+    academicYearId: string;
+    gradeId: string;
+    streamId?: string | null;
+    sectionId?: string | null;
+    subjectId: string;
+    semester?: string | null;
+    maxMarks?: number;
+    isActive: boolean;
+    actorUserId?: string | null;
+  },
+): Promise<{ addedOrReactivated: number; updated: number; droppedUnassessed: number }> {
+  if (
+    typeof db?.studentEnrollment?.findMany !== 'function' ||
+    typeof db?.studentCourseRegistration?.createMany !== 'function'
+  ) {
+    return { addedOrReactivated: 0, updated: 0, droppedUnassessed: 0 };
+  }
+
+  const enrollments: Array<{ id: string; studentId: string; sectionId: string | null }> =
+    await db.studentEnrollment.findMany({
+      where: {
+        academicYearId: params.academicYearId,
+        gradeId: params.gradeId,
+        status: { in: ['Active', 'Repeating'] },
+        ...(params.streamId ? { streamId: params.streamId } : {}),
+        ...(params.sectionId ? { sectionId: params.sectionId } : {}),
+      },
+      select: { id: true, studentId: true, sectionId: true },
+      take: 2500,
+    });
+
+  if (enrollments.length === 0) {
+    return { addedOrReactivated: 0, updated: 0, droppedUnassessed: 0 };
+  }
+
+  const enrollmentIds = enrollments.map((e) => e.id);
+  const semesters = expandCurriculumSemester(params.semester);
+  const maxMarks = Number(params.maxMarks ?? 100);
+
+  if (params.isActive) {
+    const rows = enrollments.flatMap((enr) =>
+      semesters.map((semester) => ({
+        studentId: enr.studentId,
+        studentEnrollmentId: enr.id,
+        academicYearId: params.academicYearId,
+        gradeId: params.gradeId,
+        sectionId: enr.sectionId ?? params.sectionId ?? null,
+        subjectId: params.subjectId,
+        semester,
+        maxMarks,
+        status: 'Registered',
+        registeredByUserId: params.actorUserId ?? null,
+      })),
+    );
+    const created = await db.studentCourseRegistration.createMany({
+      data: rows,
+      skipDuplicates: true,
+    });
+
+    // Reactivate any previously dropped rows for active semesters and align maxMarks where no result is published yet.
+    const updatedRes =
+      typeof db.studentCourseRegistration.updateMany === 'function'
+        ? await db.studentCourseRegistration.updateMany({
+            where: {
+              studentEnrollmentId: { in: enrollmentIds },
+              subjectId: params.subjectId,
+              semester: { in: semesters },
+              enrollment: {
+                publishedResults: { none: { subjectId: params.subjectId } },
+              },
+            },
+            data: { status: 'Registered', maxMarks },
+          })
+        : { count: 0 };
+
+    // When narrowed to a single semester (e.g. 'Both' -> 'Semester 1'), drop the removed semester if unassessed.
+    let droppedUnassessed = 0;
+    const removedSemesters = ACADEMIC_SEMESTERS.filter((s) => !semesters.includes(s));
+    if (removedSemesters.length > 0 && typeof db.studentCourseRegistration.updateMany === 'function') {
+      const dropRes = await db.studentCourseRegistration.updateMany({
+        where: {
+          studentEnrollmentId: { in: enrollmentIds },
+          subjectId: params.subjectId,
+          semester: { in: removedSemesters },
+          status: 'Registered',
+          enrollment: {
+            studentMarks: { none: { assessmentComponent: { subjectId: params.subjectId } } },
+            publishedResults: { none: { subjectId: params.subjectId } },
+            markSubmissionLines: { none: { markSubmission: { subjectId: params.subjectId } } },
+            assignmentSubmissions: { none: { assignment: { teacherAssignment: { subjectId: params.subjectId } } } },
+          },
+        },
+        data: { status: 'Dropped' },
+      });
+      droppedUnassessed = Number(dropRes?.count ?? 0);
+    }
+
+    return {
+      addedOrReactivated: Number(created?.count ?? 0),
+      updated: Number(updatedRes?.count ?? 0),
+      droppedUnassessed,
+    };
+  }
+
+  // Deactivated curriculum item: preserve all assessed/submitted/published rows; only drop unassessed open registrations.
+  const dropRes =
+    typeof db.studentCourseRegistration.updateMany === 'function'
+      ? await db.studentCourseRegistration.updateMany({
+          where: {
+            studentEnrollmentId: { in: enrollmentIds },
+            subjectId: params.subjectId,
+            semester: { in: semesters },
+            status: 'Registered',
+            enrollment: {
+              studentMarks: { none: { assessmentComponent: { subjectId: params.subjectId } } },
+              publishedResults: { none: { subjectId: params.subjectId } },
+              markSubmissionLines: { none: { markSubmission: { subjectId: params.subjectId } } },
+              assignmentSubmissions: { none: { assignment: { teacherAssignment: { subjectId: params.subjectId } } } },
+            },
+          },
+          data: { status: 'Dropped' },
+        })
+      : { count: 0 };
+
+  return {
+    addedOrReactivated: 0,
+    updated: 0,
+    droppedUnassessed: Number(dropRes?.count ?? 0),
+  };
+}
+
+/**
+ * Batch course registration sync for multiple newly added curriculum entries in one academic year.
+ * Executes a single enrollment scan + single createMany so applying the standard catalog causes zero N+1 overhead.
+ */
+export async function syncCourseRegistrationsForYearPlan(
+  db: any,
+  academicYearId: string,
+  items: Array<{ gradeId: string; streamId: string | null; subjectId: string; semester: string; maxMarks: number }>,
+  actorUserId?: string | null,
+): Promise<number> {
+  if (
+    items.length === 0 ||
+    typeof db?.studentEnrollment?.findMany !== 'function' ||
+    typeof db?.studentCourseRegistration?.createMany !== 'function'
+  ) {
+    return 0;
+  }
+
+  const enrollments: Array<{ id: string; studentId: string; gradeId: string; streamId: string | null; sectionId: string | null }> =
+    await db.studentEnrollment.findMany({
+      where: {
+        academicYearId,
+        status: { in: ['Active', 'Repeating'] },
+      },
+      select: { id: true, studentId: true, gradeId: true, streamId: true, sectionId: true },
+      take: 3000,
+    });
+  if (enrollments.length === 0) return 0;
+
+  const data: any[] = [];
+  for (const enr of enrollments) {
+    for (const item of items) {
+      if (item.gradeId !== enr.gradeId) continue;
+      if (item.streamId && enr.streamId !== item.streamId) continue;
+      for (const semester of expandCurriculumSemester(item.semester)) {
+        data.push({
+          studentId: enr.studentId,
+          studentEnrollmentId: enr.id,
+          academicYearId,
+          gradeId: enr.gradeId,
+          sectionId: enr.sectionId ?? null,
+          subjectId: item.subjectId,
+          semester,
+          maxMarks: item.maxMarks,
+          status: 'Registered',
+          registeredByUserId: actorUserId ?? null,
+        });
+      }
+    }
+  }
+  if (data.length === 0) return 0;
+  const res = await db.studentCourseRegistration.createMany({ data, skipDuplicates: true });
+  return Number(res?.count ?? 0);
+}
+
+/**
+ * Ensures every active/repeating enrollment in an open academic year has registrations
+ * for all active curriculum subjects matching their grade, stream, and section.
+ * Additive and idempotent: never removes or alters existing courses, marks, or dropped rows.
+ */
+export async function syncAllActiveCurriculumForYear(
+  db: any,
+  academicYearId: string,
+  actorUserId?: string | null,
+): Promise<number> {
+  if (
+    typeof db?.curriculum?.findMany !== 'function' ||
+    typeof db?.studentEnrollment?.findMany !== 'function' ||
+    typeof db?.studentCourseRegistration?.createMany !== 'function'
+  ) {
+    return 0;
+  }
+
+  const activeItems: Array<{
+    gradeId: string;
+    streamId: string | null;
+    sectionId: string | null;
+    subjectId: string;
+    semester: string;
+    maxMarks: Prisma.Decimal | number;
+  }> = await db.curriculum.findMany({
+    where: {
+      academicYearId,
+      isActive: true,
+      subject: { isActive: true },
+    },
+    select: {
+      gradeId: true,
+      streamId: true,
+      sectionId: true,
+      subjectId: true,
+      semester: true,
+      maxMarks: true,
+    },
+    take: 2000,
+  });
+
+  if (activeItems.length === 0) return 0;
+
+  const generalItems = activeItems.filter((item) => !item.sectionId);
+  let synced = await syncCourseRegistrationsForYearPlan(
+    db,
+    academicYearId,
+    generalItems.map((i) => ({
+      gradeId: i.gradeId,
+      streamId: i.streamId,
+      subjectId: i.subjectId,
+      semester: i.semester,
+      maxMarks: Number(i.maxMarks ?? 100),
+    })),
+    actorUserId,
+  );
+
+  const sectionItems = activeItems.filter((item) => Boolean(item.sectionId));
+  if (sectionItems.length > 0) {
+    const sectionEnrollments: Array<{ id: string; studentId: string; gradeId: string; streamId: string | null; sectionId: string | null }> =
+      await db.studentEnrollment.findMany({
+        where: {
+          academicYearId,
+          sectionId: { in: [...new Set(sectionItems.map((i) => i.sectionId!))] },
+          status: { in: ['Active', 'Repeating'] },
+        },
+        select: { id: true, studentId: true, gradeId: true, streamId: true, sectionId: true },
+        take: 3000,
+      });
+    const sectionData: any[] = [];
+    for (const enr of sectionEnrollments) {
+      for (const item of sectionItems) {
+        if (item.sectionId !== enr.sectionId || item.gradeId !== enr.gradeId) continue;
+        if (item.streamId && enr.streamId !== item.streamId) continue;
+        for (const semester of expandCurriculumSemester(item.semester)) {
+          sectionData.push({
+            studentId: enr.studentId,
+            studentEnrollmentId: enr.id,
+            academicYearId,
+            gradeId: enr.gradeId,
+            sectionId: enr.sectionId,
+            subjectId: item.subjectId,
+            semester,
+            maxMarks: Number(item.maxMarks ?? 100),
+            status: 'Registered',
+            registeredByUserId: actorUserId ?? null,
+          });
+        }
+      }
+    }
+    if (sectionData.length > 0) {
+      const res = await db.studentCourseRegistration.createMany({ data: sectionData, skipDuplicates: true });
+      synced += Number(res?.count ?? 0);
+    }
+  }
+
+  return synced;
+}
+
+/**
+ * Registers any active grade/stream/section curriculum subjects that are missing
+ * for a single enrollment (for example after assigning a previously enrolled student to a section).
+ */
+export async function syncMissingCurriculumForEnrollment(
+  db: any,
+  enrollment: {
+    id: string;
+    studentId: string;
+    academicYearId: string;
+    gradeId: string;
+    streamId?: string | null;
+    sectionId?: string | null;
+  },
+  actorUserId?: string | null,
+): Promise<number> {
+  if (
+    typeof db?.curriculum?.findMany !== 'function' ||
+    typeof db?.studentCourseRegistration?.createMany !== 'function'
+  ) {
+    return 0;
+  }
+
+  const streamFilter = enrollment.streamId
+    ? { OR: [{ streamId: enrollment.streamId }, { streamId: null }] }
+    : { streamId: null };
+
+  const items: Array<{ subjectId: string; semester: string; maxMarks: Prisma.Decimal | number }> =
+    await db.curriculum.findMany({
+      where: {
+        academicYearId: enrollment.academicYearId,
+        gradeId: enrollment.gradeId,
+        ...streamFilter,
+        AND: [{ OR: [{ sectionId: null }, ...(enrollment.sectionId ? [{ sectionId: enrollment.sectionId }] : [])] }],
+        isActive: true,
+        subject: { isActive: true },
+      },
+      select: { subjectId: true, semester: true, maxMarks: true },
+      take: 200,
+    });
+
+  if (items.length === 0) return 0;
+
+  const data: any[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    for (const semester of expandCurriculumSemester(item.semester)) {
+      const key = `${item.subjectId}:${semester}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      data.push({
+        studentId: enrollment.studentId,
+        studentEnrollmentId: enrollment.id,
+        academicYearId: enrollment.academicYearId,
+        gradeId: enrollment.gradeId,
+        sectionId: enrollment.sectionId ?? null,
+        subjectId: item.subjectId,
+        semester,
+        maxMarks: Number(item.maxMarks ?? 100),
+        status: 'Registered',
+        registeredByUserId: actorUserId ?? null,
+      });
+    }
+  }
+
+  if (data.length === 0) return 0;
+  const res = await db.studentCourseRegistration.createMany({ data, skipDuplicates: true });
+  return Number(res?.count ?? 0);
+}

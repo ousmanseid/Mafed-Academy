@@ -462,6 +462,13 @@ function useGradeHeadStoreState(enabled = true) {
 }
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
-const sharedGradeHeadStore = createSharedRoleStore(useGradeHeadStoreState, (store) => void store.refresh(true));
+const sharedGradeHeadStore = createSharedRoleStore(
+  useGradeHeadStoreState,
+  (store) => void store.refresh(true),
+  {
+    domains: ['academics', 'results', 'students', 'notifications'],
+    refresh: (store) => void store.refresh(true),
+  },
+);
 export const GradeHeadStoreProvider = sharedGradeHeadStore.Provider;
 export const useGradeHeadStore = sharedGradeHeadStore.useStore;

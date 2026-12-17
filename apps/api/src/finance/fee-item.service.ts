@@ -3,6 +3,7 @@ import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { Errors } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
+import { feeKey } from './invoice-builder.js';
 
 export type FeeCategory =
   | 'Application'
@@ -34,6 +35,8 @@ export interface UpdateFeeItemDto {
   description?: string | null;
   /** YYYY-MM-DD, or null to remove the deadline. */
   dueDate?: string | null;
+  /** Billed every period instead of once. Ignored for Application, Registration and Enrollment (always once). */
+  isRecurringPeriodized?: boolean;
 }
 
 /** Parses an optional payment deadline. undefined = not given, null = cleared. */
@@ -58,6 +61,34 @@ function validAmount(value: unknown): number {
     throw Errors.validation('Fee amount can have at most two decimal places.');
   }
   return amount;
+}
+
+const CATEGORY_LABEL = (c: string) => (c.toLowerCase() === 'other' ? 'fee' : `${c} fee`);
+
+/**
+ * Refuses a second fee with the same identity (category and grade; name too for Other) on one tariff.
+ * Call inside the transaction after locking the tariff row, so two concurrent requests cannot both pass.
+ */
+async function assertNoDuplicateFee(
+  tx: Prisma.TransactionClient,
+  feeVersionId: string,
+  fee: { category: string; description: string | null; gradeId: string | null },
+  exceptFeeItemId?: string,
+) {
+  const siblings = await tx.feeItem.findMany({
+    where: { feeVersionId, ...(exceptFeeItemId ? { id: { not: exceptFeeItemId } } : {}) },
+    select: { id: true, category: true, description: true, gradeId: true, amountEtb: true },
+    take: 500,
+  });
+  const key = feeKey(fee);
+  const same = siblings.find((i) => feeKey(i) === key);
+  if (same) {
+    const scope = fee.gradeId ? 'this grade' : 'all grades';
+    throw Errors.conflict(
+      `This tariff already has a ${same.description?.trim() || CATEGORY_LABEL(same.category)} for ${scope} (${Number(same.amountEtb).toLocaleString('en-US')} ETB). Change that fee instead of adding another one.`,
+      'FEE_ALREADY_IN_TARIFF',
+    );
+  }
 }
 
 /**
@@ -134,6 +165,13 @@ export class FeeItemService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
+      // Serialise changes to this tariff, then re-check its state and its fees under the lock.
+      await tx.$queryRaw`SELECT id FROM fee_version WHERE id = ${dto.feeVersionId}::uuid FOR UPDATE`;
+      const locked = await tx.feeVersion.findUnique({ where: { id: dto.feeVersionId }, select: { status: true } });
+      if (!locked || !['Draft', 'Rejected'].includes(locked.status)) {
+        throw Errors.conflict('This tariff was submitted or published meanwhile and can no longer be edited.', 'TARIFF_LOCKED');
+      }
+      await assertNoDuplicateFee(tx, dto.feeVersionId, { category: dto.category, description: description || null, gradeId: dto.gradeId || null });
       const feeItem = await tx.feeItem.create({
         data: {
           feeVersionId: dto.feeVersionId,
@@ -200,10 +238,28 @@ export class FeeItemService {
     }
     const dueDate = parseFeeDueDate(dto.dueDate);
     if (dueDate !== undefined) data.dueDate = dueDate;
+    if (typeof dto.isRecurringPeriodized === 'boolean') {
+      const oneTime = ['application', 'registration', 'enrollment'].includes(feeItem.category.toLowerCase());
+      data.isRecurringPeriodized = oneTime ? false : dto.isRecurringPeriodized;
+    }
     if (Object.keys(data).length === 0) throw Errors.validation('Nothing to change.');
 
     const day = (d: Date | null | undefined) => (d ? new Date(d).toISOString().slice(0, 10) : null);
     return await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM fee_version WHERE id = ${feeItem.feeVersionId}::uuid FOR UPDATE`;
+      const locked = await tx.feeVersion.findUnique({ where: { id: feeItem.feeVersionId }, select: { status: true } });
+      if (!locked || !['Draft', 'Rejected'].includes(locked.status)) {
+        throw Errors.conflict('This tariff was submitted or published meanwhile and can no longer be edited.', 'TARIFF_LOCKED');
+      }
+      // Renaming an Other fee changes its identity: it must not collide with another fee of the tariff.
+      if (data.description !== undefined) {
+        await assertNoDuplicateFee(
+          tx,
+          feeItem.feeVersionId,
+          { category: feeItem.category, description: (data.description as string | null) ?? null, gradeId: feeItem.gradeId },
+          feeItemId,
+        );
+      }
       const updated = await tx.feeItem.update({ where: { id: feeItemId }, data });
       await this.audit.log(
         {
