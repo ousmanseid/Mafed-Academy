@@ -18,7 +18,6 @@ export default function TeacherGradeProbationPage() {
   const [studentEnrollmentId, setStudentEnrollmentId] = useState('');
   const [triggerReason, setTriggerReason] = useState('');
   const [interventionPlan, setInterventionPlan] = useState('');
-  const [averageScore, setAverageScore] = useState('');
 
   useEffect(() => {
     if (!studentEnrollmentId && probation.students.length > 0) {
@@ -36,13 +35,11 @@ export default function TeacherGradeProbationPage() {
         studentEnrollmentId,
         triggerReason: triggerReason.trim(),
         interventionPlan: interventionPlan.trim(),
-        ...(averageScore ? { averageScore: Number(averageScore) } : {}),
       });
       setFeedback('Academic probation case recorded in PostgreSQL.');
       setIsAdding(false);
       setTriggerReason('');
       setInterventionPlan('');
-      setAverageScore('');
       setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Unable to save probation case.');
@@ -118,16 +115,10 @@ export default function TeacherGradeProbationPage() {
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Current Average (Optional)</label>
-              <Input
-                type="number"
-                min={0}
-                max={100}
-                step="0.1"
-                value={averageScore}
-                onChange={(e) => setAverageScore(e.target.value)}
-                placeholder="e.g., 44.5"
-              />
+              <span className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Semester Average</span>
+              <p className="h-10 flex items-center px-3 rounded-lg border border-dashed border-slate-200 text-xs text-slate-500 bg-slate-50">
+                Calculated automatically from the student&apos;s published results
+              </p>
             </div>
             <div className="md:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Trigger Reason</label>
@@ -188,7 +179,7 @@ export default function TeacherGradeProbationPage() {
                     <strong>Plan:</strong> {c.interventionPlan}
                   </p>
                   <p className="text-[11px] font-mono text-slate-500 mt-1">
-                    {c.averageScore !== null ? `Avg: ${c.averageScore}% · ` : ''}
+                    {c.averageScore !== null ? `Semester avg: ${c.averageScore} · ` : 'Semester avg: not yet published · '}
                     {c.absencePercent !== null ? `Absence Rate: ${c.absencePercent}%` : ''}
                   </p>
                 </div>

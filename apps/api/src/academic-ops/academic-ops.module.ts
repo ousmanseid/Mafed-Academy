@@ -9,6 +9,7 @@ import { StorageModule } from '../storage/storage.module.js';
 import { TeacherOpsService } from './teacher-ops.service.js';
 import { TeacherMaterialsService } from './teacher-materials.service.js';
 import { LeadershipOpsService } from './leadership-ops.service.js';
+import { StudentAcademicResultsService } from '../portals/student-academic-results.service.js';
 import { AcademicOperationsController } from './academic-ops.controller.js';
 import { TeacherWorkspaceController } from './teacher-workspace.controller.js';
 
@@ -23,7 +24,7 @@ import { TeacherWorkspaceController } from './teacher-workspace.controller.js';
     StorageModule,
   ],
   controllers: [AcademicOperationsController, TeacherWorkspaceController],
-  providers: [TeacherOpsService, TeacherMaterialsService, LeadershipOpsService],
+  providers: [TeacherOpsService, TeacherMaterialsService, LeadershipOpsService, StudentAcademicResultsService],
   exports: [TeacherOpsService, TeacherMaterialsService, LeadershipOpsService],
 })
 export class AcademicOperationsModule {}

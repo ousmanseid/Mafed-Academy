@@ -9,6 +9,7 @@ import { Errors, OutboxEventType } from '@mafed/shared';
 import { Prisma } from '@prisma/client';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { semesterForTerm, type AcademicSemester } from '../academics/course-enrollment.js';
+import { weightedCourseTotal } from './academic-calculation.js';
 
 export interface StudentScoreEntry {
   studentEnrollmentId: string;
@@ -630,45 +631,19 @@ export class MarkEntryService {
       const lockedMarkIds: string[] = [];
       const missingByEnrollment = new Map<string, string[]>();
       for (const enrollment of enrollments) {
-        let studentWeightedTotal = 0;
-        const breakdown: Record<string, any> = {};
-        const missingComponents: string[] = [];
-
-        for (const comp of components) {
-          const mark = markByKey.get(`${enrollment.id}:${comp.id}`);
-
-          if (!mark) {
-            missingComponents.push(comp.name);
-          }
-          const rawScore = mark ? Number(mark.rawScore) : 0;
-          const maxScore = Number(comp.maxScore);
-          const weight = Number(comp.weightPercent);
-          const componentWeighted = (rawScore / maxScore) * weight;
-
-          studentWeightedTotal += componentWeighted;
-          breakdown[comp.id] = {
-            name: comp.name,
-            rawScore,
-            maxScore,
-            weight,
-            weightedScore: Math.round(componentWeighted * 100) / 100,
-          };
-
-          if (mark) {
-            lockedMarkIds.push(mark.id);
-          }
-        }
-
-        if (missingComponents.length > 0) {
-          missingByEnrollment.set(enrollment.id, missingComponents);
+        const { total, missing, breakdown } = weightedCourseTotal(components, (componentId) => {
+          const mark = markByKey.get(`${enrollment.id}:${componentId}`);
+          if (mark) lockedMarkIds.push(mark.id);
+          return mark ? Number(mark.rawScore) : null;
+        });
+        if (missing.length > 0 || total === null) {
+          missingByEnrollment.set(enrollment.id, missing);
           continue;
         }
-
-        const totalScore = Math.round(studentWeightedTotal * 100) / 100;
         lineInputs.push({
           markSubmissionId: submission.id,
           studentEnrollmentId: enrollment.id,
-          totalWeightedScore: new Prisma.Decimal(totalScore),
+          totalWeightedScore: new Prisma.Decimal(total),
           componentBreakdown: breakdown,
         });
       }

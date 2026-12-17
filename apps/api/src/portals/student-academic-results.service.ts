@@ -11,6 +11,7 @@ import {
   componentCategory,
   type AssessmentCategory,
 } from '../examinations/assessment-structure.js';
+import { competitionRanks, mean, round2 } from '../examinations/academic-calculation.js';
 
 type Semester = 'Semester 1' | 'Semester 2';
 type RankingScope = 'Section' | 'Grade';
@@ -32,24 +33,8 @@ export interface RankedValue {
   cohortSize: number;
 }
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-function mean(values: number[]): number | null {
-  return values.length > 0 ? round2(values.reduce((a, b) => a + b, 0) / values.length) : null;
-}
-
-/** Competition ranking ("1, 2, 2, 4"): equal values share a rank. */
-export function competitionRanks(values: Map<string, number>): Map<string, number> {
-  const sorted = [...values.entries()].sort((a, b) => b[1] - a[1]);
-  const ranks = new Map<string, number>();
-  sorted.forEach(([key, value], idx) => {
-    const prev = idx > 0 ? sorted[idx - 1] : undefined;
-    ranks.set(key, prev && Math.abs(prev[1] - value) < 1e-9 ? ranks.get(prev[0])! : idx + 1);
-  });
-  return ranks;
-}
+// Totals, averages and ranks come from the one academic calculation module (also used by every dashboard).
+export { competitionRanks };
 
 /**
  * The student's academic results as one connected view: each Registered Course (course_registration)

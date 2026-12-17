@@ -15,7 +15,8 @@ import { allowsNotification } from '../notification-preferences/notification-pre
 import { semesterForTerm, syncCourseRegistrationsForScope } from '../academics/course-enrollment.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { normalizeCurriculumSemester } from '../academics/curriculum.service.js';
-import { competitionRanks } from '../portals/student-academic-results.service.js';
+import { competitionRanks, round2 } from '../examinations/academic-calculation.js';
+import { StudentAcademicResultsService } from '../portals/student-academic-results.service.js';
 
 import { ConsolidatedResultsService } from '../examinations/consolidated-results.service.js';
 @Injectable()
@@ -29,7 +30,22 @@ export class LeadershipOpsService {
     @Optional() private readonly teacherAssignment?: TeacherSubjectAssignmentService,
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly consolidated?: ConsolidatedResultsService,
+    @Optional() private readonly academicResults?: StudentAcademicResultsService,
   ) {}
+
+  /**
+   * The student's latest calculated semester average in the enrollment's year (Semester 2, else Semester 1),
+   * from the central results calculation. Null while no semester is complete and published.
+   */
+  private async calculatedSemesterAverage(studentId: string, academicYearId: string): Promise<number | null> {
+    if (!this.academicResults) return null;
+    for (const semester of ['2', '1']) {
+      const view = await this.academicResults.getSemesterResults(studentId, { academicYearId, semester }).catch(() => null);
+      const avg = view?.summary?.semesterAverage;
+      if (avg !== null && avg !== undefined) return Number(avg);
+    }
+    return null;
+  }
 
   private async resolveActiveAppointment(
     personId: string,
@@ -2341,7 +2357,6 @@ export class LeadershipOpsService {
       t.count += 1;
       totals.set(l.enrollment_id, t);
     }
-    const round2 = (n: number) => Math.round(n * 100) / 100;
     const averages = new Map<string, number>();
     for (const e of expected) {
       const t = totals.get(e.enrollment_id);
@@ -2655,9 +2670,10 @@ export class LeadershipOpsService {
     }
 
     // Read-only: only the absence rate is recorded on the case; alerts use the explicit alert workflow.
-    const thresholdEval = await this.absenceThreshold
-      .evaluateStudentAbsences(dto.studentEnrollmentId)
-      .catch(() => null);
+    const [thresholdEval, calculatedAverage] = await Promise.all([
+      this.absenceThreshold.evaluateStudentAbsences(dto.studentEnrollmentId).catch(() => null),
+      this.calculatedSemesterAverage(enrollment.studentId, enrollment.academicYearId),
+    ]);
 
     const created = await this.prisma.academicProbationCase.create({
       data: {
@@ -2666,8 +2682,8 @@ export class LeadershipOpsService {
         academicYearId: enrollment.academicYearId,
         triggerReason: dto.triggerReason.trim(),
         interventionPlan: dto.interventionPlan.trim(),
-        averageScore:
-          dto.averageScore !== undefined ? new Prisma.Decimal(Number(dto.averageScore)) : null,
+        // Calculated, never typed: the student's latest semester average from the published results.
+        averageScore: calculatedAverage !== null ? new Prisma.Decimal(calculatedAverage) : null,
         absencePercent:
           thresholdEval ? new Prisma.Decimal(thresholdEval.absenceRatePercentage) : null,
         status: 'Active',

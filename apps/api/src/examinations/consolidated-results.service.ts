@@ -3,7 +3,7 @@ import { Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import { componentCategory } from './assessment-structure.js';
-import { competitionRanks } from '../portals/student-academic-results.service.js';
+import { competitionRanks, round2 } from './academic-calculation.js';
 
 /**
  * Where one student's course stands for one examination:
@@ -47,7 +47,6 @@ function cellStatusFor(sheetStatus: string | undefined): CellStatus {
   }
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const STAGE_PROBLEM: Record<CellStatus, string> = {
   NotSubmitted: 'Marks not submitted by the teacher',

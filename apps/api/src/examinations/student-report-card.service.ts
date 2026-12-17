@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { mean, rankCohort } from './academic-calculation.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
 import { AttendanceAbsenceThresholdService } from '../attendance/attendance-absence-threshold.service.js';
@@ -212,6 +213,7 @@ export class StudentReportCardService {
     // Calculate Grade/Section Cohort Rank (including Active & Repeating enrollments) & Attendance Summary concurrently
     const [sectionRank, attendanceMetrics] = await Promise.all([
       this.calculateSectionRank(
+        studentEnrollmentId,
         enrollment.sectionId ?? undefined,
         enrollment.academicYearId,
         enrollment.gradeId,
@@ -277,6 +279,7 @@ export class StudentReportCardService {
    * Helper to compute a student's rank within their grade cohort (or section fallback), including Active & Repeating students
    */
   private async calculateSectionRank(
+    studentEnrollmentId: string,
     sectionId: string | undefined,
     academicYearId: string | undefined,
     gradeId: string | undefined,
@@ -292,9 +295,6 @@ export class StudentReportCardService {
       select: { id: true },
       take: 2000,
     });
-
-    const totalStudents = peers.length;
-    let rank = 1;
 
     // One query for the whole cohort instead of one sequential query per classmate (N+1).
     const peerResults =
@@ -315,16 +315,14 @@ export class StudentReportCardService {
       scoresByPeer.set(result.studentEnrollmentId, scores);
     }
 
-    for (const peer of peers) {
-      const scores = scoresByPeer.get(peer.id) ?? [];
-      if (scores.length > 0) {
-        const sum = scores.reduce((s, score) => s + score, 0);
-        const peerAvg = sum / scores.length;
-        if (peerAvg > studentAvgScore) {
-          rank++;
-        }
-      }
-    }
+    // Same rule as every other dashboard: competition ranking of averages, equal averages share a rank,
+    // and only students with published results are ranked.
+    const averages = new Map<string, number | null>();
+    for (const [id, scores] of scoresByPeer) averages.set(id, mean(scores));
+    if (!averages.has(studentEnrollmentId)) averages.set(studentEnrollmentId, studentAvgScore);
+    const { ranks, rankedCount } = rankCohort(averages);
+    const rank = ranks.get(studentEnrollmentId) ?? rankedCount;
+    const totalStudents = rankedCount;
 
     return { rank, totalStudents };
   }
