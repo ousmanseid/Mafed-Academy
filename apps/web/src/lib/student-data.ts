@@ -60,7 +60,10 @@ export interface AttendanceRecordItem {
   sessionType: 'Morning' | 'Afternoon' | 'Full Day';
   periodNo?: number;
   subjectName?: string;
+  subjectCode?: string;
   teacherName?: string;
+  /** Teacher assigned to the course, section and year; empty when none is assigned. */
+  instructorName?: string;
   status: 'Present' | 'AbsentUnexcused' | 'AbsentExcused' | 'Late' | 'PartialDay' | 'PendingReview';
   recordedByTeacher: string;
   explanationSubmitted?: boolean;

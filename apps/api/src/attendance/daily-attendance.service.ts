@@ -203,7 +203,7 @@ export class DailyAttendanceService {
           entityType: 'AttendanceRecord',
           entityId: dto.sectionId,
           action: 'CREATE',
-          actorCode: ActorCode.ACT_06, // Teacher / Homeroom Advisor
+          actorCode: ActorCode.ACT_08, // Teacher / Homeroom Advisor (was mislabelled as ACT-06 HR Officer)
           afterState: {
             sectionId: dto.sectionId,
             attendanceDate: attendanceDate.toISOString().split('T')[0],

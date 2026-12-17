@@ -2,6 +2,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
+import { ATTENDANCE_INSTRUCTOR_JOINS } from '../attendance/attendance-course.sql.js';
 import {
   ActorCode,
   ETHIOPIAN_PHONE_FORMAT_MESSAGE,
@@ -1882,6 +1883,20 @@ export class GuardianManagementService {
     }));
   }
 
+  /** Course and instructor names for attendance rows, by record id. */
+  private async attendanceCourse(ids: string[]) {
+    const out = new Map<string, { subjectName: string | null; subjectCode: string | null; instructorName: string | null; recordedByName: string | null }>();
+    if (!ids.length) return out;
+    const rows = await this.prisma.$queryRaw<Array<{ id: string; subjectName: string | null; subjectCode: string | null; instructorName: string | null; recordedByName: string | null }>>`
+      SELECT ar.id, sj.name AS "subjectName", sj.code AS "subjectCode", ins.full_name AS "instructorName", rb.full_name AS "recordedByName"
+        FROM attendance_record ar
+        LEFT JOIN subject sj ON sj.id = ar.subject_id
+        ${ATTENDANCE_INSTRUCTOR_JOINS}
+       WHERE ar.id = ANY(${ids}::uuid[])`;
+    for (const r of rows) out.set(r.id, { subjectName: r.subjectName, subjectCode: r.subjectCode, instructorName: r.instructorName, recordedByName: r.recordedByName });
+    return out;
+  }
+
   async getGuardianPortalPayload(session: SmisSession, requestedStudentId?: string) {
     if (typeof (this.prisma as any).$queryRaw === 'function') {
       return await this.getGuardianPortalPayloadRaw(session, requestedStudentId);
@@ -2100,11 +2115,13 @@ export class GuardianManagementService {
             status: cr.status,
             teacherName: teacherBySubject.get(cr.subjectId) || null,
           }));
+          const attCourse = await this.attendanceCourse(attRows.map((a: any) => a.id));
           attendance = attRows.map((a: any) => ({
             id: a.id,
             attendanceDate: a.attendanceDate.toISOString().slice(0, 10),
-            periodNo: a.periodNo ?? 1,
+            periodNo: a.periodNo ?? null,
             status: a.status,
+            ...(attCourse.get(a.id) ?? { subjectName: null, subjectCode: null, instructorName: null, recordedByName: null }),
           }));
           digitalIdCard = idCards[0] || null;
           enrollmentsList = st.enrollments.map((e) => ({
@@ -2453,9 +2470,13 @@ export class GuardianManagementService {
                 COALESCE((
                   SELECT json_agg(ar_row)
                   FROM (
-                    SELECT ar.id, ar.attendance_date AS "attendanceDate", ar.period_no AS "periodNo", ar.status
+                    SELECT ar.id, ar.attendance_date AS "attendanceDate", ar.period_no AS "periodNo", ar.status,
+                           sj.name AS "subjectName", sj.code AS "subjectCode",
+                           ins.full_name AS "instructorName", rb.full_name AS "recordedByName"
                       FROM attendance_record ar
                       JOIN student_enrollment se ON se.id = ar.student_enrollment_id
+                      LEFT JOIN subject sj ON sj.id = ar.subject_id
+                      ${ATTENDANCE_INSTRUCTOR_JOINS}
                      WHERE se.student_id = s.id
                      ORDER BY ar.attendance_date DESC
                      LIMIT 60
@@ -2695,8 +2716,12 @@ export class GuardianManagementService {
           ? (Array.isArray(link.attendance_rows) ? link.attendance_rows : []).map((a: any) => ({
               id: a.id,
               attendanceDate: String(a.attendanceDate).slice(0, 10),
-              periodNo: a.periodNo ?? 1,
+              periodNo: a.periodNo ?? null,
               status: a.status,
+              subjectName: a.subjectName ?? null,
+              subjectCode: a.subjectCode ?? null,
+              instructorName: a.instructorName ?? null,
+              recordedByName: a.recordedByName ?? null,
             }))
           : [];
         const digitalIdCard = canViewAcademic ? link.digital_id_card || null : null;

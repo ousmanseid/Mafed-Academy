@@ -2,6 +2,7 @@ import { forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common
 import * as crypto from 'node:crypto';
 import * as argon2 from 'argon2';
 import { Prisma } from '@prisma/client';
+import { ATTENDANCE_INSTRUCTOR_JOINS } from '../attendance/attendance-course.sql.js';
 import {
   ActorCode,
   ENROLLMENT_GRADE_POLICY_MESSAGE,
@@ -86,6 +87,7 @@ export function applicantEmailMatches(onFile: string | null | undefined, supplie
   const b = String(supplied ?? '').trim().toLowerCase();
   return a.length > 0 && a === b;
 }
+
 
 @Injectable()
 export class EnrollmentWorkflowService {
@@ -5050,6 +5052,19 @@ export class EnrollmentWorkflowService {
     };
   }
 
+  /** Adds course and instructor names to attendance rows read without them (fallback path). */
+  private async withAttendanceCourse<T extends { id: string }>(rows: T[]): Promise<Array<T & Record<string, unknown>>> {
+    if (!rows.length) return rows as any;
+    const extra = await this.prisma.$queryRaw<Array<{ id: string; subjectName: string | null; subjectCode: string | null; instructorName: string | null; recordedByName: string | null }>>`
+      SELECT ar.id, sj.name AS "subjectName", sj.code AS "subjectCode", ins.full_name AS "instructorName", rb.full_name AS "recordedByName"
+        FROM attendance_record ar
+        LEFT JOIN subject sj ON sj.id = ar.subject_id
+        ${ATTENDANCE_INSTRUCTOR_JOINS}
+       WHERE ar.id = ANY(${rows.map((r) => r.id)}::uuid[])`;
+    const byId = new Map(extra.map((e) => [e.id, e]));
+    return rows.map((r) => ({ ...r, ...(byId.get(r.id) ?? {}) }));
+  }
+
   async getMyStudentProfile(session: SmisSession, requestedIdentifier?: string) {
     let student: any = null;
     const hasRaw = typeof (this.prisma as any).$queryRaw === 'function';
@@ -5323,6 +5338,8 @@ export class EnrollmentWorkflowService {
                   ? Prisma.sql`(
                       SELECT json_agg(json_build_object(
                         'id', ar.id, 'attendanceDate', ar.attendance_date, 'status', ar.status, 'periodNo', ar.period_no,
+                        'subjectId', ar.subject_id, 'subjectName', sj.name, 'subjectCode', sj.code,
+                        'instructorName', ins.full_name, 'recordedByName', rb.full_name,
                         'explanation', (
                           SELECT json_build_object('id', ae.id, 'status', ae.status, 'explanationText', ae.explanation_text, 'submittedAt', ae.created_at)
                             FROM absence_explanation ae
@@ -5331,7 +5348,10 @@ export class EnrollmentWorkflowService {
                            LIMIT 1
                         )
                       ) ORDER BY ar.attendance_date DESC)
-                      FROM (SELECT id, attendance_date, status, period_no FROM attendance_record WHERE student_enrollment_id = ANY(${enrollmentIds}::uuid[]) ORDER BY attendance_date DESC LIMIT 60) ar
+                      FROM (SELECT id, attendance_date, status, period_no, subject_id, section_id, student_enrollment_id, recorded_by_user_id
+                              FROM attendance_record WHERE student_enrollment_id = ANY(${enrollmentIds}::uuid[]) ORDER BY attendance_date DESC LIMIT 60) ar
+                      LEFT JOIN subject sj ON sj.id = ar.subject_id
+                      ${ATTENDANCE_INSTRUCTOR_JOINS}
                     )`
                   : Prisma.sql`'[]'::json`
               },
@@ -5569,13 +5589,15 @@ export class EnrollmentWorkflowService {
                 orderBy: { publishedAt: 'desc' },
               })
             : Promise.resolve([]),
-        () =>
+        (): Promise<any[]> =>
           enrollmentIds.length
-            ? this.prisma.attendanceRecord.findMany({
-                where: { studentEnrollmentId: { in: enrollmentIds } },
-                orderBy: { attendanceDate: 'desc' },
-                take: 60,
-              })
+            ? this.prisma.attendanceRecord
+                .findMany({
+                  where: { studentEnrollmentId: { in: enrollmentIds } },
+                  orderBy: { attendanceDate: 'desc' },
+                  take: 60,
+                })
+                .then((rows) => this.withAttendanceCourse(rows))
             : Promise.resolve([]),
         () =>
           enrollmentIds.length
@@ -5938,6 +5960,12 @@ export class EnrollmentWorkflowService {
           sessionDate: a.attendanceDate,
           status: a.status,
           periodNo: a.periodNo ?? null,
+          subjectId: a.subjectId ?? null,
+          subjectName: a.subjectName ?? null,
+          subjectCode: a.subjectCode ?? null,
+          // The teacher assigned to this course, section and year; null when no assignment exists.
+          instructorName: a.instructorName ?? null,
+          recordedByName: a.recordedByName ?? null,
           explanation: a.explanation ?? null,
         })),
         finance: {

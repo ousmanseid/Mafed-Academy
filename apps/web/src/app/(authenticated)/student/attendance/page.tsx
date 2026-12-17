@@ -26,6 +26,7 @@ export default function StudentAttendancePage() {
     submitAbsenceExplanation,
     createServiceRequest,
   } = useStudentStore();
+  const presentCountForBanner = attendance.filter((a) => a.status === 'Present').length;
 
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('ALL');
 
@@ -231,16 +232,32 @@ export default function StudentAttendancePage() {
         </Card>
       </div>
 
-      {/* MoE 85% Examination Threshold Alert Box */}
-      <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
-        <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-        <div className="text-xs text-emerald-900">
-          <span className="font-bold">MoE Attendance Compliance Status: ELIGIBLE FOR SEMESTER EXAMS.</span>
-          <p className="mt-0.5 text-emerald-800">
-            Current attendance rate is {attendanceRate.toFixed(1)}%, comfortably above the statutory 85% threshold mandated by the Ethiopian Ministry of Education for sitting the Semester I final examinations.
-          </p>
+      {/* MoE 85% Examination Threshold: the status follows the student's actual recorded rate. */}
+      {attendance.length === 0 ? (
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700">
+          No attendance has been recorded for you yet this period.
         </div>
-      </div>
+      ) : attendanceRate >= 85 ? (
+        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
+          <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+          <div className="text-xs text-emerald-900">
+            <span className="font-bold">Attendance status: meets the 85% requirement.</span>
+            <p className="mt-0.5 text-emerald-800">
+              Your recorded attendance rate is {attendanceRate.toFixed(1)}%, at or above the 85% threshold for sitting final examinations.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3" data-testid="attendance-below-threshold">
+          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="text-xs text-amber-900">
+            <span className="font-bold">Attendance status: below the 85% requirement.</span>
+            <p className="mt-0.5 text-amber-800">
+              Your recorded attendance rate is {attendanceRate.toFixed(1)}% ({presentCountForBanner} of {attendance.length} sessions present). Speak with your Grade Head if a record is wrong; absences can be explained from the log below.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Session Log Table */}
       <Card className="p-6 bg-white border-stitch-border">
@@ -273,8 +290,8 @@ export default function StudentAttendancePage() {
               <tr className="border-b border-slate-100 bg-slate-50/70 text-slate-500 font-semibold uppercase tracking-wider text-[10px]">
                 <th className="py-2.5 px-3">Date & Day</th>
                 <th className="py-2.5 px-3">Session / Period</th>
-                <th className="py-2.5 px-3">Subject</th>
-                <th className="py-2.5 px-3">Recorded By</th>
+                <th className="py-2.5 px-3">Course</th>
+                <th className="py-2.5 px-3">Instructor</th>
                 <th className="py-2.5 px-3">Status</th>
                 <th className="py-2.5 px-3">Explanation Status</th>
                 <th className="py-2.5 px-3 text-right">Actions</th>
@@ -294,8 +311,25 @@ export default function StudentAttendancePage() {
                         {rec.periodNo ? `Period ${rec.periodNo}` : rec.sessionType}
                       </span>
                     </td>
-                    <td className="py-3 px-3 font-medium text-slate-800">{rec.subjectName || 'Homeroom'}</td>
-                    <td className="py-3 px-3 text-slate-600">{rec.recordedByTeacher || '—'}</td>
+                    <td className="py-3 px-3 font-medium text-slate-800">
+                      {rec.subjectName ? (
+                        <>
+                          {rec.subjectName}
+                          {rec.subjectCode && <span className="ml-1 font-mono text-[10px] text-slate-400">{rec.subjectCode}</span>}
+                        </>
+                      ) : (
+                        <span className="text-slate-500">Daily register</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-slate-600">
+                      {rec.instructorName ? (
+                        rec.instructorName
+                      ) : rec.subjectName ? (
+                        <span className="italic text-slate-400">Instructor not assigned</span>
+                      ) : (
+                        <span className="text-slate-500">{rec.recordedByTeacher ? `Recorded by ${rec.recordedByTeacher}` : '—'}</span>
+                      )}
+                    </td>
                     <td className="py-3 px-3">
                       <span
                         className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${

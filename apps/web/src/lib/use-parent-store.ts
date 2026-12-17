@@ -72,7 +72,16 @@ export interface GuardianWardItem {
   cumulativeAverage: number | null;
   cohortRank: string;
   cohortRankLabel: string;
-  attendance: Array<{ id: string; attendanceDate: string; periodNo: number; status: string }>;
+  attendance: Array<{
+    id: string;
+    attendanceDate: string;
+    periodNo: number | null;
+    status: string;
+    subjectName?: string | null;
+    subjectCode?: string | null;
+    instructorName?: string | null;
+    recordedByName?: string | null;
+  }>;
   attendancePct: number;
   totalSessions: number;
   presentSessions: number;
@@ -341,8 +350,12 @@ function useParentStoreState(enabled = true) {
         dayOfWeek: a.attendanceDate
           ? new Date(a.attendanceDate).toLocaleDateString('en-US', { weekday: 'short' })
           : '',
-        sessionType: `Period ${a.periodNo || 1}`,
-        recordedByTeacher: 'Subject Faculty',
+        sessionType: a.periodNo ? `Period ${a.periodNo}` : 'Daily register',
+        // Real names from the server: the course of the register and the teacher assigned to it.
+        subjectName: a.subjectName ?? null,
+        subjectCode: a.subjectCode ?? null,
+        instructorName: a.instructorName ?? null,
+        recordedByTeacher: a.recordedByName ?? '',
         explanationSubmitted: Boolean(a.explanationSubmitted),
         explanationStatus: a.explanationStatus as string | undefined,
         explanationText: a.explanationText as string | undefined,
