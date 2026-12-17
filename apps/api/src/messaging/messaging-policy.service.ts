@@ -8,9 +8,11 @@ import { PrismaService } from '../database/prisma.service.js';
  * free-text notification, so what a user can pick is exactly what the server accepts.
  *
  *   staff    <-> staff     always (every employee role)
- *   student  <-> staff     the staff member teaches the student's current section, is the Head of Grade of the
- *                          student's grade, or works in the school office (OFFICE_ROLES)
- *   guardian <-> staff     about a VERIFIED, active linked child, under that child's rule; the thread records the child
+ *   student  -> staff      only the teachers assigned to the student's current section, the Head of Grade of the
+ *                          student's grade, and the Registrar (STUDENT_OFFICE_ROLES). Staff outside that list may
+ *                          still write to a student they can reach, and the student may answer in that thread.
+ *   guardian <-> staff     about a VERIFIED, active linked child: that child's teachers and Head of Grade, plus the
+ *                          school office (OFFICE_ROLES); the thread records the child
  *   applicant <-> staff    Admission Officer or Finance only
  *   student/guardian/applicant with each other: never
  */
@@ -21,6 +23,8 @@ export const STAFF_ROLES: string[] = [
 ];
 /** School office roles every student and verified guardian may reach. */
 export const OFFICE_ROLES: string[] = [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_07];
+/** The only office a student may start a conversation with: the Registrar. */
+export const STUDENT_OFFICE_ROLES: string[] = [ActorCode.ACT_04];
 /** Roles an applicant may reach about their application. */
 export const APPLICANT_DESK_ROLES: string[] = [ActorCode.ACT_05, ActorCode.ACT_07];
 
@@ -179,7 +183,8 @@ export class MessagingPolicyService {
           SELECT c.id, ua.id, NULL
           FROM enr c CROSS JOIN user_account ua
           WHERE EXISTS (SELECT 1 FROM user_role ur JOIN role r ON r.id = ur.role_id
-                        WHERE ur.user_id = ua.id AND ur.revoked_at IS NULL AND r.code = ANY(${OFFICE_ROLES}::text[])))
+                        WHERE ur.user_id = ua.id AND ur.revoked_at IS NULL
+                          AND r.code = ANY(${me.kind === 'student' ? STUDENT_OFFICE_ROLES : OFFICE_ROLES}::text[])))
         SELECT ua.id::text AS user_id, p.first_name || ' ' || p.last_name AS name,
                COALESCE(MIN(s.why), (SELECT r2.name FROM user_role ur2 JOIN role r2 ON r2.id = ur2.role_id
                  WHERE ur2.user_id = ua.id AND ur2.revoked_at IS NULL ORDER BY r2.code LIMIT 1)) AS label,

@@ -289,6 +289,21 @@ export class MessagingService {
 
   // ---------------------------------------------------------------- messages
 
+  private async assertStillAllowed(me: MessagingProfile, conversationId: string) {
+    const conv = await this.prisma.conversation.findUnique({
+      where: { id: conversationId },
+      select: { kind: true, createdByUserId: true, studentContextId: true, participants: { where: { leftAt: null }, select: { userId: true } } },
+    });
+    if (!conv || conv.kind !== 'Direct' || conv.createdByUserId !== me.userId) return;
+    const others = conv.participants.map((p) => p.userId).filter((id) => id !== me.userId);
+    if (!others.length) return;
+    const reachable = await this.policy.contacts(me, { userIds: others });
+    const ok = others.every((id) =>
+      reachable.some((c) => c.userId === id && (!conv.studentContextId || c.studentContextId === conv.studentContextId)),
+    );
+    if (!ok) throw Errors.forbidden('You are no longer allowed to message this person.', 'MESSAGING_NOT_ALLOWED');
+  }
+
   /** The caller's active membership, or 404 (a conversation you are not in does not exist for you). */
   private async membership(userId: string, conversationId: string) {
     const p = await this.prisma.conversationParticipant.findUnique({
@@ -313,8 +328,12 @@ export class MessagingService {
   }
 
   async postMessage(userId: string, conversationId: string, dto: PostMessageDto) {
-    await this.me(userId);
+    const me = await this.me(userId);
     await this.membership(userId, conversationId);
+    // A student, guardian or applicant may keep writing in a thread they started only while the other person is
+    // still someone they are allowed to contact (a teacher moved to another section, for example). A thread a
+    // staff member started can always be answered.
+    if (me.kind !== 'staff') await this.assertStillAllowed(me, conversationId);
     const body = sanitizeBody(dto.body);
     if (!body && !dto.attachment) throw Errors.validation('Write a message or attach a file.');
     this.checkSendRate(userId);
