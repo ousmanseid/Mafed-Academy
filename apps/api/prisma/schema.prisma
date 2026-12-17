@@ -376,16 +376,19 @@ model Student {
 }
 
 model StudentEnrollment {
-  id             String    @id @default(uuid()) @db.Uuid
-  studentId      String    @map("student_id") @db.Uuid
-  academicYearId String    @map("academic_year_id") @db.Uuid
-  gradeId        String    @map("grade_id") @db.Uuid
-  streamId       String?   @map("stream_id") @db.Uuid
-  sectionId      String?   @map("section_id") @db.Uuid
-  pathway        String    @default("New") @db.VarChar(30) // New, Transfer, Returning
-  status         String    @default("Pending") @db.VarChar(30) // Pending, Active, Repeating, Completed, TransferredOut, Withdrawn
-  enrolledAt     DateTime  @default(now()) @map("enrolled_at") @db.Timestamptz
-  graduatedAt    DateTime? @map("graduated_at") @db.Timestamptz
+  id                String    @id @default(uuid()) @db.Uuid
+  studentId         String    @map("student_id") @db.Uuid
+  academicYearId    String    @map("academic_year_id") @db.Uuid
+  gradeId           String    @map("grade_id") @db.Uuid
+  streamId          String?   @map("stream_id") @db.Uuid
+  sectionId         String?   @map("section_id") @db.Uuid
+  pathway           String    @default("New") @db.VarChar(30) // New, Transfer, Returning
+  status            String    @default("Pending") @db.VarChar(30) // Pending, Active, Repeating, Completed, TransferredOut, Withdrawn
+  /// Semester (1 or 2) in which the student joined MAFED in this enrollment's year; null = derived from the
+  /// enrollment date and the year's semesters. A second-semester admission records its first semester as history.
+  admissionSemester Int?      @map("admission_semester") @db.SmallInt
+  enrolledAt        DateTime  @default(now()) @map("enrolled_at") @db.Timestamptz
+  graduatedAt       DateTime? @map("graduated_at") @db.Timestamptz
 
   student               Student                     @relation(fields: [studentId], references: [id], onDelete: Restrict)
   attendanceRecords     AttendanceRecord[]
@@ -964,6 +967,7 @@ model Grade {
   streamGrades StreamGrade[]
   sections     Section[]
   curricula    Curriculum[]
+  subjectLinks SubjectGrade[]
 
   @@map("grade")
 }
@@ -1052,9 +1056,26 @@ model Subject {
   curricula           Curriculum[]
   timetableSlots      TimetableSlot[]
   courseRegistrations StudentCourseRegistration[]
+  gradeLinks          SubjectGrade[]
 
   @@index([departmentId, isActive])
   @@map("subject")
+}
+
+/// The grades a subject is taught in (chosen when the Registrar creates the subject). Course registration for a
+/// grade only offers, and only accepts, the subjects linked to that grade.
+model SubjectGrade {
+  id        String   @id @default(uuid()) @db.Uuid
+  subjectId String   @map("subject_id") @db.Uuid
+  gradeId   String   @map("grade_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  grade   Grade   @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+
+  @@unique([subjectId, gradeId])
+  @@index([gradeId])
+  @@map("subject_grade")
 }
 
 model Curriculum {
@@ -1070,6 +1091,8 @@ model Curriculum {
   maxMarks       Decimal  @default(100) @map("max_marks") @db.Decimal(6, 2)
   /// The Registrar switches a subject off for a grade and year; inactive rows stay for history.
   isActive       Boolean  @default(true) @map("is_active")
+  /// Position of the course in the Registrar's arrangement of the grade (drag and drop), lowest first.
+  displayOrder   Int      @default(0) @map("display_order")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   academicYear AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
@@ -1083,13 +1106,13 @@ model Curriculum {
 }
 
 model Timetable {
-  id             String    @id @default(uuid()) @db.Uuid
-  academicYearId String    @map("academic_year_id") @db.Uuid
-  termId         String    @map("term_id") @db.Uuid
-  versionNo      Int       @map("version_no")
-  status         String    @default("Draft") @db.VarChar(30) // Draft, Published, Archived
-  publishedAt    DateTime? @map("published_at") @db.Timestamptz
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  id                String    @id @default(uuid()) @db.Uuid
+  academicYearId    String    @map("academic_year_id") @db.Uuid
+  termId            String    @map("term_id") @db.Uuid
+  versionNo         Int       @map("version_no")
+  status            String    @default("Draft") @db.VarChar(30) // Draft, Published, Archived
+  publishedAt       DateTime? @map("published_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
   /// The grade this timetable covers (Head of Grade timetables). NULL = legacy school-wide timetable.
   gradeId           String?   @map("grade_id") @db.Uuid
   createdByUserId   String?   @map("created_by_user_id") @db.Uuid

@@ -3,6 +3,7 @@ import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import type { SmisSession } from '../auth/session.service.js';
+import { computePreviousHistoryPlan } from './previous-history-slots.js';
 import { EXTERNAL_RECORD_SOURCES, MINISTRY_EXAM_TERM, canonicalGradeLabel, canonicalYearLabel } from './academic-records.service.js';
 import {
   COURSE_TOTAL_MAX,
@@ -889,7 +890,19 @@ export class StudentAcademicResultsService {
     }
 
     entries.sort((a, b) => (b.gradeNumber ?? 0) - (a.gradeNumber ?? 0) || b.sortKey - a.sortKey);
-    return { studentId, entries, requirements: await this.historyRequirements(studentId, records) };
+    const plan = await computePreviousHistoryPlan(this.prisma, studentId);
+    const requirements = await this.historyRequirements(studentId, records);
+    // Second-semester admission: the admission grade's Semester 1 comes from the previous school.
+    const s1Slot = plan.slots.find((x) => x.kind === 'ReportCard' && x.gradeNumber === plan.entryGrade && x.fixedAcademicYear);
+    if (s1Slot) {
+      requirements.items.push({
+        key: s1Slot.key,
+        label: `${s1Slot.gradeName} Semester 1 report card (joined MAFED in Semester 2)`,
+        required: true,
+        satisfied: s1Slot.saved,
+      });
+    }
+    return { studentId, entries, requirements, plan };
   }
 
   /**
@@ -904,7 +917,7 @@ export class StudentAcademicResultsService {
       orderBy: { enrolledAt: 'asc' },
       select: { pathway: true, gradeId: true },
     });
-    if (!first) return { entryGrade: null, pathway: null, items: [] };
+    if (!first) return { entryGrade: null, pathway: null as string | null, items: [] as Array<{ key: string; label: string; required: boolean; satisfied: boolean }> };
     const grade = await this.prisma.grade.findUnique({ where: { id: first.gradeId }, select: { gradeNumber: true, name: true } });
     const entry = grade?.gradeNumber ?? null;
     const hasMinistry = records.some((r) => r.sourceType === 'MinistryExam');

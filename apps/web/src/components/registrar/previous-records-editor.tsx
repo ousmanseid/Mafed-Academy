@@ -1,66 +1,79 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Award, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Award, Plus, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import type { HistoryEntry, PreviousHistoryPlan, HistorySlot } from '@/components/academics/academic-record-views';
 import { extractApiError } from './types';
 
-type RecordKind = 'TransferHistorical' | 'MinistryExam' | 'DirectEntry';
+type SourceKind = 'TransferHistorical' | 'DirectEntry';
+type Semester = 'Semester 1' | 'Semester 2';
 
 interface SubjectRow {
   subjectName: string;
   semester1: string;
   semester2: string;
   yearlyAverage: string;
-  rank: string;
   maxMarks: string;
 }
 
-const emptyRow = (): SubjectRow => ({
-  subjectName: '',
-  semester1: '',
-  semester2: '',
-  yearlyAverage: '',
-  rank: '',
-  maxMarks: '100',
-});
-
+const emptyRow = (): SubjectRow => ({ subjectName: '', semester1: '', semester2: '', yearlyAverage: '', maxMarks: '100' });
 const toNum = (v: string) => (v.trim() === '' ? null : Number(v));
+const str = (v: number | string | null | undefined) => (v === null || v === undefined ? '' : String(v));
+const YEAR_RE = /^(\d{4})\s*[-/]\s*(\d{4})$/;
 
-export interface ExistingMinistryRecord {
-  academicYear: string;
-  schoolName: string | null;
-  score: number | null;
-  rank: string | null;
+/** What the editor is working on: the Ministry result, or one grade's report card (one or both semesters). */
+type Target = { kind: 'ministry' } | { kind: 'report'; gradeNumber: number; semesters: Semester[] };
+
+const targetKey = (t: Target | null) => (!t ? '' : t.kind === 'ministry' ? 'ministry' : `grade${t.gradeNumber}`);
+
+/** Report-card targets that still have at least one semester to add, grouped per grade. */
+function addableTargets(plan: PreviousHistoryPlan | null): Array<{ target: Target; label: string; reason: string }> {
+  if (!plan) return [];
+  const out: Array<{ target: Target; label: string; reason: string }> = [];
+  if (plan.addable.some((s) => s.kind === 'MinistryExam')) {
+    out.push({ target: { kind: 'ministry' }, label: 'Grade 8 Ministry examination (one score)', reason: 'Grade 8 Ministry examination result' });
+  }
+  const byGrade = new Map<number, HistorySlot[]>();
+  for (const s of plan.addable.filter((x) => x.kind === 'ReportCard')) byGrade.set(s.gradeNumber, [...(byGrade.get(s.gradeNumber) ?? []), s]);
+  for (const [g, slots] of [...byGrade.entries()].sort((a, b) => a[0] - b[0])) {
+    const semesters = slots.map((s) => s.semester as Semester).sort();
+    out.push({
+      target: { kind: 'report', gradeNumber: g, semesters },
+      label: `Grade ${g} report card — ${semesters.length === 2 ? 'Semester 1 & 2' : `${semesters[0]} only`}`,
+      reason: slots[0]!.reason,
+    });
+  }
+  return out;
 }
 
 /**
- * Registrar entry of a student's previous academic history: the Grade 8 Ministry examination (ONE score
- * out of 100, one record per student: saving again corrects it instead of adding a second), and
- * for each earlier grade the previous school's Semester 1 / Semester 2 report card with yearly
- * averages and ranks exactly as printed. Saved atomically through
- * POST /registrar/students/:id/previous-records. Blank cells stay blank (never invented).
+ * Registrar entry of a student's previous academic history. Only the student's applicable records are offered
+ * (computed by the server from the current grade, entry grade, admission semester and records already saved):
+ * the Grade 8 Ministry examination (one score out of 100, one per student), report cards of grades completed
+ * before joining MAFED, and — for a second-semester admission — the admission grade's Semester 1. Future grades
+ * never appear. A saved record leaves the add list and is corrected through Edit (saving it again updates it).
  */
 export function PreviousRecordsEditor({
   studentId,
-  gradeOptions,
+  plan,
+  editing,
   defaultSchool,
-  existingMinistry,
-  initialKind,
+  onCancelEdit,
   onSaved,
 }: {
   studentId: string;
-  gradeOptions: string[];
+  plan: PreviousHistoryPlan | null;
+  /** A saved record opened for correction (from the history list). */
+  editing?: HistoryEntry | null;
   defaultSchool?: string;
-  existingMinistry?: ExistingMinistryRecord | null;
-  initialKind?: RecordKind;
-  onSaved?: () => void | Promise<void>;
+  onCancelEdit?: () => void;
+  onSaved?: (text: string) => void | Promise<void>;
 }) {
-  // Grade 8 is only ever the Ministry examination, never a school report card.
-  const reportGrades = gradeOptions.filter((g) => g.trim().toLowerCase() !== 'grade 8');
-  const [kind, setKind] = useState<RecordKind>(initialKind ?? 'TransferHistorical');
+  const options = useMemo(() => addableTargets(plan), [plan]);
+  const [target, setTarget] = useState<Target | null>(null);
+  const [source, setSource] = useState<SourceKind>('TransferHistorical');
   const [academicYear, setAcademicYear] = useState('');
-  const [gradeLevel, setGradeLevel] = useState(reportGrades[0] || 'Grade 9');
   const [schoolName, setSchoolName] = useState(defaultSchool || '');
   const [ministryScore, setMinistryScore] = useState('');
   const [rows, setRows] = useState<SubjectRow[]>([emptyRow()]);
@@ -72,85 +85,130 @@ export function PreviousRecordsEditor({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const isMinistry = kind === 'MinistryExam';
-  const grades = isMinistry ? ['Grade 8'] : reportGrades;
-
-  useEffect(() => {
-    if (initialKind) setKind(initialKind);
-  }, [initialKind]);
-
-  // Ministry mode edits the one existing record (prefilled) rather than adding another.
-  useEffect(() => {
-    if (!isMinistry) return;
-    setMinistryScore(existingMinistry?.score !== null && existingMinistry?.score !== undefined ? String(existingMinistry.score) : '');
-    setOverallRank(existingMinistry?.rank ?? '');
-    if (existingMinistry?.academicYear) setAcademicYear(existingMinistry.academicYear);
-    if (existingMinistry?.schoolName) setSchoolName(existingMinistry.schoolName);
-  }, [isMinistry, existingMinistry]);
-
-  const update = (idx: number, patch: Partial<SubjectRow>) =>
-    setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
-
-  const reset = () => {
+  const reset = (next: Target | null) => {
+    setTarget(next);
     setRows([emptyRow()]);
     setS1Rank('');
     setS2Rank('');
     setAnnualAverage('');
     setOverallRank('');
     setPromotionStatus('');
+    setMinistryScore('');
+    setAcademicYear('');
+    setSchoolName(defaultSchool || '');
+    setSource('TransferHistorical');
+  };
+
+  // Add mode follows the first applicable record; it moves on once that record is saved.
+  useEffect(() => {
+    if (editing) return;
+    if (!target || !options.some((o) => targetKey(o.target) === targetKey(target))) reset(options[0]?.target ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [options, editing]);
+
+  // Edit mode: prefill from the saved record.
+  useEffect(() => {
+    if (!editing) return;
+    setMessage(null);
+    setAcademicYear(editing.academicYear || '');
+    setSchoolName(editing.schoolName || '');
+    if (editing.isMinistryExam) {
+      setTarget({ kind: 'ministry' });
+      setMinistryScore(str(editing.ministry?.score));
+      setOverallRank(str(editing.ministry?.rank));
+      return;
+    }
+    const g = Number((editing.gradeName.match(/\d+/) ?? ['0'])[0]);
+    // Semesters this grade can hold: the saved ones plus any still-applicable one.
+    const semesters = (plan?.slots ?? []).filter((s) => s.kind === 'ReportCard' && s.gradeNumber === g).map((s) => s.semester as Semester);
+    setTarget({ kind: 'report', gradeNumber: g, semesters: semesters.length ? [...new Set(semesters)].sort() : ['Semester 1', 'Semester 2'] });
+    setSource(editing.sourceType === 'DirectEntry' ? 'DirectEntry' : 'TransferHistorical');
+    setRows(
+      editing.subjects.length
+        ? editing.subjects.map((s) => ({
+            subjectName: s.subjectName,
+            semester1: str(s.semester1),
+            semester2: str(s.semester2),
+            yearlyAverage: str(s.yearlyAverage),
+            maxMarks: str(s.maxMarks || 100),
+          }))
+        : [emptyRow()],
+    );
+    setS1Rank(str(editing.semester1?.rank));
+    setS2Rank(str(editing.semester2?.rank));
+    setAnnualAverage(str(editing.yearly?.average));
+    setOverallRank(str(editing.yearly?.rank));
+    setPromotionStatus(editing.promotionStatus || '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
+  const isMinistry = target?.kind === 'ministry';
+  const semesters: Semester[] = target?.kind === 'report' ? target.semesters : [];
+  const fixedYear =
+    target?.kind === 'report'
+      ? plan?.slots.find((s) => s.kind === 'ReportCard' && s.gradeNumber === target.gradeNumber && s.fixedAcademicYear)?.fixedAcademicYear ?? null
+      : null;
+  useEffect(() => {
+    if (fixedYear && !editing) setAcademicYear(fixedYear.replace('-', '/'));
+  }, [fixedYear, editing]);
+
+  const update = (idx: number, patch: Partial<SubjectRow>) => setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+
+  const validate = (): string | null => {
+    const y = academicYear.trim().match(YEAR_RE);
+    if (!y || Number(y[2]) !== Number(y[1]) + 1) return 'Enter the academic year as two consecutive years, e.g. 2024/2025.';
+    if (!schoolName.trim()) return 'Enter the school that issued the record.';
+    if (isMinistry) {
+      const score = toNum(ministryScore);
+      if (score === null || !Number.isFinite(score) || score < 0 || score > 100) return 'Enter the Grade 8 Ministry examination result: one score between 0 and 100.';
+      return null;
+    }
+    const filled = rows.filter((r) => r.subjectName.trim());
+    if (filled.length === 0) return 'Add at least one subject.';
+    const names = new Set<string>();
+    for (const r of filled) {
+      const key = r.subjectName.trim().toLowerCase();
+      if (names.has(key)) return `${r.subjectName.trim()} is listed twice.`;
+      names.add(key);
+      const max = toNum(r.maxMarks) ?? 100;
+      if (!Number.isFinite(max) || max <= 0 || max > 1000) return `Invalid "out of" value for ${r.subjectName.trim()}.`;
+      for (const k of ['semester1', 'semester2', 'yearlyAverage'] as const) {
+        const v = toNum(r[k]);
+        if (v !== null && (!Number.isFinite(v) || v < 0 || v > max)) return `${r.subjectName.trim()}: marks must be between 0 and ${max}.`;
+      }
+    }
+    const avg = toNum(annualAverage);
+    if (avg !== null && (!Number.isFinite(avg) || avg < 0 || avg > 100)) return 'The yearly average must be between 0 and 100.';
+    const anyMarks = filled.some((r) => semesters.some((s) => r[s === 'Semester 1' ? 'semester1' : 'semester2'].trim() !== ''));
+    if (!anyMarks) return `Enter ${semesters.join(' and/or ')} marks for at least one subject.`;
+    return null;
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setMessage(null);
-    const filled = rows.filter((r) => r.subjectName.trim());
-    if (!isMinistry && filled.length === 0) {
-      setMessage({ ok: false, text: 'Add at least one subject.' });
+    if (!target) return;
+    const problem = validate();
+    if (problem) {
+      setMessage({ ok: false, text: problem });
       return;
     }
-    const base = {
-      academicYear: academicYear.trim(),
-      gradeLevel: isMinistry ? 'Grade 8' : gradeLevel,
-      schoolName: schoolName.trim(),
-      sourceType: kind,
-    };
+    const gradeLevel = target.kind === 'ministry' ? 'Grade 8' : `Grade ${target.gradeNumber}`;
+    const base = { academicYear: academicYear.trim(), gradeLevel, schoolName: schoolName.trim() };
     const records: any[] = [];
-    if (isMinistry) {
-      const score = toNum(ministryScore);
-      if (score === null || !Number.isFinite(score) || score < 0 || score > 100) {
-        setMessage({ ok: false, text: 'Enter the Grade 8 Ministry examination result: one score between 0 and 100.' });
-        return;
-      }
-      records.push({
-        ...base,
-        termName: 'Ministry Examination',
-        semesterRank: overallRank || null,
-        ministryScore: score,
-        subjects: [],
-      });
+    if (target.kind === 'ministry') {
+      records.push({ ...base, sourceType: 'MinistryExam', termName: 'Ministry Examination', semesterRank: overallRank || null, ministryScore: toNum(ministryScore), subjects: [] });
     } else {
-      const sem = (key: 'semester1' | 'semester2') =>
-        filled
+      const filled = rows.filter((r) => r.subjectName.trim());
+      const annual = { annualAverage: toNum(annualAverage), overallRank: overallRank || null, promotionStatus: promotionStatus || undefined };
+      for (const sem of semesters) {
+        const key = sem === 'Semester 1' ? 'semester1' : 'semester2';
+        const subjects = filled
           .filter((r) => r[key].trim() !== '')
-          .map((r) => ({
-            subjectName: r.subjectName.trim(),
-            score: toNum(r[key]),
-            maxMarks: toNum(r.maxMarks) ?? 100,
-            yearlyAverage: toNum(r.yearlyAverage),
-            rank: r.rank.trim() ? Number(r.rank) || null : null,
-          }));
-      const s1 = sem('semester1');
-      const s2 = sem('semester2');
-      const annual = {
-        annualAverage: toNum(annualAverage),
-        overallRank: overallRank || null,
-        promotionStatus: promotionStatus || undefined,
-      };
-      if (s1.length) records.push({ ...base, termName: 'Semester 1', semesterRank: s1Rank || null, subjects: s1, ...annual });
-      if (s2.length) records.push({ ...base, termName: 'Semester 2', semesterRank: s2Rank || null, subjects: s2, ...annual });
-      if (records.length === 0) {
-        setMessage({ ok: false, text: 'Enter Semester 1 and/or Semester 2 marks for at least one subject.' });
-        return;
+          .map((r) => ({ subjectName: r.subjectName.trim(), score: toNum(r[key]), maxMarks: toNum(r.maxMarks) ?? 100, yearlyAverage: toNum(r.yearlyAverage) }));
+        if (subjects.length) {
+          records.push({ ...base, sourceType: source, termName: sem, semesterRank: (sem === 'Semester 1' ? s1Rank : s2Rank) || null, subjects, ...annual });
+        }
       }
     }
     setSaving(true);
@@ -166,173 +224,226 @@ export function PreviousRecordsEditor({
         setMessage({ ok: false, text: extractApiError(json, 'Could not save previous records') });
         return;
       }
-      setMessage({
-        ok: true,
-        text: isMinistry
-          ? `${existingMinistry ? 'Updated' : 'Saved'} the Grade 8 Ministry examination result: ${ministryScore} / 100.`
-          : `Saved ${base.gradeLevel} report card (${base.academicYear}, ${base.schoolName}).`,
-      });
-      if (!isMinistry) reset();
-      await onSaved?.();
+      const text =
+        target.kind === 'ministry'
+          ? `${editing ? 'Updated' : 'Saved'} the Grade 8 Ministry examination result: ${ministryScore} / 100.`
+          : `${editing ? 'Updated' : 'Saved'} the ${gradeLevel} report card (${records.map((r) => r.termName).join(' & ')}, ${base.academicYear}).`;
+      setMessage({ ok: true, text });
+      if (!editing) reset(null);
+      await onSaved?.(text);
     } finally {
       setSaving(false);
     }
   };
 
   const input = 'p-1.5 rounded border border-slate-300 text-xs';
+  const heading = editing
+    ? `Edit ${editing.isMinistryExam ? 'Grade 8 Ministry examination result' : `${editing.gradeName} report card`}`
+    : 'Add previous academic record';
+
   return (
-    <form onSubmit={submit} className="p-4 rounded-xl bg-white border border-slate-200 space-y-3 text-xs">
-      <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
-        <Award className="w-4 h-4 text-[#0B1843]" /> Record previous academic history
-      </h4>
-      <p className="text-[11px] text-slate-500">
-        For Grade 8 Ministry results and earlier grades completed at another school (or before MAFED records began).
-        Current-year MAFED marks come only from the approved Teacher → Department Head → Head of Grade → Registrar chain.
-      </p>
+    <form onSubmit={submit} className="p-4 rounded-xl bg-white border border-slate-200 space-y-3 text-xs" data-testid="previous-records-editor">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h4 className="font-bold text-slate-900 flex items-center gap-1.5">
+            <Award className="w-4 h-4 text-[#0B1843]" /> {heading}
+          </h4>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            Only the records that apply to this student are offered: grades completed before joining MAFED, the Grade 8 Ministry result and, for a
+            second-semester admission, the admission grade&apos;s first semester. MAFED results come from the approved marks chain.
+          </p>
+        </div>
+        {editing && onCancelEdit && (
+          <button type="button" onClick={onCancelEdit} className="text-slate-400 hover:text-slate-700 p-1" aria-label="Cancel editing">
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
       {message && (
-        <div
-          className={`p-2 rounded-lg border font-semibold ${
-            message.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'
-          }`}
-        >
+        <div className={`p-2 rounded-lg border font-semibold ${message.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`} role="status">
           {message.text}
         </div>
       )}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <label className="space-y-1">
-          <span className="text-[10px] font-bold text-slate-500 uppercase">Record type</span>
-          <select value={kind} onChange={(e) => setKind(e.target.value as RecordKind)} className={`${input} w-full bg-white`}>
-            <option value="TransferHistorical">Previous school report card</option>
-            <option value="MinistryExam">Grade 8 Ministry examination (one score)</option>
-            <option value="DirectEntry">Registrar entry (legacy record)</option>
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-[10px] font-bold text-slate-500 uppercase">Academic year</span>
-          <input required value={academicYear} onChange={(e) => setAcademicYear(e.target.value)} placeholder="e.g. 2024/2025" className={`${input} w-full`} />
-        </label>
-        <label className="space-y-1">
-          <span className="text-[10px] font-bold text-slate-500 uppercase">Grade</span>
-          <select value={isMinistry ? 'Grade 8' : gradeLevel} onChange={(e) => setGradeLevel(e.target.value)} disabled={isMinistry} className={`${input} w-full bg-white`}>
-            {grades.map((g) => (
-              <option key={g} value={g}>{g}</option>
-            ))}
-          </select>
-        </label>
-        <label className="space-y-1">
-          <span className="text-[10px] font-bold text-slate-500 uppercase">Issuing school</span>
-          <input required value={schoolName} onChange={(e) => setSchoolName(e.target.value)} placeholder="School name" className={`${input} w-full`} />
-        </label>
-      </div>
 
-      {isMinistry ? (
-        <div className="flex flex-wrap items-end gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
-          <label className="space-y-1">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Ministry examination result</span>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                max="100"
-                required
-                aria-label="Grade 8 Ministry examination score"
-                value={ministryScore}
-                onChange={(e) => setMinistryScore(e.target.value)}
-                className={`${input} w-24 text-right font-mono text-sm`}
-              />
-              <span className="font-mono font-bold text-slate-600">/ 100</span>
-            </div>
-          </label>
-          <p className="text-[11px] text-slate-500 max-w-sm">
-            One national score for the whole examination. A student has one Grade 8 Ministry record
-            {existingMinistry ? ': saving corrects the existing one.' : '.'}
-          </p>
-        </div>
+      {!editing && options.length === 0 ? (
+        <p className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-slate-600" data-testid="history-all-saved">
+          {plan
+            ? 'All applicable previous records are saved. Use Edit on a record above to correct it.'
+            : 'Loading the records that apply to this student…'}
+        </p>
       ) : (
-      <div className="overflow-x-auto">
-        <table className="w-full">
-          <thead className="text-[10px] uppercase text-slate-500">
-            <tr>
-              <th className="text-left py-1">Subject</th>
-              <th className="text-right py-1">Semester 1</th>
-              <th className="text-right py-1">Semester 2</th>
-              <th className="text-right py-1">Yearly avg.</th>
-              <th className="text-right py-1">Rank</th>
-              <th className="text-right py-1">Out of</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, idx) => (
-              <tr key={idx}>
-                <td className="py-1 pr-2">
-                  <input value={r.subjectName} onChange={(e) => update(idx, { subjectName: e.target.value })} placeholder="Subject" className={`${input} w-full`} />
-                </td>
-                {(['semester1', 'semester2', 'yearlyAverage'] as const).map((k) => (
-                  <td key={k} className="py-1 px-1">
-                    <input type="number" step="0.01" min="0" value={r[k]} onChange={(e) => update(idx, { [k]: e.target.value })} className={`${input} w-20 text-right font-mono`} />
-                  </td>
-                ))}
-                <td className="py-1 px-1">
-                  <input type="number" min="1" value={r.rank} onChange={(e) => update(idx, { rank: e.target.value })} className={`${input} w-16 text-right font-mono`} />
-                </td>
-                <td className="py-1 px-1">
-                  <input type="number" min="1" value={r.maxMarks} onChange={(e) => update(idx, { maxMarks: e.target.value })} className={`${input} w-16 text-right font-mono`} />
-                </td>
-                <td className="py-1 pl-1">
-                  <button type="button" aria-label="Remove subject" onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, i) => i !== idx) : p))} className="text-rose-600 p-1">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <button type="button" onClick={() => setRows((p) => [...p, emptyRow()])} className="mt-1 text-[#0B1843] font-bold hover:underline inline-flex items-center gap-1">
-          <Plus className="w-3.5 h-3.5" /> Add subject
-        </button>
-      </div>
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-[10px] font-bold text-slate-500 uppercase">Record</span>
+              {editing ? (
+                <p className="p-1.5 rounded border border-slate-200 bg-slate-50 font-semibold">
+                  {isMinistry ? 'Grade 8 Ministry examination' : `Grade ${target?.kind === 'report' ? target.gradeNumber : ''} — ${semesters.join(' & ')}`}
+                </p>
+              ) : (
+                <select
+                  value={targetKey(target)}
+                  onChange={(e) => reset(options.find((o) => targetKey(o.target) === e.target.value)?.target ?? null)}
+                  className={`${input} w-full bg-white`}
+                  data-testid="history-record-select"
+                >
+                  {options.map((o) => (
+                    <option key={targetKey(o.target)} value={targetKey(o.target)}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold text-slate-500 uppercase">Academic year</span>
+              <input
+                required
+                value={academicYear}
+                onChange={(e) => setAcademicYear(e.target.value)}
+                placeholder="e.g. 2024/2025"
+                disabled={Boolean(fixedYear) && !editing}
+                className={`${input} w-full`}
+                aria-label="Academic year"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="text-[10px] font-bold text-slate-500 uppercase">Issuing school</span>
+              <input required value={schoolName} onChange={(e) => setSchoolName(e.target.value)} placeholder="School name" className={`${input} w-full`} aria-label="Issuing school" />
+            </label>
+          </div>
+          {!isMinistry && (
+            <label className="inline-flex items-center gap-2">
+              <span className="text-[10px] font-bold text-slate-500 uppercase">Source</span>
+              <select value={source} onChange={(e) => setSource(e.target.value as SourceKind)} className={`${input} bg-white`}>
+                <option value="TransferHistorical">Previous school report card</option>
+                <option value="DirectEntry">Registrar entry (legacy record)</option>
+              </select>
+            </label>
+          )}
+
+          {isMinistry ? (
+            <div className="flex flex-wrap items-end gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold text-slate-500 uppercase">Ministry examination result</span>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    max="100"
+                    required
+                    aria-label="Grade 8 Ministry examination score"
+                    value={ministryScore}
+                    onChange={(e) => setMinistryScore(e.target.value)}
+                    className={`${input} w-24 text-right font-mono text-sm`}
+                  />
+                  <span className="font-mono font-bold text-slate-600">/ 100</span>
+                </div>
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] font-bold text-slate-500 uppercase">National rank</span>
+                <input value={overallRank} onChange={(e) => setOverallRank(e.target.value)} placeholder="optional" className={`${input} w-28`} />
+              </label>
+              <p className="text-[11px] text-slate-500 max-w-sm">One national score for the whole examination; a student has one Grade 8 Ministry record.</p>
+            </div>
+          ) : (
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px]">
+                  <thead className="text-[10px] uppercase text-slate-500">
+                    <tr>
+                      <th className="text-left py-1">Subject</th>
+                      {semesters.map((s) => (
+                        <th key={s} className="text-right py-1">{s}</th>
+                      ))}
+                      <th className="text-right py-1">Yearly avg.</th>
+                      <th className="text-right py-1">Out of</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, idx) => (
+                      <tr key={idx}>
+                        <td className="py-1 pr-2">
+                          <input value={r.subjectName} onChange={(e) => update(idx, { subjectName: e.target.value })} placeholder="Subject" className={`${input} w-full`} aria-label={`Subject ${idx + 1}`} />
+                        </td>
+                        {semesters.map((s) => {
+                          const k = s === 'Semester 1' ? 'semester1' : 'semester2';
+                          return (
+                            <td key={s} className="py-1 px-1">
+                              <input type="number" step="0.01" min="0" value={r[k]} onChange={(e) => update(idx, { [k]: e.target.value })} className={`${input} w-20 text-right font-mono`} aria-label={`${s} mark ${idx + 1}`} />
+                            </td>
+                          );
+                        })}
+                        <td className="py-1 px-1">
+                          <input type="number" step="0.01" min="0" value={r.yearlyAverage} onChange={(e) => update(idx, { yearlyAverage: e.target.value })} className={`${input} w-20 text-right font-mono`} />
+                        </td>
+                        <td className="py-1 px-1">
+                          <input type="number" min="1" value={r.maxMarks} onChange={(e) => update(idx, { maxMarks: e.target.value })} className={`${input} w-16 text-right font-mono`} />
+                        </td>
+                        <td className="py-1 pl-1">
+                          <button type="button" aria-label="Remove subject" onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, i) => i !== idx) : p))} className="text-rose-600 p-1">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <button type="button" onClick={() => setRows((p) => [...p, emptyRow()])} className="mt-1 text-[#0B1843] font-bold hover:underline inline-flex items-center gap-1">
+                  <Plus className="w-3.5 h-3.5" /> Add subject
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {semesters.includes('Semester 1') && (
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 1 rank</span>
+                    <input value={s1Rank} onChange={(e) => setS1Rank(e.target.value)} placeholder="e.g. 4 / 52" className={`${input} w-full`} />
+                  </label>
+                )}
+                {semesters.includes('Semester 2') && (
+                  <label className="space-y-1">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 2 rank</span>
+                    <input value={s2Rank} onChange={(e) => setS2Rank(e.target.value)} placeholder="e.g. 3 / 52" className={`${input} w-full`} />
+                  </label>
+                )}
+                {semesters.length === 2 && (
+                  <>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase">Yearly average</span>
+                      <input type="number" step="0.01" min="0" max="100" value={annualAverage} onChange={(e) => setAnnualAverage(e.target.value)} className={`${input} w-full`} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase">Yearly rank</span>
+                      <input value={overallRank} onChange={(e) => setOverallRank(e.target.value)} placeholder="optional" className={`${input} w-full`} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-[10px] font-bold text-slate-500 uppercase">Promotion</span>
+                      <select value={promotionStatus} onChange={(e) => setPromotionStatus(e.target.value)} className={`${input} w-full bg-white`}>
+                        <option value="">Not stated</option>
+                        <option value="Promoted">Promoted</option>
+                        <option value="Retained">Retained</option>
+                      </select>
+                    </label>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+
+          <div className="flex justify-end gap-2">
+            {editing && onCancelEdit && (
+              <Button type="button" variant="outline" onClick={onCancelEdit}>
+                Cancel
+              </Button>
+            )}
+            <Button type="submit" disabled={saving || !target} className="bg-[#0B1843] text-white font-bold" data-testid="history-save">
+              {saving ? 'Saving…' : editing ? 'Save changes' : isMinistry ? 'Save Ministry result' : 'Save previous record'}
+            </Button>
+          </div>
+        </>
       )}
-
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-        {!isMinistry && (
-          <>
-            <label className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 1 rank</span>
-              <input value={s1Rank} onChange={(e) => setS1Rank(e.target.value)} placeholder="e.g. 4 / 52" className={`${input} w-full`} />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-500 uppercase">Semester 2 rank</span>
-              <input value={s2Rank} onChange={(e) => setS2Rank(e.target.value)} placeholder="e.g. 3 / 52" className={`${input} w-full`} />
-            </label>
-            <label className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-500 uppercase">Yearly average</span>
-              <input type="number" step="0.01" min="0" max="100" value={annualAverage} onChange={(e) => setAnnualAverage(e.target.value)} className={`${input} w-full`} />
-            </label>
-          </>
-        )}
-        <label className="space-y-1">
-          <span className="text-[10px] font-bold text-slate-500 uppercase">{isMinistry ? 'National rank' : 'Yearly rank'}</span>
-          <input value={overallRank} onChange={(e) => setOverallRank(e.target.value)} placeholder="optional" className={`${input} w-full`} />
-        </label>
-        {!isMinistry && (
-          <label className="space-y-1">
-            <span className="text-[10px] font-bold text-slate-500 uppercase">Promotion</span>
-            <select value={promotionStatus} onChange={(e) => setPromotionStatus(e.target.value)} className={`${input} w-full bg-white`}>
-              <option value="">Not stated</option>
-              <option value="Promoted">Promoted</option>
-              <option value="Retained">Retained</option>
-            </select>
-          </label>
-        )}
-      </div>
-
-      <div className="flex justify-end">
-        <Button type="submit" disabled={saving} className="bg-[#0B1843] text-white font-bold">
-          {saving ? 'Saving…' : isMinistry ? (existingMinistry ? 'Update Ministry result' : 'Save Ministry result') : 'Save previous record'}
-        </Button>
-      </div>
     </form>
   );
 }

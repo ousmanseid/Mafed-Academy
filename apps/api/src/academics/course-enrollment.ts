@@ -301,7 +301,9 @@ export async function syncCourseRegistrationsForScope(
       skipDuplicates: true,
     });
 
-    // Reactivate any previously dropped rows for active semesters and align maxMarks where no result is published yet.
+    // Reactivate previously dropped rows for the active semesters (never a row whose result is published), and
+    // align the maximum marks only where no mark, submission or published result exists yet: registrations that
+    // already carry academic records keep the scale they were assessed on.
     const updatedRes =
       typeof db.studentCourseRegistration.updateMany === 'function'
         ? await db.studentCourseRegistration.updateMany({
@@ -309,13 +311,30 @@ export async function syncCourseRegistrationsForScope(
               studentEnrollmentId: { in: enrollmentIds },
               subjectId: params.subjectId,
               semester: { in: semesters },
+              status: 'Dropped',
               enrollment: {
                 publishedResults: { none: { subjectId: params.subjectId } },
               },
             },
-            data: { status: 'Registered', maxMarks },
+            data: { status: 'Registered' },
           })
         : { count: 0 };
+    if (typeof db.studentCourseRegistration.updateMany === 'function') {
+      await db.studentCourseRegistration.updateMany({
+        where: {
+          studentEnrollmentId: { in: enrollmentIds },
+          subjectId: params.subjectId,
+          semester: { in: semesters },
+          NOT: { maxMarks },
+          enrollment: {
+            studentMarks: { none: { assessmentComponent: { subjectId: params.subjectId } } },
+            publishedResults: { none: { subjectId: params.subjectId } },
+            markSubmissionLines: { none: { markSubmission: { subjectId: params.subjectId } } },
+          },
+        },
+        data: { maxMarks },
+      });
+    }
 
     // When narrowed to a single semester (e.g. 'Both' -> 'Semester 1'), drop the removed semester if unassessed.
     let droppedUnassessed = 0;

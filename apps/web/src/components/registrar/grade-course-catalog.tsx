@@ -114,7 +114,8 @@ export function GradeCourseCatalog({
 
   const assigned = new Set(rows.map((r) => r.subjectId));
   const available = subjects
-    .filter((s) => s.isActive !== false && !assigned.has(s.id))
+    // Only the subjects of the selected grade can become its courses.
+    .filter((s) => s.isActive !== false && !assigned.has(s.id) && (!s.gradeIds || s.gradeIds.length === 0 || s.gradeIds.includes(gradeId)))
     .filter((s) => !search.trim() || `${s.name} ${s.code}`.toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name));
   const active = rows.filter((r) => r.isActive !== false);
@@ -126,11 +127,11 @@ export function GradeCourseCatalog({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-[#B07D4F]" /> Grade course catalog
+            <BookOpen className="w-4 h-4 text-[#B07D4F]" /> 4. Course settings (periods, marks, semesters)
           </h3>
           <p className="text-slate-500 mt-0.5">
-            The subjects each grade studies in an academic year. Grades 9 and 10 have no stream; Grades 11 and 12 follow Natural Science or
-            Social Science. Students are registered for the active subjects of their grade and stream.
+            Weekly periods, maximum and pass marks and the semester of each registered course. Grades 9 and 10 have no stream; Grades 11 and 12
+            follow Natural Science or Social Science. Courses that already have marks keep the scale they were assessed on.
           </p>
         </div>
         <Button

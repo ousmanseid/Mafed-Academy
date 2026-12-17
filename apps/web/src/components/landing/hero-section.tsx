@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import {
   ChevronLeft,
@@ -15,6 +15,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { useAdmissionStatus } from '@/lib/admissions';
+import { TypewriterHeadline } from './typewriter-headline';
 
 export interface HeroSectionProps {
   currentLang?: 'en' | 'am';
@@ -95,13 +96,25 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
   const [activeSlide, setActiveSlide] = useState(0);
   const { isOpen: isAdmissionOpen } = useAdmissionStatus();
 
-  // Auto-shift between slides in a smooth cinematic transition every 3 seconds
+  // The slide moves on when its headline finishes a typing cycle (type, hold, clear). Visitors who prefer
+  // reduced motion get a static headline, and the slides then rotate on a plain timer instead.
+  const [reducedMotion, setReducedMotion] = useState(false);
   useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(query.matches);
+    update();
+    query.addEventListener?.('change', update);
+    return () => query.removeEventListener?.('change', update);
+  }, []);
+  useEffect(() => {
+    if (!reducedMotion) return;
     const timer = setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
-    }, 3000);
+    }, 6000);
     return () => clearInterval(timer);
-  }, []);
+  }, [reducedMotion]);
+  const advanceSlide = useCallback(() => setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length), []);
 
   const handlePrev = () => {
     setActiveSlide((prev) => (prev === 0 ? HERO_SLIDES.length - 1 : prev - 1));
@@ -117,6 +130,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
   const line2 = currentLang === 'am' ? currentSlide?.headlineLine2Am : currentSlide?.headlineLine2;
   const accent = currentLang === 'am' ? currentSlide?.headlineAccentAm : currentSlide?.headlineAccent;
   const desc = currentLang === 'am' ? currentSlide?.descriptionAm : currentSlide?.description;
+  const headlineLines = useMemo(
+    () => [
+      { text: line1 ?? '' },
+      { text: line2 ?? '' },
+      { text: accent ?? '', className: 'font-serif font-bold text-[#DFB478]' },
+    ],
+    [line1, line2, accent],
+  );
 
   return (
     <div className="relative w-full bg-[#FAF9F6]">
@@ -172,15 +193,11 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ currentLang = 'en' }) 
             className="max-w-xl lg:max-w-2xl space-y-5 border-l-4 border-[#540518] pl-5 sm:pl-7 animate-in fade-in slide-in-from-bottom-1 duration-700"
           >
             {/* 3-Line Headline: Clean Merriweather Editorial Type */}
-            <h1 className="font-serif text-4xl sm:text-5xl lg:text-[54px] font-bold text-white tracking-tight leading-[1.15] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)] transition-all duration-700">
-              <span>{line1}</span>
-              <br />
-              <span>{line2}</span>
-              <br />
-              <span className="font-serif font-bold text-[#DFB478]">
-                {accent}
-              </span>
-            </h1>
+            <TypewriterHeadline
+              lines={headlineLines}
+              onCycleComplete={advanceSlide}
+              className="font-serif text-4xl sm:text-5xl lg:text-[54px] font-bold text-white tracking-tight leading-[1.15] drop-shadow-[0_2px_12px_rgba(0,0,0,0.65)] break-words"
+            />
 
             {/* Subtitle Paragraph */}
             <p className="text-sm sm:text-base text-slate-100 max-w-xl font-normal leading-relaxed drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)] font-sans transition-all duration-700">

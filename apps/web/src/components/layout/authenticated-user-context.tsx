@@ -21,12 +21,40 @@ export function useAuthenticatedUser(): AuthenticatedUser | null {
   return useContext(AuthenticatedUserContext);
 }
 
-/** First given name of the account holder, taken from the verified account name. */
-export function getUserFirstName(user: Pick<AuthenticatedUser, 'name' | 'firstName'> | null | undefined): string {
+/**
+ * True for values that are account identifiers rather than a person's name: actor codes (ACT-04),
+ * usernames (e2e.registrar, john_doe), e-mail addresses or numbers.
+ */
+function looksLikeIdentifier(value: string): boolean {
+  const v = value.trim();
+  if (!v) return true;
+  if (/^ACT[-_ ]?\d+$/i.test(v)) return true;
+  if (/[@._\d]/.test(v)) return true;
+  return false;
+}
+
+/**
+ * First given name of the account holder, from the server-verified profile (person.first_name, or the
+ * first word of the full person name). Returns '' when the account has no real person name, so the
+ * greeting never shows a username or an actor code such as ACT-04.
+ */
+export function getUserFirstName(
+  user: Pick<AuthenticatedUser, 'name' | 'firstName'> & { username?: string } | null | undefined,
+): string {
   if (!user) return '';
   const explicit = user.firstName?.trim();
-  if (explicit) return explicit;
-  return (user.name || '').trim().split(/\s+/)[0] || '';
+  if (explicit && !looksLikeIdentifier(explicit)) return explicit;
+  const fullName = (user.name || '').trim();
+  // The server falls back to the username when the account has no person name.
+  if (!fullName || (user.username && fullName.toLowerCase() === user.username.trim().toLowerCase())) return '';
+  const first = fullName.split(/\s+/)[0] || '';
+  return looksLikeIdentifier(first) ? '' : first;
+}
+
+/** The dashboard greeting for the signed-in account: "Welcome back, Ousman!" (or "Welcome back!"). */
+export function getWelcomeMessage(user: Parameters<typeof getUserFirstName>[0]): string {
+  const firstName = getUserFirstName(user);
+  return firstName ? `Welcome back, ${firstName}!` : 'Welcome back!';
 }
 
 function isAppointmentActiveNow(apt: NonNullable<AuthenticatedUser['appointments']>[number], now = Date.now()) {

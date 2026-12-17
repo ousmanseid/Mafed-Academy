@@ -128,35 +128,28 @@ export function StudentRecordsModal({
 
 /**
  * Semester results, the previous academic history (one Grade 8 Ministry card), which history the
- * student's admission requires, and the registrar's editor, all refreshed together after a change.
+ * student's admission requires, the admission semester and the registrar's editor (add or edit), all refreshed
+ * together after a change.
  */
 function RegistrarHistorySection({
   studentId,
-  grades,
   onChanged,
 }: {
   studentId: string;
-  grades: GradeDto[];
+  grades?: GradeDto[];
   onChanged: (notice: string) => Promise<void>;
 }) {
-  const { history, requirements, error, isLoading, reload } = useStudentAcademicHistory(studentId);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const ministryEntry = (history ?? []).find((e) => e.isMinistryExam && e.ministry);
-  const existingMinistry = ministryEntry
-    ? {
-        academicYear: ministryEntry.academicYear,
-        schoolName: ministryEntry.schoolName,
-        score: ministryEntry.ministry!.score,
-        rank: ministryEntry.ministry!.rank,
-      }
-    : null;
+  const { history, requirements, plan, error, isLoading, reload } = useStudentAcademicHistory(studentId);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<HistoryEntry | null>(null);
+  const [savingSemester, setSavingSemester] = useState(false);
 
   const remove = async (entry: HistoryEntry) => {
     const ids = entry.recordIds ?? [];
     if (ids.length === 0) return;
     const what = entry.isMinistryExam ? 'the Grade 8 Ministry examination result' : `the ${entry.gradeName} ${entry.academicYear} report card`;
     if (!window.confirm(`Remove ${what}? This is recorded in the audit log.`)) return;
-    setDeleteError(null);
+    setActionError(null);
     for (const id of ids) {
       const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(studentId)}/previous-records/${encodeURIComponent(id)}`, {
         method: 'DELETE',
@@ -164,12 +157,36 @@ function RegistrarHistorySection({
       });
       if (!res.ok) {
         const json = await res.json().catch(() => null);
-        setDeleteError(extractApiError(json, 'Could not remove the record'));
+        setActionError(extractApiError(json, 'Could not remove the record'));
         break;
       }
     }
+    if (editing?.key === entry.key) setEditing(null);
     await reload();
     await onChanged(`Removed ${what}.`);
+  };
+
+  const setAdmissionSemester = async (semester: 1 | 2) => {
+    if (plan?.admissionSemester === semester && plan.admissionSemesterSource === 'Recorded') return;
+    setSavingSemester(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/v1/registrar/students/${encodeURIComponent(studentId)}/admission-semester`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ semester }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || json?.success === false) {
+        setActionError(extractApiError(json, 'Could not save the admission semester'));
+        return;
+      }
+      await reload();
+      await onChanged(`Admission semester recorded: Semester ${semester}.`);
+    } finally {
+      setSavingSemester(false);
+    }
   };
 
   return (
@@ -179,20 +196,51 @@ function RegistrarHistorySection({
         <SemesterResultsView studentId={studentId} />
       </section>
       <section className="space-y-3">
-        <h3 className="text-sm font-bold text-slate-900">Previous Academic History</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-slate-900">Previous Academic History</h3>
+          {plan && plan.entryGrade !== null && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px]" data-testid="admission-semester">
+              <span className="text-slate-500">
+                Joined MAFED in Grade {plan.entryGrade}
+                {plan.entryAcademicYear ? ` (${plan.entryAcademicYear})` : ''}, semester:
+              </span>
+              {([1, 2] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  disabled={savingSemester}
+                  onClick={() => void setAdmissionSemester(n)}
+                  aria-pressed={plan.admissionSemester === n}
+                  className={`px-2 py-0.5 rounded-full border font-bold ${
+                    plan.admissionSemester === n ? 'bg-[#0B1843] text-white border-[#0B1843]' : 'bg-white text-slate-600 border-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  Semester {n}
+                </button>
+              ))}
+              {plan.admissionSemesterSource === 'Derived' && <span className="text-slate-400">(from the enrollment date)</span>}
+            </div>
+          )}
+        </div>
         <HistoryRequirementsList items={requirements} />
         {error && <p className="text-xs text-rose-700">{error}</p>}
-        {deleteError && <p className="text-xs text-rose-700">{deleteError}</p>}
-        <AcademicHistoryList entries={history} isLoading={isLoading} onDelete={(e) => void remove(e)} />
+        {actionError && <p className="text-xs text-rose-700">{actionError}</p>}
+        <AcademicHistoryList
+          entries={history}
+          isLoading={isLoading}
+          onDelete={(e) => void remove(e)}
+          onEdit={(e) => setEditing(e)}
+        />
       </section>
       <PreviousRecordsEditor
         studentId={studentId}
-        gradeOptions={grades.map((g) => g.name)}
-        existingMinistry={existingMinistry}
-        initialKind={requirements?.some((r) => r.key === 'ministry' && r.required && !r.satisfied) ? 'MinistryExam' : undefined}
-        onSaved={async () => {
+        plan={plan}
+        editing={editing}
+        onCancelEdit={() => setEditing(null)}
+        onSaved={async (text) => {
+          setEditing(null);
           await reload();
-          await onChanged('Previous academic history saved.');
+          await onChanged(text || 'Previous academic history saved.');
         }}
       />
     </div>
