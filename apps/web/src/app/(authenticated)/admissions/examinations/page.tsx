@@ -4,10 +4,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useAdmissionsStore } from '@/lib/use-admissions-store';
 import { extractApiError } from '@/lib/api-error';
 import { getAdmissionStatusBadgeClass, getReadableAdmissionStatus } from '@/lib/admissions-normalize';
-import { CheckCircle2, AlertCircle, Edit3, RefreshCw, Search } from 'lucide-react';
+import { Edit3, RefreshCw, Search } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 interface EntranceAssessment {
   score: number;
@@ -78,7 +79,6 @@ export default function AdmissionsExaminationsPage() {
   const [scoreInput, setScoreInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
 
   const loadCandidates = useCallback(async () => {
     setLoading(true);
@@ -111,7 +111,6 @@ export default function AdmissionsExaminationsPage() {
     setScoring(c);
     setScoreInput(c.assessment ? String(c.assessment.score) : '');
     setNotesInput(c.assessment?.notes ?? '');
-    setNotice(null);
   };
 
   const parsedScore = scoreInput.trim() === '' ? NaN : Number(scoreInput);
@@ -120,19 +119,15 @@ export default function AdmissionsExaminationsPage() {
   const handleSaveScore = async () => {
     if (!scoring || !scoreValid) return;
     setSaving(true);
-    setNotice(null);
     try {
       const result = await recordExamScore(scoring.id, parsedScore, notesInput);
       const outcome = result?.data ?? result;
       const passed = typeof outcome?.isPassed === 'boolean' ? (outcome.isPassed ? 'passed' : 'below the pass mark') : null;
-      setNotice({
-        tone: 'ok',
-        text: `Entrance score ${parsedScore} recorded for ${scoring.applicationNumber}${passed ? ` (${passed})` : ''}.`,
-      });
+      toast.success(`Entrance score ${parsedScore} recorded for ${scoring.applicationNumber}${passed ? ` (${passed})` : ''}.`);
       setScoring(null);
       await loadCandidates();
     } catch (e) {
-      setNotice({ tone: 'error', text: e instanceof Error ? e.message : 'Failed to record the entrance score.' });
+      toast.error(e instanceof Error ? e.message : 'Failed to record the entrance score.');
     } finally {
       setSaving(false);
     }
@@ -151,24 +146,6 @@ export default function AdmissionsExaminationsPage() {
           </p>
         </div>
       </div>
-
-      {notice && (
-        <div
-          role={notice.tone === 'error' ? 'alert' : 'status'}
-          className={`p-4 rounded-2xl text-xs flex items-center gap-3 border ${
-            notice.tone === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-900'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-          }`}
-        >
-          {notice.tone === 'error' ? (
-            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          )}
-          <span>{notice.text}</span>
-        </div>
-      )}
 
       {scoring && (
         <Card className="p-6 bg-white border border-slate-200 rounded-3xl shadow-lg space-y-4">

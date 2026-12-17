@@ -6,7 +6,6 @@ import {
   BookOpen,
   Plus,
   Send,
-  CheckCircle2,
   AlertTriangle,
   Loader2,
   Upload,
@@ -17,6 +16,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 export default function TeacherLessonsPage() {
   const {
@@ -33,8 +33,6 @@ export default function TeacherLessonsPage() {
 
   const [isCreating, setIsCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [teacherAssignmentId, setTeacherAssignmentId] = useState('');
   const [weekNumber, setWeekNumber] = useState(1);
@@ -77,7 +75,6 @@ export default function TeacherLessonsPage() {
     if (!teacherAssignmentId || !title.trim() || !objectives.trim()) return;
 
     setSubmitting(true);
-    setFormError(null);
     try {
       await createLessonPlan({
         teacherAssignmentId,
@@ -87,7 +84,7 @@ export default function TeacherLessonsPage() {
         materialsSummary: materialsSummary.trim(),
         submitNow,
       });
-      setFeedback(
+      toast.success(
         submitNow
           ? 'Lesson plan saved and submitted for Department Head review.'
           : 'Lesson plan saved as Draft in PostgreSQL.',
@@ -96,22 +93,19 @@ export default function TeacherLessonsPage() {
       setTitle('');
       setObjectives('');
       setMaterialsSummary('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save lesson plan.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save lesson plan.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleSubmitDraft = async (id: string) => {
-    setFormError(null);
     try {
       await submitLessonPlan(id);
-      setFeedback('Lesson plan submitted for Department Head approval.');
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success('Lesson plan submitted for Department Head approval.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to submit lesson plan.');
+      toast.error(err instanceof Error ? err.message : 'Unable to submit lesson plan.');
     }
   };
 
@@ -119,12 +113,11 @@ export default function TeacherLessonsPage() {
     e.preventDefault();
     if (!matAssignmentId || !matTitle.trim()) return;
     if (!editingMaterialId && !matFile) {
-      setFormError('Please select a PDF, PNG, or JPEG teaching material file to upload.');
+      toast.error('Please select a PDF, PNG, or JPEG teaching material file to upload.');
       return;
     }
 
     setSavingMat(true);
-    setFormError(null);
     try {
       const fd = new FormData();
       fd.append('teacherAssignmentId', matAssignmentId);
@@ -134,19 +127,18 @@ export default function TeacherLessonsPage() {
 
       if (editingMaterialId) {
         await updateMaterial(editingMaterialId, fd);
-        setFeedback('Teaching material updated in secure storage.');
+        toast.success('Teaching material updated in secure storage.');
       } else {
         await uploadMaterial(fd);
-        setFeedback('Teaching material published to assigned class students.');
+        toast.success('Teaching material published to assigned class students.');
       }
       setIsUploadingMat(false);
       setEditingMaterialId(null);
       setMatTitle('');
       setMatDescription('');
       setMatFile(null);
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save teaching material.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save teaching material.');
     } finally {
       setSavingMat(false);
     }
@@ -192,17 +184,10 @@ export default function TeacherLessonsPage() {
         </div>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

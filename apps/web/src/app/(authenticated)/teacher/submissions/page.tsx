@@ -3,7 +3,6 @@
 import React, { useMemo, useState } from 'react';
 import { useTeacherStore } from '@/lib/use-teacher-store';
 import {
-  CheckCircle2,
   Clock,
   FileCheck,
   AlertTriangle,
@@ -13,6 +12,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 export default function TeacherSubmissionsPage() {
   const { submissions, coursework, loading, error, gradeSubmission, loadSubmissions } = useTeacherStore();
@@ -21,8 +21,6 @@ export default function TeacherSubmissionsPage() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'GRADED' | 'LATE' | 'MISSING'>('ALL');
   const [assignmentFilter, setAssignmentFilter] = useState<string>('ALL');
   const [submittingId, setSubmittingId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const handleFilterChange = (nextStatus: 'ALL' | 'PENDING' | 'GRADED' | 'LATE' | 'MISSING') => {
     setStatusFilter(nextStatus);
@@ -48,21 +46,19 @@ export default function TeacherSubmissionsPage() {
     const comment = comments[subId]?.trim() || undefined;
     if (action === 'ReturnForResubmission') {
       if (!comment) {
-        setFormError('Enter feedback comments explaining what needs to be revised before returning for resubmission.');
+        toast.error('Enter feedback comments explaining what needs to be revised before returning for resubmission.');
         return;
       }
       setSubmittingId(subId);
-      setFormError(null);
       try {
         await gradeSubmission(subId, {
           score: null,
           comment,
           action: 'ReturnForResubmission',
         });
-        setFeedback('Returned to student with revision request and notification.');
-        setTimeout(() => setFeedback(null), 4000);
+        toast.success('Returned to student with revision request and notification.');
       } catch (err) {
-        setFormError(err instanceof Error ? err.message : 'Unable to return submission.');
+        toast.error(err instanceof Error ? err.message : 'Unable to return submission.');
       } finally {
         setSubmittingId(null);
       }
@@ -72,7 +68,6 @@ export default function TeacherSubmissionsPage() {
     const score = Number(scores[subId]);
     if (isNaN(score)) return;
     setSubmittingId(subId);
-    setFormError(null);
     try {
       const res = await gradeSubmission(subId, {
         score,
@@ -80,14 +75,13 @@ export default function TeacherSubmissionsPage() {
         action: 'Graded',
       });
       const synced = res?.gradebookSync?.synced;
-      setFeedback(
+      toast.success(
         synced
           ? 'Submission graded, student & verified guardians notified, and Assignment gradebook mark updated.'
           : 'Submission graded and student & verified guardians notified.',
       );
-      setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to grade submission.');
+      toast.error(err instanceof Error ? err.message : 'Unable to grade submission.');
     } finally {
       setSubmittingId(null);
     }
@@ -153,17 +147,10 @@ export default function TeacherSubmissionsPage() {
         </select>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

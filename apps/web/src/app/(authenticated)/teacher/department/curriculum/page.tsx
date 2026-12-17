@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
-import { BookOpen, Plus, ArrowLeft, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { BookOpen, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,8 +14,6 @@ export default function TeacherDepartmentCurriculumPage() {
     useDeptHeadStore();
   const [isAdding, setIsAdding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [filterYearId, setFilterYearId] = useState('');
   const [filterGradeId, setFilterGradeId] = useState('');
@@ -60,15 +59,14 @@ export default function TeacherDepartmentCurriculumPage() {
     e.preventDefault();
     if (!gradeId) return;
     if (!subjectId) {
-      setFormError('Choose a course from the official catalog.');
+      toast.error('Choose a course from the official catalog.');
       return;
     }
     if (needsStream && !streamId) {
-      setFormError('Select Natural Science or Social Science stream for Grade 11–12.');
+      toast.error('Select Natural Science or Social Science stream for Grade 11–12.');
       return;
     }
     setSubmitting(true);
-    setFormError(null);
     try {
       await addCurriculumMapping({
         academicYearId: academicYearId || undefined,
@@ -79,11 +77,10 @@ export default function TeacherDepartmentCurriculumPage() {
         weeklyPeriods: Number(weeklyPeriods),
         passingMark: Number(passingMark),
       });
-      setFeedback('Department curriculum allocation saved in PostgreSQL.');
+      toast.success('Department curriculum allocation saved in PostgreSQL.');
       setIsAdding(false);
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save curriculum allocation.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save curriculum allocation.');
     } finally {
       setSubmitting(false);
     }
@@ -113,17 +110,10 @@ export default function TeacherDepartmentCurriculumPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -381,16 +371,15 @@ export default function TeacherDepartmentCurriculumPage() {
                             disabled={submitting}
                             onClick={async () => {
                               setSubmitting(true);
-                              setFormError(null);
                               try {
                                 await updateCurriculumMapping(c.id, {
                                   weeklyPeriods: editPeriods,
                                   passingMark: editPassingMark,
                                 });
                                 setEditingId(null);
-                                setFeedback(`Updated ${c.subjectCode} allocation.`);
+                                toast.success(`Updated ${c.subjectCode} allocation.`);
                               } catch (err) {
-                                setFormError(err instanceof Error ? err.message : 'Unable to update curriculum row.');
+                                toast.error(err instanceof Error ? err.message : 'Unable to update curriculum row.');
                               } finally {
                                 setSubmitting(false);
                               }
@@ -425,12 +414,11 @@ export default function TeacherDepartmentCurriculumPage() {
                             disabled={submitting}
                             onClick={async () => {
                               setSubmitting(true);
-                              setFormError(null);
                               try {
                                 await updateCurriculumMapping(c.id, { isActive: !isRowActive });
-                                setFeedback(`${c.subjectCode} ${isRowActive ? 'deactivated' : 'activated'}.`);
+                                toast.success(`${c.subjectCode} ${isRowActive ? 'deactivated' : 'activated'}.`);
                               } catch (err) {
-                                setFormError(err instanceof Error ? err.message : 'Unable to toggle curriculum status.');
+                                toast.error(err instanceof Error ? err.message : 'Unable to toggle curriculum status.');
                               } finally {
                                 setSubmitting(false);
                               }

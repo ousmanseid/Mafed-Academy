@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
+import { toast } from '@/lib/toast';
 
 interface CryptoKeyItem {
   keyId: string;
@@ -26,7 +27,6 @@ const CRYPTO_KEYS: CryptoKeyItem[] = []; // ZERO-MOCK: fabricated records remove
 
 export default function CryptographicSecurityPage() {
   const [keys, setKeys] = useState<CryptoKeyItem[]>(CRYPTO_KEYS);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const handleRotateKey = (keyId: string) => {
     setKeys((prev) =>
@@ -40,7 +40,7 @@ export default function CryptographicSecurityPage() {
           : k
       )
     );
-    setNotice(`Key rotation for ${keyId} is not connected to a live service. No key was rotated.`);
+    toast.warning(`Key rotation for ${keyId} is not connected to a live service. No key was rotated.`);
   };
 
   return (
@@ -58,15 +58,6 @@ export default function CryptographicSecurityPage() {
           Argon2id password hardening, AES-256-GCM envelope encryption, and Ed25519 session signing keys
         </p>
       </div>
-
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Security Parameters Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

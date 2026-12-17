@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Loader2, Mail, RotateCcw } from 'lucide-react';
+import { AlertTriangle, Loader2, Mail, RotateCcw } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -42,8 +43,6 @@ export default function EmailDeliveryPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -53,9 +52,8 @@ export default function EmailDeliveryPage() {
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error?.message || 'The email log could not be loaded.');
       setData((body?.data ?? body) as Payload);
-      setError(null);
     } catch (err) {
-      setError((err as Error).message);
+      toast.error((err as Error).message, { id: 'superadmin-email-log-load' });
     } finally {
       setLoading(false);
     }
@@ -68,17 +66,15 @@ export default function EmailDeliveryPage() {
 
   const retry = async (row: LogRow) => {
     setBusyId(row.id);
-    setError(null);
-    setFeedback(null);
     try {
       const res = await fetch(`/api/v1/superadmin/emails/${row.id}/retry`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const body = await res.json().catch(() => null);
       const result = body?.data ?? body;
       if (!res.ok || !result?.sent) throw new Error(result?.error || body?.error?.message || 'The email was not sent.');
-      setFeedback(`Sent again to ${row.recipientEmail}.`);
+      toast.success(`Sent again to ${row.recipientEmail}.`);
       await load();
     } catch (err) {
-      setError((err as Error).message);
+      toast.error((err as Error).message);
     } finally {
       setBusyId(null);
     }
@@ -129,14 +125,6 @@ export default function EmailDeliveryPage() {
             </p>
           ))}
         </div>
-      )}
-      {feedback && (
-        <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs font-bold text-emerald-800 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" /> {feedback}
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs font-bold text-red-700">{error}</div>
       )}
 
       <Card className="p-4 bg-white border-slate-200 space-y-3">

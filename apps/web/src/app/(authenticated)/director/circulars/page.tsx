@@ -2,10 +2,11 @@
 
 import React, { useState } from 'react';
 import { useDirectorStore } from '@/lib/use-director-store';
-import { Plus, Send, CheckCircle2, XCircle, AlertTriangle, Loader2 } from 'lucide-react';
+import { Plus, Send, XCircle, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 export default function DirectorCircularsPage() {
   const {
@@ -19,8 +20,6 @@ export default function DirectorCircularsPage() {
 
   const [isCreating, setIsCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
@@ -30,7 +29,6 @@ export default function DirectorCircularsPage() {
     e.preventDefault();
     if (!title.trim() || !body.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await createCircular({
         title: title.trim(),
@@ -38,7 +36,7 @@ export default function DirectorCircularsPage() {
         audienceScope,
         publishImmediately,
       });
-      setFeedback(
+      toast.success(
         publishImmediately
           ? 'Official School Director circular published across institutional feed.'
           : 'Circular saved as Draft.',
@@ -46,9 +44,8 @@ export default function DirectorCircularsPage() {
       setIsCreating(false);
       setTitle('');
       setBody('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save circular.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save circular.');
     } finally {
       setSubmitting(false);
     }
@@ -78,17 +75,10 @@ export default function DirectorCircularsPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

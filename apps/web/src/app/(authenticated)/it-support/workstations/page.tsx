@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
-import { Monitor, Plus, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { Monitor, Plus, AlertTriangle, Loader2 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,8 +13,6 @@ export default function ItSupportWorkstationsPage() {
     useItSupportStore();
   const [isAdding, setIsAdding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [assetTag, setAssetTag] = useState('');
   const [hostname, setHostname] = useState('');
@@ -25,7 +24,6 @@ export default function ItSupportWorkstationsPage() {
     e.preventDefault();
     if (!assetTag.trim() || !hostname.trim() || !labOrLocation.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await registerWorkstation({
         assetTag: assetTag.trim(),
@@ -34,15 +32,14 @@ export default function ItSupportWorkstationsPage() {
         osVersion: osVersion.trim(),
         ipAddress: ipAddress.trim() || undefined,
       });
-      setFeedback('Workstation terminal registered in PostgreSQL.');
+      toast.success('Workstation terminal registered in PostgreSQL.');
       setIsAdding(false);
       setAssetTag('');
       setHostname('');
       setLabOrLocation('');
       setIpAddress('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to register workstation.');
+      toast.error(err instanceof Error ? err.message : 'Unable to register workstation.');
     } finally {
       setSubmitting(false);
     }
@@ -72,17 +69,10 @@ export default function ItSupportWorkstationsPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

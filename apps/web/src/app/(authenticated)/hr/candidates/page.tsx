@@ -7,7 +7,6 @@ import {
   Search,
   Award,
   Send,
-  CheckCircle2,
   UserPlus,
   Calendar,
   ClipboardCheck,
@@ -22,6 +21,7 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -104,8 +104,6 @@ function HrCandidatesContent() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [submittedFrom, setSubmittedFrom] = useState('');
   const [submittedTo, setSubmittedTo] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
   const [showRegister, setShowRegister] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
@@ -195,22 +193,20 @@ function HrCandidatesContent() {
     } else if (emailDelivery?.sent) {
       suffix = ' (Email notification dispatched to applicant.)';
     }
-    setFeedback(`${msg}${suffix}`);
-    setTimeout(() => setFeedback(null), 6500);
+    (emailDelivery && !emailDelivery.sent ? toast.warning : toast.success)(`${msg}${suffix}`);
   };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!cvFile) {
-      setFormError('Please select a PDF, JPEG, or PNG CV file for security screening.');
+      toast.error('Please select a PDF, JPEG, or PNG CV file for security screening.');
       return;
     }
     if (phone && !isValidEthiopianPhone(phone)) {
-      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
     setSubmitting(true);
-    setFormError(null);
     try {
       await registerCandidate({ fullName, email, phone, qualifications, vacancyId, cvFile });
       setShowRegister(false);
@@ -221,7 +217,7 @@ function HrCandidatesContent() {
       setCvFile(null);
       notifyResult('Candidate CV scanned, stored privately, and application recorded.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Candidate registration failed.');
+      toast.error(err instanceof Error ? err.message : 'Candidate registration failed.');
     } finally {
       setSubmitting(false);
     }
@@ -229,12 +225,11 @@ function HrCandidatesContent() {
 
   const runAction = async (fn: () => Promise<any>, successMsg: string) => {
     setSubmitting(true);
-    setFormError(null);
     try {
       const res = await fn();
       notifyResult(successMsg, res?.emailDelivery);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Action failed.');
+      toast.error(err instanceof Error ? err.message : 'Action failed.');
     } finally {
       setSubmitting(false);
     }
@@ -279,17 +274,10 @@ function HrCandidatesContent() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center gap-3">
           <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

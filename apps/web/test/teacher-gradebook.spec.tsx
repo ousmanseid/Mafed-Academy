@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { parseMarkCell, fmtMark } from '../src/components/teacher/mark-cell';
+import { subscribeToasts, __resetToasts, type ToastItem } from '../src/lib/toast';
 
 // Teacher mark entry: one grid for every assessment, one Save for all of it, blanks stay blank.
 const store = vi.hoisted(() => ({
@@ -59,6 +60,12 @@ const gradebook = (scores: Record<string, Record<string, number | null>>, extra:
 });
 
 let container: HTMLDivElement;
+// Save/submit results are shown as toasts (bottom-right), not inside the page.
+let toasts: ToastItem[] = [];
+subscribeToasts((items) => {
+  toasts = items;
+});
+const lastError = () => [...toasts].reverse().find((t) => t.kind === 'error')?.title ?? '';
 let root: Root;
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const input = (label: string) => container.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement;
@@ -72,6 +79,7 @@ const type = async (el: HTMLInputElement, value: string) => {
 };
 
 beforeEach(async () => {
+  __resetToasts();
   store.saved = [];
   store.submitted = [];
   store.saveError = null;
@@ -130,13 +138,13 @@ describe('Teacher gradebook page', () => {
     expect(input('Final Examination for Abebe Kebede').getAttribute('aria-invalid')).toBe('true');
     await act(async () => button(/Save draft/).click());
     expect(store.saved).toHaveLength(0);
-    expect(container.querySelector('[role="alert"]')?.textContent).toMatch(/out of range/);
+    expect(lastError()).toMatch(/out of range/);
 
     await type(input('Final Examination for Abebe Kebede'), '55');
     store.saveError = 'These marks are with the Department Head and cannot be changed now.';
     await act(async () => button(/Save draft/).click());
     await flush();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Department Head');
+    expect(lastError()).toContain('Department Head');
     expect(input('Final Examination for Abebe Kebede').value).toBe('55');
   });
 

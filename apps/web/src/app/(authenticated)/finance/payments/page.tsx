@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { CheckCircle, Search, Shield, ArrowLeft, Receipt, RefreshCw, Eye, AlertTriangle } from 'lucide-react';
+import { Search, Shield, ArrowLeft, Receipt, RefreshCw, Eye } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -96,7 +97,6 @@ export default function PaymentVerificationDeskPage() {
   const [filterStatus, setFilterStatus] = useState('ALL');
   const [filterProvider, setFilterProvider] = useState<'ALL' | 'chapa' | 'manual'>('chapa');
   const [isLoading, setIsLoading] = useState(() => !Array.isArray(getCachedSnapshot<PaymentRecord[]>(LIST_URL)));
-  const [feedback, setFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
   const loadPayments = useCallback(
@@ -109,7 +109,7 @@ export default function PaymentVerificationDeskPage() {
         const url = appliedSearch ? `${LIST_URL}?${qs}` : LIST_URL;
         const out = await cachedJsonFetch<PaymentRecord[]>(url, { ttlMs: 15_000, force }).catch(() => null);
         if (out?.ok && Array.isArray(out.data)) setPayments(out.data);
-        else if (out && !out.ok) setFeedback({ tone: 'error', text: 'Payments could not be loaded. Try again.' });
+        else if (out && !out.ok) toast.error('Payments could not be loaded. Try again.', { id: 'finance-payments-load' });
       } finally {
         setIsLoading(false);
       }
@@ -128,7 +128,7 @@ export default function PaymentVerificationDeskPage() {
     if (!pay.applicationNumber) return;
     const reason = action === 'REJECT' ? window.prompt('Reason for rejecting this payment reference (shown to the applicant):') : undefined;
     if (action === 'REJECT' && (!reason || reason.trim().length < 5)) {
-      setFeedback({ tone: 'error', text: 'A rejection reason of at least 5 characters is required.' });
+      toast.error('A rejection reason of at least 5 characters is required.');
       return;
     }
     const res = await fetch(LIST_URL, {
@@ -149,13 +149,12 @@ export default function PaymentVerificationDeskPage() {
     if (res.ok && json?.success !== false) {
       invalidateClientCache('/api/v1/finance/');
       invalidateClientCache('/api/v1/registrar/');
-      setFeedback({
-        tone: 'ok',
-        text: action === 'VERIFY' ? `Payment ${pay.providerReference} verified at the Finance desk.` : `Payment ${pay.providerReference} rejected.`,
-      });
+      toast.success(
+        action === 'VERIFY' ? `Payment ${pay.providerReference} verified at the Finance desk.` : `Payment ${pay.providerReference} rejected.`,
+      );
       await loadPayments(true, true);
     } else {
-      setFeedback({ tone: 'error', text: json?.error?.message || json?.error || 'The action failed.' });
+      toast.error(json?.error?.message || json?.error || 'The action failed.');
     }
   };
 
@@ -217,23 +216,6 @@ export default function PaymentVerificationDeskPage() {
           </Card>
         ))}
       </div>
-
-      {feedback && (
-        <div
-          role={feedback.tone === 'error' ? 'alert' : 'status'}
-          className={`p-3 rounded-lg flex items-center justify-between text-xs border ${
-            feedback.tone === 'error' ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-          }`}
-        >
-          <div className="flex items-center gap-2">
-            {feedback.tone === 'error' ? <AlertTriangle className="w-4 h-4" /> : <CheckCircle className="w-4 h-4 text-emerald-600" />}
-            <span>{feedback.text}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold" aria-label="Dismiss">
-            ×
-          </button>
-        </div>
-      )}
 
       <Card className="p-5 border-slate-200 bg-white">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-100">

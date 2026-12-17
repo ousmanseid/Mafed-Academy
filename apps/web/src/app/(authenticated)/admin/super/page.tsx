@@ -14,7 +14,6 @@ import {
   Search,
   Trash2,
   Edit3,
-  CheckCircle,
   AlertTriangle,
   X,
   Copy,
@@ -30,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { ActorCode, getActorDisplayName, isValidEthiopianPhone, ETHIOPIAN_PHONE_FORMAT_MESSAGE } from '@mafed/shared';
 import { PhoneInput } from '@/components/ui/phone-input';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { toast } from '@/lib/toast';
 
 export interface ActorAccount {
   id: string;
@@ -116,7 +116,6 @@ export default function SuperAdminConsolePage() {
   });
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -210,10 +209,10 @@ export default function SuperAdminConsolePage() {
           }));
         }
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to load user accounts.') });
+        toast.error(extractErrorMessage(data, 'Failed to load user accounts.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error loading user accounts.' });
+      toast.error(err?.message || 'Network error loading user accounts.');
     } finally {
       setIsLoading(false);
     }
@@ -278,11 +277,11 @@ export default function SuperAdminConsolePage() {
   const handleCreateActor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createFullName || !createUsername || !createEmail || !createPhone) {
-      setNotice({ type: 'error', message: 'Please fill in all mandatory user details.' });
+      toast.error('Please fill in all mandatory user details.');
       return;
     }
     if (!isValidEthiopianPhone(createPhone)) {
-      setNotice({ type: 'error', message: ETHIOPIAN_PHONE_FORMAT_MESSAGE });
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
 
@@ -316,10 +315,7 @@ export default function SuperAdminConsolePage() {
           emailStatus: data.emailStatus || data.data?.emailStatus || 'SMTP_NOT_CONFIGURED',
         });
 
-        setNotice({
-          type: 'success',
-          message: `User account created for ${createdActor.fullName} (${createdActor.username}). Activation invite issued.`,
-        });
+        toast.success(`User account created for ${createdActor.fullName} (${createdActor.username}). Activation invite issued.`);
 
         setIsCreateModalOpen(false);
         // Reset form
@@ -331,10 +327,10 @@ export default function SuperAdminConsolePage() {
         invalidateClientCache('/api/v1/superadmin/');
         await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to create user account.') });
+        toast.error(extractErrorMessage(data, 'Failed to create user account.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error creating user.' });
+      toast.error(err?.message || 'Network error creating user.');
     } finally {
       setIsSubmitting(false);
     }
@@ -356,7 +352,7 @@ export default function SuperAdminConsolePage() {
     e.preventDefault();
     if (!activeActor) return;
     if (editPhone && !isValidEthiopianPhone(editPhone)) {
-      setNotice({ type: 'error', message: ETHIOPIAN_PHONE_FORMAT_MESSAGE });
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
 
@@ -375,15 +371,15 @@ export default function SuperAdminConsolePage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setNotice({ type: 'success', message: `User "${editFullName}" updated successfully.` });
+        toast.success(`User "${editFullName}" updated successfully.`);
         setIsEditModalOpen(false);
         invalidateClientCache('/api/v1/superadmin/');
         await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update user.') });
+        toast.error(extractErrorMessage(data, 'Failed to update user.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error updating user.' });
+      toast.error(err?.message || 'Network error updating user.');
     } finally {
       setIsSubmitting(false);
     }
@@ -392,7 +388,7 @@ export default function SuperAdminConsolePage() {
   // Toggle Actor Status (Active / Suspended / Archived)
   const handleStatusToggle = async (actor: ActorAccount, targetStatus: string) => {
     if (actor.isProtected && targetStatus !== 'Active') {
-      setNotice({ type: 'error', message: 'The primary Super Administrator account cannot be deactivated or suspended.' });
+      toast.error('The primary Super Administrator account cannot be deactivated or suspended.');
       return;
     }
 
@@ -414,17 +410,14 @@ export default function SuperAdminConsolePage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setNotice({
-          type: 'success',
-          message: `User account "${actor.fullName}" status updated to ${mappedStatus}.`,
-        });
+        toast.success(`User account "${actor.fullName}" status updated to ${mappedStatus}.`);
         invalidateClientCache('/api/v1/superadmin/');
         await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to update user status.') });
+        toast.error(extractErrorMessage(data, 'Failed to update user status.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error updating status.' });
+      toast.error(err?.message || 'Network error updating status.');
     }
   };
 
@@ -456,19 +449,16 @@ export default function SuperAdminConsolePage() {
           emailStatus: data.emailStatus || (data.emailSent ? 'SENT' : 'SMTP_NOT_CONFIGURED'),
         });
 
-        setNotice({
-          type: 'success',
-          message: `One-time password reset link generated for "${activeActor.fullName}" and previous sessions revoked.`,
-        });
+        toast.success(`One-time password reset link generated for "${activeActor.fullName}" and previous sessions revoked.`);
 
         setIsResetPasswordModalOpen(false);
         invalidateClientCache('/api/v1/superadmin/');
         await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to issue password recovery.') });
+        toast.error(extractErrorMessage(data, 'Failed to issue password recovery.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error resetting password.' });
+      toast.error(err?.message || 'Network error resetting password.');
     } finally {
       setIsSubmitting(false);
     }
@@ -478,7 +468,7 @@ export default function SuperAdminConsolePage() {
   const handleDeleteActor = async () => {
     if (!activeActor) return;
     if (activeActor.isProtected) {
-      setNotice({ type: 'error', message: 'The primary Super Administrator account is protected and cannot be deleted.' });
+      toast.error('The primary Super Administrator account is protected and cannot be deleted.');
       setIsDeleteModalOpen(false);
       return;
     }
@@ -491,19 +481,16 @@ export default function SuperAdminConsolePage() {
 
       const data = await res.json();
       if (res.ok && data.success) {
-        setNotice({
-          type: 'success',
-          message: `User account "${activeActor.fullName}" (${activeActor.username}) deleted permanently from the database.`,
-        });
+        toast.success(`User account "${activeActor.fullName}" (${activeActor.username}) deleted permanently from the database.`);
         setIsDeleteModalOpen(false);
         setActiveActor(null);
         invalidateClientCache('/api/v1/superadmin/');
         await Promise.all([fetchActorsAndMetrics(true), fetchAuditLogs(true)]);
       } else {
-        setNotice({ type: 'error', message: extractErrorMessage(data, 'Failed to delete user.') });
+        toast.error(extractErrorMessage(data, 'Failed to delete user.'));
       }
     } catch (err: any) {
-      setNotice({ type: 'error', message: err?.message || 'Network error deleting user.' });
+      toast.error(err?.message || 'Network error deleting user.');
     } finally {
       setIsSubmitting(false);
     }
@@ -559,28 +546,6 @@ export default function SuperAdminConsolePage() {
       />
 
       {/* Action Notification */}
-      {notice && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between shadow-xs ${notice.type === 'success'
-            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-            : notice.type === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-800'
-              : 'bg-blue-50 border-blue-200 text-blue-800'
-            }`}
-        >
-          <span className="flex items-center gap-2 font-semibold">
-            {notice.type === 'success' ? (
-              <CheckCircle className="w-4 h-4 text-emerald-600" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 text-rose-600" />
-            )}
-            {typeof notice.message === 'string' ? notice.message : String(notice.message)}
-          </span>
-          <button onClick={() => setNotice(null)} className="font-bold hover:underline ml-4">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Credential Confirmation Card (when actor created or password reset) */}
       {credentialCard && (

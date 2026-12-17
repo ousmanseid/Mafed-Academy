@@ -8,8 +8,6 @@ import { ResultComplaintsPanel } from '@/components/teacher/result-complaints-pa
 import {
   Save,
   Send,
-  CheckCircle2,
-  AlertTriangle,
   Loader2,
   History,
   FileEdit,
@@ -17,6 +15,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 type CellMap = Record<string, Record<string, string>>;
 
@@ -60,8 +59,6 @@ export default function TeacherGradebookPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [restored, setRestored] = useState(0);
   const [semesterFilter, setSemesterFilter] = useState('');
 
@@ -78,7 +75,6 @@ export default function TeacherGradebookPage() {
   const hydrateGradebook = useCallback(
     async (examinationId?: string, sectionId?: string, subjectId?: string, quiet = false, academicYearId?: string) => {
       if (!quiet) setLoading(true);
-      if (!quiet) setError(null);
       try {
         const res = await loadGradebook({ examinationId, sectionId, subjectId, academicYearId });
         setData(res);
@@ -127,7 +123,7 @@ export default function TeacherGradebookPage() {
         const activeSem = res.examinations.find((e) => e.id === res.activeExaminationId)?.semester ?? '';
         setSemesterFilter(activeSem ?? '');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load the gradebook.');
+        toast.error(err instanceof Error ? err.message : 'Unable to load the gradebook.');
       } finally {
         if (!quiet) setLoading(false);
       }
@@ -255,7 +251,7 @@ export default function TeacherGradebookPage() {
       return !parseMarkCell(e.value, comp?.maxScore ?? 0).ok;
     }).length;
     if (badInScope > 0) {
-      setError(`${badInScope} mark${badInScope === 1 ? ' is' : 's are'} out of range (marked in red). Fix ${badInScope === 1 ? 'it' : 'them'} before saving.`);
+      toast.error(`${badInScope} mark${badInScope === 1 ? ' is' : 's are'} out of range (marked in red). Fix ${badInScope === 1 ? 'it' : 'them'} before saving.`);
       return;
     }
     const compMax = new Map(data.components.map((c) => [c.id, c.maxScore]));
@@ -268,7 +264,6 @@ export default function TeacherGradebookPage() {
       };
     });
     setSaving(true);
-    setError(null);
     try {
       await saveAllDraftMarks({
         examinationId: data.activeExaminationId,
@@ -277,7 +272,7 @@ export default function TeacherGradebookPage() {
         entries,
       });
       const compName = onlyComponentId ? data.components.find((c) => c.id === onlyComponentId)?.name : null;
-      setFeedback(
+      toast.success(
         `Saved ${entries.length} ${compName ? `${compName} ` : ''}mark${entries.length === 1 ? '' : 's'} as a draft. Nothing is sent to the Department Head until you submit.`,
       );
       // Saved marks are now on the server; keep only what is still unsaved (other columns) in this browser.
@@ -294,10 +289,9 @@ export default function TeacherGradebookPage() {
         true,
         data.activeAssignment.academicYearId,
       );
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
       // Nothing was saved; the typed marks stay on screen.
-      setError(err instanceof Error ? err.message : 'Unable to save the marks.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save the marks.');
     } finally {
       setSaving(false);
     }
@@ -306,7 +300,7 @@ export default function TeacherGradebookPage() {
   const handleSubmitForModeration = async () => {
     if (!data?.activeAssignment || !data.activeExaminationId) return;
     if (dirty) {
-      setError('Save your marks before submitting.');
+      toast.error('Save your marks before submitting.');
       return;
     }
     if (
@@ -316,14 +310,13 @@ export default function TeacherGradebookPage() {
     )
       return;
     setSubmitting(true);
-    setError(null);
     try {
       await submitMarks({
         examinationId: data.activeExaminationId,
         sectionId: data.activeAssignment.sectionId,
         subjectId: data.activeAssignment.subjectId,
       });
-      setFeedback('Marks submitted. They are now with the Department Head for approval.');
+      toast.success('Marks submitted. They are now with the Department Head for approval.');
       await hydrateGradebook(
         data.activeExaminationId,
         data.activeAssignment.sectionId,
@@ -331,9 +324,8 @@ export default function TeacherGradebookPage() {
         true,
         data.activeAssignment.academicYearId,
       );
-      setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to submit marks.');
+      toast.error(err instanceof Error ? err.message : 'Unable to submit marks.');
     } finally {
       setSubmitting(false);
     }
@@ -343,7 +335,6 @@ export default function TeacherGradebookPage() {
     e.preventDefault();
     if (!correctingStudent || !data?.publication || !data.activeAssignment) return;
     setSendingCorrection(true);
-    setError(null);
     try {
       await requestCorrection({
         resultPublicationId: data.publication.id,
@@ -352,7 +343,7 @@ export default function TeacherGradebookPage() {
         proposedScore: Number(proposedScore),
         reason: correctionReason.trim(),
       });
-      setFeedback(`Post-publication correction petition submitted for ${correctingStudent.studentName}.`);
+      toast.success(`Post-publication correction petition submitted for ${correctingStudent.studentName}.`);
       setCorrectingStudent(null);
       setCorrectionReason('');
       await hydrateGradebook(
@@ -362,9 +353,8 @@ export default function TeacherGradebookPage() {
         false,
         data.activeAssignment.academicYearId,
       );
-      setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to submit post-publication correction.');
+      toast.error(err instanceof Error ? err.message : 'Unable to submit post-publication correction.');
     } finally {
       setSendingCorrection(false);
     }
@@ -467,20 +457,6 @@ export default function TeacherGradebookPage() {
           {submitHint && <span className="text-[11px] text-slate-500">{submitHint}</span>}
         </div>
       </div>
-
-      {feedback && (
-        <div role="status" className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {error && (
-        <div role="alert" className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{error}</span>
-        </div>
-      )}
 
       <ResultComplaintsPanel />
 

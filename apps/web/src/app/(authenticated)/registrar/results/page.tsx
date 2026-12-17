@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card';
 import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { toast } from '@/lib/toast';
 import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
 import {
   AssessmentSetEditor,
@@ -102,7 +103,6 @@ export default function RegistrarResultsPage() {
   const [selectedExamId, setSelectedExamId] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [lines, setLines] = useState<{ id: string; data: any } | null>(null);
 
   const [form, setForm] = useState({ termId: '', gradeId: '', name: '', examWindowStart: '', examWindowEnd: '' });
@@ -122,7 +122,7 @@ export default function RegistrarResultsPage() {
       if (pkgData?.examinations) setPackages(pkgData);
       setSelectedExamId((prev) => prev || setupData?.examinations?.[0]?.id || '');
     } catch {
-      setNotice({ ok: false, text: 'Could not load examinations. Retry.' });
+      toast.error('Could not load examinations', { description: 'Check the connection and press Refresh.' });
     } finally {
       setLoading(false);
     }
@@ -135,13 +135,12 @@ export default function RegistrarResultsPage() {
 
   const run = async (fn: () => Promise<unknown>, success: string) => {
     setBusy(true);
-    setNotice(null);
     try {
       await fn();
-      setNotice({ ok: true, text: success });
+      toast.success(success);
       await load();
     } catch (err: any) {
-      setNotice({ ok: false, text: err?.message || 'Action failed.' });
+      toast.error(err?.message || 'Action failed.');
     } finally {
       setBusy(false);
     }
@@ -185,12 +184,6 @@ export default function RegistrarResultsPage() {
         actorCode={ActorCode.ACT_04}
         customNotice="Registrar Authority (BR-019): configure examinations and give final approval by publishing, or return a package to the Department Head with a reason."
       />
-
-      {notice && (
-        <div className={`p-3 rounded-xl border text-xs font-semibold ${notice.ok ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-rose-50 border-rose-200 text-rose-900'}`}>
-          {notice.text}
-        </div>
-      )}
 
       {setup && setup.grades.length > 0 && <ConsolidatedResultsView mode="registrar" grades={setup.grades} />}
 

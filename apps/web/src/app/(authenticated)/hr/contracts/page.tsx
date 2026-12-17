@@ -15,6 +15,7 @@ import {
   Loader2,
   UserCheck,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -39,8 +40,6 @@ export default function HrContractsPage() {
   const [search, setSearch] = useState('');
   const [isIssuing, setIsIssuing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [employeeId, setEmployeeId] = useState('');
   const [contractType, setContractType] = useState<'Permanent' | 'FixedTerm' | 'Probation'>('Permanent');
@@ -66,7 +65,6 @@ export default function HrContractsPage() {
     if (!employeeId || salaryEtb <= 0) return;
 
     setSubmitting(true);
-    setFormError(null);
     try {
       await issueContract({
         employeeId,
@@ -75,12 +73,11 @@ export default function HrContractsPage() {
         endDate: endDate || undefined,
         salaryEtb: Number(salaryEtb),
       });
-      setFeedback('New employment contract version issued and persisted to PostgreSQL.');
+      toast.success('New employment contract version issued and persisted to PostgreSQL.');
       setIsIssuing(false);
       setEndDate('');
-      setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to issue employment contract.');
+      toast.error(err instanceof Error ? err.message : 'Unable to issue employment contract.');
     } finally {
       setSubmitting(false);
     }
@@ -111,17 +108,10 @@ export default function HrContractsPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -263,14 +253,13 @@ export default function HrContractsPage() {
                     disabled={onboardingId === item.id}
                     onClick={async () => {
                       setOnboardingId(item.id);
-                      setFormError(null);
                       try {
                         const res = await onboardHiredCandidate(item.id);
-                        setFeedback(
+                        toast.success(
                           `Registered ${item.candidateName} (${res?.employee?.employeeCode || ''}) with username "${res?.username}" and emailed one-time temporary password.`,
                         );
                       } catch (err) {
-                        setFormError(err instanceof Error ? err.message : 'Unable to register teacher.');
+                        toast.error(err instanceof Error ? err.message : 'Unable to register teacher.');
                       } finally {
                         setOnboardingId(null);
                       }

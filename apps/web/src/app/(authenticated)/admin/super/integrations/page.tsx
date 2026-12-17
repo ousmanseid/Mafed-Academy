@@ -17,13 +17,13 @@ import {
   type KelemeEffectiveConfig,
   type KelemeProviderProbeResult,
 } from '@/lib/keleme-client';
+import { toast } from '@/lib/toast';
 
 export default function ApiIntegrationsPage() {
   const { telemetry, refresh } = useSuperAdminStore();
   const [kelemeConfig, setKelemeConfig] = useState<KelemeEffectiveConfig | null>(null);
   const [kelemeProbe, setKelemeProbe] = useState<KelemeProviderProbeResult | null>(null);
   const [probing, setProbing] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const loadKeleme = useCallback(async () => {
     try {
@@ -41,13 +41,12 @@ export default function ApiIntegrationsPage() {
 
   const handleProbeAll = async () => {
     setProbing(true);
-    setNotice(null);
     try {
       const [, probeRes] = await Promise.all([refresh(), probeKelemeConfig()]);
       setKelemeProbe(probeRes);
-      setNotice(`Live connector health refreshed. Keleme AI status: ${probeRes.status} (${probeRes.detail})`);
+      toast.success(`Live connector health refreshed. Keleme AI status: ${probeRes.status} (${probeRes.detail})`);
     } catch (err: any) {
-      setNotice(err?.message || 'Unable to complete live connection probe.');
+      toast.error(err?.message || 'Unable to complete live connection probe.');
     } finally {
       setProbing(false);
     }
@@ -126,15 +125,6 @@ export default function ApiIntegrationsPage() {
           <span>{probing ? 'Probing Live Services...' : 'Probe Live Connectors'}</span>
         </button>
       </div>
-
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Connectors Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

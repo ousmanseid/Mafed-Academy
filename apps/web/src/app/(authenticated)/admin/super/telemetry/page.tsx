@@ -9,17 +9,17 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
+import { toast } from '@/lib/toast';
 
 export default function SystemTelemetryPage() {
   const { telemetry, refresh } = useSuperAdminStore();
-  const [notice, setNotice] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
 
   const handlePing = async () => {
     setProbing(true);
     try {
       await refresh();
-      setNotice('Live system telemetry refreshed from PostgreSQL and runtime providers.');
+      toast.success('Live system telemetry refreshed from PostgreSQL and runtime providers.');
     } finally {
       setProbing(false);
     }
@@ -92,15 +92,6 @@ export default function SystemTelemetryPage() {
           <span>{probing ? 'Probing...' : 'Probe Heartbeats'}</span>
         </button>
       </div>
-
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <Card className="p-4 bg-white border-stitch-border">

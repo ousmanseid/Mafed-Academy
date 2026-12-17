@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Building, Plus, Info } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore } from '@/lib/use-admin-store';
+import { toast } from '@/lib/toast';
 
 const ROOM_TYPES = ['Standard', 'ScienceLab', 'ComputerLab'];
 
@@ -12,7 +13,6 @@ export default function CampusFacilitiesPage() {
 
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [showModal, setShowModal] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [roomCode, setRoomCode] = useState('');
   const [building, setBuilding] = useState('');
@@ -43,7 +43,7 @@ export default function CampusFacilitiesPage() {
       setFormError(result.error || 'Room could not be registered.');
       return;
     }
-    setNotice(`Room ${roomCode.trim()} registered.`);
+    toast.success(`Room ${roomCode.trim()} registered.`);
     setShowModal(false);
     setRoomCode('');
     setBuilding('');
@@ -75,15 +75,6 @@ export default function CampusFacilitiesPage() {
           <span>Register Room</span>
         </button>
       </div>
-
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {loadError && (
         <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">{loadError}</div>

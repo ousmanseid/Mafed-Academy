@@ -2,14 +2,12 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
-  CheckCircle2,
   Lock,
   Power,
   Plus,
   RefreshCw,
   ShieldCheck,
   Unlock,
-  XCircle,
   Calendar,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
@@ -17,6 +15,7 @@ import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { useAdmissionStatus } from '@/lib/admissions';
 import { cachedJsonFetch, invalidateClientCache } from '@/lib/client-cache';
+import { toast } from '@/lib/toast';
 
 interface LiveCampaign {
   id: string;
@@ -48,7 +47,6 @@ export default function AdmissionsCampaignsPage() {
   const [approvedCount, setApprovedCount] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newName, setNewName] = useState('2026/2027 Student Admissions');
@@ -114,7 +112,6 @@ export default function AdmissionsCampaignsPage() {
 
   const handleGlobalSwitch = async (nextOpen: boolean) => {
     setIsSubmitting(true);
-    setFeedback(null);
     try {
       const res = await fetch('/api/v1/admissions/campaigns/toggle', {
         method: 'POST',
@@ -124,21 +121,14 @@ export default function AdmissionsCampaignsPage() {
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success !== false) {
-        setFeedback({
-          type: 'success',
-          text:
-            json?.message ||
-            (nextOpen
-              ? 'Public admissions intake is now ON.'
-              : 'Public admissions intake has been turned OFF.'),
-        });
+        toast.success(
+          json?.message ||
+            (nextOpen ? 'Public admissions intake is now ON.' : 'Public admissions intake has been turned OFF.'),
+        );
         invalidateClientCache('/api/v1/admissions/');
         await Promise.all([loadCampaigns(true, true), refreshGlobalStatus()]);
       } else {
-        setFeedback({
-          type: 'error',
-          text: json?.error?.message || json?.error || json?.message || 'Unable to toggle admissions intake.',
-        });
+        toast.error(json?.error?.message || json?.error || json?.message || 'Unable to toggle admissions intake.');
       }
     } finally {
       setIsSubmitting(false);
@@ -147,7 +137,6 @@ export default function AdmissionsCampaignsPage() {
 
   const handleToggleStatus = async (camp: LiveCampaign) => {
     setIsSubmitting(true);
-    setFeedback(null);
     const isCurrentlyActive = camp.status === 'Active';
     const endpoint = isCurrentlyActive
       ? `/api/v1/admissions/campaigns/${encodeURIComponent(camp.id)}/close`
@@ -157,19 +146,15 @@ export default function AdmissionsCampaignsPage() {
       const res = await fetch(endpoint, { method: 'POST', credentials: 'include' });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success !== false) {
-        setFeedback({
-          type: 'success',
-          text: isCurrentlyActive
+        toast.success(
+          isCurrentlyActive
             ? `Admission campaign "${camp.name}" turned OFF (Closed) in PostgreSQL.`
             : `Admission campaign "${camp.name}" turned ON and opened for public intake.`,
-        });
+        );
         invalidateClientCache('/api/v1/admissions/');
         await Promise.all([loadCampaigns(true, true), refreshGlobalStatus()]);
       } else {
-        setFeedback({
-          type: 'error',
-          text: json?.error?.message || json?.error || 'Could not toggle campaign status.',
-        });
+        toast.error(json?.error?.message || json?.error || 'Could not toggle campaign status.');
       }
     } finally {
       setIsSubmitting(false);
@@ -179,12 +164,11 @@ export default function AdmissionsCampaignsPage() {
   const handleCreateCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim() || !newOpensAt || !newClosesAt) {
-      setFeedback({ type: 'error', text: 'Please fill in Campaign Name, Open Date, and Close Date.' });
+      toast.error('Please fill in Campaign Name, Open Date, and Close Date.');
       return;
     }
 
     setIsSubmitting(true);
-    setFeedback(null);
     try {
       const res = await fetch('/api/v1/admissions/campaigns', {
         method: 'POST',
@@ -200,20 +184,16 @@ export default function AdmissionsCampaignsPage() {
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success !== false) {
-        setFeedback({
-          type: 'success',
-          text: activateOnCreate
+        toast.success(
+          activateOnCreate
             ? `Campaign "${newName.trim()}" created and turned ON immediately.`
             : `Campaign "${newName.trim()}" created in Draft state.`,
-        });
+        );
         setShowCreateForm(false);
         invalidateClientCache('/api/v1/admissions/');
         await Promise.all([loadCampaigns(true, true), refreshGlobalStatus()]);
       } else {
-        setFeedback({
-          type: 'error',
-          text: json?.error?.message || json?.error || 'Failed to create admission campaign.',
-        });
+        toast.error(json?.error?.message || json?.error || 'Failed to create admission campaign.');
       }
     } finally {
       setIsSubmitting(false);
@@ -257,27 +237,6 @@ export default function AdmissionsCampaignsPage() {
           </Button>
         </div>
       </div>
-
-      {feedback && (
-        <div
-          className={`p-4 rounded-2xl text-xs flex items-center justify-between border ${feedback.type === 'error'
-            ? 'bg-rose-50 border-rose-200 text-rose-900'
-            : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-            }`}
-        >
-          <div className="flex items-center gap-2 font-medium">
-            {feedback.type === 'error' ? (
-              <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            )}
-            <span>{feedback.text}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="font-bold ml-4">
-            ✕
-          </button>
-        </div>
-      )}
 
       {/* One-Click Master ON / OFF Switch */}
       <Card

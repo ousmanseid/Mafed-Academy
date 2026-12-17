@@ -43,7 +43,6 @@ export function StudentRecordsModal({
 }) {
   const [history, setHistory] = useState<StudentHistoryResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [notice, setNotice] = useState<string | null>(null);
 
 
   const loadHistory = useCallback(async () => {
@@ -94,18 +93,11 @@ export function StudentRecordsModal({
         </div>
       </div>
 
-      {notice && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 font-semibold">
-          {notice}
-        </div>
-      )}
-
       {history?.student?.id && (
         <RegistrarHistorySection
           studentId={history.student.id}
           grades={grades}
-          onChanged={async (text) => {
-            setNotice(text);
+          onChanged={async () => {
             await loadHistory();
             if (onSaved) await onSaved();
           }}

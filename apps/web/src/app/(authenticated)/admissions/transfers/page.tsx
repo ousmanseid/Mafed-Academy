@@ -4,7 +4,6 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
   Building,
-  CheckCircle2,
   ShieldCheck,
   FolderOpen,
   RefreshCw,
@@ -19,6 +18,7 @@ import {
   getReadableAdmissionStatus,
   getAdmissionStatusBadgeClass,
 } from '@/lib/admissions-normalize';
+import { toast } from '@/lib/toast';
 
 export default function AdmissionsTransfersPage() {
   const [transfers, setTransfers] = useState<NormalizedApplicationRecord[]>(() => {
@@ -30,7 +30,6 @@ export default function AdmissionsTransfersPage() {
   const [isLoading, setIsLoading] = useState(
     () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications?pathway=Transfer')?.data,
   );
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   const loadTransfers = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
@@ -68,10 +67,10 @@ export default function AdmissionsTransfersPage() {
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
       invalidateClientCache('/api/v1/admissions/');
-      setFeedback(msg);
+      toast.success(msg);
       await loadTransfers(true, true);
     } else {
-      setFeedback(`Error: ${json?.error?.message || json?.error || 'Action failed'}`);
+      toast.error(`${json?.error?.message || json?.error || 'Action failed'}`);
     }
   };
 
@@ -93,16 +92,6 @@ export default function AdmissionsTransfersPage() {
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
-
-      {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="font-bold">✕</button>
-        </div>
-      )}
 
       <Card className="p-5 bg-gradient-to-r from-[#F2F4FA] to-blue-50/60 border border-emerald-200/80 rounded-3xl text-xs text-slate-800 space-y-2">
         <div className="flex items-center gap-2 font-bold text-[#0B1843]">

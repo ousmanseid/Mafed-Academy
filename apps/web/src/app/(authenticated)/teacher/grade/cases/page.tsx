@@ -3,10 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
-import { ShieldCheck, Plus, ArrowLeft, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { ShieldCheck, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 const STATUS_TRANSITIONS: Record<string, string[]> = {
   Open: ['Investigating', 'HearingScheduled', 'Closed'],
@@ -20,8 +21,6 @@ export default function TeacherGradeCasesPage() {
   const { cases, caseStudents, loading, error, createCase, transitionCase } = useGradeHeadStore();
   const [isAdding, setIsAdding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [studentId, setStudentId] = useState('');
   const [severity, setSeverity] = useState('Moderate');
@@ -37,28 +36,24 @@ export default function TeacherGradeCasesPage() {
     e.preventDefault();
     if (!studentId || summary.trim().length < 10) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await createCase({ studentId, severity, summary: summary.trim() });
-      setFeedback('Disciplinary case logged in PostgreSQL.');
+      toast.success('Disciplinary case logged in PostgreSQL.');
       setIsAdding(false);
       setSummary('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to create case.');
+      toast.error(err instanceof Error ? err.message : 'Unable to create case.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleTransition = async (caseId: string, newStatus: string) => {
-    setFormError(null);
     try {
       await transitionCase(caseId, newStatus, `Updated by Head of Grade to ${newStatus}`);
-      setFeedback(`Case status updated to ${newStatus}.`);
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success(`Case status updated to ${newStatus}.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to transition case.');
+      toast.error(err instanceof Error ? err.message : 'Unable to transition case.');
     }
   };
 
@@ -86,17 +81,10 @@ export default function TeacherGradeCasesPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

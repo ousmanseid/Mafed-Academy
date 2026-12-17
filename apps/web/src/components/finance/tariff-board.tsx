@@ -9,6 +9,7 @@ import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { billingGet, billingPost, ETB, type BillingReference, type InvoiceRow, type Tariff, type TariffHistoryEntry } from './billing-client';
 import { PostFeeCard } from './post-fee-card';
 import { FeeIntegrityCard } from './fee-integrity-card';
+import { toast } from '@/lib/toast';
 
 const STATUS_STYLE: Record<string, string> = {
   Proposed: 'bg-amber-50 text-amber-800 border-amber-200',
@@ -96,7 +97,6 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [yearId, setYearId] = useState('');
   const [tariffs, setTariffs] = useState<Tariff[]>([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
   const [showPropose, setShowPropose] = useState(false);
@@ -124,7 +124,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     try {
       setTariffInvoices(await billingGet<{ total: number; rows: InvoiceRow[] }>(`invoices?feeVersionId=${id}&take=50`));
     } catch (e: any) {
-      setMessage({ tone: 'error', text: e.message });
+      toast.error(e.message);
     }
   };
   const [history, setHistory] = useState<TariffHistoryEntry[]>([]);
@@ -139,7 +139,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     try {
       setHistory(await billingGet<TariffHistoryEntry[]>(`tariffs/${id}/history`));
     } catch (e: any) {
-      setMessage({ tone: 'error', text: e.message });
+      toast.error(e.message);
     }
   };
 
@@ -154,7 +154,9 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         setRef(r);
         setYearId((cur) => cur || r.academicYears.find((a) => a.isCurrent)?.id || r.academicYears[0]?.id || '');
       })
-      .catch((e: any) => !cancelled && setMessage({ tone: 'error', text: e.message }));
+      .catch((e: any) => {
+        if (!cancelled) toast.error(e.message);
+      });
     return () => {
       cancelled = true;
     };
@@ -166,7 +168,7 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     try {
       setTariffs(await billingGet<Tariff[]>('tariffs', { academicYearId: yearId }));
     } catch (e: any) {
-      setMessage({ tone: 'error', text: e.message });
+      toast.error(e.message);
     } finally {
       setLoading(false);
     }
@@ -185,14 +187,14 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
 
   const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
     setBusy(key);
-    setMessage(null);
     try {
       await fn();
-      setMessage({ tone: 'ok', text: ok });
+      // Keyed by the action, so a more detailed follow-up message for the same action replaces this one.
+      toast.success(ok, { id: `tariff-${key}` });
       await load();
       return true;
     } catch (e: any) {
-      setMessage({ tone: 'error', text: e.message });
+      toast.error(e.message);
       return false;
     } finally {
       setBusy(null);
@@ -276,7 +278,9 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
     if (done) {
       setEditFor(null);
       if (published) {
-        setMessage({ tone: 'ok', text: `Change sent to the School Director as revision v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.` });
+        toast.success(`Change sent to the School Director as revision v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.`, {
+          id: `tariff-edit-${feeItemId}`,
+        });
       }
     }
   };
@@ -312,16 +316,16 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
           : d?.status === 'running'
             ? `${t.name} published. Students are being billed in the background; their invoices appear in their portals within minutes.`
             : `${t.name} published. Billing students did not finish (${d?.reason ?? 'unknown reason'}); it is retried automatically every few minutes.`;
-    setMessage({ tone: d?.status === 'retrying' ? 'error' : 'ok', text });
+    if (d?.status === 'retrying') toast.warning(text, { id: `tariff-approve-${t.id}` });
+    else toast.success(text, { id: `tariff-approve-${t.id}` });
   };
 
   const revise = (t: Tariff) => {
     setProposal({ name: `${t.name} (revised)`.slice(0, 120), effectiveFrom: '', periodCount: t.periodCount, copyFromFeeVersionId: t.id });
     setShowPropose(true);
-    setMessage({
-      tone: 'ok',
-      text: `Revising ${t.name}: a new draft copies its fees. Change what you need and submit it; once published it replaces this tariff for new invoices.`,
-    });
+    toast.info(
+      `Revising ${t.name}: a new draft copies its fees. Change what you need and submit it; once published it replaces this tariff for new invoices.`,
+    );
   };
 
   const byStatus = useMemo(
@@ -382,17 +386,6 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
         One fee per category and grade. Changes to a published tariff go to the School Director as a revision; issued invoices keep their amounts.
       </p>
 
-      {message && (
-        <div
-          role={message.tone === 'error' ? 'alert' : 'status'}
-          className={`p-3 rounded-xl text-xs font-semibold border ${
-            message.tone === 'error' ? 'bg-rose-50 border-rose-200 text-rose-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-          }`}
-        >
-          {message.text}
-        </div>
-      )}
-
       {mode === 'finance' && <FeeIntegrityCard onResolved={load} />}
 
       {mode === 'finance' && (
@@ -408,13 +401,11 @@ export function TariffBoard({ mode }: { mode: 'finance' | 'director' }) {
               : null;
           })()}
           onPosted={async (out, label) => {
-            setMessage({
-              tone: 'ok',
-              text:
-                out.action === 'revised'
-                  ? `${label}: the published fee is revised (not added again). Sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}.`
-                  : `${label} sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.`,
-            });
+            toast.success(
+              out.action === 'revised'
+                ? `${label}: the published fee is revised (not added again). Sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}.`
+                : `${label} sent to the School Director as v${out.feeVersion?.versionNo ?? '?'}. It applies once approved.`,
+            );
             await load();
           }}
         />

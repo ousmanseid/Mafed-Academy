@@ -250,7 +250,6 @@ export function PreviousRecordsEditor({
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
         const err = extractApiError(json, 'Could not save previous records');
-        setMessage({ ok: false, text: err });
         toast.error('Previous record not saved', { description: err });
         return;
       }
@@ -258,7 +257,6 @@ export function PreviousRecordsEditor({
         target.kind === 'ministry'
           ? `${editing ? 'Updated' : 'Saved'} the Grade 8 Ministry examination result: ${ministryScore} / 100.`
           : `${editing ? 'Updated' : 'Saved'} the ${gradeLevel} report card (${records.map((r) => r.termName).join(' & ')}, ${base.academicYear}).`;
-      setMessage({ ok: true, text });
       toast.success('Previous academic record saved', { description: text });
       if (!editing) reset(null);
       await onSaved?.(text);

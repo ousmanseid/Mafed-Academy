@@ -9,16 +9,15 @@ import {
   Building,
   Phone,
   Mail,
-  CheckCircle2,
   Calendar,
   AlertTriangle,
   Loader2,
   GraduationCap,
-  ShieldAlert,
   Eye,
   X,
   Send,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -89,9 +88,6 @@ export default function HrEmployeesPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [drawerMode, setDrawerMode] = useState<'none' | 'employee' | 'existing-teacher'>('none');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [policyWarnings, setPolicyWarnings] = useState<Array<{ roleCode: string; message: string }>>([]);
-  const [formError, setFormError] = useState<string | null>(null);
 
   // Generic Employee form
   const [fullName, setFullName] = useState('');
@@ -153,13 +149,11 @@ export default function HrEmployeesPage() {
     e.preventDefault();
     if (!fullName.trim() || !email.trim() || !phone.trim() || !roleTitle.trim()) return;
     if (!isValidEthiopianPhone(phone)) {
-      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
 
     setSubmitting(true);
-    setFormError(null);
-    setPolicyWarnings([]);
     try {
       const created = await createEmployee({
         fullName,
@@ -175,7 +169,7 @@ export default function HrEmployeesPage() {
         hireDate,
       });
 
-      setFeedback(`Employee ${created.employeeCode} registered and persisted in PostgreSQL.`);
+      toast.success(`Employee ${created.employeeCode} registered and persisted in PostgreSQL.`);
       setDrawerMode('none');
       setFullName('');
       setEmail('');
@@ -183,7 +177,7 @@ export default function HrEmployeesPage() {
       setNationalId('');
       setRoleTitle('');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to register employee.');
+      toast.error(err instanceof Error ? err.message : 'Unable to register employee.');
     } finally {
       setSubmitting(false);
     }
@@ -192,12 +186,10 @@ export default function HrEmployeesPage() {
   const handleRegisterExistingTeacher = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValidEthiopianPhone(tPhone)) {
-      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
     setSubmitting(true);
-    setFormError(null);
-    setPolicyWarnings([]);
     try {
       const requestedResponsibilities: Array<'ACT-08' | 'ACT-09' | 'ACT-10'> = ['ACT-08'];
       if (tReqDeptHead) requestedResponsibilities.push('ACT-09');
@@ -225,13 +217,15 @@ export default function HrEmployeesPage() {
       });
 
       if (Array.isArray(res?.policyConflictFlags) && res.policyConflictFlags.length > 0) {
-        setPolicyWarnings(res.policyConflictFlags);
+        for (const w of res.policyConflictFlags as Array<{ roleCode: string; message: string }>) {
+          toast.warning(`Role-Assignment Governance Policy (${w.roleCode})`, { description: w.message });
+        }
       }
 
       const emailStatus = res?.emailDelivery?.sent
         ? 'Activation email sent.'
         : `Activation invite not sent (${res?.emailDelivery?.status}${res?.emailDelivery?.missingConfig?.length ? `: configure ${res.emailDelivery.missingConfig.join(', ')}` : ''}).`;
-      setFeedback(
+      (res?.emailDelivery?.sent ? toast.success : toast.warning)(
         `Existing teacher ${res?.employee?.employeeCode} registered with Teacher account (${res?.username}, ${res?.accountStatus}). ${emailStatus}`,
       );
       setDrawerMode('none');
@@ -246,14 +240,13 @@ export default function HrEmployeesPage() {
       setTReqDeptHead(false);
       setTReqGradeHead(false);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Existing teacher registration failed.');
+      toast.error(err instanceof Error ? err.message : 'Existing teacher registration failed.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const openDossier = async (empId: string) => {
-    setFormError(null);
     try {
       const data = await getEmployeeDossier(empId);
       setDossier(data);
@@ -263,18 +256,17 @@ export default function HrEmployeesPage() {
       setEditStatus(data.employmentStatus || 'Active');
       setEditDeptId(data.departmentId || '');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to load employee profile.');
+      toast.error(err instanceof Error ? err.message : 'Unable to load employee profile.');
     }
   };
 
   const handleSaveDossier = async () => {
     if (!dossier) return;
     if (editPhone && !isValidEthiopianPhone(editPhone)) {
-      setFormError(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
+      toast.error(ETHIOPIAN_PHONE_FORMAT_MESSAGE);
       return;
     }
     setSubmitting(true);
-    setFormError(null);
     try {
       await updateEmployeeDossier(dossier.id, {
         phone: editPhone,
@@ -284,9 +276,9 @@ export default function HrEmployeesPage() {
         departmentId: editDeptId || null,
       });
       await openDossier(dossier.id);
-      setFeedback(`Employee ${dossier.employeeCode} profile updated.`);
+      toast.success(`Employee ${dossier.employeeCode} profile updated.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to update employee.');
+      toast.error(err instanceof Error ? err.message : 'Unable to update employee.');
     } finally {
       setSubmitting(false);
     }
@@ -294,16 +286,15 @@ export default function HrEmployeesPage() {
 
   const handleResendActivation = async (empId: string) => {
     setSubmitting(true);
-    setFormError(null);
     try {
       const res = await resendEmployeeActivation(empId);
-      setFeedback(
+      (res?.emailDelivery?.sent ? toast.success : toast.error)(
         res?.emailDelivery?.sent
           ? `Activation email sent to ${res.email}.`
           : `Activation email not sent (${res?.emailDelivery?.status}${res?.emailDelivery?.missingConfig?.length ? `: configure ${res.emailDelivery.missingConfig.join(', ')}` : ''}).`,
       );
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to resend activation link.');
+      toast.error(err instanceof Error ? err.message : 'Unable to resend activation link.');
     } finally {
       setSubmitting(false);
     }
@@ -356,29 +347,10 @@ export default function HrEmployeesPage() {
         </div>
       </div>
 
-      {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center gap-3">
-          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {policyWarnings.map((w, idx) => (
-        <div
-          key={idx}
-          className="p-4 bg-amber-50 border border-amber-300 rounded-2xl text-xs text-amber-950 flex items-start gap-3"
-        >
-          <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-          <div>
-            <strong>Role-Assignment Governance Policy ({w.roleCode}):</strong> {w.message}
-          </div>
-        </div>
-      ))}
-
-      {(error || formError) && (
+      {error && (
         <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center gap-3">
           <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

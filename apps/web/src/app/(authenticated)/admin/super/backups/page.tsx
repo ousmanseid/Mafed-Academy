@@ -9,10 +9,10 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
+import { toast } from '@/lib/toast';
 
 export default function DatabaseBackupsPage() {
   const { backups, telemetry, triggerManualBackup } = useSuperAdminStore();
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isRunning, setIsRunning] = useState(false);
 
   const totalBytes = backups.reduce((sum, b) => sum + Number(b.byteSize || 0), 0);
@@ -20,16 +20,15 @@ export default function DatabaseBackupsPage() {
 
   const handleTriggerSnapshot = async () => {
     setIsRunning(true);
-    setNotice(null);
     try {
       const res = await triggerManualBackup();
       if (res?.success) {
-        setNotice({ type: 'success', text: `Encrypted AES-256-GCM snapshot recorded (${res.backup?.id}).` });
+        toast.success(`Encrypted AES-256-GCM snapshot recorded (${res.backup?.id}).`);
       } else {
-        setNotice({ type: 'error', text: res?.message || res?.error || 'Failed to generate snapshot.' });
+        toast.error(res?.message || res?.error || 'Failed to generate snapshot.');
       }
     } catch (err: any) {
-      setNotice({ type: 'error', text: err?.message || 'Backup request failed.' });
+      toast.error(err?.message || 'Backup request failed.');
     } finally {
       setIsRunning(false);
     }
@@ -60,21 +59,6 @@ export default function DatabaseBackupsPage() {
           <span>{isRunning ? 'Creating Snapshot...' : 'Trigger Encrypted Snapshot'}</span>
         </button>
       </div>
-
-      {notice && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-            notice.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
-        >
-          <span>{notice.text}</span>
-          <button onClick={() => setNotice(null)} className="font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
         <Card className="p-4 bg-white border-stitch-border">

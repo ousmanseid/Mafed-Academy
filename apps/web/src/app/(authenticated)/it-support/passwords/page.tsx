@@ -7,10 +7,10 @@ import {
   Search,
   ShieldAlert,
   Send,
-  CheckCircle2,
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,8 +25,6 @@ export default function ItSupportPasswordsPage() {
     return () => clearTimeout(t);
   }, [search, loadAccounts]);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const filtered = accounts.filter(
     (a) =>
@@ -37,16 +35,14 @@ export default function ItSupportPasswordsPage() {
 
   const handleDispatch = async (userId: string) => {
     setSubmittingId(userId);
-    setFormError(null);
     try {
       const res = await issueRecoveryLink(userId);
       void loadAccounts(search); // status / must-change flags changed
-      setFeedback(
+      toast.success(
         `${res.username}: ${res.deliveryMessage} (Status: ${res.emailDeliveryStatus})`,
       );
-      setTimeout(() => setFeedback(null), 5000);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to issue recovery link.');
+      toast.error(err instanceof Error ? err.message : 'Unable to issue recovery link.');
     } finally {
       setSubmittingId(null);
     }
@@ -66,17 +62,10 @@ export default function ItSupportPasswordsPage() {
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

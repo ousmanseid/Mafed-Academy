@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { Loader2, Mail, RefreshCw } from 'lucide-react';
+import { toast } from '@/lib/toast';
 
 export interface GuardianInvitationResult {
   invited?: boolean;
@@ -27,8 +28,6 @@ export function GuardianInvitationPanel({
   initial?: GuardianInvitationResult | null;
 }) {
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
 
   const describe = (r?: GuardianInvitationResult | null): string => {
     if (!r) return 'The guardian named on the application receives an email to activate their Parent Portal account.';
@@ -43,8 +42,6 @@ export function GuardianInvitationPanel({
 
   const resend = async () => {
     setBusy(true);
-    setMessage(null);
-    setFailed(false);
     try {
       const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(applicationNumber)}/guardian-invitation`, {
         method: 'POST',
@@ -54,10 +51,17 @@ export function GuardianInvitationPanel({
       const body = await res.json().catch(() => null);
       if (!res.ok || body?.success === false) throw new Error(body?.error?.message || body?.message || 'The invitation could not be sent.');
       const out = body?.data && !body.applicationNumber ? body.data : body;
-      setMessage(out?.message || (out?.emailSent ? 'A new invitation was emailed to the guardian.' : describe(out)));
+      const text = out?.message || (out?.emailSent ? 'A new invitation was emailed to the guardian.' : describe(out));
+      // Delivered (or nothing more to send) is a success; an invitation that still did not go out is a warning.
+      const delivered =
+        Boolean(out?.emailSent) ||
+        out?.accountStatus === 'Active' ||
+        out?.emailStatus === 'ALREADY_ACTIVE' ||
+        out?.emailStatus === 'INVITATION_ALREADY_SENT';
+      if (delivered) toast.success(text);
+      else toast.warning(text);
     } catch (e: any) {
-      setFailed(true);
-      setMessage(e.message);
+      toast.error(e.message);
     } finally {
       setBusy(false);
     }
@@ -69,7 +73,6 @@ export function GuardianInvitationPanel({
         <Mail className="w-3.5 h-3.5 text-[#B07D4F]" /> Guardian Parent Portal account
       </p>
       <p className="text-slate-600">{describe(initial)}</p>
-      {message && <p className={failed ? 'text-rose-700' : 'text-emerald-700'}>{message}</p>}
       {email && (
         <button
           type="button"

@@ -5,6 +5,7 @@ import { CheckCircle, RefreshCw, Search, XCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { billingGet, billingPost, ETB } from '@/components/finance/billing-client';
+import { toast } from '@/lib/toast';
 
 interface RefundRow {
   id: string;
@@ -56,8 +57,8 @@ const STATUS_STYLE: Record<string, string> = {
  */
 export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [rows, setRows] = useState<RefundRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // Only the list load: while it has failed the table does not claim to be loading.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [filter, setFilter] = useState<string>(mode === 'director' ? 'Pending' : '');
   const [busy, setBusy] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<string, string>>({});
@@ -70,11 +71,12 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
   const [reason, setReason] = useState('');
 
   const load = useCallback(async () => {
-    setError(null);
+    setLoadFailed(false);
     try {
       setRows(await billingGet<RefundRow[]>('refunds'));
     } catch (e: any) {
-      setError(e.message);
+      setLoadFailed(true);
+      toast.error(e.message);
     }
   }, []);
 
@@ -83,24 +85,21 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
   }, [load]);
 
   const search = async () => {
-    setError(null);
     setPicked(null);
     try {
       const list = await billingGet<PaymentHit[]>('payments', { q: q.trim(), limit: 25 });
       setHits(list.filter((p) => REFUNDABLE.includes(p.status)));
     } catch (e: any) {
-      setError(e.message);
+      toast.error(e.message);
     }
   };
 
   const submitRequest = async () => {
     if (!picked) return;
     setBusy('request');
-    setError(null);
-    setNotice(null);
     try {
       await billingPost('refunds/request', { paymentId: picked.id, amountEtb: Number(amount), reason: reason.trim() });
-      setNotice('Refund requested. It waits for the Director’s decision; nothing is paid out until it is approved.');
+      toast.success('Refund requested. It waits for the Director’s decision; nothing is paid out until it is approved.');
       setPicked(null);
       setHits(null);
       setAmount('');
@@ -108,7 +107,7 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
       setQ('');
       await load();
     } catch (e: any) {
-      setError(e.message);
+      toast.error(e.message);
     } finally {
       setBusy(null);
     }
@@ -117,18 +116,16 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
   const review = async (refundId: string, decision: 'Approve' | 'Reject') => {
     const reviewerComment = (comments[refundId] ?? '').trim();
     if (decision === 'Reject' && reviewerComment.length < 5) {
-      setError('Give a reason when rejecting a refund.');
+      toast.error('Give a reason when rejecting a refund.');
       return;
     }
     setBusy(refundId);
-    setError(null);
-    setNotice(null);
     try {
       await billingPost('refunds/review', { refundId, decision, reviewerComment: reviewerComment || undefined });
-      setNotice(decision === 'Approve' ? 'Refund approved; the invoice balance has been reopened.' : 'Refund rejected.');
+      toast.success(decision === 'Approve' ? 'Refund approved; the invoice balance has been reopened.' : 'Refund rejected.');
       await load();
     } catch (e: any) {
-      setError(e.message);
+      toast.error(e.message);
     } finally {
       setBusy(null);
     }
@@ -140,17 +137,6 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
 
   return (
     <div className="space-y-6">
-      {error && (
-        <p className="text-sm text-rose-700" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p className="text-sm text-emerald-700" role="status">
-          {notice}
-        </p>
-      )}
-
       {mode === 'finance' && (
         <Card className="p-4 space-y-3">
           <h2 className="text-sm font-bold text-slate-800">Request a refund</h2>
@@ -261,7 +247,7 @@ export function RefundsBoard({ mode }: { mode: 'finance' | 'director' }) {
             </button>
           </div>
         </div>
-        {!rows && !error && <p className="text-xs text-slate-500">Loading…</p>}
+        {!rows && !loadFailed && <p className="text-xs text-slate-500">Loading…</p>}
         {rows && shown.length === 0 && <p className="text-xs text-slate-500 py-4 text-center">No refunds.</p>}
         {shown.length > 0 && (
           <div className="overflow-x-auto">

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, Mail, Lock, Loader2, CheckCircle2, AlertTriangle, Save } from 'lucide-react';
+import { Bell, Mail, Lock, Loader2, AlertTriangle, Save } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,6 +13,7 @@ import {
   type NotificationChannelKey,
   type NotificationPreferenceItem,
 } from './profile-model';
+import { toast } from '@/lib/toast';
 
 const PREFERENCES_URL = '/api/v1/profile/notification-preferences';
 
@@ -68,8 +69,8 @@ export function NotificationPreferencesPanel() {
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // Only a failed load: the panel cannot work without the preferences, so it stays on screen with Retry.
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const apply = (data: PreferencesResponse) => {
     setSaved(data.preferences);
@@ -103,8 +104,6 @@ export function NotificationPreferencesPanel() {
 
   const save = async () => {
     setSaving(true);
-    setError(null);
-    setNotice(null);
     try {
       const res = await fetch(PREFERENCES_URL, {
         method: 'PUT',
@@ -114,13 +113,13 @@ export function NotificationPreferencesPanel() {
       });
       const body = await res.json().catch(() => null);
       if (!res.ok || !Array.isArray(body?.preferences)) {
-        setError(apiErrorMessage(body, 'Your notification preferences could not be saved.'));
+        toast.error(apiErrorMessage(body, 'Your notification preferences could not be saved.'));
         return;
       }
       apply(body as PreferencesResponse);
-      setNotice('Notification preferences saved.');
+      toast.success('Notification preferences saved.');
     } catch {
-      setError('Your notification preferences could not be saved. Check your connection and try again.');
+      toast.error('Your notification preferences could not be saved. Check your connection and try again.');
     } finally {
       setSaving(false);
     }
@@ -151,11 +150,6 @@ export function NotificationPreferencesPanel() {
         </Button>
       </div>
 
-      {notice && (
-        <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold">
-          <CheckCircle2 className="w-4 h-4" /> {notice}
-        </div>
-      )}
       {error && (
         <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 font-semibold">
           <span className="flex items-center gap-2">
@@ -213,7 +207,6 @@ export function NotificationPreferencesPanel() {
                           disabled={item.mandatory || saving}
                           label={`${item.label}: ${CHANNEL_LABELS[channel].label}`}
                           onChange={(value) => {
-                            setNotice(null);
                             setDraft((prev) => togglePreference(prev, item.category, channel, value));
                           }}
                         />

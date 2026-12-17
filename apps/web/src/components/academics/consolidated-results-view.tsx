@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Loader2, Send } from 'lucide-react';
+import { Loader2, Send } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
+import { toast } from '@/lib/toast';
 
 type CellStatus =
   | 'NotSubmitted'
@@ -149,8 +150,6 @@ export function ConsolidatedResultsView({
   const [data, setData] = useState<ConsolidatedResults | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [comments, setComments] = useState('');
   const [search, setSearch] = useState('');
 
@@ -173,7 +172,7 @@ export function ConsolidatedResultsView({
         setExams(Array.isArray(list) ? list : []);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to load examinations.');
+      toast.error(err instanceof Error ? err.message : 'Unable to load examinations.');
     }
   }, [mode, gradeId]);
 
@@ -214,7 +213,6 @@ export function ConsolidatedResultsView({
         return;
       }
       if (!quiet) setLoading(true);
-      setError(null);
       try {
         const base = mode === 'gradehead' ? '/api/v1/gradehead/consolidated' : '/api/v1/registrar/results/consolidated';
         const q = new URLSearchParams({
@@ -224,7 +222,7 @@ export function ConsolidatedResultsView({
         });
         setData(await getJson<ConsolidatedResults>(`${base}?${q.toString()}`));
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to load the consolidated results.');
+        toast.error(err instanceof Error ? err.message : 'Unable to load the consolidated results.');
       } finally {
         if (!quiet) setLoading(false);
       }
@@ -253,13 +251,12 @@ export function ConsolidatedResultsView({
     const reason = window.prompt(`Return ${subjectName} to the Department Head. Reason (required):`);
     if (!reason || !reason.trim()) return;
     setBusy(true);
-    setError(null);
     try {
       await postJson('/api/v1/gradehead/academics', { markSubmissionId, decision: 'Returned', comments: reason.trim() });
-      setFeedback(`${subjectName} returned to the Department Head.`);
+      toast.success(`${subjectName} returned to the Department Head.`);
       await load(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to return the course.');
+      toast.error(err instanceof Error ? err.message : 'Unable to return the course.');
     } finally {
       setBusy(false);
     }
@@ -269,7 +266,6 @@ export function ConsolidatedResultsView({
   const forward = async () => {
     if (!data || !sectionId) return;
     setBusy(true);
-    setError(null);
     try {
       const res = await postJson<{ forwarded: number }>('/api/v1/gradehead/consolidated/forward', {
         examinationId: data.examination.id,
@@ -277,11 +273,11 @@ export function ConsolidatedResultsView({
         gradeId: gradeId || undefined,
         comments: comments.trim() || undefined,
       });
-      setFeedback(`Section results approved: ${res.forwarded} course(s) forwarded to the Registrar.`);
+      toast.success(`Section results approved: ${res.forwarded} course(s) forwarded to the Registrar.`);
       setComments('');
       await load(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to forward the results.');
+      toast.error(err instanceof Error ? err.message : 'Unable to forward the results.');
     } finally {
       setBusy(false);
     }
@@ -291,17 +287,16 @@ export function ConsolidatedResultsView({
     if (!data || !sectionId) return;
     if (!window.confirm('Publish these results? Students and guardians will see them immediately.')) return;
     setBusy(true);
-    setError(null);
     try {
       await postJson('/api/v1/registrar/transcripts/publish', {
         examinationId: data.examination.id,
         gradeId: data.grade.id,
         sectionId,
       });
-      setFeedback('Results finalized and published to students and guardians.');
+      toast.success('Results finalized and published to students and guardians.');
       await load(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to publish the results.');
+      toast.error(err instanceof Error ? err.message : 'Unable to publish the results.');
     } finally {
       setBusy(false);
     }
@@ -423,17 +418,6 @@ export function ConsolidatedResultsView({
           </select>
         </label>
       </div>
-
-      {feedback && (
-        <div role="status" className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 text-xs font-bold text-emerald-800 flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" /> {feedback}
-        </div>
-      )}
-      {error && (
-        <div role="alert" className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs font-bold text-red-700 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4" /> {error}
-        </div>
-      )}
 
       {loading ? (
         <div className="p-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">

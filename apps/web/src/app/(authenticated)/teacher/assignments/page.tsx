@@ -6,12 +6,12 @@ import {
   Plus,
   FileText,
   Calendar,
-  CheckCircle2,
   AlertTriangle,
   Loader2,
   Upload,
   Download,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,8 +30,6 @@ export default function TeacherAssignmentsPage() {
   const [isCreating, setIsCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingForId, setUploadingForId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [teacherAssignmentId, setTeacherAssignmentId] = useState('');
   const [title, setTitle] = useState('');
@@ -53,7 +51,6 @@ export default function TeacherAssignmentsPage() {
     if (!teacherAssignmentId || !title.trim() || !instructions.trim()) return;
 
     setSubmitting(true);
-    setFormError(null);
     try {
       const created = await createAssignment({
         teacherAssignmentId,
@@ -72,7 +69,7 @@ export default function TeacherAssignmentsPage() {
         await attachAssignmentMaterial(created.id, fd);
       }
 
-      setFeedback(
+      toast.success(
         initialStatus === 'Draft'
           ? 'Coursework saved as Draft. Publish it when ready for students.'
           : 'Coursework assignment published to assigned class students.',
@@ -81,9 +78,8 @@ export default function TeacherAssignmentsPage() {
       setTitle('');
       setInstructions('');
       setSupportingFile(null);
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to create assignment.');
+      toast.error(err instanceof Error ? err.message : 'Unable to create assignment.');
     } finally {
       setSubmitting(false);
     }
@@ -92,28 +88,24 @@ export default function TeacherAssignmentsPage() {
   const handleAttachExisting = async (assignmentId: string, file: File | null) => {
     if (!file) return;
     setUploadingForId(assignmentId);
-    setFormError(null);
     try {
       const fd = new FormData();
       fd.append('file', file);
       await attachAssignmentMaterial(assignmentId, fd);
-      setFeedback('Supporting file uploaded and linked to assignment.');
-      setTimeout(() => setFeedback(null), 3500);
+      toast.success('Supporting file uploaded and linked to assignment.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to attach file.');
+      toast.error(err instanceof Error ? err.message : 'Unable to attach file.');
     } finally {
       setUploadingForId(null);
     }
   };
 
   const handleToggleStatus = async (assignmentId: string, nextStatus: 'Published' | 'Closed') => {
-    setFormError(null);
     try {
       await updateAssignmentStatus(assignmentId, nextStatus);
-      setFeedback(`Assignment status updated to ${nextStatus}.`);
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success(`Assignment status updated to ${nextStatus}.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to update status.');
+      toast.error(err instanceof Error ? err.message : 'Unable to update status.');
     }
   };
 
@@ -141,17 +133,10 @@ export default function TeacherAssignmentsPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

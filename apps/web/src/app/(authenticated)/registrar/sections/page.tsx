@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { toast } from '@/lib/toast';
 import { BookOpen, ArrowRightLeft, CheckCircle, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -37,7 +38,6 @@ export default function RegistrarSectionsPage() {
   const [transferModalOpen, setTransferModalOpen] = useState(false);
   const [selectedStudentId, setSelectedStudentId] = useState('');
   const [targetSectionId, setTargetSectionId] = useState('');
-  const [notice, setNotice] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(
     () => !getCachedSnapshot<any>('/api/v1/registrar/enrollments')?.success,
   );
@@ -83,13 +83,13 @@ export default function RegistrarSectionsPage() {
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
       invalidateClientCache('/api/v1/registrar/');
-      setNotice('Student successfully assigned to target section with live capacity validation.');
+      toast.success('Student assigned to the section', { description: 'Capacity was checked live.' });
       setTransferModalOpen(false);
       setSelectedStudentId('');
       setTargetSectionId('');
       await loadData(true, true);
     } else {
-      setNotice(`Error: ${extractApiError(json, 'Section assignment failed')}`);
+      toast.error(extractApiError(json, 'Section assignment failed'));
     }
   };
 
@@ -126,15 +126,6 @@ export default function RegistrarSectionsPage() {
         actorCode={ActorCode.ACT_04}
         customNotice="Registrar Authority: Live class section balancing across years, grades, and streams."
       />
-
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" /> {notice}
-          </span>
-          <button onClick={() => setNotice(null)} className="font-bold">Dismiss</button>
-        </div>
-      )}
 
       <div className="flex items-center gap-2 text-xs">
         <span className="font-bold text-slate-700">Filter Section:</span>

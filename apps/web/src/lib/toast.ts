@@ -117,6 +117,21 @@ export const toast = {
   },
 };
 
+const FAILURE_TEXT = /^(error|failed|failure|could not|cannot|can't|unable|not allowed|denied|invalid|please (provide|select|enter|choose))\b|^[^.]{0,40}\b(failed|error)\b/i;
+
+/**
+ * Shows a screen's result message as a toast (the one place results appear, bottom-right). For screens that used
+ * to put the text in a banner: `ok` decides the kind; without it, text such as "Error: …" or "Failed to …" is an
+ * error and anything else a success. A leading "Error:" is dropped from the title. Empty text shows nothing.
+ */
+export function toastResult(text: string | null | undefined, ok?: boolean, opts?: ToastOptions): string | null {
+  const raw = (text ?? '').toString().trim();
+  if (!raw) return null;
+  const failed = ok === undefined ? FAILURE_TEXT.test(raw) : !ok;
+  const title = raw.replace(/^error:\s*/i, '');
+  return failed ? show('error', title, opts) : show('success', title, opts);
+}
+
 /** For tests. */
 export function __resetToasts() {
   items = [];

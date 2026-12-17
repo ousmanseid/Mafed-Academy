@@ -11,9 +11,9 @@ import {
   History,
   FileText,
   Download,
-  AlertTriangle,
   XCircle,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -144,7 +144,6 @@ export default function PeriodAttendancePage() {
 
   const [state, setState] = useState<PageState>('loading');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [reviewingExpId, setReviewingExpId] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -250,7 +249,9 @@ export default function PeriodAttendancePage() {
       } catch (error) {
         if (cancelled) return;
         setState('error');
-        setErrorMessage(error instanceof Error ? error.message : 'Unable to load attendance data.');
+        const loadError = error instanceof Error ? error.message : 'Unable to load attendance data.';
+        setErrorMessage(loadError);
+        toast.error(loadError);
       }
     })();
 
@@ -264,8 +265,6 @@ export default function PeriodAttendancePage() {
     if (!selectedAssignment || roster.length === 0) return;
 
     setIsSaving(true);
-    setFeedback(null);
-    setErrorMessage(null);
     try {
       const response = await fetch('/api/v1/teacher/attendance', {
         method: 'POST',
@@ -288,7 +287,7 @@ export default function PeriodAttendancePage() {
         throw new Error(await readApiError(response, 'Unable to commit the roll-call.'));
       }
       const result: SaveResult = await response.json();
-      setFeedback(
+      toast.success(
         `Period ${selectedPeriod} (${selectedDate}) roll-call saved to the attendance ledger${
           result.totalRecorded ? ` (${result.totalRecorded} records)` : ''
         }.`,
@@ -297,7 +296,7 @@ export default function PeriodAttendancePage() {
       invalidateClientCache('/api/v1/teacher/attendance/explanations');
       setReloadTick((t) => t + 1);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Unable to commit the roll-call.');
+      toast.error(error instanceof Error ? error.message : 'Unable to commit the roll-call.');
     } finally {
       setIsSaving(false);
     }
@@ -307,7 +306,6 @@ export default function PeriodAttendancePage() {
     e.preventDefault();
     if (!correctingRecord || correctionReason.trim().length < 10) return;
     setSubmittingCorrection(true);
-    setErrorMessage(null);
     try {
       const res = await fetch('/api/v1/teacher/attendance/corrections', {
         method: 'POST',
@@ -321,13 +319,13 @@ export default function PeriodAttendancePage() {
       if (!res.ok) {
         throw new Error(await readApiError(res, 'Unable to submit attendance correction.'));
       }
-      setFeedback(`Audited correction logged for ${correctingRecord.studentName}.`);
+      toast.success(`Audited correction logged for ${correctingRecord.studentName}.`);
       setCorrectingRecord(null);
       setCorrectionReason('');
       invalidateClientCache('/api/v1/teacher/attendance/records');
       setReloadTick((t) => t + 1);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Unable to submit correction.');
+      toast.error(error instanceof Error ? error.message : 'Unable to submit correction.');
     } finally {
       setSubmittingCorrection(false);
     }
@@ -335,7 +333,6 @@ export default function PeriodAttendancePage() {
 
   const handleReviewExplanation = async (id: string, status: 'Approved' | 'Rejected') => {
     setReviewingExpId(id);
-    setErrorMessage(null);
     try {
       const res = await fetch(`/api/v1/teacher/attendance/explanations/${encodeURIComponent(id)}/review`, {
         method: 'PUT',
@@ -351,12 +348,12 @@ export default function PeriodAttendancePage() {
       if (!res.ok) {
         throw new Error(await readApiError(res, 'Unable to review absence explanation.'));
       }
-      setFeedback(`Absence explanation ${status.toLowerCase()} cleanly.`);
+      toast.success(`Absence explanation ${status.toLowerCase()} cleanly.`);
       invalidateClientCache('/api/v1/teacher/attendance/explanations');
       invalidateClientCache('/api/v1/teacher/attendance/records');
       setReloadTick((t) => t + 1);
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Unable to process absence explanation.');
+      toast.error(error instanceof Error ? error.message : 'Unable to process absence explanation.');
     } finally {
       setReviewingExpId(null);
     }
@@ -429,24 +426,6 @@ export default function PeriodAttendancePage() {
         </div>
       </div>
 
-      {errorMessage && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg flex items-center gap-2 text-xs font-bold text-red-700">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{errorMessage}</span>
-        </div>
-      )}
-
-      {feedback && (
-        <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between text-xs text-emerald-900 animate-fadeIn">
-          <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
-            <span>{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold">
-            ×
-          </button>
-        </div>
-      )}
 
       {correctingRecord && (
         <Card className="p-5 bg-amber-50 border-amber-200 shadow-sm">

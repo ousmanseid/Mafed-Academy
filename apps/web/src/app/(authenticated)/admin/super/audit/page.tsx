@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { cachedJsonFetch, getCachedSnapshot } from '@/lib/client-cache';
+import { toast } from '@/lib/toast';
 
 export default function ForensicAuditTrailPage() {
   const [realAuditLogs, setRealAuditLogs] = useState<any[]>(() => {
@@ -19,7 +20,6 @@ export default function ForensicAuditTrailPage() {
   });
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     cachedJsonFetch<any>('/api/v1/superadmin/audit?limit=200', { ttlMs: 15_000 })
@@ -43,7 +43,7 @@ export default function ForensicAuditTrailPage() {
   });
 
   const handleExport = () => {
-    setNotice('This action is not connected to a live service. No audit bundle was generated.');
+    toast.warning('This action is not connected to a live service. No audit bundle was generated.');
   };
 
   return (
@@ -71,15 +71,6 @@ export default function ForensicAuditTrailPage() {
           <span>Export Sealed Forensic Pack</span>
         </button>
       </div>
-
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Filter and Search Bar */}
       <Card className="p-4 bg-white border-stitch-border flex flex-col md:flex-row items-center justify-between gap-3">

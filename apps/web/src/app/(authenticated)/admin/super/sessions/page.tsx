@@ -10,28 +10,26 @@ import {
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useSuperAdminStore } from '@/lib/use-superadmin-store';
+import { toast } from '@/lib/toast';
 
 export default function AccountLockoutsPage() {
   const { lockouts, recentFailures, sessions, releaseLockout, revokeSession } = useSuperAdminStore();
-  const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleUnlock = async (userId: string, username: string) => {
-    setNotice(null);
     const res = await releaseLockout(userId);
     if (res?.success) {
-      setNotice({ type: 'success', text: `Unlocked account ${username} and cleared failed login counter.` });
+      toast.success(`Unlocked account ${username} and cleared failed login counter.`);
     } else {
-      setNotice({ type: 'error', text: res?.message || res?.error || `Failed to unlock ${username}.` });
+      toast.error(res?.message || res?.error || `Failed to unlock ${username}.`);
     }
   };
 
   const handleRevokeSession = async (sessionId: string) => {
-    setNotice(null);
     const res = await revokeSession(sessionId);
     if (res?.success) {
-      setNotice({ type: 'success', text: `Session ${sessionId.slice(0, 8)} revoked immediately.` });
+      toast.success(`Session ${sessionId.slice(0, 8)} revoked immediately.`);
     } else {
-      setNotice({ type: 'error', text: res?.message || res?.error || 'Failed to revoke session.' });
+      toast.error(res?.message || res?.error || 'Failed to revoke session.');
     }
   };
 
@@ -49,21 +47,6 @@ export default function AccountLockoutsPage() {
           Automated lockouts triggered after 5 consecutive failed Argon2id attempts and live PostgreSQL session registry
         </p>
       </div>
-
-      {notice && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-            notice.type === 'success'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-              : 'bg-rose-50 border-rose-200 text-rose-800'
-          }`}
-        >
-          <span>{notice.text}</span>
-          <button onClick={() => setNotice(null)} className="font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-4 bg-white border-stitch-border">

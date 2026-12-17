@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Megaphone, Plus, Search, Info } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useAdminStore, type AnnouncementAudience } from '@/lib/use-admin-store';
+import { toast } from '@/lib/toast';
 
 const AUDIENCE_LABELS: Record<string, string> = {
   Public: 'Public (website and all users)',
@@ -18,7 +19,6 @@ export default function AnnouncementsManagementPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [audienceFilter, setAudienceFilter] = useState('ALL');
   const [showAddModal, setShowAddModal] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
@@ -56,7 +56,7 @@ export default function AnnouncementsManagementPage() {
     setTitle('');
     setContent('');
     setPinned(false);
-    setNotice(
+    toast.success(
       `Draft "${title.trim()}" saved${result.id ? ` (ID ${result.id.slice(0, 8)})` : ''}. It will appear here once the Director publishes it.`,
     );
   };
@@ -87,15 +87,6 @@ export default function AnnouncementsManagementPage() {
           <span>Draft Notice</span>
         </button>
       </div>
-
-      {notice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-center justify-between">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {loadError && (
         <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">{loadError}</div>

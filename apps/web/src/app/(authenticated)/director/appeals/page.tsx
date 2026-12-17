@@ -14,6 +14,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 const DECIDED_LABEL: Record<string, string> = {
   Approved: 'Approved — HR preparing contract',
@@ -40,18 +41,14 @@ export default function DirectorAppealsPage() {
   const [activeTab, setActiveTab] = useState<'hiring' | 'corrections' | 'restrictions' | 'disciplinary'>('hiring');
   const [reasonNote, setReasonNote] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const runAction = async (fn: () => Promise<unknown>, successMsg: string) => {
     setSubmitting(true);
-    setFormError(null);
     try {
       await fn();
-      setFeedback(successMsg);
-      setTimeout(() => setFeedback(null), 3500);
+      toast.success(successMsg);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to record Director decision.');
+      toast.error(err instanceof Error ? err.message : 'Unable to record Director decision.');
     } finally {
       setSubmitting(false);
     }
@@ -71,17 +68,10 @@ export default function DirectorAppealsPage() {
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

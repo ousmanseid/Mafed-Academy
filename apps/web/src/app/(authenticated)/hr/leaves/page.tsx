@@ -11,6 +11,7 @@ import {
   Plus,
   Loader2,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,8 +29,6 @@ export default function HrLeavesPage() {
 
   const [isCreating, setIsCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   // Create leave form state
   const [employeeId, setEmployeeId] = useState('');
@@ -54,7 +53,6 @@ export default function HrLeavesPage() {
     if (!employeeId || !reason.trim()) return;
 
     setSubmitting(true);
-    setFormError(null);
     try {
       await createLeaveRequest({
         employeeId,
@@ -63,25 +61,22 @@ export default function HrLeavesPage() {
         endDate,
         reason: reason.trim(),
       });
-      setFeedback('Leave request submitted and persisted to PostgreSQL.');
+      toast.success('Leave request submitted and persisted to PostgreSQL.');
       setIsCreating(false);
       setReason('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to submit leave request.');
+      toast.error(err instanceof Error ? err.message : 'Unable to submit leave request.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleApprove = async (leaveId: string) => {
-    setFormError(null);
     try {
       await approveLeaveRequest(leaveId, substitutes[leaveId] || undefined);
-      setFeedback('Leave request approved in PostgreSQL and notification dispatched.');
-      setTimeout(() => setFeedback(null), 3500);
+      toast.success('Leave request approved in PostgreSQL and notification dispatched.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to approve leave request.');
+      toast.error(err instanceof Error ? err.message : 'Unable to approve leave request.');
     }
   };
 
@@ -90,15 +85,13 @@ export default function HrLeavesPage() {
     if (!rejectingId || !rejectReason.trim()) return;
 
     setSubmitting(true);
-    setFormError(null);
     try {
       await rejectLeaveRequest(rejectingId, rejectReason.trim());
-      setFeedback('Leave request rejected with documented reason.');
+      toast.success('Leave request rejected with documented reason.');
       setRejectingId(null);
       setRejectReason('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to reject leave request.');
+      toast.error(err instanceof Error ? err.message : 'Unable to reject leave request.');
     } finally {
       setSubmitting(false);
     }
@@ -129,17 +122,10 @@ export default function HrLeavesPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

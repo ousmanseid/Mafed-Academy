@@ -2,7 +2,8 @@
 
 import React, { useState } from 'react';
 import { useItSupportStore } from '@/lib/use-itsupport-store';
-import { ShieldCheck, Plus, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { ShieldCheck, Plus, AlertTriangle, Loader2 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,8 +12,6 @@ export default function ItSupportSoftwarePage() {
   const { software, loading, error, registerSoftware } = useItSupportStore();
   const [isAdding, setIsAdding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [productName, setProductName] = useState('');
   const [vendor, setVendor] = useState('');
@@ -25,7 +24,6 @@ export default function ItSupportSoftwarePage() {
     e.preventDefault();
     if (!productName.trim() || !vendor.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await registerSoftware({
         productName: productName.trim(),
@@ -35,13 +33,12 @@ export default function ItSupportSoftwarePage() {
         seatsAssigned: Number(seatsAssigned),
         expiresAt: expiresAt || undefined,
       });
-      setFeedback('Software license entitlement saved to PostgreSQL.');
+      toast.success('Software license entitlement saved to PostgreSQL.');
       setIsAdding(false);
       setProductName('');
       setVendor('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save software license.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save software license.');
     } finally {
       setSubmitting(false);
     }
@@ -71,17 +68,10 @@ export default function ItSupportSoftwarePage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

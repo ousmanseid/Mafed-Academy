@@ -3,17 +3,16 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
-import { HeartHandshake, Plus, ArrowLeft, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { HeartHandshake, Plus, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 export default function TeacherGradeConferencesPage() {
   const { conferencesState, loading, error, scheduleConference, updateConferenceStatus } = useGradeHeadStore();
   const [isAdding, setIsAdding] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [studentId, setStudentId] = useState('');
   const [proposedSlot, setProposedSlot] = useState('2026-12-15T10:00');
@@ -28,27 +27,23 @@ export default function TeacherGradeConferencesPage() {
     e.preventDefault();
     if (!studentId || !proposedSlot) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await scheduleConference({ studentId, proposedSlot: new Date(proposedSlot).toISOString() });
-      setFeedback('Parent conference scheduled and guardian notified.');
+      toast.success('Parent conference scheduled and guardian notified.');
       setIsAdding(false);
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to schedule conference.');
+      toast.error(err instanceof Error ? err.message : 'Unable to schedule conference.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleStatus = async (id: string, status: 'Accepted' | 'Declined' | 'Completed') => {
-    setFormError(null);
     try {
       await updateConferenceStatus(id, status);
-      setFeedback(`Conference marked ${status}.`);
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success(`Conference marked ${status}.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to update conference.');
+      toast.error(err instanceof Error ? err.message : 'Unable to update conference.');
     }
   };
 
@@ -76,17 +71,10 @@ export default function TeacherGradeConferencesPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

@@ -46,9 +46,13 @@ export function ResultComplaintsPanel({ onMarksChanged }: { onMarksChanged?: () 
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/v1/results/complaints/teacher', { credentials: 'include', cache: 'no-store' });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) setItems((json?.data ?? json ?? []) as TeacherComplaint[]);
+    try {
+      const res = await fetch('/api/v1/results/complaints/teacher', { credentials: 'include', cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) setItems((json?.data ?? json ?? []) as TeacherComplaint[]);
+    } catch {
+      // Offline or the server is unreachable: keep the last list; the next realtime event or visit retries.
+    }
   }, []);
 
   useEffect(() => {

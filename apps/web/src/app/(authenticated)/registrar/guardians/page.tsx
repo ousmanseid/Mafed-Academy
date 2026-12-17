@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { toast } from '@/lib/toast';
 import Link from 'next/link';
 import {
   UserCheck,
@@ -82,7 +83,6 @@ export default function RegistrarGuardiansPage() {
   const [isLoading, setIsLoading] = useState(
     () => !getCachedSnapshot<any>(GUARDIANS_SNAPSHOT_URL)?.success,
   );
-  const [notice, setNotice] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   // Inspection Modal state
@@ -180,7 +180,7 @@ export default function RegistrarGuardiansPage() {
     decision: 'Verified' | 'Rejected' | 'MoreDocumentsRequested',
   ) => {
     if ((decision === 'Rejected' || decision === 'MoreDocumentsRequested') && decisionRemarks.trim().length < 5) {
-      setNotice('Error: Please provide officer remarks/justification (minimum 5 characters).');
+      toast.error('Please provide officer remarks/justification (minimum 5 characters).');
       return;
     }
     setBusyKey(linkId);
@@ -201,10 +201,10 @@ export default function RegistrarGuardiansPage() {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        setNotice(`Error: ${extractApiError(json, 'Could not record guardian verification decision.')}`);
+        toast.error(`${extractApiError(json, 'Could not record guardian verification decision.')}`);
         return;
       }
-      setNotice(
+      toast.success(
         decision === 'Verified'
           ? 'Guardian relationship verified in PostgreSQL. IC-04 Portal access unlocked according to permissions.'
           : decision === 'MoreDocumentsRequested'
@@ -222,7 +222,7 @@ export default function RegistrarGuardiansPage() {
   const handleCreateOrEditGuardian = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValidEthiopianPhone(gPhone)) {
-      setNotice(`Error: ${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
+      toast.error(`${ETHIOPIAN_PHONE_FORMAT_MESSAGE}`);
       return;
     }
     setBusyKey('save-guardian');
@@ -251,17 +251,17 @@ export default function RegistrarGuardiansPage() {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        setNotice(`Error: ${extractApiError(json, 'Failed to save guardian record.')}`);
+        toast.error(`${extractApiError(json, 'Failed to save guardian record.')}`);
         return;
       }
       if (isEdit) {
-        setNotice(`Updated guardian profile for ${gName}.`);
+        toast.success(`Updated guardian profile for ${gName}.`);
       } else {
-        setNotice(
-          json.emailSent
-            ? `Created guardian ${gName} and dispatched account activation email to ${gEmail}.`
-            : `Created guardian ${gName}, but activation email was NOT delivered (${json.emailStatus}: ${json.emailError || 'check SMTP configuration'}).`,
-        );
+        if (json.emailSent) toast.success(`Guardian ${gName} created`, { description: `Account activation email sent to ${gEmail}.` });
+        else
+          toast.warning(`Guardian ${gName} created, but the activation email was not delivered`, {
+            description: `${json.emailStatus}: ${json.emailError || 'check SMTP configuration'}. Use “Resend activation” once mail works.`,
+          });
       }
       setCreateGuardianOpen(false);
       setEditingGuardian(null);
@@ -281,14 +281,11 @@ export default function RegistrarGuardiansPage() {
       );
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        setNotice(`Error: ${extractApiError(json, 'Failed to resend activation email.')}`);
+        toast.error(`${extractApiError(json, 'Failed to resend activation email.')}`);
         return;
       }
-      setNotice(
-        json.emailSent
-          ? `Activation email sent to ${json.toEmail} (username: ${json.username}).`
-          : `Activation email NOT delivered to ${json.toEmail} (${json.emailStatus}: ${json.emailError || 'SMTP failure'}).`,
-      );
+      if (json.emailSent) toast.success('Guardian invitation sent', { description: `Activation email sent to ${json.toEmail} (username: ${json.username}).` });
+      else toast.warning(`Activation email not delivered to ${json.toEmail}`, { description: `${json.emailStatus}: ${json.emailError || 'SMTP failure'}` });
       invalidateClientCache('/api/v1/registrar/');
       await loadData(true, true);
     } finally {
@@ -320,7 +317,7 @@ export default function RegistrarGuardiansPage() {
         setLinkDocFileId(json.id);
         setLinkDocFileName(json.fileName || file.name);
       } else {
-        setNotice(`Error: ${extractApiError(json, 'Failed to upload legal document')}`);
+        toast.error(`${extractApiError(json, 'Failed to upload legal document')}`);
       }
     } finally {
       setUploadingDoc(false);
@@ -330,7 +327,7 @@ export default function RegistrarGuardiansPage() {
   const handleLinkGuardianToStudent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!linkGuardianId || !linkStudentId) {
-      setNotice('Error: Select both a guardian and a student.');
+      toast.error('Select both a guardian and a student.');
       return;
     }
     setBusyKey('create-link');
@@ -352,10 +349,10 @@ export default function RegistrarGuardiansPage() {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        setNotice(`Error: ${extractApiError(json, 'Could not link guardian to student.')}`);
+        toast.error(`${extractApiError(json, 'Could not link guardian to student.')}`);
         return;
       }
-      setNotice(
+      toast.success(
         `Linked guardian (${json.guardian?.fullName || ''}) to student cleanly. Status: ${json.link?.verificationStatus || 'Pending'}.`,
       );
       setLinkDocFileId('');
@@ -382,7 +379,7 @@ export default function RegistrarGuardiansPage() {
       );
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
-        setNotice(`Updated primary guardian designation for ${link.studentName}.`);
+        toast.success(`Updated primary guardian designation for ${link.studentName}.`);
         await loadData(true);
       }
     } finally {
@@ -409,10 +406,10 @@ export default function RegistrarGuardiansPage() {
       );
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
-        setNotice(`Guardian link revoked cleanly (${link.guardianName} ↔ ${link.studentCode}).`);
+        toast.success(`Guardian link revoked cleanly (${link.guardianName} ↔ ${link.studentCode}).`);
         await loadData(true);
       } else {
-        setNotice(`Error: ${extractApiError(json, 'Failed to deactivate link.')}`);
+        toast.error(`${extractApiError(json, 'Failed to deactivate link.')}`);
       }
     } finally {
       setBusyKey(null);
@@ -490,21 +487,6 @@ export default function RegistrarGuardiansPage() {
         actorCode={ActorCode.ACT_04}
         customNotice="Registrar Authority: Independent Guardian provisioning, activation emails, multi-student linking, primary contact designation, and IC-04 custody clearance."
       />
-
-      {notice && (
-        <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between ${
-            notice.startsWith('Error:') || notice.includes('NOT delivered')
-              ? 'bg-amber-50 border-amber-300 text-amber-950'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
-          }`}
-        >
-          <span className="font-semibold">{notice}</span>
-          <button onClick={() => setNotice(null)} className="font-bold hover:underline ml-4">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Live Stats Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

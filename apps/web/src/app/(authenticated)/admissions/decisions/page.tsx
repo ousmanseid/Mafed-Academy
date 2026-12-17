@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
-  CheckCircle2,
   AlertTriangle,
   FolderOpen,
   RefreshCw,
@@ -18,6 +17,7 @@ import {
   getReadableAdmissionStatus,
   getAdmissionStatusBadgeClass,
 } from '@/lib/admissions-normalize';
+import { toast } from '@/lib/toast';
 
 export default function AdmissionsDecisionsPage() {
   const [applicants, setApplicants] = useState<NormalizedApplicationRecord[]>(() => {
@@ -29,8 +29,6 @@ export default function AdmissionsDecisionsPage() {
   );
   const [rejectingAppNumber, setRejectingAppNumber] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadApplications = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
@@ -55,7 +53,6 @@ export default function AdmissionsDecisionsPage() {
   useRealtimeSync(['admissions', 'finance'], () => void loadApplications(true, true));
 
   const submitDecision = async (appNumber: string, payload: Record<string, any>, successMsg: string) => {
-    setErrorMsg(null);
     const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appNumber)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -64,11 +61,11 @@ export default function AdmissionsDecisionsPage() {
     });
     const json = await res.json().catch(() => null);
     if (!res.ok || json?.success === false) {
-      setErrorMsg(json?.error?.message || json?.error || 'Failed to record admission decision');
+      toast.error(json?.error?.message || json?.error || 'Failed to record admission decision');
       return false;
     }
     invalidateClientCache('/api/v1/admissions/');
-    setFeedback(successMsg);
+    toast.success(successMsg);
     await loadApplications(true, true);
     return true;
   };
@@ -92,26 +89,6 @@ export default function AdmissionsDecisionsPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-900 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="font-bold">✕</button>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-900 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-          <button onClick={() => setErrorMsg(null)} className="font-bold">✕</button>
-        </div>
-      )}
-
       {rejectingAppNumber && (
         <Card className="p-6 bg-white border border-red-200 rounded-3xl shadow-lg space-y-4">
           <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -122,7 +99,6 @@ export default function AdmissionsDecisionsPage() {
             <button
               onClick={() => {
                 setRejectingAppNumber(null);
-                setErrorMsg(null);
               }}
               className="text-xs text-slate-400 hover:text-slate-600 font-bold"
             >

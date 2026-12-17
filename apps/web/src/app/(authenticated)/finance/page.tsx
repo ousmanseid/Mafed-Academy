@@ -6,7 +6,6 @@ import {
   DollarSign,
   Receipt,
   CreditCard,
-  CheckCircle,
   Search,
   FileSpreadsheet,
   AlertCircle,
@@ -20,6 +19,7 @@ import {
   Eye,
   FolderOpen,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -87,7 +87,6 @@ export default function FinanceOfficerConsolePage() {
 
   const [searchFilter, setSearchFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState('ALL');
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   // Live Workflow & Payment Data
   const [pendingApplications, setPendingApplications] = useState<NormalizedApplicationRecord[]>([]);
@@ -154,7 +153,7 @@ export default function FinanceOfficerConsolePage() {
     if (!selectedAdmissionApp) return;
 
     if (!paymentRef.trim()) {
-      setFeedback('Payment transaction reference is required.');
+      toast.error('Payment transaction reference is required.');
       return;
     }
 
@@ -180,7 +179,7 @@ export default function FinanceOfficerConsolePage() {
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
         const rcpt = data?.receipt?.receiptNumber || data?.data?.receiptNumber || 'ISSUED';
-        setFeedback(
+        toast.success(
           `Payment verified (Receipt: ${rcpt}) for ${selectedAdmissionApp.studentFullName}. Forwarded to Registrar!`,
         );
         setSelectedAdmissionApp(null);
@@ -193,10 +192,10 @@ export default function FinanceOfficerConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to verify payment';
-        setFeedback(`Error: ${errMsg}`);
+        toast.error(errMsg);
       }
     } catch (err: any) {
-      setFeedback(`Error: ${err?.message || 'Network error'}`);
+      toast.error(err?.message || 'Network error');
     } finally {
       setIsSubmitting(false);
     }
@@ -221,7 +220,7 @@ export default function FinanceOfficerConsolePage() {
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success !== false) {
-        setFeedback(
+        toast.success(
           `Payment rejected for ${selectedAdmissionApp.applicationNumber}. Reason logged in PostgreSQL.`,
         );
         setSelectedAdmissionApp(null);
@@ -234,10 +233,10 @@ export default function FinanceOfficerConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to reject payment';
-        setFeedback(`Error: ${errMsg}`);
+        toast.error(errMsg);
       }
     } catch (err: any) {
-      setFeedback(`Error: ${err?.message || 'Network error'}`);
+      toast.error(err?.message || 'Network error');
     } finally {
       setIsSubmitting(false);
     }
@@ -248,7 +247,7 @@ export default function FinanceOfficerConsolePage() {
     if (!selectedReturningCase) return;
 
     if (!paymentRef.trim()) {
-      setFeedback('Payment transaction reference is required.');
+      toast.error('Payment transaction reference is required.');
       return;
     }
 
@@ -268,7 +267,7 @@ export default function FinanceOfficerConsolePage() {
 
       const data = await res.json().catch(() => null);
       if (res.ok && data?.success) {
-        setFeedback(
+        toast.success(
           data.data?.financeCleared
             ? `Payment recorded (receipt ${data.payment?.receiptNumber}) for ${selectedReturningCase.studentName}. Finance-cleared and sent to the Registrar.`
             : `Payment recorded (receipt ${data.payment?.receiptNumber}) for ${selectedReturningCase.studentName}. ${Number(data.clearance?.requiredNowEtb ?? 0).toLocaleString()} ETB still needed for clearance.`,
@@ -283,10 +282,10 @@ export default function FinanceOfficerConsolePage() {
           typeof data?.error === 'string'
             ? data.error
             : data?.error?.message || data?.message || 'Failed to verify returning tuition payment';
-        setFeedback(`Error: ${errMsg}`);
+        toast.error(errMsg);
       }
     } catch (err: any) {
-      setFeedback(`Error: ${err?.message || 'Network error'}`);
+      toast.error(err?.message || 'Network error');
     } finally {
       setIsSubmitting(false);
     }
@@ -341,18 +340,6 @@ export default function FinanceOfficerConsolePage() {
           </div>
         }
       />
-
-      {feedback && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl flex items-center justify-between text-xs text-emerald-900">
-          <div className="flex items-center gap-2">
-            <CheckCircle className="w-4 h-4 text-emerald-600" />
-            <span className="font-semibold">{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="text-slate-400 hover:text-slate-600 font-bold">
-            ×
-          </button>
-        </div>
-      )}
 
       <BillingSummaryStrip onSummary={handleBillingSummary} />
 

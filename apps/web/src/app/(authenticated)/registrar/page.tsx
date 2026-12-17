@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { toast, toastResult } from '@/lib/toast';
 import Link from 'next/link';
 import {
   Users,
@@ -68,7 +69,8 @@ export default function RegistrarConsolePage() {
   const [sectionFilter, setSectionFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState('ALL');
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  /** Action results (from this page and its panels) appear as toasts, bottom-right. */
+  const notify = useCallback((msg: string) => void toastResult(msg), []);
   const [isLoading, setIsLoading] = useState(false);
 
   // Live PostgreSQL State
@@ -187,14 +189,14 @@ export default function RegistrarConsolePage() {
               }
             : null,
         );
-        setActionNotice(
+        toastResult(
           d.emailSent
             ? `Portal credentials email dispatched to ${d.toEmail || identifier}.`
             : `Credential delivery failed for ${identifier}: ${d.credentialsDeliveryStatus || d.emailStatus || 'unknown'}${d.emailError ? ` (${d.emailError})` : ''}`,
         );
         await loadRegistrarData(true);
       } else {
-        setActionNotice(`Error: ${extractApiError(json, 'Could not resend credentials')}`);
+        toast.error(`${extractApiError(json, 'Could not resend credentials')}`);
       }
     } finally {
       setIsResending(false);
@@ -211,10 +213,10 @@ export default function RegistrarConsolePage() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
-      setActionNotice('Student section assignment saved to PostgreSQL.');
+      toast.success('Student section assignment saved.');
       await loadRegistrarData(true);
     } else {
-      setActionNotice(`Error: ${extractApiError(json, 'Failed to assign section')}`);
+      toast.error(`${extractApiError(json, 'Failed to assign section')}`);
     }
   };
 
@@ -235,14 +237,14 @@ export default function RegistrarConsolePage() {
     );
     const json = await res.json().catch(() => null);
     if (res.ok && json?.success !== false) {
-      setActionNotice(
+      toast.success(
         `Student ${withdrawStudentTarget.fullName} (${withdrawStudentTarget.studentCode}) withdrawn while preserving full academic history.`,
       );
       setWithdrawStudentTarget(null);
       setWithdrawReason('');
       await loadRegistrarData(true);
     } else {
-      setActionNotice(`Error: ${extractApiError(json, 'Failed to withdraw student')}`);
+      toast.error(`${extractApiError(json, 'Failed to withdraw student')}`);
     }
   };
 
@@ -323,15 +325,6 @@ export default function RegistrarConsolePage() {
           </div>
         }
       />
-
-      {actionNotice && (
-        <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center justify-between shadow-xs">
-          <span className="font-semibold">{actionNotice}</span>
-          <button onClick={() => setActionNotice(null)} className="text-emerald-700 font-bold hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
 
       {/* Credential Provisioning Confirmation Card (NO plaintext password stored/displayed!) */}
       {enrollmentResult && (
@@ -820,7 +813,7 @@ export default function RegistrarConsolePage() {
           subjects={subjects}
           curricula={curricula}
           onRefresh={() => loadRegistrarData(true)}
-          onNotice={setActionNotice}
+          onNotice={notify}
         />
       )}
 
@@ -831,7 +824,7 @@ export default function RegistrarConsolePage() {
           grades={grades}
           sections={sections}
           streams={streams}
-          onNotice={setActionNotice}
+          onNotice={notify}
           onRefreshRoster={() => loadRegistrarData(true)}
         />
       )}
@@ -860,7 +853,7 @@ export default function RegistrarConsolePage() {
         <ExcelImportModal
           onClose={() => setExcelModalOpen(false)}
           onImported={async (msg) => {
-            setActionNotice(msg);
+            notify(msg);
             await loadRegistrarData(true);
           }}
         />
@@ -904,7 +897,7 @@ export default function RegistrarConsolePage() {
           onClose={() => setEditStudent(null)}
           onSuccess={(msg) => {
             setEditStudent(null);
-            setActionNotice(msg);
+            notify(msg);
             void loadRegistrarData(true);
           }}
         />
@@ -921,7 +914,7 @@ export default function RegistrarConsolePage() {
           onClose={() => setAddYearStudent(null)}
           onSuccess={(msg) => {
             setAddYearStudent(null);
-            setActionNotice(msg);
+            notify(msg);
             void loadRegistrarData(true);
           }}
         />

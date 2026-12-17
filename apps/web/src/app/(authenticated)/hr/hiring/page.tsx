@@ -18,6 +18,7 @@ import {
   FileSignature,
   Mail,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -101,11 +102,13 @@ export default function HrHiringDocketPage() {
   useVisiblePoll(refreshHiringDocket, 15_000);
 
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
   // Kept until dismissed: an unreachable link must not disappear with the success toast.
-  const [linkWarning, setLinkWarning] = useState<string | null>(null);
-  const noteLinkWarning = (res: any) => setLinkWarning(res?.emailDelivery?.linkWarning || null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const noteLinkWarning = (res: any) => {
+    const linkWarning = res?.emailDelivery?.linkWarning;
+    if (linkWarning) {
+      toast.warning('Email link not reachable from other devices.', { description: linkWarning, durationMs: 0 });
+    }
+  };
   const [formFor, setFormFor] = useState<string | null>(null);
   const [form, setForm] = useState<ContractForm | null>(null);
   const [expandedContractId, setExpandedContractId] = useState<string | null>(null);
@@ -117,30 +120,28 @@ export default function HrHiringDocketPage() {
   const pendingCount = hiringDocket.filter((c) => PENDING_DIRECTOR.includes(c.status)).length;
   const readyCount = acceptedAwaitingRegistration.length;
 
-  const flash = (msg: string) => {
-    setFeedback(msg);
-    setTimeout(() => setFeedback(null), 7000);
+  // The action itself succeeded; an email the provider did not confirm is reported as a warning.
+  const flash = (msg: string, res?: any) => {
+    (res?.emailDelivery?.sent ? toast.success : toast.warning)(msg);
   };
 
   const openForm = (item: HrCandidateRecord) => {
     setFormFor(item.id);
     setForm(defaultForm(item));
-    setActionError(null);
   };
 
   const handleIssueContract = async (appId: string) => {
     if (!form) return;
     const salary = Number(form.salaryEtb);
     if (!Number.isFinite(salary) || salary <= 0) {
-      setActionError('Enter a valid monthly salary (ETB).');
+      toast.error('Enter a valid monthly salary (ETB).');
       return;
     }
     if (form.contractType !== 'Permanent' && !form.endDate) {
-      setActionError('An end date is required for fixed-term and probation contracts.');
+      toast.error('An end date is required for fixed-term and probation contracts.');
       return;
     }
     setBusyId(appId);
-    setActionError(null);
     try {
       const res = await issueEmploymentOffer(appId, {
         positionTitle: form.positionTitle.trim() || undefined,
@@ -161,9 +162,10 @@ export default function HrHiringDocketPage() {
           res,
           'The mail provider accepted the contract email.',
         )}`,
+        res,
       );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to send the contract.');
+      toast.error(err instanceof Error ? err.message : 'Unable to send the contract.');
     } finally {
       setBusyId(null);
     }
@@ -171,13 +173,12 @@ export default function HrHiringDocketPage() {
 
   const handleResendContract = async (appId: string) => {
     setBusyId(appId);
-    setActionError(null);
     try {
       const res = await resendContractOffer(appId);
       noteLinkWarning(res);
-      flash(`New contract link issued; previous links no longer work. ${deliveryText(res, 'Email accepted by the mail provider.')}`);
+      flash(`New contract link issued; previous links no longer work. ${deliveryText(res, 'Email accepted by the mail provider.')}`, res);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to resend the contract.');
+      toast.error(err instanceof Error ? err.message : 'Unable to resend the contract.');
     } finally {
       setBusyId(null);
     }
@@ -185,7 +186,6 @@ export default function HrHiringDocketPage() {
 
   const handleOnboard = async (appId: string) => {
     setBusyId(appId);
-    setActionError(null);
     try {
       const res = await onboardHiredCandidate(appId);
       noteLinkWarning(res);
@@ -194,9 +194,10 @@ export default function HrHiringDocketPage() {
           res,
           'Teacher credentials email accepted for delivery.',
         )}`,
+        res,
       );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to register the teacher.');
+      toast.error(err instanceof Error ? err.message : 'Unable to register the teacher.');
     } finally {
       setBusyId(null);
     }
@@ -205,7 +206,6 @@ export default function HrHiringDocketPage() {
   const handleResendSetup = async (item: HrCandidateRecord) => {
     if (!item.hiredEmployeeId) return;
     setBusyId(item.id);
-    setActionError(null);
     try {
       const res = await resendEmployeeActivation(item.hiredEmployeeId);
       flash(
@@ -213,9 +213,10 @@ export default function HrHiringDocketPage() {
           res,
           'Email accepted by the mail provider.',
         )}`,
+        res,
       );
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Unable to resend the account setup email.');
+      toast.error(err instanceof Error ? err.message : 'Unable to resend the account setup email.');
     } finally {
       setBusyId(null);
     }
@@ -244,36 +245,10 @@ export default function HrHiringDocketPage() {
         </div>
       </div>
 
-      {(error || actionError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{actionError || error}</span>
-        </div>
-      )}
-
-      {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-emerald-800">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {linkWarning && (
-        <div
-          role="alert"
-          className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-start gap-3 text-xs text-amber-950"
-        >
-          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <span className="flex-1">
-            <strong>Email link not reachable from other devices.</strong> {linkWarning}
-          </span>
-          <button
-            type="button"
-            onClick={() => setLinkWarning(null)}
-            className="font-bold underline shrink-0"
-          >
-            Dismiss
-          </button>
+          <span>{error}</span>
         </div>
       )}
 

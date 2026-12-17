@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { useDirectorStore } from '@/lib/use-director-store';
-import { BookOpen, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
+import { BookOpen, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 export default function DirectorCurriculumPage() {
   const { curriculum, loading, error, updateAcademicPolicies } = useDirectorStore();
@@ -13,8 +14,6 @@ export default function DirectorCurriculumPage() {
   const [absenceWarn, setAbsenceWarn] = useState(15);
   const [absenceCritical, setAbsenceCritical] = useState(20);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   useEffect(() => {
     setPassingScore(curriculum.policies.passingScorePercentage);
@@ -25,17 +24,15 @@ export default function DirectorCurriculumPage() {
   const handleSavePolicies = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setFormError(null);
     try {
       await updateAcademicPolicies({
         passingScorePercentage: Number(passingScore),
         absenceWarningPercent: Number(absenceWarn),
         absenceCriticalPercent: Number(absenceCritical),
       });
-      setFeedback('Institutional academic threshold policy updated in system_config.');
-      setTimeout(() => setFeedback(null), 3500);
+      toast.success('Institutional academic threshold policy updated in system_config.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save policy.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save policy.');
     } finally {
       setSaving(false);
     }
@@ -55,17 +52,10 @@ export default function DirectorCurriculumPage() {
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

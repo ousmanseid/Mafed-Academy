@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Activity, ShieldAlert, Unlock, PowerOff, Loader2, RefreshCw } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { getActorDisplayName } from '@mafed/shared';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -12,7 +13,6 @@ export default function SessionsAndLockoutsPage() {
   const [lockedAccounts, setLockedAccounts] = useState<any[]>([]);
   const [recentFailures, setRecentFailures] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [message, setMessage] = useState<string | null>(null);
 
   const loadData = async (force = false) => {
     if (force || !getCachedSnapshot('/api/v1/superadmin/sessions')) setLoading(true);
@@ -44,7 +44,7 @@ export default function SessionsAndLockoutsPage() {
     });
     if (res.ok) {
       invalidateClientCache('/api/v1/superadmin/');
-      setMessage('Active session revoked immediately.');
+      toast.success('Active session revoked immediately.');
       await loadData(true);
     }
   };
@@ -55,7 +55,7 @@ export default function SessionsAndLockoutsPage() {
     });
     if (res.ok) {
       invalidateClientCache('/api/v1/superadmin/');
-      setMessage('Account brute-force lock cleared and restored to Active.');
+      toast.success('Account brute-force lock cleared and restored to Active.');
       await loadData(true);
     }
   };
@@ -74,12 +74,6 @@ export default function SessionsAndLockoutsPage() {
           <span>Refresh</span>
         </Button>
       </div>
-
-      {message && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-          {message}
-        </div>
-      )}
 
       {loading ? (
         <div className="py-12 flex justify-center">

@@ -18,6 +18,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 const STATUS_TEXT: Record<string, string> = {
   Submitted: 'Awaiting your review',
@@ -60,20 +61,16 @@ export default function TeacherDepartmentModerationPage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
   const pending = moderationBatches.filter((b) => ['Submitted', 'ReturnedToDeptHead'].includes(b.status));
   const reviewed = moderationBatches.filter((b) => !['Submitted', 'ReturnedToDeptHead'].includes(b.status));
 
   const handleApprove = async (id: string) => {
     setSubmitting(true);
-    setFormError(null);
     try {
       await reviewModerationBatch(id, 'Approved');
-      setFeedback('Approved. The marks are now with the Head of Grade.');
-      setTimeout(() => setFeedback(null), 3500);
+      toast.success('Approved. The marks are now with the Head of Grade.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to approve mark batch.');
+      toast.error(err instanceof Error ? err.message : 'Unable to approve mark batch.');
     } finally {
       setSubmitting(false);
     }
@@ -83,15 +80,13 @@ export default function TeacherDepartmentModerationPage() {
     e.preventDefault();
     if (!returningId || !comments.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await reviewModerationBatch(returningId, 'Returned', comments.trim());
-      setFeedback('Returned to the teacher, who can now correct and resubmit the marks.');
+      toast.success('Returned to the teacher, who can now correct and resubmit the marks.');
       setReturningId(null);
       setComments('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to return mark batch.');
+      toast.error(err instanceof Error ? err.message : 'Unable to return mark batch.');
     } finally {
       setSubmitting(false);
     }
@@ -111,17 +106,10 @@ export default function TeacherDepartmentModerationPage() {
         </p>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

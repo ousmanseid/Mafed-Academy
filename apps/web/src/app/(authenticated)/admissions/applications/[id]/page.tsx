@@ -35,6 +35,7 @@ import {
   getReadableAdmissionStatus,
   getAdmissionStatusBadgeClass,
 } from '@/lib/admissions-normalize';
+import { toast } from '@/lib/toast';
 
 export default function AdmissionApplicationDetailPage() {
   const params = useParams<{ id: string }>();
@@ -51,7 +52,6 @@ export default function AdmissionApplicationDetailPage() {
   const [isLoading, setIsLoading] = useState(() => !appId || !getCachedSnapshot<any>(detailUrl));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
 
   // Action Inputs
   const [internalRemark, setInternalRemark] = useState('');
@@ -66,7 +66,9 @@ export default function AdmissionApplicationDetailPage() {
       if (force) invalidateClientCache(detailUrl);
       const { ok, data: json } = await cachedJsonFetch<any>(detailUrl, { ttlMs: 15_000, force });
       if (!ok || json?.success === false) {
-        setErrorMsg(json?.error?.message || json?.error || `Failed to load application ${appId}`);
+        const loadMessage = json?.error?.message || json?.error || `Failed to load application ${appId}`;
+        setErrorMsg(loadMessage);
+        toast.error(loadMessage, { id: 'admission-dossier-load' });
         return;
       }
       const normalized = normalizeApplicationRecord(json?.data ?? json);
@@ -80,7 +82,9 @@ export default function AdmissionApplicationDetailPage() {
         return normalized.documents[0] ?? null;
       });
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Unable to load application dossier.');
+      const loadMessage = err?.message || 'Unable to load application dossier.';
+      setErrorMsg(loadMessage);
+      toast.error(loadMessage, { id: 'admission-dossier-load' });
     } finally {
       setIsLoading(false);
     }
@@ -100,8 +104,6 @@ export default function AdmissionApplicationDetailPage() {
   ) => {
     if (!app) return;
     setIsSubmitting(true);
-    setFeedback(null);
-    setErrorMsg(null);
     try {
       const res = await fetch(
         `/api/v1/admissions/applications/${encodeURIComponent(app.applicationNumber)}`,
@@ -114,17 +116,17 @@ export default function AdmissionApplicationDetailPage() {
       );
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.success === false) {
-        setErrorMsg(json?.error?.message || json?.error || 'Operation failed');
+        toast.error(json?.error?.message || json?.error || 'Operation failed');
         return;
       }
       invalidateClientCache('/api/v1/admissions/');
-      setFeedback(successText);
+      toast.success(successText);
       setActionMode('NONE');
       setActionReason('');
       setInternalRemark('');
       await loadDetail(true, true);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Network error executing action');
+      toast.error(err?.message || 'Network error executing action');
     } finally {
       setIsSubmitting(false);
     }
@@ -199,26 +201,6 @@ export default function AdmissionApplicationDetailPage() {
           <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh Dossier
         </Button>
       </div>
-
-      {feedback && (
-        <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{feedback}</span>
-          </div>
-          <button onClick={() => setFeedback(null)} className="text-emerald-700 font-bold">✕</button>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="p-4 rounded-xl bg-rose-50 border border-rose-300 text-rose-900 text-xs font-semibold flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-          <button onClick={() => setErrorMsg(null)} className="text-rose-700 font-bold">✕</button>
-        </div>
-      )}
 
       {/* Main Split: Dossier Info & Document Viewer */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">

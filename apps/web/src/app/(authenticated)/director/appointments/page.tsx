@@ -14,6 +14,7 @@ import {
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
 
 export default function DirectorAppointmentsPage() {
   const {
@@ -27,8 +28,6 @@ export default function DirectorAppointmentsPage() {
 
   const [isCreating, setIsCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
 
   const [employeeId, setEmployeeId] = useState('');
   const [appointmentType, setAppointmentType] = useState<'DepartmentHead' | 'HeadOfGrade'>('DepartmentHead');
@@ -56,7 +55,6 @@ export default function DirectorAppointmentsPage() {
     e.preventDefault();
     if (!employeeId) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await createAppointment({
         employeeId,
@@ -66,24 +64,21 @@ export default function DirectorAppointmentsPage() {
         endDate,
         activateImmediately,
       });
-      setFeedback('Time-bounded leadership appointment recorded (WF-13 / EV-10).');
+      toast.success('Time-bounded leadership appointment recorded (WF-13 / EV-10).');
       setIsCreating(false);
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to save appointment.');
+      toast.error(err instanceof Error ? err.message : 'Unable to save appointment.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleActivate = async (id: string) => {
-    setFormError(null);
     try {
       await activateAppointment(id);
-      setFeedback('Leadership appointment activated under Director authority.');
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success('Leadership appointment activated under Director authority.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to activate appointment.');
+      toast.error(err instanceof Error ? err.message : 'Unable to activate appointment.');
     }
   };
 
@@ -91,15 +86,13 @@ export default function DirectorAppointmentsPage() {
     e.preventDefault();
     if (!endingId || !endReason.trim()) return;
     setSubmitting(true);
-    setFormError(null);
     try {
       await endAppointment(endingId, endReason.trim());
-      setFeedback('Appointment ended and access permissions dynamically revoked.');
+      toast.success('Appointment ended and access permissions dynamically revoked.');
       setEndingId(null);
       setEndReason('');
-      setTimeout(() => setFeedback(null), 3500);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Unable to end appointment.');
+      toast.error(err instanceof Error ? err.message : 'Unable to end appointment.');
     } finally {
       setSubmitting(false);
     }
@@ -129,17 +122,10 @@ export default function DirectorAppointmentsPage() {
         </Button>
       </div>
 
-      {feedback && (
-        <div className="bg-[#F2F4FA] border border-[#D4DCF0] rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-[#0B1843]">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
-        </div>
-      )}
-
-      {(error || formError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{formError || error}</span>
+          <span>{error}</span>
         </div>
       )}
 

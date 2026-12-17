@@ -10,10 +10,10 @@ import {
   AlertTriangle,
   Loader2,
   BookOpen,
-  CheckCircle2,
   Plus,
   Trash2,
 } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
@@ -41,8 +41,6 @@ export default function TeacherDepartmentFacultyPage() {
   const [editTeacherId, setEditTeacherId] = useState('');
   const [editRole, setEditRole] = useState<'Primary' | 'CoTeacher'>('Primary');
   const [submitting, setSubmitting] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [assignError, setAssignError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!assignmentOptions) return;
@@ -123,12 +121,10 @@ export default function TeacherDepartmentFacultyPage() {
   const handleAssign = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!employeeId || !subjectId || !sectionId || !academicYearId) {
-      setAssignError('Choose a teacher, subject, academic year, grade and a section of that grade.');
+      toast.error('Choose a teacher, subject, academic year, grade and a section of that grade.');
       return;
     }
     setSubmitting(true);
-    setAssignError(null);
-    setFeedback(null);
     try {
       await assignTeacher({
         academicYearId,
@@ -138,23 +134,20 @@ export default function TeacherDepartmentFacultyPage() {
         employeeId,
         assignmentRole,
       });
-      setFeedback('Assignment saved. The teacher has been notified and will see this class on their dashboard.');
-      setTimeout(() => setFeedback(null), 4000);
+      toast.success('Assignment saved. The teacher has been notified and will see this class on their dashboard.');
     } catch (err) {
-      setAssignError(err instanceof Error ? err.message : 'Unable to assign teacher.');
+      toast.error(err instanceof Error ? err.message : 'Unable to assign teacher.');
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleDeactivate = async (assignmentId: string) => {
-    setAssignError(null);
     try {
       await deactivateAssignment(assignmentId);
-      setFeedback('Teaching assignment deactivated.');
-      setTimeout(() => setFeedback(null), 3000);
+      toast.success('Teaching assignment deactivated.');
     } catch (err) {
-      setAssignError(err instanceof Error ? err.message : 'Unable to remove assignment.');
+      toast.error(err instanceof Error ? err.message : 'Unable to remove assignment.');
     }
   };
 
@@ -175,17 +168,10 @@ export default function TeacherDepartmentFacultyPage() {
         </p>
       </div>
 
-      {(error || assignError) && (
+      {error && (
         <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-red-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{assignError || error}</span>
-        </div>
-      )}
-
-      {feedback && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex items-center gap-3 text-xs font-bold text-emerald-800">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{feedback}</span>
+          <span>{error}</span>
         </div>
       )}
 
@@ -498,16 +484,15 @@ export default function TeacherDepartmentFacultyPage() {
                               disabled={submitting}
                               onClick={async () => {
                                 setSubmitting(true);
-                                setAssignError(null);
                                 try {
                                   await reassignAssignment(asgn.id, {
                                     employeeId: editTeacherId || undefined,
                                     assignmentRole: editRole,
                                   });
                                   setEditingAssignmentId(null);
-                                  setFeedback(`Updated assignment for ${asgn.subjectName} (${asgn.sectionLabel}).`);
+                                  toast.success(`Updated assignment for ${asgn.subjectName} (${asgn.sectionLabel}).`);
                                 } catch (err) {
-                                  setAssignError(err instanceof Error ? err.message : 'Unable to update assignment.');
+                                  toast.error(err instanceof Error ? err.message : 'Unable to update assignment.');
                                 } finally {
                                   setSubmitting(false);
                                 }

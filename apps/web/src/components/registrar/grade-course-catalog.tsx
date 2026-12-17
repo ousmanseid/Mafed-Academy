@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { BookOpen, CheckCircle2, Loader2, Plus, Power, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -88,6 +89,7 @@ export function GradeCourseCatalog({
   useEffect(() => {
     void load();
   }, [load]);
+  useRealtimeSync(['academics', 'registrar'], () => void load());
 
   const call = async (key: string, url: string, method: string, body: unknown, ok: string) => {
     setBusy(key);
