@@ -541,7 +541,7 @@ export class SessionService {
               FROM session s
               JOIN user_account u ON u.id = s.user_id
               LEFT JOIN person p ON p.id = u.person_id
-             WHERE s.token_hash = ${tokenHash}
+             WHERE s.token_hash = ${tokenHash}::bpchar
              LIMIT 1`,
         );
         const row = rows[0];
@@ -976,7 +976,7 @@ export class SessionService {
           FROM session s
           JOIN user_account u ON u.id = s.user_id
           LEFT JOIN person p ON p.id = u.person_id
-         WHERE s.token_hash = ${tokenHash}
+         WHERE s.token_hash = ${tokenHash}::bpchar
          LIMIT 1`,
     );
 
@@ -1145,7 +1145,7 @@ export class SessionService {
             UPDATE "session"
                SET "revoked_at" = NOW(),
                    "revoke_reason" = ${reason}
-             WHERE "token_hash" = ${tokenHash}
+             WHERE "token_hash" = ${tokenHash}::bpchar
                AND "revoked_at" IS NULL
             RETURNING "id", "user_id"
           )
