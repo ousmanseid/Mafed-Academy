@@ -381,7 +381,7 @@ function useBoardStoreState(enabled = true) {
 }
 
 const sharedBoardStore = createSharedRoleStore(useBoardStoreState, (store) => void store.refresh(true), {
-  domains: ['director', 'notifications'],
+  domains: ['director', 'hr', 'results', 'finance', 'notifications'],
   refresh: (store) => void store.refresh(true, true),
 });
 

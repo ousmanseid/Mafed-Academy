@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { AlertTriangle, Loader2, Mail, RotateCcw } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Card } from '@/components/ui/card';
@@ -63,6 +64,7 @@ export default function EmailDeliveryPage() {
     const t = setTimeout(() => void load(), 250);
     return () => clearTimeout(t);
   }, [load]);
+  useRealtimeSync(['admin'], () => void load());
 
   const retry = async (row: LogRow) => {
     setBusyId(row.id);

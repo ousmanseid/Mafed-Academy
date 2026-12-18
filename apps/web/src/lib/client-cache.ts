@@ -261,6 +261,20 @@ export function markClientCacheWrite(): void {
   invalidationVersion += 1;
 }
 
+/**
+ * Drops the cached private (per-user) reads, keeping public reference data (grades, years, subjects). Called when
+ * the live stream reports a change, so the refetch it triggers reads the database instead of a cached answer.
+ */
+export function invalidatePrivateClientCache(): void {
+  invalidationVersion += 1;
+  for (const key of cache.keys()) {
+    if (!key.startsWith('public\u0000')) cache.delete(key);
+  }
+  for (const key of inFlight.keys()) {
+    if (!key.startsWith('public\u0000')) inFlight.delete(key);
+  }
+}
+
 export function clearAllClientCaches(): void {
   invalidationVersion += 1;
   cache.clear();

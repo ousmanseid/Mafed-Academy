@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { invalidatePrivateClientCache } from '@/lib/client-cache';
 
 export type RealtimeSyncDomain =
   | 'admissions'
@@ -14,7 +15,11 @@ export type RealtimeSyncDomain =
   /** Sent only to the recipients of a new notification. */
   | 'notifications'
   /** Sent only to the members of a conversation that changed. */
-  | 'messages';
+  | 'messages'
+  /** Staff, vacancies, hiring, contracts and leave. */
+  | 'hr'
+  /** Accounts, roles, sessions and system configuration. */
+  | 'admin';
 
 type Listener = (domain: string | null) => void;
 
@@ -39,6 +44,8 @@ function openSharedStream() {
       } catch {
         domain = null;
       }
+      // The change is in the database now: cached reads made before it are stale.
+      invalidatePrivateClientCache();
       for (const l of [...listeners]) l(domain);
     });
     // The browser reconnects by itself after a dropped connection; events sent while it was down are not
@@ -50,6 +57,7 @@ function openSharedStream() {
     sharedSource.addEventListener('open', () => {
       if (!dropped) return;
       dropped = false;
+      invalidatePrivateClientCache();
       for (const l of [...listeners]) l(null);
     });
   } catch {
@@ -112,13 +120,20 @@ export function useRealtimeSync(
     let timer: ReturnType<typeof setTimeout> | null = null;
     let active = true;
 
+    // Throttled, not debounced: a burst of events (a bulk import, many teachers saving) gives one refresh soon
+    // after the first event and at most one per MIN_EVENT_REFRESH_GAP_MS afterwards. A debounce that restarts on
+    // every event would never refresh while events keep arriving.
+    const MIN_EVENT_REFRESH_GAP_MS = 1_500;
+    let lastEventRefreshAt = 0; // the first event after mounting refreshes after 250 ms
     const scheduleRefresh = () => {
-      if (!active) return;
-      if (timer) clearTimeout(timer);
+      if (!active || timer) return;
+      const wait = Math.max(250, lastEventRefreshAt + MIN_EVENT_REFRESH_GAP_MS - Date.now());
       timer = setTimeout(() => {
+        timer = null;
         lastRefreshAt = Date.now();
+        lastEventRefreshAt = lastRefreshAt;
         onUpdateRef.current();
-      }, 250);
+      }, wait);
     };
 
     const scheduleFocusRefresh = () => {

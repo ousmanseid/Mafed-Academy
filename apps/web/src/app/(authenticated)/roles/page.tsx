@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { getActorDisplayName } from '@mafed/shared';
 import { Shield, Lock, Loader2, Save } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -59,6 +60,7 @@ export default function RolesAndPbacMatrixPage() {
   useEffect(() => {
     loadMatrix();
   }, []);
+  useRealtimeSync(['admin'], () => void loadMatrix(true));
 
   const handleSelectRole = (role: RoleRecord) => {
     setSelectedCode(role.code);

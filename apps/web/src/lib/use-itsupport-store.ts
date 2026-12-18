@@ -398,7 +398,7 @@ function useItSupportStoreState(enabled = true) {
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
 const sharedItSupportStore = createSharedRoleStore(useItSupportStoreState, (store) => void store.refresh(true), {
-  domains: ['notifications'],
+  domains: ['admin', 'notifications'],
   refresh: (store) => void store.refresh(true, true),
 });
 export const ItSupportStoreProvider = sharedItSupportStore.Provider;

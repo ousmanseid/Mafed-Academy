@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   Shield,
   RefreshCw,
@@ -238,6 +239,8 @@ export default function SuperAdminConsolePage() {
     fetchActorsAndMetrics();
     fetchAuditLogs();
   }, [fetchActorsAndMetrics, fetchAuditLogs]);
+  // Accounts and roles changed by another administrator appear without a reload.
+  useRealtimeSync(['admin', 'hr'], () => void fetchActorsAndMetrics(true));
 
   // Handle role change in create modal
   const handleRoleSelection = (code: string) => {

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { Mail, RefreshCw, Search, AlertCircle } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -70,6 +71,7 @@ export default function AdmissionsRequestsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+  useRealtimeSync(['admissions', 'registrar'], () => void load());
 
   const pageEnd = Math.min(skip + PAGE_SIZE, total);
 

@@ -428,7 +428,7 @@ function useAdminStoreState(enabled = true) {
 }
 
 const sharedAdminStore = createSharedRoleStore(useAdminStoreState, (store) => void (store as any).refresh?.(true), {
-  domains: ['notifications'],
+  domains: ['admin', 'hr', 'academics', 'notifications'],
   refresh: (store) => void (store as any).refresh?.(true, true),
 });
 

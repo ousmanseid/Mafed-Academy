@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { Activity, ShieldAlert, Unlock, PowerOff, Loader2, RefreshCw } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { getActorDisplayName } from '@mafed/shared';
@@ -37,6 +38,7 @@ export default function SessionsAndLockoutsPage() {
   useEffect(() => {
     loadData();
   }, []);
+  useRealtimeSync(['admin'], () => void loadData(true));
 
   const handleRevokeSession = async (id: string) => {
     const res = await fetch(`/api/v1/superadmin/sessions/${encodeURIComponent(id)}/revoke`, {

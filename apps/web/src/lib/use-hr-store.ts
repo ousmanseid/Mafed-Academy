@@ -937,7 +937,8 @@ function useHrStoreState(enabled = true) {
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
 const sharedHrStore = createSharedRoleStore(useHrStoreState, (store) => void store.refresh(true), {
-  domains: ['notifications'],
+  // Hiring, contracts, leave and director decisions made by others refresh the HR dashboard.
+  domains: ['hr', 'director', 'notifications'],
   refresh: (store) => void store.refresh(true, true),
 });
 export const HrStoreProvider = sharedHrStore.Provider;

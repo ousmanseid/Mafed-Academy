@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { useAdmissionsStore } from '@/lib/use-admissions-store';
 import { extractApiError } from '@/lib/api-error';
 import { getAdmissionStatusBadgeClass, getReadableAdmissionStatus } from '@/lib/admissions-normalize';
@@ -106,6 +107,7 @@ export default function AdmissionsExaminationsPage() {
   useEffect(() => {
     void loadCandidates();
   }, [loadCandidates]);
+  useRealtimeSync(['admissions'], () => void loadCandidates());
 
   const openScoring = (c: Candidate) => {
     setScoring(c);

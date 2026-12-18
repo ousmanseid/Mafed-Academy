@@ -23,7 +23,11 @@ export type RealtimeDomain =
   | 'results'
   | 'director'
   | 'notifications'
-  | 'messages';
+  | 'messages'
+  /** Staff, vacancies, hiring, contracts and leave. */
+  | 'hr'
+  /** Accounts, roles, sessions and system configuration. */
+  | 'admin';
 
 export interface RealtimeEventPayload {
   domain: RealtimeDomain;
@@ -35,6 +39,11 @@ export interface RealtimeEventPayload {
   /** Messaging: the conversation that changed (sent only to its participants). */
   conversationId?: string;
   actorCode?: string;
+  /**
+   * Set on the generic "something in this area was written" events. Not delivered to students, guardians or
+   * applicants, whose portals only follow events about their own records.
+   */
+  broad?: boolean;
   timestamp: string;
 }
 
@@ -49,11 +58,12 @@ export interface SseMessageEvent {
 }
 
 const ROLE_SUBSCRIPTIONS: Record<string, Set<RealtimeDomain>> = {
-  [ActorCode.ACT_01]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
-  [ActorCode.ACT_02]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
-  [ActorCode.ACT_03]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
+  [ActorCode.ACT_01]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director', 'hr', 'admin']),
+  [ActorCode.ACT_02]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director', 'hr', 'admin']),
+  [ActorCode.ACT_03]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director', 'hr']),
   [ActorCode.ACT_04]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'parents', 'results', 'director']),
-  [ActorCode.ACT_05]: new Set(['admissions', 'finance', 'academics']),
+  [ActorCode.ACT_05]: new Set(['admissions', 'finance', 'academics', 'registrar']),
+  [ActorCode.ACT_06]: new Set(['hr', 'director']),
   [ActorCode.ACT_07]: new Set(['finance', 'admissions', 'registrar', 'students']),
   [ActorCode.ACT_08]: new Set(['results', 'academics', 'students']),
   [ActorCode.ACT_09]: new Set(['results', 'academics']),
@@ -61,9 +71,9 @@ const ROLE_SUBSCRIPTIONS: Record<string, Set<RealtimeDomain>> = {
   [ActorCode.ACT_11]: new Set(['students', 'results', 'academics', 'finance']),
   [ActorCode.ACT_12]: new Set(['parents', 'students', 'results', 'academics', 'finance']),
   [ActorCode.ACT_13]: new Set(['admissions', 'finance']),
-  [ActorCode.ACT_14]: new Set(['academics', 'registrar']),
-  [ActorCode.ACT_15]: new Set(['director', 'results', 'students']),
-  [ActorCode.ACT_16]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director']),
+  [ActorCode.ACT_14]: new Set(['academics', 'registrar', 'admin']),
+  [ActorCode.ACT_15]: new Set(['director', 'results', 'students', 'hr', 'finance']),
+  [ActorCode.ACT_16]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director', 'hr', 'admin']),
 };
 
 /**
@@ -206,6 +216,7 @@ export class RealtimeService implements OnModuleDestroy {
   private isDeliverable(evt: RealtimeEventPayload, scope: SubscriberScope | null): boolean {
     if (evt.targetUserIds) return false; // user-targeted events are matched by user id, never broadcast
     if (!scope) return true;
+    if (evt.broad) return false; // self-scoped portals follow only events about their own records
     if (evt.targetStudentId && !scope.studentIds.has(evt.targetStudentId)) return false;
     if (evt.targetApplicationId && !scope.applicationIds.has(evt.targetApplicationId)) return false;
     return true;

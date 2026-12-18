@@ -306,7 +306,7 @@ function useSuperAdminStoreState(enabled = true) {
 const sharedSuperAdminStore = createSharedRoleStore(
   useSuperAdminStoreState,
   (store) => void store.refresh(true),
-  { domains: ['notifications'], refresh: (store) => void store.refresh(true, true) },
+  { domains: ['admin', 'hr', 'notifications'], refresh: (store) => void store.refresh(true, true) },
 );
 
 export const SuperAdminStoreProvider = sharedSuperAdminStore.Provider;

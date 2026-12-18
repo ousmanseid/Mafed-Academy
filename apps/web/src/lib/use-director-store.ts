@@ -416,7 +416,7 @@ function useDirectorStoreState(enabled = true) {
 
 // One store per role section (mounted by the role's layout); see shared-role-store.tsx.
 const sharedDirectorStore = createSharedRoleStore(useDirectorStoreState, (store) => void store.refresh(true), {
-  domains: ['director', 'notifications'],
+  domains: ['director', 'hr', 'admissions', 'finance', 'results', 'notifications'],
   refresh: (store) => void store.refresh(true, true),
 });
 export const DirectorStoreProvider = sharedDirectorStore.Provider;
