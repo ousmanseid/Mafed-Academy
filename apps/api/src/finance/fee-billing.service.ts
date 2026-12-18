@@ -1,3 +1,4 @@
+import { EpochCache } from '../common/epoch-cache.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Errors } from '@mafed/shared';
@@ -922,7 +923,17 @@ export class FeeBillingService {
   }
 
   /** Dashboard figures, all from records. Pending or unverified money is reported apart from revenue. */
-  async summary(academicYearId?: string) {
+  /** Payments and invoices change through finance, admissions (applicant fees), parents/students (online pay) and registrar writes. */
+  private readonly summaryCache = new EpochCache<Awaited<ReturnType<FeeBillingService['computeSummary']>>>(
+    ['finance', 'admissions', 'parents', 'students', 'registrar'],
+    20_000,
+  );
+
+  summary(academicYearId?: string) {
+    return this.summaryCache.get(academicYearId ?? '', () => this.computeSummary(academicYearId));
+  }
+
+  private async computeSummary(academicYearId?: string) {
     const yearId =
       academicYearId ?? (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
     const enrollmentFilter: Prisma.InvoiceWhereInput = yearId ? { feeVersion: { academicYearId: yearId } } : {};

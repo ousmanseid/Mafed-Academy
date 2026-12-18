@@ -3044,13 +3044,17 @@ export class LeadershipOpsService {
 
     const enrollments = await this.prisma.studentEnrollment.findMany({
       where: { gradeId: appointment.gradeId, status: { in: ['Active', 'Repeating'] } },
-      include: {
+      // Only the fields the list shows: names, code and the first verified guardian.
+      select: {
+        studentId: true,
         student: {
-          include: {
-            person: true,
+          select: {
+            studentCode: true,
+            person: { select: { firstName: true, lastName: true } },
             parentStudentLinks: {
               where: { verificationStatus: 'Verified' },
-              include: { guardian: { include: { person: true } } },
+              select: { guardian: { select: { personId: true, person: { select: { firstName: true, lastName: true } } } } },
+              take: 1,
             },
           },
         },

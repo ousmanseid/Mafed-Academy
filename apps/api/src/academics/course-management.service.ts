@@ -243,19 +243,20 @@ export class CourseManagementService {
          WHERE cr.academic_year_id = ${academicYearId}::uuid AND cr.grade_id IN (${gradeList}) AND cr.status = 'Registered'
          GROUP BY cr.grade_id, cr.subject_id`,
       this.prisma.$queryRaw<Array<{ grade_id: string; subject_id: string; n: bigint }>>`
-        SELECT x.grade_id, x.subject_id, COUNT(DISTINCT x.enrollment_id) AS n FROM (
-          SELECT se.grade_id, ac.subject_id, se.id AS enrollment_id
+        SELECT se.grade_id, x.subject_id, COUNT(*) AS n FROM (
+          -- Distinct (enrollment, subject) pairs first: one enrollment has one grade, so counting pairs per grade
+          -- equals COUNT(DISTINCT enrollment) and avoids sorting every mark row.
+          SELECT sm.student_enrollment_id AS eid, ac.subject_id
             FROM student_mark sm
             JOIN assessment_component ac ON ac.id = sm.assessment_component_id
-            JOIN student_enrollment se ON se.id = sm.student_enrollment_id
-           WHERE se.academic_year_id = ${academicYearId}::uuid AND se.grade_id IN (${gradeList})
-          UNION ALL
-          SELECT se.grade_id, ms.subject_id, se.id
+          UNION
+          SELECT ml.student_enrollment_id, ms.subject_id
             FROM mark_submission_line ml
             JOIN mark_submission ms ON ms.id = ml.mark_submission_id
-            JOIN student_enrollment se ON se.id = ml.student_enrollment_id
-           WHERE se.academic_year_id = ${academicYearId}::uuid AND se.grade_id IN (${gradeList})
-        ) x GROUP BY x.grade_id, x.subject_id`,
+        ) x
+        JOIN student_enrollment se ON se.id = x.eid
+       WHERE se.academic_year_id = ${academicYearId}::uuid AND se.grade_id IN (${gradeList})
+       GROUP BY se.grade_id, x.subject_id`,
       this.prisma.$queryRaw<Array<{ grade_id: string; subject_id: string; n: bigint }>>`
         SELECT se.grade_id, pr.subject_id, COUNT(DISTINCT se.id) AS n
           FROM published_result pr

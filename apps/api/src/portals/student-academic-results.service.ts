@@ -722,8 +722,15 @@ export class StudentAcademicResultsService {
     if (!student) throw Errors.notFound('Student not found.');
     const current = student.enrollments.find((e) => ACTIVE_ENROLLMENT.includes(e.status)) ?? null;
     const pastEnrollmentIds = student.enrollments.filter((e) => e.id !== current?.id).map((e) => e.id);
-    const ctx = await this.enrollmentContext(student.enrollments.map((e) => e.id));
-    const policy = await this.loadPolicy();
+    // Independent reads run together (each is a round trip to the database).
+    const [ctx, policy, records] = await Promise.all([
+      this.enrollmentContext(student.enrollments.map((e) => e.id)),
+      this.loadPolicy(),
+      this.prisma.studentAcademicRecord.findMany({
+        where: { studentId },
+        orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
+      }),
+    ]);
 
     const entries: any[] = [];
     const coveredYearGrade = new Set<string>();
@@ -731,8 +738,10 @@ export class StudentAcademicResultsService {
       y ? [y.code, y.name].filter(Boolean).map((v) => v.trim().toLowerCase()) : [];
 
     // 1) Previous MAFED years from approved (published) results.
-    for (const enrollment of ctx.enrollments.filter((e) => pastEnrollmentIds.includes(e.id))) {
-      const report = await this.buildEnrollmentReport(enrollment, policy);
+    const pastEnrollments = ctx.enrollments.filter((e) => pastEnrollmentIds.includes(e.id));
+    const pastReports = await Promise.all(pastEnrollments.map((enrollment) => this.buildEnrollmentReport(enrollment, policy)));
+    for (const [i, enrollment] of pastEnrollments.entries()) {
+      const report = pastReports[i]!;
       const hasApproved = report.courses.some((c) => c.semester1 !== null || c.semester2 !== null);
       if (!hasApproved) continue;
       const year = ctx.year.get(enrollment.academicYearId);
@@ -768,10 +777,6 @@ export class StudentAcademicResultsService {
     // 2) Recorded report cards (student_academic_record).
     const currentYear = current ? ctx.year.get(ctx.enrollments.find((e) => e.id === current.id)!.academicYearId) : null;
     const currentYearKeys = new Set(yearKeys(currentYear));
-    const records = await this.prisma.studentAcademicRecord.findMany({
-      where: { studentId },
-      orderBy: [{ academicYear: 'desc' }, { grade: 'desc' }, { semester: 'asc' }],
-    });
     const grouped = new Map<string, typeof records>();
     for (const r of records) {
       // Older duplicate Ministry records kept only for audit are not part of the history.
@@ -877,8 +882,10 @@ export class StudentAcademicResultsService {
     }
 
     entries.sort((a, b) => (b.gradeNumber ?? 0) - (a.gradeNumber ?? 0) || b.sortKey - a.sortKey);
-    const plan = await computePreviousHistoryPlan(this.prisma, studentId);
-    const requirements = await this.historyRequirements(studentId, records);
+    const [plan, requirements] = await Promise.all([
+      computePreviousHistoryPlan(this.prisma, studentId),
+      this.historyRequirements(studentId, records),
+    ]);
     // Second-semester admission: the admission grade's Semester 1 comes from the previous school.
     const s1Slot = plan.slots.find((x) => x.kind === 'ReportCard' && x.gradeNumber === plan.entryGrade && x.fixedAcademicYear);
     if (s1Slot) {
