@@ -227,6 +227,7 @@ describe('Marks Workflow & Security Integration Suite (MOD-08, WF-07, IC-05, IC-
         findMany: vi.fn().mockResolvedValue([
           {
             id: 'pr-1',
+            studentEnrollmentId,
             subjectId,
             finalScore: new Prisma.Decimal(88),
             letterGrade: 'A',
