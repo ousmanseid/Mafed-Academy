@@ -1600,6 +1600,7 @@ model Invoice {
   @@index([applicationId])
   @@index([returningCaseId])
   @@index([status, issuedAt])
+  @@index([issuedAt])
   @@map("invoice")
 }
 
