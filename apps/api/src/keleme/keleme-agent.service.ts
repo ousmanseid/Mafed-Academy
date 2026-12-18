@@ -115,6 +115,16 @@ const EMPTY_RAG_RESULT: RagRetrievalResult = {
 /** Tools offered to the model per turn: above every actor's allowlist (the largest is ~20), within provider limits. */
 const MAX_MODEL_TOOLS = 40;
 
+/**
+ * How long to wait before retrying a Gemini 429/5xx: the RetryInfo delay Gemini sends ("23s"), else 2 s for a
+ * rate limit and 400 ms for a server error; never more than 10 s.
+ */
+export function geminiRetryDelayMs(status: number, body: string): number {
+  const m = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body || '');
+  const asked = m ? Math.ceil(Number(m[1]) * 1000) : status === 429 ? 2000 : 400;
+  return Math.min(Math.max(asked, 200), 10_000);
+}
+
 @Injectable()
 export class KelemeAgentService {
   private readonly logger = new Logger(KelemeAgentService.name);
@@ -798,7 +808,11 @@ export class KelemeAgentService {
           lastStatus = res.status;
           lastBody = await res.text().catch(() => '');
           if ((res.status === 429 || res.status >= 500) && attempt === 0) {
-            await new Promise((r) => setTimeout(r, 400));
+            // Rate limits are per minute: wait as long as Gemini asks (RetryInfo), capped so the chat never hangs.
+            const waitMs = geminiRetryDelayMs(res.status, lastBody);
+            if (res.status === 429) onStream?.({ type: 'status', stage: 'generating', detail: 'The AI service is busy, retrying...' });
+            await new Promise((r) => setTimeout(r, waitMs));
+            if (callerAborted()) throw new KelemeRequestAbortedError();
             continue;
           }
           break;

@@ -426,6 +426,10 @@ export class KelemeController {
     } catch (err: any) {
       if (err instanceof KelemeRequestAbortedError || signal?.aborted) throw new KelemeRequestAbortedError();
       const providerErr = err instanceof KelemeProviderUnavailableException ? err : null;
+      // Visible in the server log as well as the interaction log; the message never contains the API key.
+      this.logger.warn(
+        `Keleme provider error ${providerErr?.kelemeErrorCode || 'KELEME_PROVIDER_ERROR'} (${providerErr?.provider ?? '?'}/${providerErr?.model ?? '?'}): ${String(err?.message || err).slice(0, 300)}`,
+      );
       await this.logInteraction({
         callerUserId: this.safeUuid(callerContext.userId),
         actorCode: String(callerContext.actorCode),

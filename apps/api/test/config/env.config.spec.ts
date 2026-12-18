@@ -35,4 +35,10 @@ describe('Environment Configuration Validation (SC-30, CON-D)', () => {
     const invalidEnv = { ...validBaseEnv, NODE_ENV: 'staging' };
     expect(() => validateEnv(invalidEnv)).toThrow('Environment validation failed');
   });
+  it('accepts the short Keleme provider names and an empty Ollama endpoint', () => {
+    expect(validateEnv({ ...validBaseEnv, KELEME_AI_PROVIDER: 'gemini', KELEME_LOCAL_ENDPOINT: '' }).KELEME_AI_PROVIDER).toBe('google_gemini');
+    expect(validateEnv({ ...validBaseEnv, KELEME_AI_PROVIDER: ' OpenAI ' }).KELEME_AI_PROVIDER).toBe('openai_compatible');
+    expect(validateEnv({ ...validBaseEnv, KELEME_AI_PROVIDER: 'google_gemini' }).KELEME_AI_PROVIDER).toBe('google_gemini');
+    expect(() => validateEnv({ ...validBaseEnv, KELEME_AI_PROVIDER: 'mock' })).toThrow('Environment validation failed');
+  });
 });

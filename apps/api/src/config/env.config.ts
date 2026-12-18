@@ -84,10 +84,19 @@ export const envSchema = z.object({
 
   // Keleme AI (MOD-14, INT-11)
   KELEME_AI_ENABLED: z.preprocess((val) => val === 'true' || val === true, z.boolean()).default(true),
-  KELEME_AI_PROVIDER: z.enum(['local_ollama', 'google_gemini', 'openai_compatible']).default('local_ollama'),
+  // Short names are accepted (gemini, openai, ollama); the adapter reads the canonical value.
+  KELEME_AI_PROVIDER: z.preprocess(
+    (v) => {
+      const clean = typeof v === 'string' ? v.trim().toLowerCase() : v;
+      if (clean === '' || clean === undefined) return undefined;
+      return clean === 'gemini' ? 'google_gemini' : clean === 'openai' ? 'openai_compatible' : clean === 'ollama' ? 'local_ollama' : clean;
+    },
+    z.enum(['local_ollama', 'google_gemini', 'openai_compatible']).default('local_ollama'),
+  ),
   KELEME_AI_MODEL: z.string().default('gemini-1.5-flash'),
   KELEME_AI_API_KEY: z.string().optional().default(''),
-  KELEME_LOCAL_ENDPOINT: z.string().url().default('http://localhost:11434'),
+  // Only used when KELEME_AI_PROVIDER=local_ollama; empty or absent is fine for Gemini / OpenAI-compatible.
+  KELEME_LOCAL_ENDPOINT: z.preprocess((v) => (v === '' ? undefined : v), z.string().url().default('http://localhost:11434')),
   KELEME_AI_BASE_URL: z.string().optional().default(''),
 
   // Rate Limiting (SC-02, SC-33)
