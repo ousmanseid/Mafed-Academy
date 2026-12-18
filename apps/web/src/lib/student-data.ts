@@ -137,7 +137,6 @@ export interface PublishedResultItem {
   teacherName: string;
   credits: number;
   assignmentScore: number; // Max 20
-  midtermScore: number; // Max 30
   finalExamScore: number; // Max 50
   totalScore: number; // Max 100
   letterGrade: string;

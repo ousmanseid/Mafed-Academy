@@ -56,7 +56,6 @@ export interface GradebookEntry {
   gradeSection: string;
   subject: string;
   assignmentScore: number; // /20 Formative continuous assessment
-  midtermScore: number; // /30 Midterm examination
   finalExamScore: number; // /50 Summative final examination
   totalScore: number; // /100 Total marks
   letterGrade: string; // 'A+', 'A', 'B', etc.

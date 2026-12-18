@@ -176,7 +176,14 @@ export function HistoryCoursePicker({
       {open && pos && createPortal(
         <div
           ref={panel}
-          style={{ position: 'fixed', left: pos.left, top: pos.top, bottom: pos.bottom, width: pos.width }}
+          style={{
+            position: 'fixed',
+            // At least wide enough for full course names; kept inside the window.
+            width: Math.max(pos.width, 360),
+            left: Math.max(8, Math.min(pos.left, (typeof window !== 'undefined' ? window.innerWidth : 1200) - Math.max(pos.width, 360) - 8)),
+            top: pos.top,
+            bottom: pos.bottom,
+          }}
           className="z-[130] rounded-lg border border-slate-200 bg-white shadow-xl"
         >
           <div className="flex items-center gap-1.5 border-b border-slate-100 px-2 py-1.5">
@@ -212,11 +219,11 @@ export function HistoryCoursePicker({
                     c.id === value ? 'bg-slate-50 font-semibold' : ''
                   }`}
                 >
-                  <span className="truncate">{c.name}</span>
-                  <span className="shrink-0 font-mono text-[10px] text-slate-400">
-                    {c.code}
-                    {c.departmentName ? ` · ${c.departmentName}` : ''}
+                  <span className="min-w-0">
+                    <span className="block truncate" title={c.name}>{c.name}</span>
+                    {c.departmentName && <span className="block truncate text-[10px] font-normal text-slate-400">{c.departmentName}</span>}
                   </span>
+                  <span className="shrink-0 font-mono text-[10px] text-slate-500">{c.code}</span>
                 </button>
               </li>
             ))}
