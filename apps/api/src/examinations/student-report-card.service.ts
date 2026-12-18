@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { mean, rankCohort } from './academic-calculation.js';
+import { semesterForTerm } from '../academics/course-enrollment.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { GradeScaleService } from './grade-scale.service.js';
 import { AttendanceAbsenceThresholdService } from '../attendance/attendance-absence-threshold.service.js';
@@ -68,7 +69,8 @@ export interface StudentReportCard {
     maxTotalScore: number;
     averageScore: number;
     averagePercentage: number;
-    sectionRank: number;
+    /** Null while the student's semester is incomplete (not every registered course has a published total). */
+    sectionRank: number | null;
     totalStudentsInSection: number;
     isPromotedEligible: boolean;
   };
@@ -297,31 +299,62 @@ export class StudentReportCardService {
     });
 
     // One query for the whole cohort instead of one sequential query per classmate (N+1).
-    const peerResults =
-      peers.length > 0
-        ? await this.prisma.publishedResult.findMany({
-            where: {
-              studentEnrollmentId: { in: peers.map((peer) => peer.id) },
-              resultPublication: { examinationId, isCurrent: true },
-            },
-            select: { studentEnrollmentId: true, finalScore: true },
-            take: 15000,
+    const peerIds = peers.map((peer) => peer.id);
+    if (!peerIds.includes(studentEnrollmentId)) peerIds.push(studentEnrollmentId);
+    const exam = await this.prisma.examination.findUnique({ where: { id: examinationId }, select: { termId: true } });
+    const term = exam?.termId ? await this.prisma.term.findUnique({ where: { id: exam.termId } }) : null;
+    const semester = term ? semesterForTerm(term as any) : null;
+    const [peerResults, registrations] = await Promise.all([
+      this.prisma.publishedResult.findMany({
+        where: {
+          studentEnrollmentId: { in: peerIds },
+          resultPublication: { examinationId, isCurrent: true },
+        },
+        select: { studentEnrollmentId: true, subjectId: true, finalScore: true, publishedAt: true },
+        take: 15000,
+      }),
+      semester
+        ? this.prisma.studentCourseRegistration.findMany({
+            where: { studentEnrollmentId: { in: peerIds }, semester, status: { not: 'Dropped' } },
+            select: { studentEnrollmentId: true, subjectId: true },
           })
-        : [];
-    const scoresByPeer = new Map<string, number[]>();
-    for (const result of peerResults) {
-      const scores = scoresByPeer.get(result.studentEnrollmentId) ?? [];
-      scores.push(Number(result.finalScore));
-      scoresByPeer.set(result.studentEnrollmentId, scores);
-    }
+        : Promise.resolve([] as Array<{ studentEnrollmentId: string; subjectId: string }>),
+    ]);
 
-    // Same rule as every other dashboard: competition ranking of averages, equal averages share a rank,
-    // and only students with published results are ranked.
+    // Same rule as the student portal, the Registrar, Grade Head and Department Head views: one total per course
+    // (the newest published row when a course was re-published), a semester average only when every registered
+    // course has a published total, competition ranking (equal averages share a rank), and students with an
+    // incomplete semester are not ranked.
+    const latest = new Map<string, { enrollmentId: string; subjectId: string; score: number; at: number }>();
+    for (const r of peerResults) {
+      const key = `${r.studentEnrollmentId}|${r.subjectId}`;
+      const at = r.publishedAt ? new Date(r.publishedAt).getTime() : 0;
+      const prev = latest.get(key);
+      if (!prev || prev.at < at) latest.set(key, { enrollmentId: r.studentEnrollmentId, subjectId: r.subjectId, score: Number(r.finalScore), at });
+    }
+    const totals = new Map<string, Map<string, number>>();
+    for (const r of latest.values()) {
+      const m = totals.get(r.enrollmentId) ?? new Map<string, number>();
+      m.set(r.subjectId, r.score);
+      totals.set(r.enrollmentId, m);
+    }
+    const registered = new Map<string, Set<string>>();
+    for (const r of registrations) {
+      const set = registered.get(r.studentEnrollmentId) ?? new Set<string>();
+      set.add(r.subjectId);
+      registered.set(r.studentEnrollmentId, set);
+    }
     const averages = new Map<string, number | null>();
-    for (const [id, scores] of scoresByPeer) averages.set(id, mean(scores));
-    if (!averages.has(studentEnrollmentId)) averages.set(studentEnrollmentId, studentAvgScore);
+    for (const id of peerIds) {
+      const subjectTotals = totals.get(id);
+      if (!subjectTotals || subjectTotals.size === 0) continue;
+      const expected = registered.get(id);
+      const complete = !expected || [...expected].every((sid) => subjectTotals.has(sid));
+      averages.set(id, complete ? mean([...subjectTotals.values()]) : null);
+    }
+    void studentAvgScore; // the student's own average comes from the same published rows as everyone else's
     const { ranks, rankedCount } = rankCohort(averages);
-    const rank = ranks.get(studentEnrollmentId) ?? rankedCount;
+    const rank = ranks.get(studentEnrollmentId) ?? null;
     const totalStudents = rankedCount;
 
     return { rank, totalStudents };

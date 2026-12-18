@@ -86,8 +86,9 @@ describe('StudentReportCardService (MOD-08, UC-33, TC-036, FR-014)', () => {
           const ids: string[] = args.where.studentEnrollmentId?.in ?? [];
           return Promise.resolve(
             ids.flatMap((id) =>
-              (peerScores[id] ?? []).map((score) => ({
+              (peerScores[id] ?? []).map((score, i) => ({
                 studentEnrollmentId: id,
+                subjectId: `sub-${i + 1}`,
                 finalScore: new Prisma.Decimal(score),
               })),
             ),
@@ -125,6 +126,24 @@ describe('StudentReportCardService (MOD-08, UC-33, TC-036, FR-014)', () => {
     expect(card.summary.isPromotedEligible).toBe(true);
     expect(card.attendance.totalSessions).toBe(20);
     expect(card.attendance.presentCount).toBe(19);
+  });
+
+  it('leaves a student with an incomplete semester unranked, like every other dashboard', async () => {
+    mockPrisma.examination.findUnique.mockResolvedValue({ id: examId, name: 'Semester 1 Final Examination', termId: 'term-1' });
+    mockPrisma.term = { findUnique: vi.fn().mockResolvedValue({ id: 'term-1', name: 'Semester 1', sequenceNo: 1 }) };
+    // Both students registered for three courses; the student has two published totals, the peer all three.
+    mockPrisma.studentCourseRegistration = {
+      findMany: vi.fn().mockResolvedValue(
+        [enrId, 'enr-peer-2'].flatMap((id) => ['sub-1', 'sub-2', 'sub-3'].map((subjectId) => ({ studentEnrollmentId: id, subjectId }))),
+      ),
+    };
+    peerScores['enr-peer-2'] = [60, 61, 62];
+    const card = await service.generateReportCard(enrId, examId);
+    expect(card.summary.sectionRank).toBeNull();
+    expect(card.summary.totalStudentsInSection).toBe(1); // only the complete peer is ranked
+    expect(mockPrisma.studentCourseRegistration.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ semester: 'Semester 1' }) }),
+    );
   });
 
   it('ranks below a classmate with a higher average using a single batched peer query', async () => {

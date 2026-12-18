@@ -304,6 +304,7 @@ describe('Academic Operations & Teaching Lifecycle E2E Suite (WF-05, WF-06, WF-0
         findMany: vi.fn().mockResolvedValue([
           {
             id: 'pres-1',
+            studentEnrollmentId,
             subjectId,
             finalScore: new Prisma.Decimal(90),
             letterGrade: 'A',
