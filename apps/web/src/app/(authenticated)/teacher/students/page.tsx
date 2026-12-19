@@ -13,6 +13,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/lib/toast';
+import { ClassYearResults } from '@/components/academics/year-results-table';
 
 export default function TeacherStudentsPage() {
   const { students, teacherAssignments, loading, error, addPastoralNote } = useTeacherStore();
@@ -202,6 +203,9 @@ export default function TeacherStudentsPage() {
           ))}
         </div>
       )}
+
+      {/* Year results of the classes and subjects taught (First Semester, Second Semester, Average). */}
+      <ClassYearResults mode="teacher" />
     </div>
   );
 }

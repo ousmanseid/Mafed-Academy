@@ -482,7 +482,7 @@ export class AcademicStructureController {
   @Get('timetables/section/:id')
   @RequireActor(
     ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_05,
-    ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_14, ActorCode.ACT_16,
+    ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_14,
   )
   async getSectionTimetable(@Param('id') sectionId: string) {
     return await this.gradeTimetables.sectionTimetable(sectionId);

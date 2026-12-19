@@ -6,12 +6,12 @@ import { KelemeModule } from '../keleme/keleme.module.js';
 import { IamMailerService } from './iam-mailer.service.js';
 import { IamService } from './iam.service.js';
 import { IamController } from './iam.controller.js';
-import { AuditorController, SharedAuditController } from './auditor.controller.js';
+import { SharedAuditController } from './shared-audit.controller.js';
 
 @Global()
 @Module({
   imports: [DatabaseModule, AuditModule, AuthModule, KelemeModule],
-  controllers: [IamController, AuditorController, SharedAuditController],
+  controllers: [IamController, SharedAuditController],
   providers: [IamMailerService, IamService],
   exports: [IamMailerService, IamService],
 })

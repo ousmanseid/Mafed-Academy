@@ -11,6 +11,7 @@ import {
   feeItemLabel,
   feeKey,
   invoiceFigures,
+  PAYMENT_FIGURE_SELECT,
   round2,
 } from './invoice-builder.js';
 import { ensureApplicationInvoiceTx } from './admission-fee.js';
@@ -130,7 +131,7 @@ export class FeeIntegrityService {
         feeVersion: { select: { periodCount: true } },
         monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
         adjustments: { select: { adjustmentType: true, amountEtb: true }, take: 50 },
-        payments: { select: { amount: true, status: true }, take: 50 },
+        payments: { select: PAYMENT_FIGURE_SELECT, take: 50 },
       },
       take: 5000,
     });

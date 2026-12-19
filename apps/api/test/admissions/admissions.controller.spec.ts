@@ -135,7 +135,6 @@ describe('AdmissionsController (MOD-02, UC-05..UC-11)', () => {
       mockReservation,
       mockOfferAcceptance,
       undefined,
-      undefined,
       prisma as any,
     );
     const res = await withPrisma.listContactInquiries('seats', '500', '-3');

@@ -15,7 +15,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { ActorCode } from '@mafed/shared';
+import { ActorCode, Errors } from '@mafed/shared';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import { CurrentSession, RequireActor } from '../auth/decorators/auth.decorators.js';
 import type { SmisSession } from '../auth/session.service.js';
@@ -23,16 +23,22 @@ import { SessionService } from '../auth/session.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { IamService } from './iam.service.js';
 import { IamMailerService } from './iam-mailer.service.js';
+import { RealtimeService } from '../events/realtime.service.js';
 
+/**
+ * Super Admin console. Admins (ACT-02) use the same console except creating accounts, changing roles and
+ * permissions, and acting on Super Admin / Administrator accounts (checked in the service).
+ */
 @Controller('superadmin')
 @UseGuards(SmisAuthzGuard)
-@RequireActor(ActorCode.ACT_01)
+@RequireActor(ActorCode.ACT_01, ActorCode.ACT_02)
 export class IamController {
   constructor(
     private readonly iamService: IamService,
     private readonly sessionService: SessionService,
     private readonly auditService: AuditLogService,
     @Optional() private readonly mailer?: IamMailerService,
+    @Optional() private readonly realtime?: RealtimeService,
   ) {}
 
   @Get('actors')
@@ -47,6 +53,7 @@ export class IamController {
   }
 
   @Post('actors')
+  @RequireActor(ActorCode.ACT_01)
   async createActor(
     @Body() body: any,
     @CurrentSession() session: SmisSession,
@@ -119,16 +126,24 @@ export class IamController {
     @Query('actorRole') actorRole?: string,
     @Query('search') search?: string,
     @Query('limit') limit?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+    @Query('before') before?: string,
   ) {
+    const date = (v?: string) => (v && !Number.isNaN(new Date(v).getTime()) ? new Date(v) : undefined);
+    const take = Math.min(Math.max(Number(limit) || 100, 1), 500);
     const logs = await this.auditService.queryLogs({
       targetEntity,
       eventCategory,
       action,
       actorRole,
       search,
-      limit: limit ? Number(limit) : 150,
+      from: date(from),
+      to: date(to),
+      before: date(before),
+      limit: take,
     });
-    return { logs, total: logs.length };
+    return { success: true, logs, total: logs.length, hasMore: logs.length === take };
   }
 
   @Get('roles')
@@ -137,6 +152,7 @@ export class IamController {
   }
 
   @Put('roles/:code/permissions')
+  @RequireActor(ActorCode.ACT_01)
   async updateRolePermissions(
     @Param('code') code: string,
     @Body() body: { permissions: string[] },
@@ -163,7 +179,15 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    await this.sessionService.revokeSessionById(sessionId, 'SuperAdminRevoked');
+    const target = await this.sessionService.describeSession(sessionId);
+    if (!target) throw Errors.notFound('Session not found.');
+    if (target.userId === session.userId && target.id === session.sessionRecordId) {
+      throw Errors.conflict('This is your own current session. Use Sign out instead.', 'OWN_SESSION');
+    }
+    await this.iamService.assertMayManageUser(session.actorCode, target.userId);
+    await this.sessionService.revokeSessionById(sessionId, session.actorCode === ActorCode.ACT_01 ? 'SuperAdminRevoked' : 'AdminRevoked');
+    // The revoked browser loses its live stream now (not at the next minute's check) and its next request is refused.
+    this.realtime?.closeSessionStreams(sessionId);
     await this.auditService.log({
       entityType: 'Session',
       entityId: sessionId,
@@ -172,8 +196,11 @@ export class IamController {
       actorUserId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
+      reason: `Session of ${target.username} revoked`,
+      beforeState: { username: target.username, ipAddress: target.ipAddress, userAgent: target.userAgent, createdAt: target.createdAt },
+      afterState: { revokedAt: new Date().toISOString() },
     });
-    return { success: true };
+    return { success: true, sessionId, revoked: true };
   }
 
   @Get('lockouts')

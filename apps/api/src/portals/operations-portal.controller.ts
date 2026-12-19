@@ -38,11 +38,7 @@ export class OperationsPortalController {
   // GET finance/payments is served by FinanceController (search, provider filter, student and invoice
   // details). A second registration here shadowed it and returned bare rows.
 
-  @Get('finance/refunds')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_16)
-  async getFinanceRefunds() {
-    return { success: true, data: await this.ops.listFinanceRefunds() };
-  }
+  // GET finance/refunds is served by FinanceController (payer and reviewer names, status filter, paging).
 
   @Get('staff/appointments')
   @RequireActor(ActorCode.ACT_03, ActorCode.ACT_06, ActorCode.ACT_02, ActorCode.ACT_01)

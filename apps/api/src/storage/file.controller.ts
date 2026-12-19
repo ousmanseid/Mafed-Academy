@@ -49,7 +49,6 @@ const STAFF_FILE_VIEW_ACTORS = new Set<string>([
   ActorCode.ACT_05,
   ActorCode.ACT_06,
   ActorCode.ACT_07,
-  ActorCode.ACT_16,
 ]);
 
 /**
@@ -419,7 +418,6 @@ export class FileController {
     ActorCode.ACT_11,
     ActorCode.ACT_12,
     ActorCode.ACT_13,
-    ActorCode.ACT_16,
   )
   async viewInline(
     @Param('fileId', ParseUUIDPipe) fileId: string,
@@ -497,7 +495,6 @@ export class FileController {
     ActorCode.ACT_11,
     ActorCode.ACT_12,
     ActorCode.ACT_13,
-    ActorCode.ACT_16,
   )
   async getSignedUrl(
     @Param('fileId', ParseUUIDPipe) fileId: string,

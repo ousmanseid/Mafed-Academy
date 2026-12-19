@@ -12,7 +12,6 @@ import {
   TimetablePeriod,
   AttendanceRecordItem,
   AssignmentItem,
-  ExaminationScheduleItem,
   PublishedResultItem,
   MonthlyFeeObligation,
   PaymentTransaction,
@@ -32,7 +31,7 @@ export function clearAllStudentState(): void {
       'timetable',
       'attendance',
       'assignments',
-      'examinations',
+      'examinations', // legacy cache of the removed final-exam schedule
       'results',
       'fee_obligations',
       'payments',
@@ -202,40 +201,6 @@ function mapAssignment(a: any): AssignmentItem {
   };
 }
 
-function mapExamination(e: any): ExaminationScheduleItem {
-  const window = [e.windowStart, e.windowEnd].filter(Boolean);
-  const date = window.length === 2 && window[0] !== window[1] ? `${window[0]} – ${window[1]}` : window[0] || '';
-  const paper = String(e.paperTitle || '');
-  const examType: ExaminationScheduleItem['examType'] = e.assessmentType === 'final' || /final/i.test(paper)
-    ? 'Final'
-    : /practical|lab/i.test(paper)
-    ? 'Practical'
-    : /model|national/i.test(paper)
-    ? 'National Model'
-    : 'Test';
-  return {
-    id: e.id,
-    title: e.title || '',
-    subjectName: e.subjectName || '',
-    subjectCode: e.subjectCode || '',
-    paperTitle: [e.title, paper].filter(Boolean).join(' · '),
-    examType,
-    date,
-    startTime: '',
-    time: '',
-    durationMinutes: 0,
-    classroomVenue: '',
-    hall: e.hall || '',
-    seatNumber: e.seatNumber || '',
-    invigilator: '',
-    maxMarks: Number(e.maxMarks || 0),
-    instructions: '',
-    isPublished: e.isPublished !== false,
-    windowStart: e.windowStart || undefined,
-    windowEnd: e.windowEnd || undefined,
-  };
-}
-
 function mapAnnouncement(a: any): StudentAnnouncementItem {
   const publishedAt = a.publishedAt || a.createdAt || '';
   const content = String(a.content || a.bodySanitized || '');
@@ -369,9 +334,6 @@ function useStudentStoreState(enabled = true) {
   const [assignments, setAssignmentsState] = useState<AssignmentItem[]>(() =>
     getStored('assignments', [])
   );
-  const [examinations, setExaminationsState] = useState<ExaminationScheduleItem[]>(() =>
-    getStored('examinations', [])
-  );
   const [results, setResultsState] = useState<PublishedResultItem[]>(() =>
     getStored('results', [])
   );
@@ -407,7 +369,7 @@ function useStudentStoreState(enabled = true) {
   const [isLoading, setIsLoading] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
   const reloadRef = useRef<Partial<Record<
-    'assignments' | 'examinations' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile',
+    'assignments' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile',
     () => Promise<void>
   >> | null>(null);
 
@@ -525,8 +487,6 @@ function useStudentStoreState(enabled = true) {
         .catch(() => {});
     const loadTimetable = () => loadInto('/api/v1/students/me/timetable', (p) => p as TimetablePeriod, setTimetableState);
     const loadAssignments = () => loadInto('/api/v1/students/me/assignments', mapAssignment, setAssignmentsState);
-    const loadExaminations = () =>
-      loadInto('/api/v1/students/me/examinations', mapExamination, setExaminationsState);
     const loadAnnouncements = () =>
       loadInto('/api/v1/communications/announcements/feed', mapAnnouncement, setAnnouncementsState, 'announcements');
     const loadNotifications = () =>
@@ -535,7 +495,6 @@ function useStudentStoreState(enabled = true) {
       loadInto('/api/v1/communications/requests/my-requests', mapRequest, setRequestsState, 'requests');
     reloadRef.current = {
       assignments: loadAssignments,
-      examinations: loadExaminations,
       timetable: loadTimetable,
       announcements: loadAnnouncements,
       notifications: loadNotifications,
@@ -550,7 +509,6 @@ function useStudentStoreState(enabled = true) {
     void fetchFeeTotals();
     void loadTimetable();
     void loadAssignments();
-    void loadExaminations();
     void loadAnnouncements();
     void loadNotifications();
     void loadRequests();
@@ -635,7 +593,7 @@ function useStudentStoreState(enabled = true) {
     });
   }, []);
 
-  const reload = useCallback(async (...keys: Array<'assignments' | 'examinations' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile'>) => {
+  const reload = useCallback(async (...keys: Array<'assignments' | 'timetable' | 'announcements' | 'notifications' | 'requests' | 'feeTotals' | 'profile'>) => {
     const loaders = reloadRef.current;
     if (!loaders) return;
     await Promise.all(keys.map((k) => loaders[k]?.()));
@@ -647,7 +605,6 @@ function useStudentStoreState(enabled = true) {
       void reload(
         'profile',
         'assignments',
-        'examinations',
         'timetable',
         'announcements',
         'notifications',
@@ -843,7 +800,6 @@ function useStudentStoreState(enabled = true) {
     timetable,
     attendance,
     assignments,
-    examinations,
     results,
     feeObligations,
     payments,

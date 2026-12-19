@@ -397,6 +397,31 @@ export class AcademicOperationsController {
     return this.leadershipOps.getGradeRankPreview(String(examinationId ?? ''), session, req.activeAppointment);
   }
 
+  /** Academic-year results table (First Semester, Second Semester, Average, totals, ranks) of a section of the grade. */
+  @Get('gradehead/year-results')
+  @RequireActor(ActorCode.ACT_10)
+  @RequireAppointment('HeadOfGrade')
+  getGradeYearResults(
+    @Query('academicYearId') academicYearId: string | undefined,
+    @Query('gradeId') gradeId: string | undefined,
+    @Query('sectionId') sectionId: string | undefined,
+    @CurrentSession() session: SmisSession,
+    @Req() req: AppointmentRequest,
+  ) {
+    return this.leadershipOps.getGradeYearResults(session, { academicYearId, gradeId, sectionId }, req.activeAppointment);
+  }
+
+  /** Year results of the sections and subjects the teacher teaches (Department Head: the department's subjects). */
+  @Get('teacher/year-results')
+  @RequireActor(ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10)
+  getTeachingYearResults(
+    @Query('academicYearId') academicYearId: string | undefined,
+    @Query('sectionId') sectionId: string | undefined,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return this.leadershipOps.getTeachingYearResults(session, { academicYearId, sectionId });
+  }
+
   /** Academic years and examinations (with semester) of the Head of Grade's grade, for the consolidated view. */
   @Get('gradehead/consolidated/examinations')
   @RequireActor(ActorCode.ACT_10)

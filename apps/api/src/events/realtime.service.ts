@@ -73,7 +73,6 @@ const ROLE_SUBSCRIPTIONS: Record<string, Set<RealtimeDomain>> = {
   [ActorCode.ACT_13]: new Set(['admissions', 'finance']),
   [ActorCode.ACT_14]: new Set(['academics', 'registrar', 'admin']),
   [ActorCode.ACT_15]: new Set(['director', 'results', 'students', 'hr', 'finance']),
-  [ActorCode.ACT_16]: new Set(['admissions', 'finance', 'registrar', 'academics', 'students', 'results', 'director', 'hr', 'admin']),
 };
 
 /**
@@ -141,6 +140,18 @@ export class RealtimeService implements OnModuleDestroy {
       clearInterval(this.recheckTimer);
       this.recheckTimer = null;
     }
+  }
+
+  /** Ends the live streams of one session at once (used when an administrator revokes it). */
+  closeSessionStreams(sessionId: string): number {
+    let closed = 0;
+    for (const close$ of [...(this.openStreams.get(sessionId) ?? [])]) {
+      close$.next();
+      close$.complete();
+      closed++;
+    }
+    this.openStreams.delete(sessionId);
+    return closed;
   }
 
   /**

@@ -156,9 +156,11 @@ export class AcademicRecordsService {
       if (!name) {
         throw Errors.validation('Each subject record must include a subject name.');
       }
+      // Previous-school subject marks are always out of 100, entered exactly as the source report card prints
+      // them; MAFED's own assessment scale (Test/Assignment/Final) never applies to them.
       const maxMarks = Number(item.maxMarks ?? 100);
-      if (!Number.isFinite(maxMarks) || maxMarks <= 0 || maxMarks > 1000) {
-        throw Errors.validation(`Invalid maximum marks (${maxMarks}) for subject '${name}'.`);
+      if (maxMarks !== 100) {
+        throw Errors.validation(`Previous-school marks are recorded out of 100; '${name}' was given out of ${item.maxMarks}.`, undefined, 'PREVIOUS_MARK_SCALE');
       }
       if (item.score === null || item.score === undefined || String(item.score).trim() === '') {
         throw Errors.validation(`A score is required for '${name}'; leave out subjects without a recorded mark.`);
@@ -1552,7 +1554,11 @@ export class AcademicRecordsService {
       const subjectName = m[1]!.trim();
       const score = Number(m[2]);
       const maxMarks = m[3] ? Number(m[3]) : 100;
-      if (score < 0 || score > maxMarks || maxMarks <= 0) {
+      if (maxMarks !== 100) {
+        errors.push(`'${subjectName}' must be out of 100 (previous-school marks use the 100-point scale), not ${maxMarks}.`);
+        continue;
+      }
+      if (score < 0 || score > maxMarks) {
         errors.push(`Score ${score}/${maxMarks} out of bounds for '${subjectName}'.`);
         continue;
       }

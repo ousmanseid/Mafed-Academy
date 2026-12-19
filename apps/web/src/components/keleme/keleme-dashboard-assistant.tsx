@@ -33,7 +33,6 @@ export const KELEME_SUGGESTIONS_BY_ACTOR: Partial<Record<ActorCode, string[]>> =
   [ActorCode.ACT_13]: ['What is the status of my admission application?', 'Explain the Mafed Academy admission process', 'What documents are required for Grade 9 admission?'],
   [ActorCode.ACT_14]: ['Summarize open IT support tickets, locked accounts & workstation health', 'How do I handle a locked account or activation issue?', 'Write a concise incident update for staff'],
   [ActorCode.ACT_15]: ['Summarize latest institutional KPIs & Board pack readiness', 'What fee tariffs and staffing summaries are active?', 'What are the boundaries of School Board access?'],
-  [ActorCode.ACT_16]: ['Summarize immutable audit trail counts & system health', 'Summarize institutional admission & finance ledger integrity', 'How does IC-14 protect the audit log?'],
 };
 
 const FALLBACK_SUGGESTIONS = ['What can you help me with?', 'Explain artificial intelligence in simple terms'];

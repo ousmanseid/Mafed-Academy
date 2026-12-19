@@ -88,7 +88,7 @@ describe('Stage 4 IT Support Operations Service (ACT-14)', () => {
     expect(audit.log).toHaveBeenCalled();
   });
 
-  it('blocks IT Support from issuing recovery links for SuperAdmin/Director/Auditor (SC-05)', async () => {
+  it('blocks IT Support from issuing recovery links for SuperAdmin/Director/protected accounts (SC-05)', async () => {
     prisma.userAccount.findUnique.mockResolvedValue({
       id: 'usr-super',
       username: 'superadmin',

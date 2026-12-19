@@ -133,14 +133,13 @@ export const WORKSPACE_HOME_BY_ACTOR: Record<ActorCode, { label: string; href: s
   [ActorCode.ACT_13]: { label: 'Applicant Tracker', href: '/applicant', icon: FileSearch },
   [ActorCode.ACT_14]: { label: 'IT Support Desk', href: '/it-support', icon: Monitor },
   [ActorCode.ACT_15]: { label: 'School Board', href: '/board', icon: LayoutDashboard },
-  [ActorCode.ACT_16]: { label: 'Auditor & Inspector', href: '/auditor', icon: Shield },
 };
 
 export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'Super Admin IAM', href: '/admin/super', icon: ShieldCheck, allowedActors: [ActorCode.ACT_01] },
   { label: 'Role Matrix & PBAC', href: '/roles', icon: KeyRound, allowedActors: [ActorCode.ACT_01] },
   { label: 'Sessions & Lockouts', href: '/sessions', icon: Activity, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14] },
-  { label: 'Immutable Audit Trail', href: '/audit', icon: FileSearch, allowedActors: [ActorCode.ACT_01, ActorCode.ACT_16] },
+  { label: 'Immutable Audit Trail', href: '/audit', icon: FileSearch, allowedActors: [ActorCode.ACT_01] },
   { label: 'Admin Operations', href: '/admin', icon: Building, allowedActors: [ActorCode.ACT_02] },
   { label: 'Campus Facilities', href: '/admin/facilities', icon: Building, allowedActors: [ActorCode.ACT_02, ActorCode.ACT_03] },
   { label: 'Director Executive', href: '/director', icon: Award, allowedActors: [ActorCode.ACT_03] },
@@ -161,7 +160,6 @@ export const CONSOLE_NAV_ITEMS: NavItem[] = [
   { label: 'IT Support Desk', href: '/it-support', icon: Monitor, allowedActors: [ActorCode.ACT_14] },
   { label: 'Workstations', href: '/it-support/workstations', icon: Monitor, allowedActors: [ActorCode.ACT_14] },
   { label: 'School Board', href: '/board', icon: LayoutDashboard, allowedActors: [ActorCode.ACT_15] },
-  { label: 'Auditor & Inspector', href: '/auditor', icon: Shield, allowedActors: [ActorCode.ACT_16] },
 ];
 
 export const ADMIN_NAV_ITEMS: NavItem[] = [
@@ -173,6 +171,14 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
   { label: 'Section Capacity & Rosters', href: '/admin/sections', icon: Users, section: 'Campus & Rosters', allowedActors: [ActorCode.ACT_02] },
   { label: 'Announcements & Notices', href: '/admin/announcements', icon: Megaphone, section: 'Communication & Assets', allowedActors: [ActorCode.ACT_02] },
   { label: 'Asset & Equipment Issuance', href: '/admin/assets', icon: Package, section: 'Communication & Assets', allowedActors: [ActorCode.ACT_02] },
+  // The Super Admin console, without account creation (Admins manage existing accounts only).
+  { label: 'User Accounts & Access', href: '/admin/super', icon: ShieldCheck, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Audit Trail & Forensic Logs', href: '/admin/super/audit', icon: History, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Lockouts & Session Controls', href: '/admin/super/sessions', icon: Monitor, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
+  { label: 'RBAC Roles & Permissions', href: '/admin/super/roles', icon: KeyRound, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Infrastructure Telemetry', href: '/admin/super/telemetry', icon: Gauge, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
+  { label: 'API Integrations & Webhooks', href: '/admin/super/integrations', icon: Plug, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
+  { label: 'Email Delivery Log', href: '/admin/super/emails', icon: Megaphone, section: 'System Administration', allowedActors: [ActorCode.ACT_02] },
 ];
 
 export const ADMISSIONS_NAV_ITEMS: NavItem[] = [
@@ -180,7 +186,6 @@ export const ADMISSIONS_NAV_ITEMS: NavItem[] = [
   { label: 'Campaign Operations', href: '/admissions/campaigns', icon: Megaphone, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
   { label: 'Applicant Intake Queue', href: '/admissions/applicants', icon: Inbox, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
   { label: 'Document Verification', href: '/admissions/documents', icon: FileCheck, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
-  { label: 'Entrance Examinations', href: '/admissions/examinations', icon: NotebookPen, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
   { label: 'Transfer Clearances', href: '/admissions/transfers', icon: ArrowUpRight, section: 'Intake', allowedActors: [ActorCode.ACT_05] },
   { label: 'Decisions & Offers', href: '/admissions/decisions', icon: BadgeCheck, section: 'Decisions & Follow-up', allowedActors: [ActorCode.ACT_05] },
   { label: 'Applicant Inquiries', href: '/admissions/requests', icon: MessagesSquare, section: 'Decisions & Follow-up', allowedActors: [ActorCode.ACT_05] },
@@ -283,7 +288,7 @@ export const REGISTRAR_NAV_ITEMS: NavItem[] = [
   { label: 'Student Roster', href: '/registrar/students', icon: GraduationCap, section: 'Students', allowedActors: [ActorCode.ACT_04] },
   { label: 'Section Allocations', href: '/registrar/sections', icon: Users, section: 'Students', allowedActors: [ActorCode.ACT_04] },
   { label: 'Transcripts & Results', href: '/registrar/transcripts', icon: Award, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
-  { label: 'Examinations & Final Approval', href: '/registrar/results', icon: ListChecks, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
+  { label: 'Mark Submission', href: '/registrar/results', icon: ListChecks, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
   { label: 'Digital ID Cards', href: '/registrar/id-cards', icon: IdCard, section: 'Academic Records', allowedActors: [ActorCode.ACT_04] },
   { label: 'Guardian Links', href: '/registrar/guardians', icon: HeartHandshake, section: 'Enrollment', allowedActors: [ActorCode.ACT_04] },
   { label: 'Matriculation Intake', href: '/registrar/admissions', icon: UserPlus, section: 'Enrollment', allowedActors: [ActorCode.ACT_04] },
@@ -327,11 +332,6 @@ export const TEACHER_NAV_ITEMS: NavItem[] = [
   { label: 'Student Pastoral Notes', href: '/teacher/students', icon: Users, section: 'Teaching', allowedActors: [ActorCode.ACT_08] },
 ];
 
-export const AUDITOR_NAV_ITEMS: NavItem[] = [
-  { label: 'Dashboard', href: '/auditor', icon: Shield, section: 'Overview', allowedActors: [ActorCode.ACT_16] },
-  { label: 'Immutable Audit Trail', href: '/audit', icon: History, section: 'Audit', allowedActors: [ActorCode.ACT_16] },
-];
-
 export const APPLICANT_NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', href: '/applicant', icon: FileSearch, section: 'Overview', allowedActors: [ActorCode.ACT_13] },
 ];
@@ -352,7 +352,6 @@ const DEDICATED_NAV_BY_ACTOR: Partial<Record<ActorCode, NavItem[]>> = {
   [ActorCode.ACT_13]: APPLICANT_NAV_ITEMS,
   [ActorCode.ACT_14]: IT_SUPPORT_NAV_ITEMS,
   [ActorCode.ACT_15]: BOARD_NAV_ITEMS,
-  [ActorCode.ACT_16]: AUDITOR_NAV_ITEMS,
 };
 
 export interface KelemeNavEntry {
@@ -629,15 +628,17 @@ export function AuthenticatedLayout({
 
   return (
     <AuthenticatedUserProvider user={user}>
-    <div className="min-h-screen bg-stitch-bg flex text-slate-900 font-sans">
+    <div data-print-shell className="min-h-screen bg-stitch-bg flex text-slate-900 font-sans">
       {sidebarOpen && (
         <div
+          data-print-hide
           className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-40 lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       <aside
+        data-print-hide
         data-collapsed={collapsed ? 'true' : 'false'}
         className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-72 max-w-[85vw] bg-stitch-primary text-white flex flex-col shrink-0 transition-[transform,width] duration-200 ease-out border-r border-white/10 ${
           collapsed ? 'lg:w-[76px]' : 'lg:w-72'
@@ -840,6 +841,7 @@ export function AuthenticatedLayout({
 
       {hoverTip && (
         <div
+          data-print-hide
           role="tooltip"
           className="hidden lg:block fixed z-[60] -translate-y-1/2 pointer-events-none rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white shadow-lg whitespace-nowrap"
           style={{ top: hoverTip.top, left: hoverTip.left }}
@@ -849,7 +851,7 @@ export function AuthenticatedLayout({
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        <div className="flex items-center lg:hidden bg-white border-b border-stitch-border px-4 h-14 justify-between sticky top-0 z-30">
+        <div data-print-hide className="flex items-center lg:hidden bg-white border-b border-stitch-border px-4 h-14 justify-between sticky top-0 z-30">
           <button
             onClick={() => setSidebarOpen(true)}
             className="p-2 rounded-lg border border-slate-200 text-slate-700"
@@ -861,20 +863,24 @@ export function AuthenticatedLayout({
           <span className="text-xs font-semibold bg-slate-100 px-2 py-0.5 rounded truncate max-w-[45%]">{roleLabel}</span>
         </div>
 
-        <ConsoleHeader user={user} unreadNotificationsCount={unreadCount} onLogout={handleLogout} />
+        <div data-print-hide className="contents">
+          <ConsoleHeader user={user} unreadNotificationsCount={unreadCount} onLogout={handleLogout} />
+        </div>
 
         {/* Bottom padding keeps the last actions clear of the floating Keleme button. */}
-        <main className="flex-1 px-4 pt-4 pb-24 sm:px-6 sm:pt-6 lg:px-8 lg:pt-8 max-w-[1440px] w-full mx-auto">
+        <main data-print-main className="flex-1 px-4 pt-4 pb-24 sm:px-6 sm:pt-6 lg:px-8 lg:pt-8 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
       </div>
 
+      <div data-print-hide className="contents">
       <KelemeDashboardAssistant
         user={user}
         fullPageHref={kelemeEntry?.href}
         focus={kelemeEntry?.focus}
         navigableLabels={navigableLabels}
       />
+      </div>
     </div>
     </AuthenticatedUserProvider>
   );

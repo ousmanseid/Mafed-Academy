@@ -2950,14 +2950,14 @@ export class GuardianManagementService {
     });
 
     if (body.actionType === 'INQUIRY') {
-      await this.prisma.documentRequest.create({
-        data: {
-          studentId: link.studentId,
-          requestedByUserId: session.userId,
-          docType: body.subject?.slice(0, 60) || 'GuardianInquiry',
-          status: 'Submitted',
-        },
-      });
+      // Same table as academic document requests (Registrar "Academic Requests" docket); the message is kept
+      // as the request's purpose so the Registrar can read and answer it there.
+      const subject = (body.subject || '').trim().slice(0, 60) || 'GuardianInquiry';
+      const message = (body.message || '').trim().slice(0, 2000) || null;
+      await this.prisma.$executeRaw`
+        INSERT INTO document_request (id, student_id, requested_by_user_id, doc_type, status, purpose, created_at, updated_at)
+        VALUES (gen_random_uuid(), ${link.studentId}::uuid, ${session.userId}::uuid, ${subject}, 'Submitted', ${message},
+                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`;
     }
 
     this.publishSync('GUARDIAN_ACTION_SUBMITTED', link.studentId);

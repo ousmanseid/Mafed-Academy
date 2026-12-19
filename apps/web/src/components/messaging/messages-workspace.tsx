@@ -63,6 +63,9 @@ interface Contact {
   kind: string;
   studentContextId: string | null;
   studentContextName: string | null;
+  username?: string | null;
+  code?: string | null;
+  detail?: string | null;
 }
 interface GroupOption {
   preset: 'department' | 'grade' | 'class' | 'staff';
@@ -613,6 +616,32 @@ function Composer({ conversationId, onSent }: { conversationId: string; onSent: 
 
 // ------------------------------------------------------------------ new conversation / group
 
+/** Who exactly is selected: name, role and the identifiers that tell similar names apart. */
+function PickedProfile({ contact }: { contact: Contact }) {
+  const rows: Array<[string, string | null | undefined]> = [
+    ['Role', contact.label],
+    [contact.kind === 'student' ? 'Student ID' : 'Employee ID', contact.code],
+    ['User ID', contact.username],
+    ['Class', contact.detail],
+    ['About', contact.kind === 'staff' ? contact.studentContextName : null],
+  ];
+  return (
+    <div className="rounded-xl border border-stitch-primary/30 bg-stitch-primary-50/40 p-3" aria-label="Selected recipient">
+      <p className="text-xs font-bold text-slate-900">{contact.name}</p>
+      <dl className="mt-1 grid grid-cols-[auto,1fr] gap-x-3 gap-y-0.5 text-[11px]">
+        {rows
+          .filter(([, v]) => !!v)
+          .map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-slate-500">{k}</dt>
+              <dd className="text-slate-800 font-medium break-all">{v}</dd>
+            </div>
+          ))}
+      </dl>
+    </div>
+  );
+}
+
 function NewConversation({ onCancel, onStarted }: { onCancel: () => void; onStarted: (conversationId: string) => void }) {
   const [mode, setMode] = useState<'person' | 'group'>('person');
   const [q, setQ] = useState('');
@@ -713,6 +742,11 @@ function NewConversation({ onCancel, onStarted }: { onCancel: () => void; onStar
                     {c.label}
                     {c.studentContextName && c.kind === 'staff' ? ` · about ${c.studentContextName}` : ''}
                   </span>
+                  {(c.code || c.username || c.detail) && (
+                    <span className="block truncate text-[10px] text-slate-400 font-mono">
+                      {[c.code ? `ID ${c.code}` : null, c.username ? `@${c.username}` : null, c.detail].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
                 </span>
                 {isPicked(c) && <Check className="w-4 h-4 text-stitch-primary" aria-hidden="true" />}
               </button>
@@ -797,6 +831,7 @@ function NewConversation({ onCancel, onStarted }: { onCancel: () => void; onStar
             (c) => setPicked(c),
             (c) => picked !== null && contactKey(picked) === contactKey(c),
           )}
+          {picked && <PickedProfile contact={picked} />}
         </div>
       )}
 
@@ -841,7 +876,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (v: string) =
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder="Search by name"
+        placeholder="Search by name or User ID"
         className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-stitch-primary-200"
       />
     </label>

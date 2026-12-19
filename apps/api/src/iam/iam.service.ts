@@ -28,7 +28,6 @@ const STAFF_EMPLOYEE_ROLES = new Set<string>([
   ActorCode.ACT_09,
   ActorCode.ACT_10,
   ActorCode.ACT_14,
-  ActorCode.ACT_16,
 ]);
 
 const SUPER_ADMIN_BLOCKED_PERMISSIONS = new Set<string>([
@@ -45,6 +44,26 @@ const SUPER_ADMIN_BLOCKED_PERMISSIONS = new Set<string>([
   'marks:publish',
   'fee_version:approve',
 ]);
+
+/** Accounts the Super Admin creates directly (ACT-02 Admin and the office roles). */
+export const SUPER_ADMIN_CREATABLE_ROLES: ActorCode[] = [
+  ActorCode.ACT_02,
+  ActorCode.ACT_03,
+  ActorCode.ACT_04,
+  ActorCode.ACT_05,
+  ActorCode.ACT_06,
+  ActorCode.ACT_07,
+  ActorCode.ACT_14,
+  ActorCode.ACT_15,
+];
+
+/** An Admin (ACT-02) manages accounts like the Super Admin, but never Super Admin or other Admin accounts. */
+export function assertCallerMayManage(callerActorCode: string, targetRoleCodes: Array<string | null | undefined>) {
+  if (callerActorCode === ActorCode.ACT_01) return;
+  if (targetRoleCodes.some((c) => c === ActorCode.ACT_01 || c === ActorCode.ACT_02)) {
+    throw Errors.forbidden('Administrators cannot change Super Admin or Administrator accounts.', 'ADMIN_SCOPE');
+  }
+}
 
 @Injectable()
 export class IamService {
@@ -186,7 +205,9 @@ export class IamService {
             COUNT(*) FILTER (WHERE status = 'Locked')::int AS "lockedActors",
             COUNT(*) FILTER (WHERE status = 'Archived')::int AS "archivedActors",
             (SELECT COUNT(*)::int FROM session WHERE revoked_at IS NULL AND expires_at > NOW()) AS "activeSessions",
-            (SELECT COUNT(*)::int FROM login_history WHERE outcome IN ('FailedCredentials', 'Locked') AND created_at >= NOW() - INTERVAL '24 hours') AS "failedLogins24h"
+            (SELECT COUNT(*)::int FROM login_history WHERE outcome IN ('FailedCredentials', 'Locked') AND created_at >= NOW() - INTERVAL '24 hours') AS "failedLogins24h",
+            (SELECT COUNT(*)::int FROM student st WHERE st.current_lifecycle_status IN ('Active', 'Enrolled', 'Repeating')) AS "totalStudents",
+            (SELECT COUNT(*)::int FROM audit_log WHERE created_at >= NOW() - INTERVAL '24 hours') AS "auditLogs24h"
           FROM user_account`,
         this.prisma.$queryRaw<Array<{ code: string; count: number }>>`
           SELECT r.code, COUNT(DISTINCT ur.user_id)::int AS count
@@ -245,6 +266,8 @@ export class IamService {
           archivedActors: Number(summaryRow.archivedActors ?? 0),
           activeSessions: Number(summaryRow.activeSessions ?? 0),
           failedLogins24h: Number(summaryRow.failedLogins24h ?? 0),
+          totalStudents: Number(summaryRow.totalStudents ?? 0),
+          auditLogs24h: Number(summaryRow.auditLogs24h ?? 0),
         },
       };
     }
@@ -382,6 +405,16 @@ export class IamService {
         'Additional Super Administrator accounts cannot be provisioned via this endpoint. Only one primary Super Administrator exists.',
         'UNIQUE_SUPER_ADMIN_ENFORCED',
       );
+    }
+    // Teachers come from HR hiring; Department Heads and Heads of Grade are appointments on a teacher.
+    if (([ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10] as string[]).includes(roleCode)) {
+      throw Errors.forbidden(
+        'Teachers are created through HR recruitment and hiring, and Department Heads / Heads of Grade through a leadership appointment. They cannot be created here.',
+        'ROLE_REQUIRES_DEDICATED_WORKFLOW',
+      );
+    }
+    if (!(SUPER_ADMIN_CREATABLE_ROLES as string[]).includes(roleCode)) {
+      throw Errors.forbidden('This role cannot be created from the Super Admin console.', 'ROLE_NOT_CREATABLE');
     }
 
     const cleanEmail = email.trim().toLowerCase();
@@ -557,6 +590,10 @@ export class IamService {
     }
 
     const currentRoleCode = existing.userRoles[0]?.role?.code;
+    assertCallerMayManage(caller.actorCode, existing.userRoles.map((r) => r.role?.code));
+    if (body.roleCode && caller.actorCode !== ActorCode.ACT_01) {
+      throw Errors.forbidden('Only the Super Admin changes account roles.', 'ADMIN_SCOPE');
+    }
     if (existing.isProtected || currentRoleCode === ActorCode.ACT_01) {
       if (body.status && body.status !== 'Active') {
         throw Errors.forbidden(
@@ -710,69 +747,99 @@ export class IamService {
     return { success: true };
   }
 
+  /**
+   * Permanently deletes a login account. The account row goes, and with it (ON DELETE CASCADE) its roles,
+   * sessions, activation/recovery tokens, notification preferences and assistant conversations; login history
+   * keeps its rows with the user cleared. The person's notifications and conversation memberships are removed.
+   * The person and staff record are deleted too when nothing else references them; a student's academic and
+   * financial records are institutional records and stay, without a login. Audit rows are immutable and keep
+   * the deletion on record. The deleted user cannot sign in again and does not reappear in any list.
+   */
   async deleteOrArchiveActor(
     userId: string,
-    hardDelete: boolean,
+    _hardDelete: boolean,
     caller: { userId: string; actorCode: string; reason?: string; ipAddress?: string },
   ) {
     const existing = await this.prisma.userAccount.findUnique({
       where: { id: userId },
       include: {
-        userRoles: { where: { revokedAt: null }, include: { role: true } },
-        person: { include: { student: true, employee: true } },
+        userRoles: { include: { role: true } },
+        person: { include: { student: { select: { id: true, studentCode: true } }, employee: { select: { id: true, employeeCode: true } }, guardian: { select: { id: true } } } },
       },
     });
-    if (!existing) throw Errors.notFound('Actor account not found.');
+    if (!existing) throw Errors.notFound('Account not found. It may already have been deleted.');
 
-    const roleCode = existing.userRoles[0]?.role?.code;
-    if (existing.isProtected || roleCode === ActorCode.ACT_01 || userId === caller.userId) {
+    const roleCodes = existing.userRoles.filter((r) => !r.revokedAt).map((r) => r.role?.code);
+    if (existing.isProtected || roleCodes.includes(ActorCode.ACT_01) || userId === caller.userId) {
       throw Errors.forbidden(
-        'Protected primary Super Administrator account cannot be deleted or archived.',
+        userId === caller.userId ? 'You cannot delete your own account.' : 'The protected primary Super Administrator account cannot be deleted.',
         'PROTECTED_SUPER_ADMIN',
       );
     }
+    assertCallerMayManage(caller.actorCode, roleCodes);
 
-    const canHardDelete =
-      hardDelete &&
-      existing.status === 'PendingActivation' &&
-      !existing.activatedAt &&
-      !existing.person?.student &&
-      !existing.person?.employee;
+    // Sign the user out everywhere first (drops cached sessions; the rows go with the account).
+    await this.sessionService.revokeAllUserSessions(userId, 'AccountDeleted').catch(() => 0);
 
-    if (canHardDelete) {
-      await this.prisma.$transaction(async (tx) => {
-        await tx.activationToken.deleteMany({ where: { userId } });
-        await tx.userRole.deleteMany({ where: { userId } });
-        await tx.userAccount.delete({ where: { id: userId } });
-        await this.audit.log(
-          {
-            entityType: 'UserAccount',
-            entityId: userId,
-            eventCategory: 'IAM',
-            action: 'ACTOR_DELETED',
-            actorUserId: caller.userId,
-            actorCode: caller.actorCode,
-            reason: caller.reason || 'Unactivated draft account deleted',
-            ipAddress: caller.ipAddress,
-            beforeState: { username: existing.username, roleCode },
+    const person = existing.person;
+    const fullName = [person?.firstName, person?.lastName].filter(Boolean).join(' ');
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT 1 FROM user_account WHERE id = ${userId}::uuid FOR UPDATE`;
+      await tx.$executeRaw`DELETE FROM notification WHERE recipient_user_id = ${userId}::uuid`;
+      await tx.$executeRaw`DELETE FROM conversation_participant WHERE user_id = ${userId}::uuid`;
+      await tx.$executeRaw`DELETE FROM user_account WHERE id = ${userId}::uuid`;
+      await this.audit.log(
+        {
+          entityType: 'UserAccount',
+          entityId: userId,
+          eventCategory: 'IAM',
+          action: 'ACTOR_DELETED',
+          actorUserId: caller.userId,
+          actorCode: caller.actorCode,
+          reason: `Account ${existing.username}${fullName ? ` (${fullName})` : ''} permanently deleted${caller.reason ? `: ${caller.reason}` : ''}`,
+          ipAddress: caller.ipAddress,
+          beforeState: {
+            username: existing.username,
+            fullName,
+            email: existing.email,
+            status: existing.status,
+            roles: roleCodes,
+            studentCode: person?.student?.studentCode ?? null,
+            employeeCode: person?.employee?.employeeCode ?? null,
           },
-          tx,
-        );
-      });
-      return { success: true, mode: 'Deleted' };
-    }
+          afterState: { deleted: true },
+        },
+        tx,
+      );
+    });
 
-    return this.updateActor(
-      userId,
-      { status: 'Archived', reason: caller.reason || 'Archived by Super Administrator' },
-      caller,
-    );
+    // The person (and a staff record) go too when nothing references them any more. A foreign-key refusal
+    // means the record is still part of the school's history, so it stays without a login.
+    let personRemoved = false;
+    if (person && !person.student && !person.guardian) {
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          if (person.employee) await tx.$executeRaw`DELETE FROM employee WHERE id = ${person.employee.id}::uuid`;
+          await tx.$executeRaw`DELETE FROM person WHERE id = ${person.id}::uuid`;
+        });
+        personRemoved = true;
+      } catch {
+        personRemoved = false;
+      }
+    }
+    return {
+      success: true,
+      mode: 'Deleted',
+      personRemoved,
+      keptRecords: person?.student ? 'Student academic and financial records' : !personRemoved && person ? 'Staff or guardian records still referenced by school history' : null,
+    };
   }
 
   async issuePasswordReset(
     userId: string,
     caller: { userId: string; actorCode: string; ipAddress?: string; userAgent?: string },
   ) {
+    await this.assertMayManageUser(caller.actorCode, userId);
     const user = await this.prisma.userAccount.findUnique({
       where: { id: userId },
       include: {
@@ -1123,12 +1190,21 @@ export class IamService {
     };
   }
 
+  /** Admins (ACT-02) may not act on Super Admin / Administrator accounts; one query for the target's roles. */
+  async assertMayManageUser(callerActorCode: string, userId: string) {
+    if (callerActorCode === ActorCode.ACT_01) return;
+    const rows = await this.prisma.$queryRaw<Array<{ code: string }>>`
+      SELECT r.code FROM user_role ur JOIN role r ON r.id = ur.role_id WHERE ur.user_id = ${userId}::uuid AND ur.revoked_at IS NULL`;
+    assertCallerMayManage(callerActorCode, rows.map((r) => r.code));
+  }
+
   async unlockAccount(
     userId: string,
     caller: { userId: string; actorCode: string; ipAddress?: string },
   ) {
     const user = await this.prisma.userAccount.findUnique({ where: { id: userId } });
     if (!user) throw Errors.notFound('User account not found.');
+    await this.assertMayManageUser(caller.actorCode, userId);
 
     await this.prisma.userAccount.update({
       where: { id: userId },
@@ -1412,136 +1488,5 @@ export class IamService {
 
     this.telemetryCache = { value: result, expiresAt: Date.now() + 10_000 };
     return result;
-  }
-
-  async getAuditorOverview() {
-    if (typeof (this.prisma as any).$queryRaw === 'function') {
-      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const [[summaryRow], recentReceipts, recentAuditLogs] = await Promise.all([
-        this.prisma.$queryRaw<Array<Record<string, any>>>`
-          SELECT
-            (SELECT COUNT(*)::int FROM audit_log) AS "auditLogsCount",
-            (SELECT COUNT(*)::int FROM payment WHERE status IN ('Verified', 'Allocated', 'Receipted')) AS "verifiedPaymentsCount",
-            (SELECT COUNT(*)::int FROM receipt) AS "receiptedPaymentsCount",
-            (SELECT COUNT(*)::int FROM parent_student_link) AS "totalGuardianLinks",
-            (SELECT COUNT(*)::int FROM parent_student_link WHERE verification_status = 'Verified') AS "verifiedGuardianLinks",
-            (SELECT COUNT(*)::int FROM published_result) AS "publishedResultsCount",
-            (SELECT COUNT(*)::int FROM correction_request) AS "correctionRequestsCount",
-            COUNT(*) FILTER (WHERE ua.status = 'Locked')::int AS "lockedAccountsCount",
-            COUNT(*) FILTER (WHERE ua.status = 'Suspended')::int AS "suspendedAccountsCount",
-            (SELECT COUNT(*)::int FROM login_history WHERE outcome IN ('FailedCredentials', 'Locked') AND created_at >= ${since24h}) AS "recentFailuresCount",
-            EXISTS(
-              SELECT 1 FROM pg_trigger
-               WHERE tgname = 'trg_ic_14_audit_immutable' AND tgisinternal = false
-            ) AS "immutableAuditTriggerActive"
-          FROM user_account ua`,
-        this.prisma.receipt.findMany({
-          orderBy: { issuedAt: 'desc' },
-          take: 15,
-          include: {
-            payment: { select: { provider: true, providerReference: true, status: true } },
-          },
-        }),
-        this.audit.queryLogs({ limit: 25 }),
-      ]);
-
-      const verifiedPaymentsCount = Number(summaryRow?.verifiedPaymentsCount ?? 0);
-      const receiptedPaymentsCount = Number(summaryRow?.receiptedPaymentsCount ?? 0);
-
-      return {
-        compliance: {
-          immutableAuditTriggerActive: Boolean(summaryRow?.immutableAuditTriggerActive),
-          auditLogsCount: Number(summaryRow?.auditLogsCount ?? 0),
-          verifiedPaymentsCount,
-          receiptedPaymentsCount,
-          unreceiptedVerifiedPayments: Math.max(0, verifiedPaymentsCount - receiptedPaymentsCount),
-          totalGuardianLinks: Number(summaryRow?.totalGuardianLinks ?? 0),
-          verifiedGuardianLinks: Number(summaryRow?.verifiedGuardianLinks ?? 0),
-          publishedResultsCount: Number(summaryRow?.publishedResultsCount ?? 0),
-          correctionRequestsCount: Number(summaryRow?.correctionRequestsCount ?? 0),
-          lockedAccountsCount: Number(summaryRow?.lockedAccountsCount ?? 0),
-          suspendedAccountsCount: Number(summaryRow?.suspendedAccountsCount ?? 0),
-          failedLogins24h: Number(summaryRow?.recentFailuresCount ?? 0),
-        },
-        recentReceipts: recentReceipts.map((r) => ({
-          id: r.id,
-          receiptNumber: r.receiptNumber,
-          issuedToName: r.issuedToName,
-          amountEtb: Number(r.amountEtb),
-          provider: r.payment.provider,
-          providerReference: r.payment.providerReference,
-          paymentStatus: r.payment.status,
-          issuedAt: r.issuedAt,
-        })),
-        recentAuditLogs,
-      };
-    }
-
-    const [
-      auditLogsCount,
-      verifiedPaymentsCount,
-      receiptedPaymentsCount,
-      totalGuardianLinks,
-      verifiedGuardianLinks,
-      publishedResultsCount,
-      correctionRequestsCount,
-      lockedAccountsCount,
-      suspendedAccountsCount,
-      recentFailuresCount,
-      recentReceipts,
-      recentAuditLogs,
-    ] = await Promise.all([
-      this.prisma.auditLog.count(),
-      this.prisma.payment.count({ where: { status: { in: ['Verified', 'Allocated', 'Receipted'] } } }),
-      this.prisma.receipt.count(),
-      this.prisma.parentStudentLink.count(),
-      this.prisma.parentStudentLink.count({ where: { verificationStatus: 'Verified' } }),
-      this.prisma.publishedResult.count(),
-      this.prisma.correctionRequest.count(),
-      this.prisma.userAccount.count({ where: { status: 'Locked' } }),
-      this.prisma.userAccount.count({ where: { status: 'Suspended' } }),
-      this.prisma.loginHistory.count({
-        where: {
-          outcome: { in: ['FailedCredentials', 'Locked'] },
-          createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
-        },
-      }),
-      this.prisma.receipt.findMany({
-        orderBy: { issuedAt: 'desc' },
-        take: 15,
-        include: {
-          payment: { select: { provider: true, providerReference: true, status: true } },
-        },
-      }),
-      this.audit.queryLogs({ limit: 25 }),
-    ]);
-
-    return {
-      compliance: {
-        immutableAuditTriggerActive: false,
-        auditLogsCount,
-        verifiedPaymentsCount,
-        receiptedPaymentsCount,
-        unreceiptedVerifiedPayments: Math.max(0, verifiedPaymentsCount - receiptedPaymentsCount),
-        totalGuardianLinks,
-        verifiedGuardianLinks,
-        publishedResultsCount,
-        correctionRequestsCount,
-        lockedAccountsCount,
-        suspendedAccountsCount,
-        failedLogins24h: recentFailuresCount,
-      },
-      recentReceipts: recentReceipts.map((r) => ({
-        id: r.id,
-        receiptNumber: r.receiptNumber,
-        issuedToName: r.issuedToName,
-        amountEtb: Number(r.amountEtb),
-        provider: r.payment.provider,
-        providerReference: r.payment.providerReference,
-        paymentStatus: r.payment.status,
-        issuedAt: r.issuedAt,
-      })),
-      recentAuditLogs,
-    };
   }
 }

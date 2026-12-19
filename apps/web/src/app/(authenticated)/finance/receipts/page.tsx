@@ -160,7 +160,7 @@ export default function OfficialReceiptsRegisterPage() {
       </Card>
 
       {selectedReceipt && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+        <div data-print-modal className="fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
@@ -195,7 +195,7 @@ export default function OfficialReceiptsRegisterPage() {
                 <span>{new Date(selectedReceipt.issuedAt).toLocaleString()}</span>
               </div>
             </div>
-            <div className="pt-3 border-t flex justify-end gap-2">
+            <div data-print-hide className="pt-3 border-t flex justify-end gap-2">
               <Button variant="outline" size="sm" onClick={() => typeof window !== 'undefined' && window.print()}>
                 <Printer className="w-3.5 h-3.5 mr-1" /> Print
               </Button>

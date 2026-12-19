@@ -5,6 +5,7 @@ import { BookOpen, History, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { SemesterResultsView } from './semester-results-view';
+import { StudentYearResults } from './year-results-table';
 
 export interface HistorySubjectRow {
   /** MAFED course the row is linked to (history chosen from course storage). */
@@ -304,13 +305,25 @@ export function useStudentAcademicHistory(studentId?: string) {
 /** Semester results (Test, Assignment, Final, Total, one overall rank) + Academic History for one student. */
 export function StudentAcademicRecordsPanel({ studentId }: { studentId?: string }) {
   const { history, error, isLoading, reload } = useStudentAcademicHistory(studentId);
+  const [showBreakdown, setShowBreakdown] = useState(false);
   return (
     <div className="space-y-6">
       <section className="space-y-3">
         <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
-          <BookOpen className="w-4 h-4 text-[#0B1843]" /> Semester Results
+          <BookOpen className="w-4 h-4 text-[#0B1843]" /> Results — First Semester, Second Semester, Average
         </h3>
-        <SemesterResultsView studentId={studentId} />
+        <StudentYearResults studentId={studentId} />
+        <div data-print-hide>
+          <button type="button" onClick={() => setShowBreakdown((v) => !v)} className="text-[11px] font-bold text-[#0B1843] hover:underline">
+            {showBreakdown ? 'Hide' : 'Show'} assessment breakdown (Test, Assignment, Final) per semester
+          </button>
+          {/* Loaded only when asked for: the year table above already answers the common question. */}
+          {showBreakdown && (
+            <div className="pt-3">
+              <SemesterResultsView studentId={studentId} />
+            </div>
+          )}
+        </div>
       </section>
       <section className="space-y-3">
         <div className="flex items-center justify-between">

@@ -19,7 +19,6 @@ import { PrismaService } from '../database/prisma.service.js';
 export const STAFF_ROLES: string[] = [
   ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_05, ActorCode.ACT_06,
   ActorCode.ACT_07, ActorCode.ACT_08, ActorCode.ACT_09, ActorCode.ACT_10, ActorCode.ACT_14, ActorCode.ACT_15,
-  ActorCode.ACT_16,
 ];
 /** School office roles every student and verified guardian may reach. */
 export const OFFICE_ROLES: string[] = [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_07];
@@ -45,6 +44,12 @@ export interface Contact {
   /** The child a guardian conversation is about (guardian <-> staff only). */
   studentContextId: string | null;
   studentContextName: string | null;
+  /** Identity shown next to the name so people with similar names can be told apart. */
+  username?: string | null;
+  /** Student ID or Employee ID when the person has one. */
+  code?: string | null;
+  /** Current grade and section of a student, e.g. "Grade 9 · Section A". */
+  detail?: string | null;
 }
 
 const MAX_CONTACTS = 40;
@@ -83,10 +88,19 @@ export class MessagingPolicyService {
     const like = q ? `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
     const ids = opts.userIds && opts.userIds.length > 0 ? opts.userIds : null;
     const limit = ids ? Math.max(ids.length * 4, MAX_CONTACTS) : MAX_CONTACTS;
-    const nameFilter = (alias: string) =>
-      like
-        ? Prisma.sql`AND (${Prisma.raw(alias)}.first_name || ' ' || ${Prisma.raw(alias)}.last_name ILIKE ${like} OR ua.username ILIKE ${like})`
-        : Prisma.empty;
+    // Matches the full name (with or without the middle name), the login User ID, the Student/Employee ID,
+    // or the account id itself. Codes use the unique person_id indexes on student and employee.
+    const exactId = q && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q) ? q.toLowerCase() : null;
+    const nameFilter = (alias: string) => {
+      if (!like) return Prisma.empty;
+      const a = Prisma.raw(alias);
+      return Prisma.sql`AND (${a}.first_name || ' ' || ${a}.last_name ILIKE ${like}
+        OR ${a}.first_name || ' ' || ${a}.middle_name || ' ' || ${a}.last_name ILIKE ${like}
+        OR ua.username ILIKE ${like}
+        OR EXISTS (SELECT 1 FROM student sx WHERE sx.person_id = ${a}.id AND sx.student_code ILIKE ${like})
+        OR EXISTS (SELECT 1 FROM employee ex WHERE ex.person_id = ${a}.id AND ex.employee_code ILIKE ${like})
+        ${exactId ? Prisma.sql`OR ua.id = ${exactId}::uuid` : Prisma.empty})`;
+    };
     const idFilter = ids ? Prisma.sql`AND ua.id = ANY(${ids}::uuid[])` : Prisma.empty;
 
     // Users holding any of the given roles (Active accounts), with their best role name as the label.
@@ -204,7 +218,7 @@ export class MessagingPolicyService {
     const rows = await this.prisma.$queryRaw<
       Array<{ user_id: string; name: string; label: string | null; kind: string; student_context_id: string | null; student_context_name: string | null }>
     >(sql);
-    return rows.map((r) => ({
+    const contacts = rows.map((r) => ({
       userId: r.user_id,
       name: r.name,
       label: r.label ?? 'Staff',
@@ -212,6 +226,28 @@ export class MessagingPolicyService {
       studentContextId: r.student_context_id,
       studentContextName: r.student_context_name,
     }));
+    // Policy checks (userIds) only need the rule; searches also get the identity details, in one query.
+    if (ids || contacts.length === 0) return contacts;
+    const identity = await this.identities(contacts.map((c) => c.userId));
+    return contacts.map((c) => ({ ...c, ...(identity.get(c.userId) ?? {}) }));
+  }
+
+  /** Login User ID, Student/Employee ID and a student's current grade/section for the given accounts. */
+  async identities(userIds: string[]): Promise<Map<string, { username: string; code: string | null; detail: string | null }>> {
+    const unique = [...new Set(userIds)];
+    if (unique.length === 0) return new Map();
+    const rows = await this.prisma.$queryRaw<Array<{ user_id: string; username: string; code: string | null; detail: string | null }>>`
+      SELECT ua.id::text AS user_id, ua.username,
+             COALESCE(st.student_code, e.employee_code) AS code,
+             (SELECT g.name || COALESCE(' · ' || sec.name, '')
+                FROM student_enrollment se JOIN academic_year y ON y.id = se.academic_year_id AND y.is_current
+                JOIN grade g ON g.id = se.grade_id LEFT JOIN section sec ON sec.id = se.section_id
+               WHERE se.student_id = st.id AND se.status IN ('Active', 'Repeating') LIMIT 1) AS detail
+      FROM user_account ua
+      LEFT JOIN student st ON st.person_id = ua.person_id
+      LEFT JOIN employee e ON e.person_id = ua.person_id
+      WHERE ua.id = ANY(${unique}::uuid[])`;
+    return new Map(rows.map((r) => [r.user_id, { username: r.username, code: r.code, detail: r.detail }]));
   }
 
   /**

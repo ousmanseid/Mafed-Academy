@@ -28,6 +28,7 @@ import type { SmisSession } from '../auth/session.service.js';
 import { EnrollmentWorkflowService } from './enrollment-workflow.service.js';
 import { AcademicRecordsService } from './academic-records.service.js';
 import { StudentAcademicResultsService } from './student-academic-results.service.js';
+import { YearResultsService } from '../examinations/year-results.service.js';
 import { StudentCourseManagementService } from './student-course-management.service.js';
 import { StudentPortalService } from './student-portal.service.js';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
@@ -95,7 +96,6 @@ export class AdmissionsWorkflowController {
       ActorCode.ACT_03,
       ActorCode.ACT_02,
       ActorCode.ACT_01,
-      ActorCode.ACT_16,
       ActorCode.ACT_13,
     ];
     if (!allowedRoles.includes(session.actorCode)) {
@@ -113,7 +113,6 @@ export class AdmissionsWorkflowController {
     ActorCode.ACT_03,
     ActorCode.ACT_02,
     ActorCode.ACT_01,
-    ActorCode.ACT_16,
     ActorCode.ACT_13,
   )
   async getApplicationDetail(
@@ -605,7 +604,13 @@ export class StudentWorkflowController {
     private readonly workflow: EnrollmentWorkflowService,
     @Optional() private readonly academicResults?: StudentAcademicResultsService,
     @Optional() private readonly studentPortal?: StudentPortalService,
+    @Optional() private readonly yearResultsService?: YearResultsService,
   ) {}
+
+  private get yearResults(): YearResultsService {
+    if (!this.yearResultsService) throw Errors.internal('Year results service unavailable.');
+    return this.yearResultsService;
+  }
 
   private get results(): StudentAcademicResultsService {
     if (!this.academicResults) throw Errors.internal('Student academic results service unavailable.');
@@ -626,6 +631,24 @@ export class StudentWorkflowController {
   ) {
     const id = await this.results.resolveStudentForSession(session, studentId);
     return { success: true, data: await this.results.getRegisteredCourses(id) };
+  }
+
+  /**
+   * The student's academic-year results as one table: subjects with First Semester, Second Semester and Average,
+   * totals, averages and ranks. Only results the Registrar approved and previous-school records appear.
+   */
+  @Get('me/year-results')
+  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
+  async getMyYearResults(
+    @CurrentSession() session: SmisSession,
+    @Query('studentId') studentId?: string,
+    @Query('academicYearId') academicYearId?: string,
+  ) {
+    const id = await this.results.resolveStudentForSession(session, studentId);
+    if (academicYearId && !/^[0-9a-f-]{36}$/i.test(academicYearId)) {
+      throw Errors.validation('academicYearId must be a UUID.');
+    }
+    return { success: true, data: await this.yearResults.forStudent(id, academicYearId) };
   }
 
   /**
@@ -687,16 +710,6 @@ export class StudentWorkflowController {
     @CurrentSession() session: SmisSession,
   ) {
     return { success: true, data: await this.portal.submitMyAssignment(session, assignmentId, body) };
-  }
-
-  /** Examinations (non-draft) of the signed-in student's (or verified guardian's) grade and academic year. */
-  @Get('me/examinations')
-  @RequireActor(ActorCode.ACT_11, ActorCode.ACT_12)
-  async getMyExaminations(
-    @CurrentSession() session: SmisSession,
-    @Query('studentId') studentId?: string,
-  ) {
-    return { success: true, data: await this.portal.getMyExaminations(session, studentId) };
   }
 
   @Get('me')

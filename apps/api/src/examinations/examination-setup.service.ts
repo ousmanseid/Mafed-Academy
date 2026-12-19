@@ -13,6 +13,7 @@ import {
   presetComponents,
   type AssessmentCategory,
 } from './assessment-structure.js';
+import { describeWindows, loadEntryWindows } from './assessment-entry-windows.js';
 
 export interface CreateExaminationDto {
   academicYearId: string;
@@ -106,6 +107,7 @@ export class ExaminationSetupService {
     }
     for (const list of Object.values(subjectsByGrade)) list.sort((a, b) => a.name.localeCompare(b.name));
     const termById = new Map(terms.map((t) => [t.id, t]));
+    const windowsByExam = await loadEntryWindows(this.prisma, exams.map((e) => e.id));
     return {
       academicYearId: year,
       terms: terms.map((t) => ({ ...t, semester: semesterForTerm(t) })),
@@ -122,6 +124,7 @@ export class ExaminationSetupService {
         examWindowEnd: e.examWindowEnd,
         assessments: examAssessments(e.requiredAssessments),
         components: e.assessmentComponents,
+        entryWindows: describeWindows(windowsByExam.get(e.id), examAssessments(e.requiredAssessments)),
       })),
     };
   }
@@ -406,5 +409,75 @@ export class ExaminationSetupService {
       this.realtime?.publish({ domain: 'results', action: 'EXAMINATION_STATUS_CHANGED' });
       return updated;
     });
+  }
+
+  /**
+   * Mark Submission: the Registrar opens mark entry per assessment type (Test, Assignment, Final) with a start
+   * and an end time. Each row is upserted; a type the examination does not use is refused. Teachers' gradebooks
+   * refresh live, and every save path enforces these periods on the server.
+   */
+  async setEntryWindows(examinationId: string, body: unknown, userId: string) {
+    const rows = Array.isArray((body as any)?.windows) ? ((body as any).windows as unknown[]) : null;
+    if (!rows || rows.length === 0) throw Errors.validation('Send at least one mark-entry period.');
+    const exam = await this.prisma.examination.findUnique({
+      where: { id: examinationId },
+      select: { id: true, name: true, status: true, requiredAssessments: true },
+    });
+    if (!exam) throw Errors.notFound('Examination not found.');
+    if (exam.status === 'Closed') throw Errors.conflict('This examination is closed; its mark-entry periods can no longer change.', 'EXAM_CLOSED');
+    const used = examAssessments(exam.requiredAssessments);
+    const seen = new Set<string>();
+    const clean = rows.map((raw) => {
+      const r = (raw ?? {}) as Record<string, unknown>;
+      const category = String(r.category ?? '').toLowerCase() as AssessmentCategory;
+      if (!used.includes(category)) {
+        throw Errors.validation(`"${String(r.category)}" is not an assessment of ${exam.name}. Use ${used.map((c) => ASSESSMENT_LABEL[c]).join(', ')}.`);
+      }
+      if (seen.has(category)) throw Errors.validation(`${ASSESSMENT_LABEL[category]} appears twice.`);
+      seen.add(category);
+      const opensAt = new Date(String(r.opensAt ?? ''));
+      const closesAt = new Date(String(r.closesAt ?? ''));
+      if (Number.isNaN(opensAt.getTime()) || Number.isNaN(closesAt.getTime())) {
+        throw Errors.validation(`${ASSESSMENT_LABEL[category]}: give both a start and an end date and time.`);
+      }
+      if (closesAt.getTime() <= opensAt.getTime()) {
+        throw Errors.validation(`${ASSESSMENT_LABEL[category]}: the end must be after the start.`);
+      }
+      return { category, opensAt, closesAt, isActive: r.isActive !== false };
+    });
+    const before = (await loadEntryWindows(this.prisma, [examinationId])).get(examinationId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`
+        INSERT INTO assessment_entry_window (id, examination_id, category, opens_at, closes_at, is_active, updated_by_user_id, updated_at)
+        SELECT gen_random_uuid(), ${examinationId}::uuid, u.category, u.opens_at, u.closes_at, u.is_active, ${userId}::uuid, NOW()
+        FROM UNNEST(
+          ${clean.map((c) => c.category)}::text[],
+          ${clean.map((c) => c.opensAt.toISOString())}::timestamptz[],
+          ${clean.map((c) => c.closesAt.toISOString())}::timestamptz[],
+          ${clean.map((c) => c.isActive)}::boolean[]
+        ) AS u(category, opens_at, closes_at, is_active)
+        ON CONFLICT (examination_id, category) DO UPDATE
+        SET opens_at = EXCLUDED.opens_at, closes_at = EXCLUDED.closes_at, is_active = EXCLUDED.is_active,
+            updated_by_user_id = EXCLUDED.updated_by_user_id, updated_at = NOW()`;
+      await this.audit.log(
+        {
+          actorUserId: userId,
+          actorCode: ActorCode.ACT_04,
+          action: 'MARK_ENTRY_PERIODS_SET',
+          entityType: 'Examination',
+          entityId: examinationId,
+          beforeState: before
+            ? Object.fromEntries([...before.values()].map((w) => [w.category, { opensAt: w.opensAt, closesAt: w.closesAt, isActive: w.isActive }]))
+            : null,
+          afterState: Object.fromEntries(clean.map((c) => [c.category, { opensAt: c.opensAt, closesAt: c.closesAt, isActive: c.isActive }])),
+          details: { examination: exam.name },
+        },
+        tx,
+      );
+    });
+    bumpSyncEpoch('academics');
+    this.realtime?.publish({ domain: 'academics', action: 'MARK_ENTRY_PERIODS_SET' });
+    const after = (await loadEntryWindows(this.prisma, [examinationId])).get(examinationId);
+    return { examinationId, entryWindows: describeWindows(after, used) };
   }
 }

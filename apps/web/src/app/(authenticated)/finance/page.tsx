@@ -1047,7 +1047,7 @@ export default function FinanceOfficerConsolePage() {
             <ArrowUpRight className="w-4 h-4 text-slate-400 group-hover:text-stitch-gold transition-colors" />
           </div>
           <p className="text-xs text-slate-500">
-            Manage fee waivers and dual-approval refund requests exceeding ETB 500 (D-55, BR-025).
+            Request refunds for Director approval, mark approved refunds as paid out, and review recorded discounts and exemptions (BR-024, BR-025).
           </p>
         </Link>
 

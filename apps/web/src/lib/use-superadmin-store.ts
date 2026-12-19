@@ -80,6 +80,8 @@ export interface ActiveSessionEntry {
   lastActivityAt: string;
   expiresAt: string;
   user?: { username: string; email: string | null };
+  username?: string;
+  fullName?: string | null;
 }
 
 export interface SuperAdminProfileEntry {
@@ -253,7 +255,8 @@ function useSuperAdminStoreState(enabled = true) {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data?.success) {
-      await refresh(true);
+      // Confirmed by the server: drop the row now; the live 'admin' event refreshes the rest.
+      setLockouts((prev) => prev.filter((l) => l.userId !== userId));
     }
     return data;
   };
@@ -265,7 +268,7 @@ function useSuperAdminStoreState(enabled = true) {
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok && data?.success) {
-      await refresh(true);
+      setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     }
     return data;
   };

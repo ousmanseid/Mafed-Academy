@@ -9,13 +9,14 @@ import { ActorCode } from '@mafed/shared';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { toast } from '@/lib/toast';
 import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
+import { ClassYearResults } from '@/components/academics/year-results-table';
 import {
   AssessmentSetEditor,
-  ExamHallsPanel,
   assessmentShares,
   describeAssessments,
   type AssessmentCategory,
-} from '@/components/registrar/exam-assessments-and-halls';
+} from '@/components/registrar/exam-assessments';
+import { MarkEntryPeriodsPanel, type EntryWindowView } from '@/components/registrar/mark-entry-periods';
 
 interface SetupData {
   academicYearId: string | null;
@@ -32,6 +33,7 @@ interface SetupData {
     examWindowStart: string;
     examWindowEnd: string;
     assessments?: AssessmentCategory[];
+    entryWindows?: EntryWindowView[];
     components: Array<{ id: string; subjectId: string; name: string; maxScore: number | string; weightPercent: number | string }>;
   }>;
 }
@@ -168,9 +170,9 @@ export default function RegistrarResultsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-bold text-stitch-gold-700 uppercase tracking-wider mb-1">
-            <ClipboardList className="w-4 h-4" /> Examinations &amp; Final Approval
+            <ClipboardList className="w-4 h-4" /> Mark Submission
           </div>
-          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Examinations, Assessment Setup &amp; Results Publication</h1>
+          <h1 className="text-2xl font-extrabold text-slate-900 font-heading">Mark Submission: Entry Periods, Assessment Setup &amp; Results Approval</h1>
           <p className="text-xs text-slate-500 mt-1">
             Teacher → Department Head → Head of Grade → Registrar. Results reach students only when the Registrar publishes Head-of-Grade-approved packages.
           </p>
@@ -182,8 +184,10 @@ export default function RegistrarResultsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_04}
-        customNotice="Registrar Authority (BR-019): configure examinations and give final approval by publishing, or return a package to the Department Head with a reason."
+        customNotice="Registrar Authority (BR-019): open mark entry per assessment type (Test, Assignment, Final) with start and end times, and give final approval by publishing, or return a package to the Department Head with a reason."
       />
+
+      {setup && setup.grades.length > 0 && <ClassYearResults mode="registrar" grades={setup.grades} />}
 
       {setup && setup.grades.length > 0 && <ConsolidatedResultsView mode="registrar" grades={setup.grades} />}
 
@@ -315,7 +319,7 @@ export default function RegistrarResultsPage() {
                 <AssessmentSetEditor examId={exam.id} status={exam.status} assessments={active} onChanged={() => void load()} />
                 {exam.status === 'Draft' && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-950">
-                    This examination is <strong>Draft</strong> — teachers cannot enter or submit marks until you apply assessments below and click <strong>Open for mark entry</strong>.
+                    This examination is <strong>Draft</strong> — teachers cannot enter or submit marks until you click <strong>Open for mark entry</strong> and set the mark-entry periods below.
                   </div>
                 )}
                 {['Draft', 'Active'].includes(exam.status) && subjects.length > 0 && (
@@ -499,7 +503,17 @@ export default function RegistrarResultsPage() {
               </Card>
             )}
 
-            {exam && <ExamHallsPanel key={`${exam.id}:${active.join(',')}`} examId={exam.id} />}
+            {exam && (
+              <Card className="p-4 text-xs">
+                <MarkEntryPeriodsPanel
+                  examId={exam.id}
+                  examName={exam.name}
+                  status={exam.status}
+                  windows={exam.entryWindows ?? []}
+                  onSaved={() => void load()}
+                />
+              </Card>
+            )}
 
             {exam && (
               <Card className="p-4 space-y-3 text-xs">

@@ -1,4 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { openEntryWindowsFor } from '../helpers/open-entry-windows.js';
+
+// The Registrar has opened every mark-entry period for these happy-path tests.
+vi.mock('../../src/examinations/assessment-entry-windows.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/examinations/assessment-entry-windows.js')>()),
+  loadEntryWindows: async (_db: unknown, ids: string[]) => openEntryWindowsFor(ids),
+}));
 import { Prisma } from '@prisma/client';
 import { ActorCode, SmisDomainError } from '@mafed/shared';
 import { CurriculumService, STANDARD_COURSE_CATALOG } from '../../src/academics/curriculum.service.js';

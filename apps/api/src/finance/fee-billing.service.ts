@@ -15,6 +15,8 @@ import {
   feeItemLabel,
   feeKey,
   invoiceFigures,
+  PAYMENT_FIGURE_SELECT,
+  type PaymentFigure,
   loadEffectiveFeeVersion,
   pickEffectiveFeeVersion,
   SETTLED_PAYMENT_STATUSES,
@@ -29,6 +31,14 @@ const BILLED_TARGETS: Prisma.InvoiceWhereInput[] = [
   { applicationId: { not: null } },
   { returningCaseId: { not: null } },
 ];
+
+/** One reporting channel per payment method: the same method was stored as e.g. "bank" and "bank_transfer". */
+function channelOf(provider: string | null | undefined): string {
+  const p = String(provider ?? 'unknown').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (p === 'bank' || p.startsWith('bank_')) return 'bank';
+  if (p === 'cbe_birr' || p === 'cbebirr') return 'cbebirr';
+  return p;
+}
 
 const SETTLED = ['Verified', 'Allocated', 'Receipted'];
 const PENDING = ['Initiated', 'Pending', 'Timeout'];
@@ -522,7 +532,7 @@ export class FeeBillingService {
               status: true,
               monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
               adjustments: { select: { adjustmentType: true, amountEtb: true } },
-              payments: { where: { status: { in: SETTLED_PAYMENT_STATUSES } }, select: { amount: true, status: true }, take: 200 },
+              payments: { where: { status: { in: SETTLED_PAYMENT_STATUSES } }, select: PAYMENT_FIGURE_SELECT, take: 200 },
             },
             take: 2000,
           })
@@ -723,7 +733,7 @@ export class FeeBillingService {
       invoiceItems: { select: { description: true, amountEtb: true, feeItem: { select: { category: true } } } },
       monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
       adjustments: { select: { adjustmentType: true, amountEtb: true } },
-      payments: { select: { status: true, provider: true, amount: true }, take: 50 },
+      payments: { select: { ...PAYMENT_FIGURE_SELECT, provider: true }, take: 50 },
     } satisfies Prisma.InvoiceSelect;
   }
 
@@ -821,6 +831,7 @@ export class FeeBillingService {
             verifiedAt: true,
             rejectedReason: true,
             receipt: { select: { id: true, receiptNumber: true, issuedAt: true } },
+            refunds: PAYMENT_FIGURE_SELECT.refunds,
           },
           orderBy: { createdAt: 'desc' },
           take: 100,
@@ -877,6 +888,8 @@ export class FeeBillingService {
           reference: p.providerReference,
           method: p.paymentMethod,
           amountEtb: round2(Number(p.amount)),
+          // Approved / paid-out refunds against this payment (the money taken back from the invoice).
+          refundedEtb: round2(((p.refunds ?? []) as Array<{ amountEtb: unknown }>).reduce((t, r) => t + Number(r.amountEtb), 0)),
           status: p.status,
           verified: SETTLED.includes(p.status),
           createdAt: p.createdAt,
@@ -936,28 +949,68 @@ export class FeeBillingService {
   private async computeSummary(academicYearId?: string) {
     const yearId =
       academicYearId ?? (await this.prisma.academicYear.findFirst({ where: { isCurrent: true }, select: { id: true } }))?.id ?? null;
-    const enrollmentFilter: Prisma.InvoiceWhereInput = yearId ? { feeVersion: { academicYearId: yearId } } : {};
-    const [versions, feeItemCount, invoices, payments, receiptCount, chapaGroups] = await Promise.all([
+    // Per-invoice sums come from SQL: loading every invoice with all its period obligations (36k rows for 3.6k
+    // invoices) took over a second. Invoices without obligations (older ones) still need their payments.
+    const [versions, feeItemCount, invoiceRows, payments, receiptCount, chapaGroups, refunded] = await Promise.all([
       this.prisma.feeVersion.groupBy({ by: ['status'], where: yearId ? { academicYearId: yearId } : {}, _count: { _all: true } }),
       this.prisma.feeItem.count({ where: { feeVersion: { ...(yearId ? { academicYearId: yearId } : {}), status: { in: BILLABLE_FEE_VERSION_STATUSES } } } }),
-      this.prisma.invoice.findMany({
-        where: { ...enrollmentFilter, OR: [...BILLED_TARGETS] },
-        select: {
-          status: true,
-          totalAmountEtb: true,
-          monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
-          adjustments: { select: { adjustmentType: true, amountEtb: true } },
-          payments: { where: { status: { in: SETTLED_PAYMENT_STATUSES } }, select: { amount: true, status: true }, take: 200 },
-          _count: { select: { invoiceItems: true } },
-        },
-        take: 20000,
-      }),
+      this.prisma.$queryRaw<Array<{
+        id: string; status: string; total: string; obligations: number; allocated: string | null; outstanding: string | null;
+        reductions: string | null; charges: string | null; items: number;
+      }>>`
+        SELECT i.id::text, i.status, i.total_amount_etb::text AS total,
+               COALESCE(o.cnt, 0)::int AS obligations, o.allocated::text, o.outstanding::text,
+               a.reductions::text, a.charges::text, COALESCE(it.cnt, 0)::int AS items
+        FROM invoice i
+        JOIN fee_version fv ON fv.id = i.fee_version_id
+        LEFT JOIN LATERAL (
+          SELECT COUNT(*) AS cnt, SUM(mo.amount_allocated) AS allocated,
+                 COALESCE(SUM(GREATEST(0, mo.amount_due - mo.amount_allocated)) FILTER (WHERE mo.status <> 'Adjusted'), 0) AS outstanding
+          FROM monthly_obligation mo WHERE mo.invoice_id = i.id) o ON TRUE
+        LEFT JOIN LATERAL (
+          SELECT SUM(ad.amount_etb) FILTER (WHERE ad.adjustment_type <> 'Debit') AS reductions,
+                 SUM(ad.amount_etb) FILTER (WHERE ad.adjustment_type = 'Debit') AS charges
+          FROM adjustment ad WHERE ad.invoice_id = i.id) a ON TRUE
+        LEFT JOIN LATERAL (SELECT COUNT(*) AS cnt FROM invoice_item ii WHERE ii.invoice_id = i.id) it ON TRUE
+        WHERE (i.student_enrollment_id IS NOT NULL OR i.application_id IS NOT NULL OR i.returning_case_id IS NOT NULL)
+          AND (${yearId}::uuid IS NULL OR fv.academic_year_id = ${yearId}::uuid)
+        LIMIT 20000`,
       this.prisma.payment.groupBy({ by: ['status'], _sum: { amount: true }, _count: { _all: true } }),
       this.prisma.receipt.count(),
       this.prisma.payment.groupBy({ by: ['status'], where: { provider: 'chapa' }, _sum: { amount: true }, _count: { _all: true } }),
+      this.prisma.refund.aggregate({ where: { status: { in: ['Approved', 'Processed'] } }, _sum: { amountEtb: true } }),
     ]);
-    const refunded = await this.prisma.refund.aggregate({ where: { status: { in: ['Approved', 'Processed'] } }, _sum: { amountEtb: true } });
     const refundedEtb = round2(Number(refunded._sum.amountEtb ?? 0));
+    const withoutObligations = invoiceRows.filter((r) => r.obligations === 0 && r.status !== 'Cancelled').map((r) => r.id);
+    const paymentsByInvoice = new Map<string, PaymentFigure[]>();
+    if (withoutObligations.length > 0) {
+      const rows = await this.prisma.payment.findMany({
+        where: { invoiceId: { in: withoutObligations }, status: { in: SETTLED_PAYMENT_STATUSES } },
+        select: { invoiceId: true, ...PAYMENT_FIGURE_SELECT },
+        take: 50_000,
+      });
+      for (const { invoiceId, ...p } of rows) {
+        if (!invoiceId) continue;
+        if (!paymentsByInvoice.has(invoiceId)) paymentsByInvoice.set(invoiceId, []);
+        paymentsByInvoice.get(invoiceId)!.push(p as PaymentFigure);
+      }
+    }
+    // The same figures invoiceFigures() gives for the full rows: one obligation carrying the invoice's sums
+    // (paid = allocated, outstanding = sum of unpaid parts) and one adjustment per direction.
+    const invoices = invoiceRows.map((r) => ({
+      status: r.status,
+      totalAmountEtb: Number(r.total),
+      monthlyObligations:
+        r.obligations > 0
+          ? [{ amountDue: Number(r.allocated ?? 0) + Number(r.outstanding ?? 0), amountAllocated: Number(r.allocated ?? 0), status: 'Unpaid' }]
+          : [],
+      adjustments: [
+        ...(r.reductions ? [{ adjustmentType: 'Credit', amountEtb: Number(r.reductions) }] : []),
+        ...(r.charges ? [{ adjustmentType: 'Debit', amountEtb: Number(r.charges) }] : []),
+      ],
+      payments: paymentsByInvoice.get(r.id) ?? [],
+      _count: { invoiceItems: r.items },
+    }));
 
     const inv = { total: 0, issued: 0, partiallyPaid: 0, paid: 0, waived: 0, cancelled: 0, feesAssigned: 0 };
     let billed = 0, collected = 0, outstanding = 0, discounts = 0;
@@ -992,12 +1045,14 @@ export class FeeBillingService {
         outstandingEtb: round2(outstanding),
       },
       // Revenue is verified money only. Pending online payments are listed apart and are not revenue.
+      // Verified revenue is gross (it includes payments later refunded in full, status 'Refunded'); approved refunds
+      // are subtracted once, in net revenue.
       payments: {
-        verifiedRevenueEtb: sumOf(payments, SETTLED),
-        verifiedCount: countOf(payments, SETTLED),
+        verifiedRevenueEtb: sumOf(payments, [...SETTLED, 'Refunded']),
+        verifiedCount: countOf(payments, [...SETTLED, 'Refunded']),
         // Approved refunds leave the ledger (allocations reversed); net revenue is verified money less refunds.
         refundedEtb,
-        netRevenueEtb: round2(sumOf(payments, SETTLED) - refundedEtb),
+        netRevenueEtb: round2(sumOf(payments, [...SETTLED, 'Refunded']) - refundedEtb),
         pendingEtb: sumOf(payments, PENDING),
         pendingCount: countOf(payments, PENDING),
         failedCount: countOf(payments, FAILED),
@@ -1093,8 +1148,10 @@ export class FeeBillingService {
     }
     const invoiceIds = rows.map((r) => r.id);
     const [settled, states, refunds] = await Promise.all([
+      // Verified money received, including payments later refunded in full ('Refunded'): approved refunds are
+      // subtracted once, in net revenue. Leaving 'Refunded' payments out here subtracted a full refund twice.
       this.prisma.payment.findMany({
-        where: { invoiceId: { in: invoiceIds }, status: { in: SETTLED_PAYMENT_STATUSES } },
+        where: { invoiceId: { in: invoiceIds }, status: { in: [...SETTLED_PAYMENT_STATUSES, 'Refunded'] } },
         select: { provider: true, amount: true, verifiedAt: true, createdAt: true },
         take: 50000,
       }),
@@ -1114,10 +1171,10 @@ export class FeeBillingService {
     const byChannel = new Map<string, { count: number; amountEtb: number }>();
     const byMonth = new Map<string, number>();
     for (const p of settled) {
-      const c = byChannel.get(p.provider) ?? { count: 0, amountEtb: 0 };
+      const c = byChannel.get(channelOf(p.provider)) ?? { count: 0, amountEtb: 0 };
       c.count++;
       c.amountEtb = round2(c.amountEtb + Number(p.amount));
-      byChannel.set(p.provider, c);
+      byChannel.set(channelOf(p.provider), c);
       const month = (p.verifiedAt ?? p.createdAt).toISOString().slice(0, 7);
       byMonth.set(month, round2((byMonth.get(month) ?? 0) + Number(p.amount)));
     }

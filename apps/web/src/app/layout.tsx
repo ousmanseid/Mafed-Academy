@@ -46,7 +46,9 @@ export default function RootLayout({
         <WebVitalsReporter />
         <ConnectionRecoveryBoundary>{children}</ConnectionRecoveryBoundary>
         <DataLoadAlert />
-        <Toaster />
+        <div data-print-hide className="contents">
+          <Toaster />
+        </div>
       </body>
     </html>
   );

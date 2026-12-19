@@ -76,7 +76,6 @@ const ROLE_DASHBOARD_MAP: Record<string, string> = {
   [ActorCode.ACT_13]: '/applicant',
   [ActorCode.ACT_14]: '/it-support',
   [ActorCode.ACT_15]: '/board',
-  [ActorCode.ACT_16]: '/auditor',
 };
 
 /**
@@ -1193,6 +1192,19 @@ export class SessionService {
   /**
    * Revokes a session by DB row UUID (Super Admin / IT Support console)
    */
+  /** Owner and client details of one session (for admin revocation and its audit row). */
+  async describeSession(sessionId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return null;
+    const rows = await this.prisma.$queryRaw<
+      Array<{ id: string; user_id: string; username: string; ip_address: string | null; user_agent: string | null; created_at: Date; revoked_at: Date | null }>
+    >`SELECT s.id::text, s.user_id::text, u.username, s.ip_address, s.user_agent, s.created_at, s.revoked_at
+      FROM session s JOIN user_account u ON u.id = s.user_id WHERE s.id = ${sessionId}::uuid`;
+    const r = rows[0];
+    return r
+      ? { id: r.id, userId: r.user_id, username: r.username, ipAddress: r.ip_address, userAgent: r.user_agent, createdAt: r.created_at, revokedAt: r.revoked_at }
+      : null;
+  }
+
   async revokeSessionById(sessionId: string, reason = 'AdminRevoked'): Promise<void> {
     this.invalidateResolvedSessions((_hash, session) => session.sessionRecordId === sessionId);
     await this.prisma.session.updateMany({

@@ -7,6 +7,8 @@ import {
   Query,
   UseGuards,
   ParseUUIDPipe,
+  HttpCode,
+  HttpStatus,
 } from '@nestjs/common';
 import { SmisAuthzGuard } from '../auth/guards/smis-authz.guard.js';
 import {
@@ -20,6 +22,7 @@ import { DigitalStudentCardService } from './digital-student-card.service.js';
 import {
   StudentServicesService,
   type CreateLostFoundDto,
+  type DocumentRequestTransitionDto,
   type RequestOfficialDocumentDto,
 } from './student-services.service.js';
 
@@ -128,21 +131,69 @@ export class StudentServicesController {
     ActorCode.ACT_11,
     ActorCode.ACT_12,
     ActorCode.ACT_04,
+    ActorCode.ACT_02,
     ActorCode.ACT_01,
   )
   async requestDocument(
     @Body() dto: RequestOfficialDocumentDto,
     @CurrentSession() session: SmisSession,
   ) {
-    return await this.servicesService.requestDocument(dto, session.userId);
+    return await this.servicesService.requestDocument(dto, session);
   }
 
+  /**
+   * Registry staff (ACT-01/02/04) see every request; students, guardians and other callers only their own.
+   * Filters: status (Submitted|Processing|Issued|Rejected|Open|All), docType, category (academic|inquiry),
+   * q (student name or code), studentId, page, pageSize (max 100).
+   */
   @Get('documents')
   async listDocuments(
+    @CurrentSession() session: SmisSession,
+    @Query('status') status?: string,
+    @Query('docType') docType?: string,
+    @Query('category') category?: string,
+    @Query('q') q?: string,
     @Query('studentId') studentId?: string,
-    @CurrentSession() session?: SmisSession,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
   ) {
-    return await this.servicesService.listDocumentRequests(studentId, session?.userId);
+    return await this.servicesService.listDocumentRequests(session, {
+      status,
+      docType,
+      category,
+      q,
+      studentId,
+      page,
+      pageSize,
+    });
+  }
+
+  @Get('documents/:id')
+  async getDocumentRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.servicesService.getDocumentRequest(id, session);
+  }
+
+  @Get('documents/:id/file')
+  async getIssuedDocumentLink(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.servicesService.getIssuedDocumentLink(id, session);
+  }
+
+  /** Registrar decision: Processing, Issued (optional issuedFileId) or Rejected (note = mandatory reason). */
+  @Post('documents/:id/status')
+  @HttpCode(HttpStatus.OK)
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  async transitionDocumentRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: DocumentRequestTransitionDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.servicesService.transitionDocumentRequest(id, body, session);
   }
 
   // ==========================================

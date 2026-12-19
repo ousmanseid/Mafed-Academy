@@ -351,7 +351,7 @@ export class PaymentWebhookController {
    * Retrieve quarantined callbacks for reconciliation (SC-18)
    */
   @Get('quarantined')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
   async getQuarantinedRecords() {
     return await this.prisma.reconciliationRecord.findMany({
       where: { status: 'Quarantined' },

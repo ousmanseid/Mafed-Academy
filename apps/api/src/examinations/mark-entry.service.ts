@@ -10,7 +10,8 @@ import { Prisma } from '@prisma/client';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
 import { semesterForTerm, type AcademicSemester } from '../academics/course-enrollment.js';
 import { weightedCourseTotal } from './academic-calculation.js';
-import { examAssessments, presetComponents } from './assessment-structure.js';
+import { componentCategory, examAssessments, presetComponents } from './assessment-structure.js';
+import { assertComponentOpen, closedReason, entryCategory, loadEntryWindows } from './assessment-entry-windows.js';
 
 export interface StudentScoreEntry {
   studentEnrollmentId: string;
@@ -316,6 +317,9 @@ export class MarkEntryService {
       }
     }
 
+    // The Registrar's mark-entry period for this assessment type (Test / Assignment / Final) must be open now.
+    assertComponentOpen(component.name, (await loadEntryWindows(this.prisma, [exam.id])).get(exam.id));
+
     return await this.prisma.$transaction(async (tx) => {
       await this.lockSheet(tx, dto.examinationId, dto.sectionId, dto.subjectId);
       await this.assertSheetEditable(tx, dto.examinationId, dto.sectionId, dto.subjectId);
@@ -467,8 +471,43 @@ export class MarkEntryService {
       );
     }
 
-    const toSave = entries.filter((e) => e.rawScore !== null && e.rawScore !== undefined);
-    const toClear = entries.filter((e) => e.rawScore === null || e.rawScore === undefined);
+    // Mark-entry periods: cells of an assessment type whose period is not open may be sent back unchanged (the
+    // grid always sends every column) but never changed. A changed cell there rejects the whole save.
+    const windows = (await loadEntryWindows(this.prisma, [exam.id])).get(exam.id);
+    const now = new Date();
+    const closedComponents = new Map<string, string>();
+    for (const c of components) {
+      const category = entryCategory(c.name);
+      const reason = category ? closedReason(category, windows?.get(category), now) : `"${c.name}" has no mark-entry period.`;
+      if (reason) closedComponents.set(c.id, reason);
+    }
+    let writable = entries;
+    if (closedComponents.size > 0) {
+      const closedEntries = entries.filter((e) => closedComponents.has(e.assessmentComponentId));
+      if (closedEntries.length > 0) {
+        const stored = await this.prisma.studentMark.findMany({
+          where: { assessmentComponentId: { in: [...closedComponents.keys()] }, studentEnrollmentId: { in: enrollmentIds } },
+          select: { assessmentComponentId: true, studentEnrollmentId: true, rawScore: true },
+          take: closedComponents.size * enrollmentIds.length,
+        });
+        const storedValue = new Map(stored.map((m) => [`${m.studentEnrollmentId}:${m.assessmentComponentId}`, Number(m.rawScore)]));
+        const changed = closedEntries.find((e) => {
+          const before = storedValue.get(`${e.studentEnrollmentId}:${e.assessmentComponentId}`);
+          const after = e.rawScore === null || e.rawScore === undefined ? undefined : Number(e.rawScore);
+          return before !== after;
+        });
+        if (changed) {
+          throw Errors.conflict(`${closedComponents.get(changed.assessmentComponentId)} Nothing was saved.`, 'MARK_ENTRY_CLOSED');
+        }
+      }
+      writable = entries.filter((e) => !closedComponents.has(e.assessmentComponentId));
+      if (writable.length === 0) {
+        throw Errors.conflict([...new Set(closedComponents.values())].join(' '), 'MARK_ENTRY_CLOSED');
+      }
+    }
+
+    const toSave = writable.filter((e) => e.rawScore !== null && e.rawScore !== undefined);
+    const toClear = writable.filter((e) => e.rawScore === null || e.rawScore === undefined);
     return await this.prisma.$transaction(async (tx) => {
       await this.lockSheet(tx, dto.examinationId, dto.sectionId, dto.subjectId);
       await this.assertSheetEditable(tx, dto.examinationId, dto.sectionId, dto.subjectId);

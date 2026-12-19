@@ -1593,7 +1593,6 @@ export class EnrollmentWorkflowService {
           ActorCode.ACT_04,
           ActorCode.ACT_05,
           ActorCode.ACT_07,
-          ActorCode.ACT_16,
         ].includes(session.actorCode as ActorCode),
     );
 

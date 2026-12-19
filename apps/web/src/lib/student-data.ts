@@ -106,30 +106,6 @@ export interface AssignmentItem {
   };
 }
 
-export interface ExaminationScheduleItem {
-  id: string;
-  title: string;
-  subjectName: string;
-  examType: 'Test' | 'Final' | 'National Model' | 'Practical';
-  date: string;
-  startTime: string;
-  durationMinutes: number;
-  classroomVenue: string;
-  maxMarks: number;
-  instructions: string;
-  isPublished: boolean;
-  subjectCode?: string;
-  paperTitle?: string;
-  time?: string;
-  hall?: string;
-  seatNumber?: string;
-  invigilator?: string;
-  allowedAids?: string[];
-  /** Examination window (from the examination setup) when no per-paper sitting is scheduled. */
-  windowStart?: string;
-  windowEnd?: string;
-}
-
 export interface PublishedResultItem {
   id: string;
   subjectName: string;
@@ -265,7 +241,6 @@ export const INITIAL_ATTENDANCE_RECORDS: AttendanceRecordItem[] = []; // ZERO-MO
 
 export const INITIAL_ASSIGNMENTS: AssignmentItem[] = []; // ZERO-MOCK: fabricated records removed
 
-export const INITIAL_EXAMINATIONS: ExaminationScheduleItem[] = []; // ZERO-MOCK: fabricated records removed
 
 export const INITIAL_PUBLISHED_RESULTS: PublishedResultItem[] = []; // ZERO-MOCK: fabricated records removed
 

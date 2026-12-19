@@ -27,7 +27,6 @@ const nextConfig = {
       '/parent/:path*',
       '/it-support/:path*',
       '/board/:path*',
-      '/auditor/:path*',
       '/applicant/:path*',
       '/dashboard',
       '/profile',

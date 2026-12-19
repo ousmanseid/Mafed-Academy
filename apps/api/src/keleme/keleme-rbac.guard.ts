@@ -42,7 +42,6 @@ const STAFF_ACTOR_CODES = new Set<string>([
   ActorCode.ACT_10,
   ActorCode.ACT_14,
   ActorCode.ACT_15,
-  ActorCode.ACT_16,
 ]);
 
 @Injectable()

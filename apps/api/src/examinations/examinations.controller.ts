@@ -48,7 +48,7 @@ import {
 } from './marks-audit-adjustment.service.js';
 import { StudentReportCardService } from './student-report-card.service.js';
 import { ConsolidatedResultsService } from './consolidated-results.service.js';
-import { ExamSeatingService } from './exam-seating.service.js';
+import { YearResultsService } from './year-results.service.js';
 
 @Controller('examinations')
 @UseGuards(SmisAuthzGuard)
@@ -64,7 +64,7 @@ export class ExaminationsController {
     @Optional() private readonly prisma?: PrismaService,
     @Optional() private readonly examSetupService?: ExaminationSetupService,
     @Optional() private readonly consolidated?: ConsolidatedResultsService,
-    @Optional() private readonly seating?: ExamSeatingService,
+    @Optional() private readonly yearResults?: YearResultsService,
   ) {}
 
   private get examSetup(): ExaminationSetupService {
@@ -180,43 +180,15 @@ export class ExaminationsController {
     return { success: true, data: await this.examSetup.setAssessments(id, body?.assessments, session.userId) };
   }
 
-  /** Final-examination halls and seats. */
-  @Get('setup/:id/seating')
+  /** Mark Submission: mark-entry periods per assessment type (Test, Assignment, Final) with start and end times. */
+  @Put('setup/:id/entry-windows')
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
-  async getSeating(@Param('id', ParseUUIDPipe) id: string) {
-    return { success: true, data: await this.seatingService().getSeating(id) };
-  }
-
-  @Post('setup/:id/seating/auto')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
-  async autoSeat(
+  async setEntryWindows(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: { classroomIds?: unknown },
+    @Body() body: unknown,
     @CurrentSession() session: SmisSession,
   ) {
-    return { success: true, data: await this.seatingService().autoAllocate(id, body ?? {}, session.userId) };
-  }
-
-  @Put('setup/:id/seating/:enrollmentId')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
-  async setSeat(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Param('enrollmentId', ParseUUIDPipe) enrollmentId: string,
-    @Body() body: { hallName?: unknown; seatNo?: unknown; classroomId?: unknown },
-    @CurrentSession() session: SmisSession,
-  ) {
-    return { success: true, data: await this.seatingService().setSeat(id, enrollmentId, body ?? {}, session.userId) };
-  }
-
-  @Delete('setup/:id/seating')
-  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_02)
-  async clearSeating(@Param('id', ParseUUIDPipe) id: string, @CurrentSession() session: SmisSession) {
-    return { success: true, data: await this.seatingService().clear(id, session.userId) };
-  }
-
-  private seatingService(): ExamSeatingService {
-    if (!this.seating) throw Errors.notFound('Examination seating is not available.');
-    return this.seating;
+    return { success: true, data: await this.examSetup.setEntryWindows(id, body, session.userId) };
   }
 
   @Get('grade-scale')
@@ -368,6 +340,27 @@ export class ExaminationsController {
   @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02)
   async getPackageLines(@Param('markSubmissionId') markSubmissionId: string) {
     return await this.marksLock.getPackageLines(markSubmissionId);
+  }
+
+  /**
+   * The academic-year results table of a grade for the Registrar: subjects of each student with First Semester,
+   * Second Semester and Average, totals, averages and ranks (section and grade). Includes marks the Head of Grade
+   * has received but the Registrar has not yet published (flagged pending), and previous-school marks by origin.
+   */
+  @Get('results/year')
+  @RequireActor(ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01)
+  async getYearResults(
+    @Query('gradeId') gradeId: string,
+    @Query('academicYearId') academicYearId?: string,
+    @Query('sectionId') sectionId?: string,
+  ) {
+    const uuid = /^[0-9a-f-]{36}$/i;
+    if (!gradeId || !uuid.test(gradeId)) throw Errors.validation('gradeId is required.');
+    if (academicYearId && !uuid.test(academicYearId)) throw Errors.validation('academicYearId must be a UUID.');
+    if (sectionId && !uuid.test(sectionId)) throw Errors.validation('sectionId must be a UUID.');
+    const yearId = academicYearId || (await this.yearResults!.currentYearId());
+    const [table, years] = await Promise.all([this.yearResults!.build(yearId, gradeId, true), this.yearResults!.yearsForGrade(gradeId)]);
+    return { success: true, data: { ...this.yearResults!.slice(table, { sectionId: sectionId || null }), years } };
   }
 
   /** Examinations of a grade (and year) with their semester, for the Registrar's consolidated results view. */

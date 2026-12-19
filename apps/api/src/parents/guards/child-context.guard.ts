@@ -41,7 +41,6 @@ export class ChildContextGuard implements CanActivate {
       ActorCode.ACT_04,
       ActorCode.ACT_05,
       ActorCode.ACT_08,
-      ActorCode.ACT_16,
     ];
 
     if (session && staffActors.includes(session.actorCode)) {

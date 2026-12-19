@@ -1,4 +1,11 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { openEntryWindowsFor } from '../helpers/open-entry-windows.js';
+
+// The Registrar has opened every mark-entry period for these happy-path tests.
+vi.mock('../../src/examinations/assessment-entry-windows.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/examinations/assessment-entry-windows.js')>()),
+  loadEntryWindows: async (_db: unknown, ids: string[]) => openEntryWindowsFor(ids),
+}));
 import { withScopedReviewMocks } from '../helpers/marks-review-mocks.js';
 import { AssessmentWeightingService } from '../../src/examinations/assessment-weighting.service.js';
 import { GradeScaleService } from '../../src/examinations/grade-scale.service.js';

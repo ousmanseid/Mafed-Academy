@@ -141,7 +141,6 @@ export interface MatriculationApplicant {
   appliedGrade: string;
   stream: string;
   campusPreference: string;
-  entranceExamScore: number;
   admissionsOfficerApproved: boolean;
   registrationFeeSettled: boolean;
   matriculationStatus: 'EligibleForMatriculation' | 'Matriculated' | 'Declined';

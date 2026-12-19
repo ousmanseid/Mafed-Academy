@@ -1334,6 +1334,7 @@ model Examination {
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   assessmentComponents AssessmentComponent[]
+  entryWindows         AssessmentEntryWindow[]
   markSubmissions      MarkSubmission[]
   resultPublications   ResultPublication[]
 
@@ -1342,22 +1343,22 @@ model Examination {
   @@map("examination")
 }
 
-/// Final-examination hall and seat of a candidate, assigned by the Registrar.
-model ExamSeatAllocation {
-  id                  String   @id @default(uuid()) @db.Uuid
-  examinationId       String   @map("examination_id") @db.Uuid
-  studentEnrollmentId String   @map("student_enrollment_id") @db.Uuid
-  classroomId         String?  @map("classroom_id") @db.Uuid
-  hallName            String   @map("hall_name") @db.VarChar(80)
-  seatNo              String   @map("seat_no") @db.VarChar(20)
-  assignedByUserId    String   @map("assigned_by_user_id") @db.Uuid
-  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt           DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+/// Mark Submission: the Registrar's mark-entry period for one assessment type (test / assignment / final) of an
+/// examination. Teachers may enter marks of that type only while is_active and opens_at <= now <= closes_at.
+model AssessmentEntryWindow {
+  id              String      @id @default(uuid()) @db.Uuid
+  examinationId   String      @map("examination_id") @db.Uuid
+  category        String      @db.VarChar(20)
+  opensAt         DateTime    @map("opens_at") @db.Timestamptz
+  closesAt        DateTime    @map("closes_at") @db.Timestamptz
+  isActive        Boolean     @default(true) @map("is_active")
+  updatedByUserId String?     @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz
+  examination     Examination @relation(fields: [examinationId], references: [id], onDelete: Cascade)
 
-  @@unique([examinationId, studentEnrollmentId], map: "exam_seat_allocation_candidate_key")
-  @@unique([examinationId, hallName, seatNo], map: "exam_seat_allocation_seat_key")
-  @@index([studentEnrollmentId], map: "exam_seat_allocation_enrollment_idx")
-  @@map("exam_seat_allocation")
+  @@unique([examinationId, category])
+  @@map("assessment_entry_window")
 }
 
 model AssessmentComponent {
@@ -1741,10 +1742,15 @@ model Refund {
   requestedByUserId String   @map("requested_by_user_id") @db.Uuid
   approvedByUserId  String?  @map("approved_by_user_id") @db.Uuid // ACT-03 Director co-approval
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz
+  reviewComment     String?   @map("review_comment") @db.Text // Director's comment (required to reject)
+  reviewedAt        DateTime? @map("reviewed_at") @db.Timestamptz
+  processedByUserId String?   @map("processed_by_user_id") @db.Uuid // Finance: refund paid out to the payer
+  processedAt       DateTime? @map("processed_at") @db.Timestamptz
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@index([status, createdAt])
+  @@index([createdAt])
   @@index([paymentId])
   @@map("refund")
 }
@@ -1762,6 +1768,7 @@ model Adjustment {
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
 
   @@index([invoiceId, createdAt])
+  @@index([createdAt])
   @@map("adjustment")
 }
 
@@ -2250,9 +2257,20 @@ model DocumentRequest {
   issuedFileId      String?   @map("issued_file_id") @db.Uuid
   issuedAt          DateTime? @map("issued_at") @db.Timestamptz
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  /// Why the document is needed (optional, written by the requester).
+  purpose             String?   @db.Text
+  /// Registrar's note on the last decision; mandatory for a rejection.
+  decisionNote        String?   @map("decision_note") @db.Text
+  /// Staff user who last moved the request (Processing / Issued / Rejected).
+  handledByUserId     String?   @map("handled_by_user_id") @db.Uuid
+  processingStartedAt DateTime? @map("processing_started_at") @db.Timestamptz
+  /// When the request was issued or rejected.
+  decidedAt           DateTime? @map("decided_at") @db.Timestamptz
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   @@index([status, createdAt])
   @@index([studentId, createdAt])
+  @@index([requestedByUserId, createdAt])
   @@map("document_request")
 }
 

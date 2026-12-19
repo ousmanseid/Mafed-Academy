@@ -12,7 +12,6 @@ import { SessionService, type SmisSession } from '../auth/session.service.js';
 const PRIVILEGED_RECOVERY_BLOCKED_ACTORS = new Set<string>([
   ActorCode.ACT_01,
   ActorCode.ACT_03,
-  ActorCode.ACT_16,
 ]);
 
 @Injectable()

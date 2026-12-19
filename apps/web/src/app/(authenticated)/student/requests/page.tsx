@@ -19,6 +19,7 @@ import { PrivilegeBanner } from '@/components/layout/boundary-of-authority-card'
 import { ActorCode } from '@mafed/shared';
 import { useStudentStore } from '@/lib/use-student-store';
 import { ServiceRequestItem } from '@/lib/student-data';
+import { AcademicDocumentRequests } from './academic-document-requests';
 
 export default function StudentRequestsPage() {
   const { requests, createServiceRequest, addRequestComment } = useStudentStore();
@@ -116,6 +117,8 @@ export default function StudentRequestsPage() {
         actorCode={ActorCode.ACT_11}
         customNotice="Official Student Service Desk: All communications are permanently recorded in the institutional audit log. Standard response time is 24–48 hours during school working days."
       />
+
+      <AcademicDocumentRequests />
 
       {/* Main Layout: Left Ticket List, Right Conversation Thread */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

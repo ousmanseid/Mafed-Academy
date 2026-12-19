@@ -32,7 +32,7 @@ export interface InvoiceSnapshot {
     periodLabel: string | null;
   }>;
   adjustments: Array<{ adjustmentType: string; amountEtb: number }>;
-  payments: Array<{ amount: number; status: string; providerReference: string | null; createdAt: Date; checkoutUrl: string | null }>;
+  payments: Array<{ amount: number; status: string; providerReference: string | null; createdAt: Date; checkoutUrl: string | null; refundedEtb: number }>;
 }
 
 type RawDb = { $queryRaw<T = unknown>(query: Prisma.Sql): Prisma.PrismaPromise<T> };
@@ -88,8 +88,10 @@ export async function loadInvoiceSnapshots(db: RawDb, provider: string | null, f
       COALESCE((
         SELECT json_agg(json_build_object(
           'amount', p.amount::text, 'status', p.status, 'providerReference', p.provider_reference,
-          'createdAt', p.created_at, 'checkoutUrl', p.checkout_url) ORDER BY p.created_at DESC)
-        FROM (SELECT amount, status, provider_reference, created_at, checkout_url FROM payment
+          'createdAt', p.created_at, 'checkoutUrl', p.checkout_url,
+          'refundedEtb', (SELECT COALESCE(SUM(rf.amount_etb), 0)::text FROM refund rf
+                          WHERE rf.payment_id = p.id AND rf.status IN ('Approved', 'Processed'))) ORDER BY p.created_at DESC)
+        FROM (SELECT id, amount, status, provider_reference, created_at, checkout_url FROM payment
               WHERE invoice_id = i.id AND (${provider}::text IS NULL OR provider = ${provider}::text)
               ORDER BY created_at DESC LIMIT ${paymentLimit}) p
       ), '[]'::json) AS payments
@@ -133,6 +135,7 @@ export async function loadInvoiceSnapshots(db: RawDb, provider: string | null, f
       providerReference: p.providerReference ?? null,
       createdAt: new Date(p.createdAt),
       checkoutUrl: p.checkoutUrl ?? null,
+      refundedEtb: Number(p.refundedEtb ?? 0),
     })),
   }));
 }

@@ -159,9 +159,6 @@ export class KelemeContextResolverService {
     if (roleSet.has(ActorCode.ACT_15)) {
       routes.push('• School Board Governance Portal: /board');
     }
-    if (roleSet.has(ActorCode.ACT_16)) {
-      routes.push('• Institutional Audit Portal: /admin/super/audit');
-    }
 
     return routes.join('\n');
   }

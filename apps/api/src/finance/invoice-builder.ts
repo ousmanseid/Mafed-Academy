@@ -504,16 +504,40 @@ export async function applyReduction(
   return adjustment;
 }
 
-/** Invoice-level figures from its obligations and adjustments. */
 /** Payment states that mean the school has verified the money. Pending, failed or quarantined money never counts. */
 export const SETTLED_PAYMENT_STATUSES = ['Verified', 'Allocated', 'Receipted'];
+
+/** Refund states whose money has left the school (approved; 'Processed' = paid out to the payer). */
+export const TAKEN_BACK_REFUND_STATUSES = ['Approved', 'Processed'];
+
+/** A payment as invoice figures need it. Refunds (or a pre-summed `refundedEtb`) matter only for obligation-less invoices. */
+export interface PaymentFigure {
+  amount: Prisma.Decimal | number;
+  status: string;
+  refundedEtb?: number | null;
+  refunds?: Array<{ amountEtb: Prisma.Decimal | number; status: string }>;
+}
+
+function refundedOf(p: PaymentFigure): number {
+  if (p.refundedEtb != null) return Number(p.refundedEtb);
+  return (p.refunds ?? []).filter((r) => TAKEN_BACK_REFUND_STATUSES.includes(r.status)).reduce((s, r) => s + Number(r.amountEtb), 0);
+}
+
+/** Prisma select for invoice payments, carrying the refunds `invoiceFigures` subtracts. */
+export const PAYMENT_FIGURE_SELECT = {
+  amount: true,
+  status: true,
+  refunds: { where: { status: { in: TAKEN_BACK_REFUND_STATUSES } }, select: { amountEtb: true, status: true } },
+} as const;
+
+/** Invoice-level figures from its obligations and adjustments. */
 
 export function invoiceFigures(inv: {
   status?: string;
   totalAmountEtb: Prisma.Decimal | number;
   monthlyObligations: Array<{ amountDue: Prisma.Decimal | number; amountAllocated: Prisma.Decimal | number; status: string }>;
   adjustments?: Array<{ adjustmentType: string; amountEtb: Prisma.Decimal | number }>;
-  payments?: Array<{ amount: Prisma.Decimal | number; status: string }>;
+  payments?: Array<PaymentFigure>;
 }) {
   const original = round2(Number(inv.totalAmountEtb));
   const reductions = round2(
@@ -524,8 +548,13 @@ export function invoiceFigures(inv: {
   );
   if (inv.monthlyObligations.length === 0) {
     // Older invoices without period obligations: verified payments linked to the invoice are what was paid.
+    // An approved partial refund leaves the payment settled but takes that money back, so it is subtracted here.
+    // A fully refunded payment is 'Refunded' (not settled) and is already left out: its refunds are not subtracted
+    // a second time.
     const paid = round2(
-      (inv.payments ?? []).filter((p) => SETTLED_PAYMENT_STATUSES.includes(p.status)).reduce((s, p) => s + Number(p.amount), 0),
+      (inv.payments ?? [])
+        .filter((p) => SETTLED_PAYMENT_STATUSES.includes(p.status))
+        .reduce((s, p) => s + Math.max(0, Number(p.amount) - refundedOf(p)), 0),
     );
     const net = round2(original - reductions + charges);
     const outstanding = inv.status === 'Paid' || inv.status === 'Cancelled' ? 0 : round2(Math.max(0, net - paid));
@@ -557,4 +586,28 @@ export async function refreshInvoiceStatusTx(tx: Tx, invoiceId: string) {
   if (!inv || inv.status === 'Cancelled' || inv.monthlyObligations.length === 0) return;
   const next = derivedInvoiceStatus(inv.status, invoiceFigures(inv));
   if (next !== inv.status) await tx.invoice.update({ where: { id: invoiceId }, data: { status: next } });
+}
+
+/**
+ * Status of an invoice without period obligations after a refund was approved on one of its payments. Such an
+ * invoice has no allocations to reverse, so its status is derived from the settled payments net of approved
+ * refunds (the stored 'Paid' status is ignored, since it is what the refund changes). Invoices with obligations
+ * are left to refreshInvoiceStatusTx.
+ */
+export async function refreshRefundedInvoiceTx(tx: Tx, invoiceId: string) {
+  const inv = await tx.invoice.findUnique({
+    where: { id: invoiceId },
+    select: {
+      status: true,
+      totalAmountEtb: true,
+      monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true }, take: 1 },
+      adjustments: { select: { adjustmentType: true, amountEtb: true } },
+      payments: { select: PAYMENT_FIGURE_SELECT, take: 200 },
+    },
+  });
+  if (!inv || inv.status === 'Cancelled' || inv.monthlyObligations.length > 0) return null;
+  const f = invoiceFigures({ ...inv, status: undefined });
+  const next = derivedInvoiceStatus(inv.status, f);
+  if (next !== inv.status) await tx.invoice.update({ where: { id: invoiceId }, data: { status: next } });
+  return next;
 }

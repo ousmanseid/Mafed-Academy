@@ -5,6 +5,7 @@ import { useDirectorStore } from '@/lib/use-director-store';
 import { Activity, Download, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { downloadCsv } from '@/lib/export-csv';
 
 export default function DirectorAnalyticsPage() {
   const { analytics, loading, error } = useDirectorStore();
@@ -12,7 +13,6 @@ export default function DirectorAnalyticsPage() {
   const handleExportCsv = () => {
     if (!analytics) return;
     const rows = [
-      ['MetricCategory', 'Name', 'Value'],
       ...analytics.gradeDistribution.map((g) => ['GradeEnrollment', g.gradeName, String(g.enrolledCount)]),
       ...analytics.departmentMetrics.map((d) => [
         'DepartmentFaculty',
@@ -20,14 +20,8 @@ export default function DirectorAnalyticsPage() {
         `${d.assignedFacultyCount} faculty / ${d.subjectsCount} subjects`,
       ]),
     ];
-    const csv = rows.map((r) => r.map((c) => `"${c.replace(/"/g, '""')}"`).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `mafed-executive-analytics-${new Date().toISOString().split('T')[0]}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    // Shared helper: BOM for Excel and a guard against cells being read as formulas.
+    downloadCsv(`mafed-executive-analytics-${new Date().toISOString().split('T')[0]}.csv`, ['MetricCategory', 'Name', 'Value'], rows);
   };
 
   return (

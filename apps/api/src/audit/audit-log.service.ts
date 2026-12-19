@@ -110,6 +110,8 @@ export class AuditLogService {
     search?: string;
     from?: Date;
     to?: Date;
+    /** Cursor: only rows older than this time (the createdAt of the last row already shown). */
+    before?: Date;
     limit?: number;
   }) {
     const limit = Math.min(Math.max(filters?.limit ?? 100, 1), 500);
@@ -122,10 +124,11 @@ export class AuditLogService {
     if (filters?.actorUserId && UUID_REGEX.test(filters.actorUserId)) {
       where.actorUserId = filters.actorUserId;
     }
-    if (filters?.from || filters?.to) {
+    if (filters?.from || filters?.to || filters?.before) {
       where.createdAt = {
         ...(filters.from ? { gte: filters.from } : {}),
         ...(filters.to ? { lte: filters.to } : {}),
+        ...(filters.before ? { lt: filters.before } : {}),
       };
     }
     if (filters?.search?.trim()) {
@@ -136,7 +139,21 @@ export class AuditLogService {
         { targetId: { contains: q, mode: 'insensitive' } },
         { reason: { contains: q, mode: 'insensitive' } },
         { actorRole: { contains: q, mode: 'insensitive' } },
+        { eventCategory: { contains: q, mode: 'insensitive' } },
       ];
+      // A person's name or username finds the rows they performed.
+      const actors = await this.prisma.userAccount.findMany({
+        where: {
+          OR: [
+            { username: { contains: q, mode: 'insensitive' } },
+            { person: { firstName: { contains: q, mode: 'insensitive' } } },
+            { person: { lastName: { contains: q, mode: 'insensitive' } } },
+          ],
+        },
+        select: { id: true },
+        take: 50,
+      });
+      if (actors.length > 0) (where.OR as Prisma.AuditLogWhereInput[]).push({ actorUserId: { in: actors.map((a) => a.id) } });
     }
 
     const rows = await this.prisma.auditLog.findMany({
@@ -161,6 +178,18 @@ export class AuditLogService {
           })
         : [];
     const userMap = new Map(users.map((u) => [u.id, u]));
+    // Readable names for rows about accounts (the account may since have been deleted: then the stored snapshot).
+    const accountTargets = [...new Set(rows.filter((r) => r.targetEntity === 'UserAccount' && r.targetId && UUID_REGEX.test(r.targetId)).map((r) => r.targetId!))]
+      .filter((id) => !userMap.has(id));
+    const targetAccounts =
+      accountTargets.length > 0
+        ? await this.prisma.userAccount.findMany({
+            where: { id: { in: accountTargets } },
+            select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
+            take: accountTargets.length,
+          })
+        : [];
+    for (const t of targetAccounts) userMap.set(t.id, { ...t, email: null } as any);
 
     return rows.map((row) => {
       const actor = row.actorUserId ? userMap.get(row.actorUserId) : undefined;
@@ -182,8 +211,42 @@ export class AuditLogService {
         afterRedacted: row.afterRedacted,
         ipAddress: row.ipAddress,
         createdAt: row.createdAt,
+        targetLabel: AuditLogService.targetLabel(row, userMap),
+        summary: AuditLogService.summarize(row),
       };
     });
+  }
+
+  /** A readable name for the record a row is about, when one can be resolved. */
+  private static targetLabel(row: { targetEntity: string | null; targetId: string | null; beforeRedacted: unknown; afterRedacted: unknown }, users: Map<string, any>): string | null {
+    if (row.targetEntity === 'UserAccount' && row.targetId) {
+      const u = users.get(row.targetId);
+      if (u) return `${`${u.person?.firstName ?? ''} ${u.person?.lastName ?? ''}`.trim() || u.username} (@${u.username})`;
+      const snap = (row.beforeRedacted ?? row.afterRedacted) as Record<string, unknown> | null;
+      if (snap && typeof snap === 'object' && snap.username) return `${snap.fullName ?? ''} (@${String(snap.username)})`.trim();
+    }
+    const snap = (row.afterRedacted ?? row.beforeRedacted) as Record<string, unknown> | null;
+    if (snap && typeof snap === 'object') {
+      for (const k of ['name', 'title', 'username', 'invoiceNumber', 'receiptNumber', 'studentCode', 'examination', 'subject']) {
+        if (typeof snap[k] === 'string' && snap[k]) return String(snap[k]);
+      }
+    }
+    return null;
+  }
+
+  /** One line describing what changed: the reason, or the changed fields of before -> after. */
+  private static summarize(row: { reason: string | null; beforeRedacted: unknown; afterRedacted: unknown }): string | null {
+    if (row.reason) return row.reason;
+    const before = (row.beforeRedacted && typeof row.beforeRedacted === 'object' ? row.beforeRedacted : {}) as Record<string, unknown>;
+    const after = (row.afterRedacted && typeof row.afterRedacted === 'object' ? row.afterRedacted : {}) as Record<string, unknown>;
+    const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+    if (keys.length === 0) return null;
+    const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 40) : String(v).slice(0, 40));
+    const parts = keys
+      .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+      .slice(0, 4)
+      .map((k) => (k in before && k in after ? `${k}: ${show(before[k])} → ${show(after[k])}` : `${k}: ${show(k in after ? after[k] : before[k])}`));
+    return parts.length ? parts.join('; ') : null;
   }
 
   /**

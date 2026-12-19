@@ -50,7 +50,6 @@ export const ACTOR_DASHBOARDS: Record<string, string> = {
   [ActorCode.ACT_13]: '/applicant',
   [ActorCode.ACT_14]: '/it-support',
   [ActorCode.ACT_15]: '/board',
-  [ActorCode.ACT_16]: '/auditor',
 };
 
 const LOCKOUT_MAX_ATTEMPTS = 5;

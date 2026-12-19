@@ -838,31 +838,6 @@ export class OperationsPortalService {
     };
   }
 
-  async listFinanceRefunds() {
-    const refunds = await this.prisma.refund.findMany({
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-      include: {
-        payment: {
-          select: {
-            id: true,
-            provider: true,
-            providerReference: true,
-            amount: true,
-            status: true,
-            invoice: { select: { invoiceNumber: true } },
-            receipt: { select: { receiptNumber: true } },
-          },
-        },
-      },
-    });
-    return refunds.map((r) => ({
-      ...r,
-      amountEtb: Number(r.amountEtb),
-      payment: r.payment ? { ...r.payment, amount: Number(r.payment.amount) } : null,
-    }));
-  }
-
   async listStaffAppointments() {
     const rows = await this.prisma.appointment.findMany({
       orderBy: { createdAt: 'desc' },

@@ -8,6 +8,7 @@ import type { SmisSession } from '../auth/session.service.js';
 import { MarkEntryService } from '../examinations/mark-entry.service.js';
 import { describeStructureProblem } from '../examinations/assessment-weighting.service.js';
 import { componentCategory, componentOrder, examAssessments, followsMarkingPolicy } from '../examinations/assessment-structure.js';
+import { closedReason, describeWindows, entryCategory, loadEntryWindows } from '../examinations/assessment-entry-windows.js';
 import { semesterForTerm } from '../academics/course-enrollment.js';
 import { allowsNotification } from '../notification-preferences/notification-preference.policy.js';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
@@ -478,6 +479,18 @@ export class TeacherOpsService {
           })
         : Promise.resolve([]),
     ]);
+    // An examination asked for by id is always shown, even when it falls outside the 50 most recent.
+    if (filters?.examinationId && !examinations.some((e) => e.id === filters.examinationId) && /^[0-9a-f-]{36}$/i.test(filters.examinationId)) {
+      const requested = await this.prisma.examination.findFirst({
+        where: {
+          id: filters.examinationId,
+          academicYearId: activeAssignment.academicYearId,
+          ...(activeAssignment.gradeId ? { gradeId: activeAssignment.gradeId } : {}),
+          status: { not: 'Draft' },
+        },
+      });
+      if (requested) examinations.unshift(requested);
+    }
     const examTerms = examinations.length
       ? await this.prisma.term.findMany({
           where: { id: { in: [...new Set(examinations.map((e) => e.termId))] } },
@@ -634,6 +647,11 @@ export class TeacherOpsService {
                 ? 'Complete'
                 : 'Draft';
 
+    // Registrar's mark-entry periods for this examination (one per assessment type), enforced again on save.
+    const entryWindows = activeExam
+      ? describeWindows((await loadEntryWindows(this.prisma, [activeExam.id])).get(activeExam.id), examAssessments(activeExam.requiredAssessments))
+      : [];
+    const entryByCategory = new Map(entryWindows.map((w) => [w.category, w]));
     return {
       employeeId: employee.id,
       activeAssignment,
@@ -653,8 +671,10 @@ export class TeacherOpsService {
       draftExaminationNames: (draftExaminations ?? []).map((d) => d.name),
       activeExaminationId: activeExam?.id || null,
       semester: examSemester,
-      /** Marks can be entered only while the Registrar has the examination open. */
-      marksOpen: activeExam?.status === 'Active',
+      /** Marks can be entered only while the Registrar has the examination open and at least one period is open. */
+      marksOpen: activeExam?.status === 'Active' && entryWindows.some((w) => w.open),
+      /** Per assessment type: whether its mark-entry period is open now, and why not. */
+      entryWindows,
       /** Why marks cannot be submitted yet because of the assessment set-up (null when Test + Assignment + Final = 100). */
       structureProblem:
         activeExam && components.length > 0 &&
@@ -671,6 +691,8 @@ export class TeacherOpsService {
         name: c.name,
         maxScore: Number(c.maxScore),
         weightPercent: Number(c.weightPercent),
+        entryOpen: activeExam?.status === 'Active' && Boolean(entryByCategory.get(entryCategory(c.name) as any)?.open),
+        entryClosedReason: entryByCategory.get(entryCategory(c.name) as any)?.reason ?? null,
       })),
       roster,
       isLocked: Boolean(
@@ -1473,6 +1495,9 @@ export class TeacherOpsService {
       if (!assignComp) {
         return { synced: false, reason: 'No Assignment assessment component configured on the examination' };
       }
+      // The Registrar's Assignment mark-entry period governs this write like any other mark entry.
+      const closed = closedReason('assignment', (await loadEntryWindows(this.prisma, [exam.id])).get(exam.id)?.get('assignment'));
+      if (closed) return { synced: false, reason: closed };
 
       const gradedSubs = await this.prisma.assignmentSubmission.findMany({
         where: {

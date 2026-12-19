@@ -19,6 +19,7 @@ import { competitionRanks, round2 } from '../examinations/academic-calculation.j
 import { StudentAcademicResultsService } from '../portals/student-academic-results.service.js';
 
 import { ConsolidatedResultsService } from '../examinations/consolidated-results.service.js';
+import { YearResultsService } from '../examinations/year-results.service.js';
 @Injectable()
 export class LeadershipOpsService {
   constructor(
@@ -31,6 +32,7 @@ export class LeadershipOpsService {
     @Optional() private readonly realtime?: RealtimeService,
     @Optional() private readonly consolidated?: ConsolidatedResultsService,
     @Optional() private readonly academicResults?: StudentAcademicResultsService,
+    @Optional() private readonly yearResults?: YearResultsService,
   ) {}
 
   /**
@@ -2461,6 +2463,82 @@ export class LeadershipOpsService {
       academicYears: years.map((y) => ({ id: y.id, name: y.name || y.code, status: y.status, isCurrent: y.isCurrent })),
       examinations,
     };
+  }
+
+  /**
+   * The Head of Grade's academic-year results table: First Semester, Second Semester and Average per subject of
+   * every student of a section, with totals, averages and ranks, calculated from the marks received from the
+   * teachers (Department-Head-approved sheets), the Registrar's published results and previous-school records.
+   */
+  async getGradeYearResults(
+    session: SmisSession,
+    query: { academicYearId?: string; gradeId?: string; sectionId?: string },
+    activeAppointment?: Appointment,
+  ) {
+    for (const [k, v] of Object.entries(query)) {
+      if (v && !/^[0-9a-f-]{36}$/i.test(v)) throw Errors.validation(`${k} must be a UUID.`);
+    }
+    const { appointment, grades } = await this.resolveHeadOfGradeScope(session.personId, query.gradeId, activeAppointment);
+    if (appointment.sectionId && query.sectionId && query.sectionId !== appointment.sectionId) {
+      throw Errors.forbidden('You are Head of Grade for another section of this grade.', 'GRADE_SCOPE_MISMATCH');
+    }
+    const yearId = query.academicYearId || (await this.yearResults!.currentYearId());
+    const [table, years] = await Promise.all([
+      this.yearResults!.build(yearId, appointment.gradeId!, true),
+      this.yearResults!.yearsForGrade(appointment.gradeId!),
+    ]);
+    const sliced = this.yearResults!.slice(table, { sectionId: appointment.sectionId || query.sectionId || null });
+    const sections = appointment.sectionId ? sliced.sections.filter((x) => x.id === appointment.sectionId) : sliced.sections;
+    // Without a chosen section the first one is shown: a whole grade at once is too large to read.
+    if (!sliced.sectionId && sections[0]) {
+      return { ...this.yearResults!.slice(table, { sectionId: sections[0].id }), sections, grades, years };
+    }
+    return { ...sliced, sections, grades, years };
+  }
+
+  /**
+   * The year results a teacher may see: the sections and subjects they teach. A Department Head also sees every
+   * section where a subject of their department is taught, limited to the department's subjects. A Head of Grade
+   * uses the grade view instead.
+   */
+  async getTeachingYearResults(session: SmisSession, query: { academicYearId?: string; sectionId?: string }) {
+    for (const [k, v] of Object.entries(query)) {
+      if (v && !/^[0-9a-f-]{36}$/i.test(v)) throw Errors.validation(`${k} must be a UUID.`);
+    }
+    const yearId = query.academicYearId || (await this.yearResults!.currentYearId());
+    const employee = await this.prisma.employee.findFirst({ where: { personId: session.personId }, select: { id: true } });
+    const scopes = await this.prisma.$queryRaw<Array<{ section_id: string; section_name: string | null; grade_id: string; grade_name: string | null; subject_id: string }>>`
+      SELECT DISTINCT ta.section_id::text, s.name AS section_name, g.id::text AS grade_id, g.name AS grade_name, ta.subject_id::text
+      FROM teacher_assignment ta JOIN section s ON s.id = ta.section_id JOIN grade g ON g.id = s.grade_id
+      WHERE ta.employee_id = ${employee?.id ?? '00000000-0000-0000-0000-000000000000'}::uuid
+        AND ta.is_active AND ta.academic_year_id = ${yearId}::uuid`;
+    const now = Date.now();
+    const departmentIds = (session.appointments ?? [])
+      .filter((a) => a.appointmentType === 'DepartmentHead' && a.status === 'Active' && a.departmentId &&
+        new Date(a.startDate).getTime() <= now && new Date(a.endDate).getTime() >= now)
+      .map((a) => a.departmentId!);
+    if (departmentIds.length > 0) {
+      scopes.push(...(await this.prisma.$queryRaw<typeof scopes>`
+        SELECT DISTINCT r.section_id::text, s.name AS section_name, g.id::text AS grade_id, g.name AS grade_name, r.subject_id::text
+        FROM course_registration r JOIN subject sub ON sub.id = r.subject_id
+        JOIN section s ON s.id = r.section_id JOIN grade g ON g.id = s.grade_id
+        WHERE r.academic_year_id = ${yearId}::uuid AND r.status <> 'Dropped' AND sub.department_id = ANY(${departmentIds}::uuid[])`));
+    }
+    const bySection = new Map<string, { id: string; name: string; gradeId: string; gradeName: string | null; subjectIds: Set<string> }>();
+    for (const r of scopes) {
+      const e = bySection.get(r.section_id) ?? { id: r.section_id, name: r.section_name ?? 'Section', gradeId: r.grade_id, gradeName: r.grade_name, subjectIds: new Set<string>() };
+      e.subjectIds.add(r.subject_id);
+      bySection.set(r.section_id, e);
+    }
+    const sections = [...bySection.values()].sort((a, b) => `${a.gradeName} ${a.name}`.localeCompare(`${b.gradeName} ${b.name}`));
+    const sectionList = sections.map((x) => ({ id: x.id, name: x.name, gradeId: x.gradeId, gradeName: x.gradeName }));
+    if (query.sectionId && !bySection.has(query.sectionId)) {
+      throw Errors.forbidden('You do not teach in that section.', 'SECTION_SCOPE_MISMATCH');
+    }
+    const chosen = query.sectionId ? bySection.get(query.sectionId)! : sections[0];
+    if (!chosen) return { academicYearId: yearId, sections: sectionList, table: null };
+    const table = await this.yearResults!.build(yearId, chosen.gradeId, true);
+    return { academicYearId: yearId, sections: sectionList, table: this.yearResults!.slice(table, { sectionId: chosen.id, subjectIds: chosen.subjectIds }) };
   }
 
   /** The consolidated class results of one examination of the Head of Grade's grade (optionally one section). */

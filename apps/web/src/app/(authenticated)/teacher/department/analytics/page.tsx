@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useDeptHeadStore } from '@/lib/use-depthead-store';
 import { Activity, ArrowLeft, AlertTriangle, Loader2 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
+import { ClassYearResults } from '@/components/academics/year-results-table';
 
 export default function TeacherDepartmentAnalyticsPage() {
   const { analytics, loading, error } = useDeptHeadStore();
@@ -63,6 +64,9 @@ export default function TeacherDepartmentAnalyticsPage() {
           ))}
         </div>
       )}
+
+      {/* Year results of the sections where the department's subjects are taught. */}
+      <ClassYearResults mode="teacher" />
     </div>
   );
 }

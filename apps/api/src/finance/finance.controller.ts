@@ -46,6 +46,9 @@ import {
   type RequestRefundDto,
   type ReviewRefundDto,
   type CreateAdjustmentDto,
+  type ProcessRefundDto,
+  type RefundListQuery,
+  type AdjustmentListQuery,
 } from './refund-adjustment.service.js';
 
 /**
@@ -343,7 +346,7 @@ export class FinanceController {
   // ==========================================
 
   @Get('payments')
-  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16)
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
   async listPayments(
     @Query('status') status?: string,
     @Query('limit') limit?: string,
@@ -648,6 +651,20 @@ export class FinanceController {
   // REFUNDS & ADJUSTMENTS (BR-024, BR-025, SC-06, SC-29, TC-046)
   // ==========================================
 
+  /** Refund register: payer, invoice, requester / reviewer names, review comment; status filter + paging. */
+  @Get('refunds')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01)
+  async listRefunds(@Query() query: RefundListQuery) {
+    return await this.refundAdjustmentService.listRefunds(query ?? {});
+  }
+
+  /** Adjustments register (discounts / exemptions recorded on invoices), with filters and paging. */
+  @Get('adjustments')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_01, ActorCode.ACT_02)
+  async listAdjustments(@Query() query: AdjustmentListQuery) {
+    return await this.refundAdjustmentService.listAdjustments(query ?? {});
+  }
+
   @Post('refunds/request')
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_01)
   async requestRefund(
@@ -664,6 +681,16 @@ export class FinanceController {
     @CurrentSession() session: SmisSession,
   ) {
     return await this.refundAdjustmentService.reviewRefund(dto, session.userId);
+  }
+
+  /** Approved refund paid out to the payer (Approved -> Processed). The ledger was corrected on approval. */
+  @Post('refunds/process')
+  @RequireActor(ActorCode.ACT_07, ActorCode.ACT_01)
+  async processRefund(
+    @Body() dto: ProcessRefundDto,
+    @CurrentSession() session: SmisSession,
+  ) {
+    return await this.refundAdjustmentService.processRefund(dto, session.userId);
   }
 
   @Post('adjustments')

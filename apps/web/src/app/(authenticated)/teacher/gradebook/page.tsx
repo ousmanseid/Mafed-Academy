@@ -370,6 +370,9 @@ export default function TeacherGradebookPage() {
   const activeExam = data?.examinations.find((e) => e.id === data.activeExaminationId) ?? null;
   const marksOpen = Boolean(data?.marksOpen);
   const editable = marksOpen && !isLocked;
+  // Submitting needs the examination open (Active), not an open entry period: marks entered in time can be sent.
+  const examActive = activeExam?.status === 'Active';
+  const columnOpen = (comp: { entryOpen?: boolean }) => editable && comp.entryOpen !== false;
   const completeCount = data
     ? data.roster.filter((r) =>
         data.components.every((c) => {
@@ -380,12 +383,12 @@ export default function TeacherGradebookPage() {
     : 0;
   const allComplete = Boolean(data && data.roster.length > 0 && completeCount === data.roster.length);
   const canSubmit =
-    editable && !dirty && allComplete && !data?.structureProblem && (data?.components.length ?? 0) > 0;
+    examActive && !isLocked && !dirty && allComplete && !data?.structureProblem && (data?.components.length ?? 0) > 0;
   const submitHint = !data?.activeExaminationId
     ? null
     : isLocked
       ? null
-      : !marksOpen
+      : !examActive
         ? null
         : data?.structureProblem
           ? 'The assessments are not fully set up.'
@@ -545,7 +548,7 @@ export default function TeacherGradebookPage() {
             <span className="font-bold text-[#0B1843]">
               {!marksOpen && !latestSubmission
                 ? activeExam?.status === 'Active'
-                  ? 'Open'
+                  ? `Mark entry closed — ${(data.entryWindows ?? []).map((w) => w.reason).filter(Boolean).join(' ') || 'the Registrar has not opened a mark-entry period.'}`
                   : `Examination ${activeExam?.status ?? ''} — view only`
                 : statusLabel[latestSubmission?.status ?? 'Draft'] ?? latestSubmission?.status}
             </span>
@@ -713,7 +716,12 @@ export default function TeacherGradebookPage() {
                         <span>
                           {comp.name} <span className="font-normal text-[#0B1843]">({fmtMark(comp.maxScore)})</span>
                         </span>
-                        {editable && pendingHere > 0 && (
+                        {comp.entryOpen === false && (
+                          <span className="block mt-1 text-[10px] font-semibold normal-case tracking-normal text-rose-700" title={comp.entryClosedReason ?? undefined}>
+                            🔒 {comp.entryClosedReason ?? 'Mark entry closed'}
+                          </span>
+                        )}
+                        {columnOpen(comp) && pendingHere > 0 && (
                           <button
                             type="button"
                             disabled={saving}
@@ -763,7 +771,8 @@ export default function TeacherGradebookPage() {
                               min={0}
                               max={comp.maxScore}
                               step="0.5"
-                              disabled={!editable}
+                              disabled={!columnOpen(comp)}
+                              title={comp.entryOpen === false ? comp.entryClosedReason ?? undefined : undefined}
                               value={value}
                               placeholder="—"
                               aria-label={`${comp.name} for ${stu.studentName}`}

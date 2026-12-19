@@ -136,7 +136,6 @@ const SECTION_ROUTING_RULES: SectionRoutingRule[] = [
       ActorCode.ACT_03,
       ActorCode.ACT_14,
       ActorCode.ACT_15,
-      ActorCode.ACT_16,
     ],
   },
   {
@@ -154,7 +153,7 @@ const SECTION_ROUTING_RULES: SectionRoutingRule[] = [
     module: 'keleme_architecture',
     sourceOffice: 'Director',
     audienceScope: 'Staff',
-    roleVisibility: [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_14, ActorCode.ACT_16],
+    roleVisibility: [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_14],
   },
   {
     pattern: /^(16\.|17\.|18\.)/i,
@@ -163,7 +162,7 @@ const SECTION_ROUTING_RULES: SectionRoutingRule[] = [
     module: 'security_audit',
     sourceOffice: 'Director',
     audienceScope: 'Staff',
-    roleVisibility: [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_14, ActorCode.ACT_15, ActorCode.ACT_16],
+    roleVisibility: [ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_03, ActorCode.ACT_14, ActorCode.ACT_15],
   },
   {
     pattern: /^19\./i,

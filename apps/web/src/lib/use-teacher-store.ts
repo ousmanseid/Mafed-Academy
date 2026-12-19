@@ -259,7 +259,17 @@ export interface TeacherGradebookData {
   marksOpen?: boolean;
   /** Why marks cannot be submitted because of the assessment set-up, or null. */
   structureProblem?: string | null;
-  components: { id: string; name: string; maxScore: number; weightPercent: number }[];
+  components: {
+    id: string;
+    name: string;
+    maxScore: number;
+    weightPercent: number;
+    /** Whether the Registrar's mark-entry period for this assessment type is open now. */
+    entryOpen?: boolean;
+    entryClosedReason?: string | null;
+  }[];
+  /** Registrar's mark-entry periods per assessment type (Test / Assignment / Final). */
+  entryWindows?: Array<{ category: string; label: string; opensAt: string | null; closesAt: string | null; open: boolean; reason: string | null }>;
   roster: {
     studentEnrollmentId: string;
     studentCode: string;

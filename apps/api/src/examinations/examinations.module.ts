@@ -17,7 +17,7 @@ import { ConsolidatedResultsService } from './consolidated-results.service.js';
 import { ExaminationsController } from './examinations.controller.js';
 import { PreliminaryResultsController } from './preliminary-results.controller.js';
 import { PreliminaryResultsService } from './preliminary-results.service.js';
-import { ExamSeatingService } from './exam-seating.service.js';
+import { YearResultsService } from './year-results.service.js';
 
 @Module({
   imports: [
@@ -36,11 +36,11 @@ import { ExamSeatingService } from './exam-seating.service.js';
     MarkEntryService,
     MarkVerificationService,
     MarksLockService,
+    YearResultsService,
     MarksAuditAdjustmentService,
     StudentReportCardService,
     ConsolidatedResultsService,
     PreliminaryResultsService,
-    ExamSeatingService,
   ],
   exports: [
     MarksWorkflowNotifierService,
@@ -49,10 +49,10 @@ import { ExamSeatingService } from './exam-seating.service.js';
     MarkEntryService,
     MarkVerificationService,
     MarksLockService,
+    YearResultsService,
     MarksAuditAdjustmentService,
     StudentReportCardService,
     ConsolidatedResultsService,
-    ExamSeatingService,
   ],
 })
 export class ExaminationsModule {}

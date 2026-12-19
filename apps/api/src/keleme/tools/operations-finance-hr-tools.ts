@@ -290,7 +290,7 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
       description: 'Analyze admission application counts by stage, pending document screenings, and campaign seat fill statistics for Admissions, Registrar, Director, Admin, Auditor.',
       category: 'analytics',
       mode: 'read',
-      allowedActors: [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01, ActorCode.ACT_16],
+      allowedActors: [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01],
       inputSchema: z.object({}).default({}),
       jsonSchema: { type: 'object', properties: {} },
       triggerKeywords: ['admission statistic', 'applications need review', 'document review', 'seat fill', 'waiting admission', 'applicants count'],
@@ -515,7 +515,6 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
         ActorCode.ACT_02,
         ActorCode.ACT_01,
         ActorCode.ACT_15,
-        ActorCode.ACT_16,
         ActorCode.ACT_11,
         ActorCode.ACT_12,
         ActorCode.ACT_13,
@@ -540,8 +539,7 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
           roles.has(ActorCode.ACT_03) ||
           roles.has(ActorCode.ACT_02) ||
           roles.has(ActorCode.ACT_01) ||
-          roles.has(ActorCode.ACT_15) ||
-          roles.has(ActorCode.ACT_16);
+          roles.has(ActorCode.ACT_15);
 
         const now = new Date();
         const versions = await prisma.feeVersion.findMany({
@@ -931,7 +929,7 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
       description: 'Run institutional executive overview & School Board governance analytics (enrollments, staffing, attendance %, ETB collections, pending executive approvals, governance meetings). No individual PII.',
       category: 'analytics',
       mode: 'read',
-      allowedActors: [ActorCode.ACT_03, ActorCode.ACT_15, ActorCode.ACT_01, ActorCode.ACT_02, ActorCode.ACT_16],
+      allowedActors: [ActorCode.ACT_03, ActorCode.ACT_15, ActorCode.ACT_01, ActorCode.ACT_02],
       inputSchema: z.object({}).default({}),
       jsonSchema: { type: 'object', properties: {} },
       triggerKeywords: ['executive', 'board pack', 'institutional performance', 'school overview', 'analytics', 'director overview', 'approvals waiting', 'governance decision', 'appeals'],
@@ -987,7 +985,7 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
       description: 'Read safe technical health checks, DB connectivity, outbox backlog, cache telemetry, workstation status, and recent audit event category counts. Never exposes credentials or secrets.',
       category: 'system',
       mode: 'read',
-      allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14, ActorCode.ACT_16],
+      allowedActors: [ActorCode.ACT_01, ActorCode.ACT_14],
       inputSchema: z.object({}).default({}),
       jsonSchema: { type: 'object', properties: {} },
       triggerKeywords: ['system health', 'service healthy', 'telemetry', 'backup', 'audit trail', 'audit log', 'outbox', 'workstation', 'locked account', 'keleme health'],

@@ -578,7 +578,7 @@ describe('Keleme AI End-to-End RAG, PDF Ingestion, 16-Actor Tools & Security Sui
       expect(dhDenied.ok).toBe(false);
       expect(dhDenied.deniedReason).toBe('APPOINTMENT_EXPIRED_OR_INACTIVE');
 
-      // Head of Grade (ACT-10), Director (ACT-03), Finance (ACT-07), HR (ACT-06), Admissions (ACT-05), Registrar (ACT-04), Admin (ACT-02), SuperAdmin (ACT-01), IT Support (ACT-14), Board (ACT-15), Auditor (ACT-16), Applicant (ACT-13)
+      // Head of Grade (ACT-10), Director (ACT-03), Finance (ACT-07), HR (ACT-06), Admissions (ACT-05), Registrar (ACT-04), Admin (ACT-02), SuperAdmin (ACT-01), IT Support (ACT-14), Board (ACT-15), Applicant (ACT-13)
       const roleExpectations: Array<{ ctx: KelemeCallerContext; tool: string; check: (r: any) => void }> = [
         {
           ctx: { userId: 'hog-1', personId: 'p-hog', employeeId: 'emp-grade', actorCode: ActorCode.ACT_10, roles: [ActorCode.ACT_10], allowedScopes: ['Public', 'All', 'Staff'], isAnonymous: false },
@@ -632,11 +632,6 @@ describe('Keleme AI End-to-End RAG, PDF Ingestion, 16-Actor Tools & Security Sui
           ctx: { userId: 'brd-1', actorCode: ActorCode.ACT_15, roles: [ActorCode.ACT_15], allowedScopes: ['Public', 'All', 'Staff'], isAnonymous: false },
           tool: 'get_executive_analytics_and_board_overview',
           check: (r) => expect(r.data.governance.activeMeetingsCount).toBe(1),
-        },
-        {
-          ctx: { userId: 'aud-1', actorCode: ActorCode.ACT_16, roles: [ActorCode.ACT_16], allowedScopes: ['Public', 'All', 'Staff'], isAnonymous: false },
-          tool: 'get_system_health_and_audit_summary',
-          check: (r) => expect(r.data.auditCountsByCategory.Auth).toBe(40),
         },
         {
           ctx: { userId: 'app-user-1', actorCode: ActorCode.ACT_13, roles: [ActorCode.ACT_13], allowedScopes: ['Public', 'All'], isAnonymous: true },

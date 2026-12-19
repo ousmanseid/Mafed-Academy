@@ -6,6 +6,7 @@ import {
   createInvoiceWithObligations,
   loadEffectiveFeeVersion,
   invoiceFigures,
+  PAYMENT_FIGURE_SELECT,
   isApplicantFeeCategory,
   lockInvoicing,
   refreshInvoiceStatusTx,
@@ -184,7 +185,7 @@ export async function invoiceOutstandingTx(db: Pick<Tx, 'invoice'>, invoiceId: s
       totalAmountEtb: true,
       monthlyObligations: { select: { amountDue: true, amountAllocated: true, status: true } },
       adjustments: { select: { adjustmentType: true, amountEtb: true }, take: 50 },
-      payments: { select: { amount: true, status: true }, take: 50 },
+      payments: { select: PAYMENT_FIGURE_SELECT, take: 50 },
     },
   });
   if (!inv || inv.status === 'Cancelled') return null;

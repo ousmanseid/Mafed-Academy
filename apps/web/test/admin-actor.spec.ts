@@ -26,7 +26,9 @@ describe('ACT-02: System & Operational Administrator Specification', () => {
   it('defines the official 10 dedicated Administrator navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(ADMIN_NAV_ITEMS).toHaveLength(8);
+    // 8 operational pages plus the 7 system-administration pages Admin shares with the Super Admin console
+    // (everything except creating users and the Super-Admin-only security pages).
+    expect(ADMIN_NAV_ITEMS).toHaveLength(15);
 
     const labels = ADMIN_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
@@ -37,6 +39,9 @@ describe('ACT-02: System & Operational Administrator Specification', () => {
     expect(labels).toContain('Section Capacity & Rosters');
     expect(labels).toContain('Announcements & Notices');
     expect(labels).toContain('Asset & Equipment Issuance');
+    expect(labels).toContain('User Accounts & Access');
+    expect(labels).toContain('Audit Trail & Forensic Logs');
+    expect(labels).toContain('Lockouts & Session Controls');
     expect(labels.some((l) => /keleme/i.test(l))).toBe(false);
     expect(KELEME_NAV_BY_ACTOR[ActorCode.ACT_02]?.href).toBe('/admin/keleme');
     expect(labels.some((l) => /profile/i.test(l))).toBe(false);

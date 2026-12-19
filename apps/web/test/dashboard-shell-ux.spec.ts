@@ -32,7 +32,6 @@ import {
   TEACHER_NAV_ITEMS,
   DEPT_HEAD_NAV_ITEMS,
   GRADE_HEAD_NAV_ITEMS,
-  AUDITOR_NAV_ITEMS,
   APPLICANT_NAV_ITEMS,
 } from '../src/components/layout/authenticated-layout';
 import { extractNavigablePaths } from '../src/components/keleme/keleme-dashboard-assistant';
@@ -81,7 +80,7 @@ describe('dashboard sidebar', () => {
     const lists = [
       FINANCE_NAV_ITEMS, STUDENT_NAV_ITEMS, SUPER_ADMIN_NAV_ITEMS, ADMIN_NAV_ITEMS, ADMISSIONS_NAV_ITEMS,
       BOARD_NAV_ITEMS, DIRECTOR_NAV_ITEMS, HR_NAV_ITEMS, IT_SUPPORT_NAV_ITEMS, PARENT_NAV_ITEMS,
-      REGISTRAR_NAV_ITEMS, TEACHER_NAV_ITEMS, DEPT_HEAD_NAV_ITEMS, GRADE_HEAD_NAV_ITEMS, AUDITOR_NAV_ITEMS,
+      REGISTRAR_NAV_ITEMS, TEACHER_NAV_ITEMS, DEPT_HEAD_NAV_ITEMS, GRADE_HEAD_NAV_ITEMS,
       APPLICANT_NAV_ITEMS,
     ];
     for (const list of lists) for (const item of list) expect(item.section, item.href).toBeTruthy();
@@ -149,8 +148,8 @@ describe('floating Keleme assistant', () => {
     expect(container.querySelector('[data-testid="keleme-floating-launcher"]')).toBeTruthy();
   });
 
-  it('is available to actors without a Keleme page (auditor) and hidden on the full Keleme page', async () => {
-    await renderShell({ ...FINANCE_USER, actorCode: ActorCode.ACT_16, roleTitle: 'Auditor' } as any);
+  it('is available to actors without a Keleme page (applicant) and hidden on the full Keleme page', async () => {
+    await renderShell({ ...FINANCE_USER, actorCode: ActorCode.ACT_13, roleTitle: 'Applicant' } as any);
     expect(container.querySelector('[data-testid="keleme-floating-launcher"]')).toBeTruthy();
 
     act(() => root.unmount());

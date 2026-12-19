@@ -41,7 +41,7 @@ export default function StudentResultsPage() {
 
       <PrivilegeBanner
         actorCode={ActorCode.ACT_11}
-        customNotice="MAFED Numerical Grading Standard: Each course shows Test, Assignment and Final Examination (out of 60) marks and the total; each semester has one overall rank within your grade. No letter grades or course ranks."
+        customNotice="MAFED Numerical Grading Standard: one table per academic year with each subject's First Semester, Second Semester and Average (out of 100), the totals, averages and your rank in your section and grade. Results appear once the Registrar approves them. No letter grades or subject ranks."
       />
 
       <Card className="p-6 bg-white border-stitch-border">

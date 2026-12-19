@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
+import { ClassYearResults } from '@/components/academics/year-results-table';
 import {
   GraduationCap,
   CheckCircle2,
@@ -113,6 +114,9 @@ export default function TeacherGradeAcademicsPage() {
       )}
 
       {/* The class-wide view: students × courses, missing marks, totals, semester rank, forward to the Registrar. */}
+      {/* The year view: subjects × First Semester, Second Semester, Average with totals and ranks. */}
+      <ClassYearResults mode="gradehead" />
+
       <ConsolidatedResultsView mode="gradehead" />
 
       {/* Teacher Assignment Coverage & Exam Packages */}

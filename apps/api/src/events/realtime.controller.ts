@@ -28,7 +28,6 @@ export class RealtimeController {
     ActorCode.ACT_13,
     ActorCode.ACT_14,
     ActorCode.ACT_15,
-    ActorCode.ACT_16,
   )
   streamEvents(@CurrentSession() session: SmisSession): Observable<SseMessageEvent> {
     return this.realtime.streamForSession(session);

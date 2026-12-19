@@ -29,7 +29,8 @@ describe('ACT-04: Registrar Actor Specification & Backend Proxy Integrity', () =
     expect(labels).toContain('Student Roster');
     expect(labels).toContain('Section Allocations');
     expect(labels).toContain('Transcripts & Results');
-    expect(labels).toContain('Examinations & Final Approval');
+    expect(labels).toContain('Mark Submission');
+    expect(labels).not.toContain('Examinations & Final Approval');
     expect(labels).toContain('Digital ID Cards');
     expect(labels).toContain('Guardian Links');
     expect(labels).toContain('Matriculation Intake');
