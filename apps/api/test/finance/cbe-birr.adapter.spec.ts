@@ -74,4 +74,46 @@ describe('CbeBirrAdapter (INT-05, SC-16, TC-047)', () => {
     expect(result.isValid).toBe(false);
     expect(result.failureReason).toContain('REPLAY_ATTACK_SUSPECTED');
   });
+
+  it('should reject missing timestamp, numeric epoch strings outside window, and negative amounts', () => {
+    const missingTs = adapter.verifyCallback(
+      {
+        merchantTransactionId: 'pay-101',
+        cbeTransactionId: 'CBE-TX-5555',
+        amount: 4000,
+        timestamp: '',
+        checksum: 'a'.repeat(64),
+      },
+      testSecret,
+    );
+    expect(missingTs.isValid).toBe(false);
+    expect(missingTs.failureReason).toContain('Missing callback timestamp');
+
+    const freshEpoch = String(Date.now());
+    const validEpochChecksum = adapter.generateChecksum('pay-101', 'CBE-TX-5556', 4000, freshEpoch, testSecret);
+    expect(
+      adapter.verifyCallback(
+        {
+          merchantTransactionId: 'pay-101',
+          cbeTransactionId: 'CBE-TX-5556',
+          amount: 4000,
+          timestamp: freshEpoch,
+          checksum: validEpochChecksum,
+        },
+        testSecret,
+      ).isValid,
+    ).toBe(true);
+
+    const negAmount = adapter.verifyCallback(
+      {
+        merchantTransactionId: 'pay-101',
+        cbeTransactionId: 'CBE-TX-5557',
+        amount: -100,
+        timestamp: new Date().toISOString(),
+        checksum: 'a'.repeat(64),
+      },
+      testSecret,
+    );
+    expect(negAmount.isValid).toBe(false);
+  });
 });

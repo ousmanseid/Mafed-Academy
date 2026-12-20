@@ -75,4 +75,44 @@ describe('TelebirrAdapter (INT-04, SC-14, SC-15, TC-044, TC-084)', () => {
     expect(result.isValid).toBe(false);
     expect(result.failureReason).toContain('REPLAY_ATTACK_SUSPECTED');
   });
+
+  it('should reject missing timestamp, accept fresh epoch timestamp, and reject non-positive amounts', () => {
+    const missingTs = adapter.verifyCallback(
+      {
+        outTradeNo: 'pay-123',
+        tradeNo: 'TBR-TXN-9999',
+        totalAmount: 2500,
+        tradeDate: '',
+        tradeStatus: 'Completed',
+        sign: 'a'.repeat(64),
+      },
+      testSecret,
+    );
+    expect(missingTs.isValid).toBe(false);
+    expect(missingTs.failureReason).toContain('Missing callback timestamp');
+
+    const freshEpoch = String(Math.floor(Date.now() / 1000));
+    const epochData = {
+      outTradeNo: 'pay-123',
+      tradeNo: 'TBR-TXN-9998',
+      totalAmount: 2500,
+      tradeDate: freshEpoch,
+      tradeStatus: 'Completed',
+    };
+    const epochSign = adapter.generateSignature(epochData, testSecret);
+    expect(adapter.verifyCallback({ ...epochData, sign: epochSign }, testSecret).isValid).toBe(true);
+
+    const badAmount = adapter.verifyCallback(
+      {
+        outTradeNo: 'pay-123',
+        tradeNo: 'TBR-TXN-9997',
+        totalAmount: 0,
+        tradeDate: new Date().toISOString(),
+        tradeStatus: 'Completed',
+        sign: 'a'.repeat(64),
+      },
+      testSecret,
+    );
+    expect(badAmount.isValid).toBe(false);
+  });
 });

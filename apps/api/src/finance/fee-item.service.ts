@@ -347,6 +347,18 @@ export class FeeItemService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await (tx as any).$queryRaw`SELECT id FROM fee_version WHERE id = ${feeItem.feeVersionId}::uuid FOR UPDATE`;
+      }
+      const lockedVersion = await tx.feeVersion.findUnique({
+        where: { id: feeItem.feeVersionId },
+        select: { status: true },
+      });
+      if (!lockedVersion || !['Draft', 'Rejected'].includes(lockedVersion.status)) {
+        throw Errors.conflict(
+          `Cannot delete fee item from an immutable fee version in status '${lockedVersion?.status ?? 'Unknown'}'.`,
+        );
+      }
       await tx.feeItem.delete({
         where: { id: feeItemId },
       });

@@ -15,7 +15,11 @@ export default function TeacherGradeConferencesPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const [studentId, setStudentId] = useState('');
-  const [proposedSlot, setProposedSlot] = useState('2026-12-15T10:00');
+  const [proposedSlot, setProposedSlot] = useState(() => {
+    const d = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    d.setHours(10, 0, 0, 0);
+    return d.toISOString().slice(0, 16);
+  });
 
   useEffect(() => {
     if (!studentId && conferencesState.students.length > 0) {

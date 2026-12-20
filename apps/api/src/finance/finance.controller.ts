@@ -146,8 +146,9 @@ export class FinanceController {
       this.prisma.feeVersion.findMany({
         include: { feeItems: true },
         orderBy: [{ versionNo: 'desc' }],
+        take: 200,
       }),
-      this.prisma.grade.findMany({ select: { id: true, name: true } }),
+      this.prisma.grade.findMany({ select: { id: true, name: true }, take: 50 }),
     ]);
     const gradeMap = new Map(grades.map((g) => [g.id, g]));
     return versions.map((v) => ({
@@ -162,13 +163,15 @@ export class FinanceController {
 
   @Get('receipts')
   @RequireActor(ActorCode.ACT_07, ActorCode.ACT_03, ActorCode.ACT_04, ActorCode.ACT_01, ActorCode.ACT_02)
-  async listReceipts(@Query('limit') limit?: string) {
+  async listReceipts(@Query('limit') limit?: string, @Query('skip') skipRaw?: string) {
     if (!this.prisma) return [];
     const take = Math.min(Math.max(Number(limit || 50), 1), 200);
+    const skip = Math.max(Number(skipRaw || 0), 0);
     return await this.prisma.receipt.findMany({
       include: { payment: true },
       orderBy: { issuedAt: 'desc' },
       take,
+      skip,
     });
   }
 

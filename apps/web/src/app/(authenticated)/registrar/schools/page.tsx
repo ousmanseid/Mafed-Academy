@@ -118,16 +118,57 @@ export default function RegistrarSchoolsPage() {
     }
   };
 
-  /** One school per line: "Name, Subcity" (the subcity is optional). */
+  /** One school per row (RFC-4180 CSV): "Name, Subcity" (supports quoted commas, escaped quotes, CRLF, optional header). */
   const submitImport = async () => {
-    const rows = importText
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const [name, subcity] = line.split(/[,;\t]/).map((p) => p.trim());
-        return { name, subcity: subcity || null, level: importLevel };
-      });
+    const parsedRows: string[][] = [];
+    let currentRow: string[] = [];
+    let currentCell = '';
+    let inQuotes = false;
+    for (let i = 0; i < importText.length; i += 1) {
+      const ch = importText[i];
+      const next = importText[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          currentCell += '"';
+          i += 1;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          currentCell += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',' || ch === ';' || ch === '\t') {
+        currentRow.push(currentCell.trim());
+        currentCell = '';
+      } else if (ch === '\r' && next === '\n') {
+        currentRow.push(currentCell.trim());
+        if (currentRow.some(Boolean)) parsedRows.push(currentRow);
+        currentRow = [];
+        currentCell = '';
+        i += 1;
+      } else if (ch === '\n' || ch === '\r') {
+        currentRow.push(currentCell.trim());
+        if (currentRow.some(Boolean)) parsedRows.push(currentRow);
+        currentRow = [];
+        currentCell = '';
+      } else {
+        currentCell += ch;
+      }
+    }
+    currentRow.push(currentCell.trim());
+    if (currentRow.some(Boolean)) parsedRows.push(currentRow);
+    const dataRows =
+      parsedRows.length > 0 && /^(school\s*)?name$/i.test(parsedRows[0]?.[0] || '')
+        ? parsedRows.slice(1)
+        : parsedRows;
+    const rows = dataRows
+      .filter((cols) => Boolean(cols[0]))
+      .map((cols) => ({
+        name: cols[0],
+        subcity: cols[1] || null,
+        level: importLevel,
+      }));
     if (rows.length === 0) {
       toast.error('Paste at least one school name.');
       return;

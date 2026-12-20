@@ -14,6 +14,7 @@ import {
 } from '@/components/finance/billing-client';
 import { BarChart, DonutChart, monthLabel } from '@/components/finance/report-charts';
 import { downloadCsv } from '@/lib/export-csv';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 
 const PROVIDER_LABEL: Record<string, string> = {
   chapa: 'Chapa',
@@ -138,6 +139,8 @@ export default function FinancialReportsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useRealtimeSync(['finance', 'director'], () => void load());
 
   const yearName = ref?.academicYears.find((y) => y.id === yearId)?.name ?? '';
 
@@ -268,6 +271,32 @@ export default function FinancialReportsPage() {
                 title="Verified collections by month"
                 explanation="Verified money received in each month (by the date it was verified), so you can see when fees come in."
                 bars={report.collectionsByMonth.map((m) => ({ label: monthLabel(m.month), value: m.amountEtb }))}
+              />
+            </Card>
+            <Card className="p-4">
+              <DonutChart
+                title="Outstanding balance by grade"
+                explanation="Unpaid amounts still owed for this academic year broken down by grade level."
+                slices={report.byGrade
+                  .filter((g) => g.outstandingEtb > 0)
+                  .map((g) => ({
+                    label: g.key,
+                    value: g.outstandingEtb,
+                    note: `${g.invoices} invoice${g.invoices === 1 ? '' : 's'}`,
+                  }))}
+                emptyText="No outstanding balances for this year."
+              />
+            </Card>
+            <Card className="p-4">
+              <DonutChart
+                title="Refunds by status"
+                explanation="Refund requests grouped by workflow state (Pending, Approved, Processed, Rejected) by total ETB."
+                slices={report.refunds.map((f) => ({
+                  label: f.status,
+                  value: f.amountEtb,
+                  note: `${f.count} request${f.count === 1 ? '' : 's'}`,
+                }))}
+                emptyText="No refund requests recorded for this year."
               />
             </Card>
           </div>

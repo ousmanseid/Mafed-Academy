@@ -62,7 +62,48 @@ export default function DirectorAnalyticsPage() {
           <span>Computing institutional telemetry from PostgreSQL...</span>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="space-y-6">
+          {analytics?.overview && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <Card className="p-5 bg-white border-slate-200 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Active Students</p>
+                <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
+                  {analytics.overview.students?.activeCount ?? 0}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {analytics.overview.academicYear?.name || 'Current Academic Year'}
+                </p>
+              </Card>
+              <Card className="p-5 bg-white border-slate-200 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Active Faculty</p>
+                <p className="text-2xl font-serif font-black text-[#0B1843] mt-1">
+                  {analytics.overview.staffing?.teachersCount ?? 0}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {analytics.overview.staffing?.totalEmployees ?? 0} total active staff
+                </p>
+              </Card>
+              <Card className="p-5 bg-white border-slate-200 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">30-Day Attendance</p>
+                <p className="text-2xl font-serif font-black text-emerald-700 mt-1">
+                  {analytics.overview.attendance?.averageAttendanceRatePercent ?? 0}%
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {analytics.overview.attendance?.totalRecordsEvaluated ?? 0} logged sessions
+                </p>
+              </Card>
+              <Card className="p-5 bg-white border-slate-200 shadow-sm">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Year Collection Rate</p>
+                <p className="text-2xl font-serif font-black text-[#B07D4F] mt-1">
+                  {analytics.overview.finance?.collectionRatePercent ?? 0}%
+                </p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {(analytics.overview.finance?.totalCollectedEtb ?? 0).toLocaleString()} / {(analytics.overview.finance?.totalInvoicedEtb ?? 0).toLocaleString()} ETB
+                </p>
+              </Card>
+            </div>
+          )}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <Card className="p-6 bg-white border-slate-200 shadow-sm space-y-4">
             <h2 className="text-base font-bold text-slate-900 flex items-center gap-2">
               <Activity className="w-4 h-4 text-[#0B1843]" />
@@ -97,6 +138,7 @@ export default function DirectorAnalyticsPage() {
               ))}
             </div>
           </Card>
+          </div>
         </div>
       )}
     </div>

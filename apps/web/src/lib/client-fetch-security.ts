@@ -76,7 +76,7 @@ async function fetchFreshCsrfToken(baseFetch: typeof fetch): Promise<string | nu
 /**
  * Installs a lightweight fetch interceptor once on the browser client so every
  * same-origin /api/* mutation automatically attaches the double-submit XSRF-TOKEN
- * header and sends credentials cleanly across all 16 actor portals.
+ * header and sends credentials cleanly across all 15 actor portals.
  */
 const connectionTracker = createConnectionTracker();
 

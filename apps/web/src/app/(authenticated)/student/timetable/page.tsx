@@ -52,25 +52,26 @@ export default function StudentTimetablePage() {
             Class Schedule & Laboratory Hours
           </h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Grade {profile.grade} · Section {profile.section} · {profile.stream} · Homeroom: {profile.homeroomTeacher}
+            {profile.grade && /^grade/i.test(profile.grade) ? profile.grade : profile.grade ? `Grade ${profile.grade}` : ''}
+            {profile.section ? ` · Section ${profile.section}` : ''}
+            {profile.stream ? ` · ${profile.stream}` : ''}
+            {profile.homeroomTeacher ? ` · Homeroom: ${profile.homeroomTeacher}` : ''}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2" data-print-hide>
           <div className="flex items-center bg-slate-100 p-1 rounded-xl text-xs font-bold">
             <button
               onClick={() => setViewMode('grid')}
-              className={`px-3 py-1.5 rounded-lg transition-colors ${
-                viewMode === 'grid' ? 'bg-white shadow-2xs text-slate-900' : 'text-slate-500 hover:text-slate-900'
-              }`}
+              className={`px-3 py-1.5 rounded-lg transition-colors ${viewMode === 'grid' ? 'bg-white shadow-2xs text-slate-900' : 'text-slate-500 hover:text-slate-900'
+                }`}
             >
               Weekly Grid
             </button>
             <button
               onClick={() => setViewMode('list')}
-              className={`px-3 py-1.5 rounded-lg transition-colors ${
-                viewMode === 'list' ? 'bg-white shadow-2xs text-slate-900' : 'text-slate-500 hover:text-slate-900'
-              }`}
+              className={`px-3 py-1.5 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-white shadow-2xs text-slate-900' : 'text-slate-500 hover:text-slate-900'
+                }`}
             >
               Day List
             </button>
@@ -93,14 +94,13 @@ export default function StudentTimetablePage() {
       />
 
       {/* Day Selector Pills */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="flex items-center gap-2 overflow-x-auto pb-1" data-print-hide>
         <button
           onClick={() => setSelectedDay('All')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors shrink-0 ${
-            selectedDay === 'All'
-              ? 'bg-stitch-primary text-white shadow-xs'
-              : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
-          }`}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors shrink-0 ${selectedDay === 'All'
+            ? 'bg-stitch-primary text-white shadow-xs'
+            : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
+            }`}
         >
           Entire Week
         </button>
@@ -108,11 +108,10 @@ export default function StudentTimetablePage() {
           <button
             key={day}
             onClick={() => setSelectedDay(day)}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors shrink-0 ${
-              selectedDay === day
-                ? 'bg-stitch-primary text-white shadow-xs'
-                : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
-            }`}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors shrink-0 ${selectedDay === day
+              ? 'bg-stitch-primary text-white shadow-xs'
+              : 'bg-white text-slate-700 hover:bg-slate-50 border border-stitch-border'
+              }`}
           >
             {day}
           </button>
@@ -186,7 +185,7 @@ export default function StudentTimetablePage() {
                 </div>
 
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2" data-print-hide>
                     <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">{p.dayOfWeek}</span>
                     <span className="text-slate-300">·</span>
                     <span className="text-xs font-mono font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded">

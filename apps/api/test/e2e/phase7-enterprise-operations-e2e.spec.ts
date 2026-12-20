@@ -167,6 +167,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       digitalIdCard: {
         findUnique: vi.fn(),
         findFirst: vi.fn(),
+        findMany: vi.fn().mockResolvedValue([]),
         count: vi.fn(),
         create: vi.fn(),
       },
@@ -503,6 +504,7 @@ describe('Phase 7 Enterprise Operations & Governance E2E Integration Suite (MOD-
       },
     });
     mockPrisma.digitalIdCard.findFirst.mockResolvedValue(null);
+    mockPrisma.digitalIdCard.findMany.mockResolvedValue([{ cardSerial: `MAFED-ID-${new Date().getFullYear()}-000050` }]);
     mockPrisma.digitalIdCard.count.mockResolvedValue(50);
     mockPrisma.digitalIdCard.create.mockImplementation(async ({ data }: any) => ({ id: 'card-e2e', ...data }));
 

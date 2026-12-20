@@ -151,7 +151,7 @@ export default function TeacherDepartmentCurriculumPage() {
                 ))}
               </select>
             </div>
-            {needsStream && (curriculum.streams?.length ?? 0) > 0 ? (
+            {needsStream && (curriculum.streams?.length ?? 0) > 0 && (
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Stream (Grades 11–12)</label>
                 <select
@@ -168,20 +168,19 @@ export default function TeacherDepartmentCurriculumPage() {
                   ))}
                 </select>
               </div>
-            ) : (
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Semester Scope</label>
-                <select
-                  value={semester}
-                  onChange={(e) => setSemester(e.target.value)}
-                  className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
-                >
-                  <option value="Both">Full year (both semesters)</option>
-                  <option value="Semester 1">Semester 1</option>
-                  <option value="Semester 2">Semester 2</option>
-                </select>
-              </div>
             )}
+            <div>
+              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Semester Scope</label>
+              <select
+                value={semester}
+                onChange={(e) => setSemester(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 text-xs bg-white"
+              >
+                <option value="Both">Full year (both semesters)</option>
+                <option value="Semester 1">Semester 1</option>
+                <option value="Semester 2">Semester 2</option>
+              </select>
+            </div>
             <div>
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Subject</label>
               <select

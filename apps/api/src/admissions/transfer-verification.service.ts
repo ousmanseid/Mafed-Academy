@@ -106,7 +106,7 @@ export class TransferVerificationService {
       entityType: 'TransferRecord',
       entityId: params.transferRecordId,
       action: params.isApproved ? 'APPROVE' : 'REJECT',
-      actorCode: ActorCode.ACT_04,
+      actorCode: ActorCode.ACT_05,
       beforeState: { verificationStatus: record.verificationStatus },
       afterState: { verificationStatus: targetStatus, reason: params.rejectionReason },
     });

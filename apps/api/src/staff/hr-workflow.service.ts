@@ -2882,29 +2882,35 @@ export class HrWorkflowService {
         : new Date(now + 7 * 86400000);
     const hours = Math.max(1, Math.ceil((offerExpiresAt.getTime() - now) / 3600000));
     const { rawToken, tokenHash } = this.generateToken(hours);
-    const rotated = await this.prisma.recruitmentApplication.updateMany({
-      where: { id: applicationId, status: app.status, offerTokenUsedAt: null },
-      data: { offerTokenHash: tokenHash, offerExpiresAt },
-    });
-    if (rotated.count !== 1) {
-      throw Errors.conflict('The candidate has already responded to this contract.');
-    }
     const nextTerms = { ...terms, expiresAt: offerExpiresAt.toISOString() };
-    await this.prisma.recruitmentApplication.update({
-      where: { id: applicationId },
-      data: {
-        offerTermsJson: nextTerms as unknown as Prisma.InputJsonValue,
-        offerVersion: nextTerms.versionNo,
-      },
-    });
-    await this.audit.log({
-      entityType: 'RecruitmentApplication',
-      entityId: applicationId,
-      eventCategory: 'HR',
-      action: 'EMPLOYMENT_CONTRACT_LINK_REISSUED',
-      actorUserId: hrUserId,
-      actorCode,
-      afterState: { versionNo: terms.versionNo, expiresAt: offerExpiresAt.toISOString() },
+    await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await (tx as any).$queryRaw`SELECT id FROM recruitment_application WHERE id = ${applicationId}::uuid FOR UPDATE`;
+      }
+      const rotated = await tx.recruitmentApplication.updateMany({
+        where: { id: applicationId, status: 'OfferIssued', offerTokenUsedAt: null },
+        data: {
+          offerTokenHash: tokenHash,
+          offerExpiresAt,
+          offerTermsJson: nextTerms as unknown as Prisma.InputJsonValue,
+          offerVersion: nextTerms.versionNo,
+        },
+      });
+      if (rotated.count !== 1) {
+        throw Errors.conflict('The candidate has already responded to this contract.');
+      }
+      await this.audit.log(
+        {
+          entityType: 'RecruitmentApplication',
+          entityId: applicationId,
+          eventCategory: 'HR',
+          action: 'EMPLOYMENT_CONTRACT_LINK_REISSUED',
+          actorUserId: hrUserId,
+          actorCode,
+          afterState: { versionNo: terms.versionNo, expiresAt: offerExpiresAt.toISOString() },
+        },
+        tx,
+      );
     });
     const emailDelivery = await this.dispatchContractEmail(app, nextTerms, rawToken, offerExpiresAt, hrUserId, true);
     return { applicationId, status: 'OfferIssued', ...describeHiringStage('OfferIssued', offerExpiresAt), emailDelivery };
@@ -3771,12 +3777,19 @@ export class HrWorkflowService {
       if (!subEmp) {
         throw Errors.notFound(`Designated substitute employee ${substituteId} not found.`);
       }
+      if (subEmp.employmentStatus !== 'Active') {
+        throw Errors.validation(`Designated substitute employee must be Active (current status: ${subEmp.employmentStatus}).`);
+      }
     }
 
     const notified: string[] = [];
+    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Addis_Ababa' }).format(new Date());
     const txResult = await this.prisma.$transaction(async (tx) => {
-      const updated = await tx.leaveRequest.update({
-        where: { id: leaveId },
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await (tx as any).$queryRaw`SELECT id FROM leave_request WHERE id = ${leaveId}::uuid FOR UPDATE`;
+      }
+      const moved = await tx.leaveRequest.updateMany({
+        where: { id: leaveId, status: { in: ['Submitted', 'Pending'] } },
         data: {
           status: dto.decision,
           reviewedByUserId: reviewerUserId,
@@ -3785,6 +3798,21 @@ export class HrWorkflowService {
           decisionReason: dto.reason?.trim() || null,
         },
       });
+      if (moved.count !== 1) {
+        throw Errors.conflict('Leave request was already finalized by another reviewer.');
+      }
+      const updated = await tx.leaveRequest.findUniqueOrThrow({ where: { id: leaveId } });
+
+      if (dto.decision === 'Approved') {
+        const startStr = leave.startDate.toISOString().split('T')[0]!;
+        const endStr = leave.endDate.toISOString().split('T')[0]!;
+        if (startStr <= todayStr && todayStr <= endStr && leave.employee.employmentStatus === 'Active') {
+          await tx.employee.update({
+            where: { id: leave.employeeId },
+            data: { employmentStatus: 'OnLeave' },
+          });
+        }
+      }
 
       const recipientUserId = leave.employee.person.userAccount?.id;
       if (recipientUserId && (await allowsNotification(this.prisma, recipientUserId, 'Academic'))) {
@@ -3837,6 +3865,7 @@ export class HrWorkflowService {
   async listCredentials() {
     const credentials = await this.prisma.employeeCredential.findMany({
       orderBy: { createdAt: 'desc' },
+      take: 200,
       include: {
         employee: { include: { person: true } },
       },
@@ -3859,7 +3888,12 @@ export class HrWorkflowService {
         downloadUrl: signed
           ? `/api/v1/files/${c.documentFileId}/download?token=${signed.token}&expiresAt=${signed.expiresAt}`
           : null,
-        status: c.status === 'Verified' ? 'Verified' : 'Pending Verification',
+        status:
+          c.status === 'Verified'
+            ? 'Verified'
+            : c.status === 'Rejected'
+              ? 'Rejected'
+              : 'Pending Verification',
         rawStatus: c.status,
         verifiedAt: c.verifiedAt ? c.verifiedAt.toISOString().split('T')[0] : null,
       };

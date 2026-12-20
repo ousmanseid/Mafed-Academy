@@ -178,7 +178,9 @@ export default function StudentAttendancePage() {
           <span className="text-2xl font-extrabold text-slate-900 font-heading mt-1 block">
             {attendanceRate.toFixed(1)}%
           </span>
-          <span className="text-[10px] font-bold text-emerald-600">MoE Compliant</span>
+          <span className={`text-[10px] font-bold ${totalSessions === 0 ? 'text-slate-500' : attendanceRate >= 85 ? 'text-emerald-600' : 'text-amber-600'}`}>
+            {totalSessions === 0 ? 'No records' : attendanceRate >= 85 ? 'Meets >=85%' : 'Below 85%'}
+          </span>
         </Card>
 
         <Card className="p-4 bg-white border-stitch-border">
@@ -268,7 +270,7 @@ export default function StudentAttendancePage() {
           </div>
 
           <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
-            {['ALL', 'Present', 'AbsentExcused', 'AbsentUnexcused', 'Late'].map((st) => (
+            {['ALL', 'Present', 'AbsentExcused', 'AbsentUnexcused', 'Late', 'PartialDay', 'PendingReview'].map((st) => (
               <button
                 key={st}
                 onClick={() => setSelectedStatusFilter(st)}

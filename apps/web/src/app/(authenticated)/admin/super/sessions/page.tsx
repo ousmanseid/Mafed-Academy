@@ -123,7 +123,7 @@ export default function AccountLockoutsPage() {
                     <td className="p-3.5 text-slate-700">{l.fullName}</td>
                     <td className="p-3.5">
                       <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-800">
-                        {l.roleCode || '—'}
+                        {l.roleCode ? getActorDisplayName(l.roleCode, l.roleCode) : '—'}
                       </span>
                     </td>
                     <td className="p-3.5 font-mono font-bold text-red-600">{l.failedLoginCount} / 5</td>
@@ -135,11 +135,12 @@ export default function AccountLockoutsPage() {
                       {l.status === 'Locked' || l.failedLoginCount > 0 ? (
                         <button
                           type="button"
+                          disabled={pending === l.userId}
                           onClick={() => handleUnlock(l.userId, l.username)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stitch-primary text-white font-bold hover:bg-stitch-primary-600 text-xs shadow-2xs"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-stitch-primary text-white font-bold hover:bg-stitch-primary-600 text-xs shadow-2xs disabled:opacity-50"
                         >
                           <Unlock className="w-3.5 h-3.5" />
-                          <span>Unlock Account</span>
+                          <span>{pending === l.userId ? 'Unlocking…' : 'Unlock Account'}</span>
                         </button>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold">
@@ -185,7 +186,7 @@ export default function AccountLockoutsPage() {
                       <div className="font-bold text-slate-800">{s.fullName || s.username || s.user?.username || s.userId}</div>
                       {(s.username || s.user?.username) && <div className="text-[10px] font-mono text-slate-500">@{s.username || s.user?.username}</div>}
                     </td>
-                    <td className="p-3.5">{getActorDisplayName(s.actorCode, s.actorCode)}</td>
+                    <td className="p-3.5">{getActorDisplayName(s.actorCode, 'User')}</td>
                     <td className="p-3.5 font-mono text-slate-500">{s.ipAddress || '—'}</td>
                     <td className="p-3.5 font-mono text-slate-500">
                       {new Date(s.lastActivityAt).toLocaleString()}

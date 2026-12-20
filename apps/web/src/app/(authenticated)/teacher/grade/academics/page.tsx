@@ -3,7 +3,6 @@
 import React, { useCallback, useState } from 'react';
 import Link from 'next/link';
 import { useGradeHeadStore } from '@/lib/use-gradehead-store';
-import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { ConsolidatedResultsView } from '@/components/academics/consolidated-results-view';
 import { ClassYearResults } from '@/components/academics/year-results-table';
 import {
@@ -37,9 +36,8 @@ type LineState =
 const readyLines = (st: LineState | undefined): SubmissionLine[] => (st?.status === 'ready' ? st.lines : []);
 
 export default function TeacherGradeAcademicsPage() {
-  const { academics, loading, error, reviewGradeSubmission, refresh } = useGradeHeadStore();
-  // Department Head approvals and Registrar decisions appear here without a page reload.
-  useRealtimeSync(['academics', 'results'], () => void refresh(true));
+  const { academics, loading, error, reviewGradeSubmission } = useGradeHeadStore();
+  const [activeTab, setActiveTab] = useState<'submissions' | 'consolidated' | 'year'>('submissions');
   const [returningId, setReturningId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   // Student lines are loaded when a submission is expanded, not with the page (they made it 0.5 MB).
@@ -113,14 +111,36 @@ export default function TeacherGradeAcademicsPage() {
         </div>
       )}
 
-      {/* The class-wide view: students × courses, missing marks, totals, semester rank, forward to the Registrar. */}
-      {/* The year view: subjects × First Semester, Second Semester, Average with totals and ranks. */}
-      <ClassYearResults mode="gradehead" />
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {[
+          { key: 'consolidated', label: 'Consolidated Exam View' },
+          { key: 'year', label: 'Year Results Table' },
+          { key: 'submissions', label: `Individual Sheets (${academics.submissions?.length ?? 0})` },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setActiveTab(tab.key as 'consolidated' | 'year' | 'submissions')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              activeTab === tab.key
+                ? 'bg-[#0B1843] text-white'
+                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
 
-      <ConsolidatedResultsView mode="gradehead" />
+      {/* Lazy-mounted tabs avoid firing Year Results and Consolidated View requests simultaneously on page load. */}
+      {activeTab === 'year' && <ClassYearResults mode="gradehead" />}
+
+      {activeTab === 'consolidated' && <ConsolidatedResultsView mode="gradehead" />}
 
       {/* Teacher Assignment Coverage & Exam Packages */}
-      {academics.teacherCoverage && (
+      {activeTab === 'submissions' && (
+        <div className="space-y-6">
+          {academics.teacherCoverage && (
         <Card className="p-5 bg-white border-slate-200 shadow-sm space-y-2">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
@@ -380,6 +400,8 @@ export default function TeacherGradeAcademicsPage() {
             ))}
           </div>
         </Card>
+      )}
+        </div>
       )}
     </div>
   );

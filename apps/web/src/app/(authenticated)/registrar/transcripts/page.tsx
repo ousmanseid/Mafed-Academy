@@ -65,7 +65,7 @@ export default function RegistrarTranscriptsPage() {
             Manage Semester 1, Semester 2, and Annual Combined numerical totals, percentages, averages, and cohort ranks (no letter grades or GPA).
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => void loadData(false)} className="text-xs self-start">
+        <Button variant="outline" size="sm" onClick={() => void loadData(true)} className="text-xs self-start">
           <RefreshCw className={`w-3.5 h-3.5 mr-1 ${isLoading ? 'animate-spin' : ''}`} /> Refresh
         </Button>
       </div>
@@ -93,11 +93,10 @@ export default function RegistrarTranscriptsPage() {
                 key={s.id}
                 type="button"
                 onClick={() => setSelectedStudentId(s.id)}
-                className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer ${
-                  selectedStudentId === s.id
+                className={`w-full text-left p-2.5 rounded-xl border transition-colors cursor-pointer ${selectedStudentId === s.id
                     ? 'border-[#0C1840] bg-[#0C1840]/5 ring-1 ring-[#0C1840]'
                     : 'border-slate-200 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 <span className="font-mono font-bold text-[#0C1840] block">{s.studentCode}</span>
                 <span className="font-bold text-slate-900 block">{s.fullName}</span>

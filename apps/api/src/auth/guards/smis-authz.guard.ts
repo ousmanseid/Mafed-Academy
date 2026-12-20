@@ -8,6 +8,7 @@ import type { Request } from 'express';
 import { ActorCode, Errors } from '@mafed/shared';
 import { SessionService, type SmisSession } from '../session.service.js';
 import { PrismaService } from '../../database/prisma.service.js';
+import { addisTodayDateOnly, isDateOnlyRangeActive } from '../../common/date-only.js';
 import {
   IS_PUBLIC_KEY,
   SKIP_SESSION_HYDRATION_KEY,
@@ -223,6 +224,7 @@ export class SmisAuthzGuard implements CanActivate {
 
     if (requiredAppointment) {
       const now = new Date();
+      const today = addisTodayDateOnly(now);
       const sessionAppointments = Array.isArray((session as any).appointments)
         ? ((session as any).appointments as Array<Record<string, any>>)
         : null;
@@ -231,8 +233,7 @@ export class SmisAuthzGuard implements CanActivate {
             (apt) =>
               apt.appointmentType === requiredAppointment &&
               apt.status === 'Active' &&
-              (!apt.startDate || new Date(apt.startDate) <= now) &&
-              (!apt.endDate || new Date(apt.endDate) >= now),
+              isDateOnlyRangeActive(apt.startDate, apt.endDate, now),
           ) ?? null
         : await this.withDbRetry(() =>
             this.prisma.appointment.findFirst({
@@ -240,8 +241,8 @@ export class SmisAuthzGuard implements CanActivate {
                 employee: { personId: session.personId },
                 appointmentType: requiredAppointment,
                 status: 'Active',
-                startDate: { lte: now },
-                endDate: { gte: now },
+                startDate: { lte: today },
+                endDate: { gte: today },
               },
             }),
           );

@@ -35,7 +35,9 @@ export default function TeacherAssignmentsPage() {
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [maxScore, setMaxScore] = useState(20);
-  const [dueAt, setDueAt] = useState('2026-12-20');
+  const [dueAt, setDueAt] = useState(() =>
+    new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+  );
   const [allowLate, setAllowLate] = useState(false);
   const [initialStatus, setInitialStatus] = useState<'Published' | 'Draft'>('Published');
   const [supportingFile, setSupportingFile] = useState<File | null>(null);

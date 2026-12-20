@@ -73,36 +73,76 @@ export class TelebirrAdapter {
       };
     }
 
-    if (!payload.outTradeNo || !payload.tradeNo || !payload.sign) {
+    if (!payload || typeof payload !== 'object') {
       return {
         isValid: false,
-        paymentId: payload.outTradeNo || '',
-        providerReference: payload.tradeNo || '',
-        amountEtb: Number(payload.totalAmount) || 0,
-        tradeStatus: payload.tradeStatus || 'Failed',
+        paymentId: '',
+        providerReference: '',
+        amountEtb: 0,
+        tradeStatus: 'Failed',
         isSuccessful: false,
         failureReason: 'Missing mandatory Telebirr callback fields.',
       };
     }
 
-    // 1. Verify Timestamp Freshness for Replay Attack Prevention (TC-044, TC-084)
-    if (payload.tradeDate) {
-      const tradeTime = new Date(payload.tradeDate).getTime();
-      const currentTime = Date.now();
-      const skew = Math.abs(currentTime - tradeTime);
+    const parsedAmount = Number(payload.totalAmount);
+    if (
+      typeof payload.outTradeNo !== 'string' ||
+      !payload.outTradeNo.trim() ||
+      typeof payload.tradeNo !== 'string' ||
+      !payload.tradeNo.trim() ||
+      typeof payload.tradeStatus !== 'string' ||
+      !payload.tradeStatus.trim() ||
+      typeof payload.sign !== 'string' ||
+      !payload.sign.trim() ||
+      !Number.isFinite(parsedAmount) ||
+      parsedAmount <= 0
+    ) {
+      return {
+        isValid: false,
+        paymentId: typeof payload.outTradeNo === 'string' ? payload.outTradeNo : '',
+        providerReference: typeof payload.tradeNo === 'string' ? payload.tradeNo : '',
+        amountEtb: Number.isFinite(parsedAmount) ? parsedAmount : 0,
+        tradeStatus: typeof payload.tradeStatus === 'string' ? payload.tradeStatus : 'Failed',
+        isSuccessful: false,
+        failureReason: 'Missing or invalid mandatory Telebirr callback fields.',
+      };
+    }
 
-      if (isNaN(tradeTime) || skew > TelebirrAdapter.MAX_TIMESTAMP_SKEW_MS) {
-        this.logger.warn(`Telebirr callback timestamp outside allowed skew: ${skew}ms`);
-        return {
-          isValid: false,
-          paymentId: payload.outTradeNo,
-          providerReference: payload.tradeNo,
-          amountEtb: Number(payload.totalAmount),
-          tradeStatus: payload.tradeStatus,
-          isSuccessful: false,
-          failureReason: `REPLAY_ATTACK_SUSPECTED: Timestamp skew (${skew}ms) exceeds tolerance.`,
-        };
-      }
+    // 1. Verify Timestamp Presence & Freshness for Replay Attack Prevention (TC-044, TC-084)
+    const rawTs = payload.tradeDate as string | number | undefined;
+    if (rawTs === undefined || rawTs === null || String(rawTs).trim() === '') {
+      return {
+        isValid: false,
+        paymentId: payload.outTradeNo,
+        providerReference: payload.tradeNo,
+        amountEtb: parsedAmount,
+        tradeStatus: payload.tradeStatus,
+        isSuccessful: false,
+        failureReason: 'REPLAY_ATTACK_SUSPECTED: Missing callback timestamp.',
+      };
+    }
+    const tsStr = String(rawTs).trim();
+    const numericTs = /^\d+$/.test(tsStr) ? Number(tsStr) : NaN;
+    const tradeTime = Number.isFinite(numericTs)
+      ? numericTs < 1e12
+        ? numericTs * 1000
+        : numericTs
+      : new Date(tsStr).getTime();
+    const currentTime = Date.now();
+    const skew = Math.abs(currentTime - tradeTime);
+
+    if (isNaN(tradeTime) || skew > TelebirrAdapter.MAX_TIMESTAMP_SKEW_MS) {
+      this.logger.warn(`Telebirr callback timestamp outside allowed skew: ${skew}ms`);
+      return {
+        isValid: false,
+        paymentId: payload.outTradeNo,
+        providerReference: payload.tradeNo,
+        amountEtb: parsedAmount,
+        tradeStatus: payload.tradeStatus,
+        isSuccessful: false,
+        failureReason: `REPLAY_ATTACK_SUSPECTED: Timestamp skew (${skew}ms) exceeds tolerance.`,
+      };
     }
 
     // 2. Compute Expected Signature

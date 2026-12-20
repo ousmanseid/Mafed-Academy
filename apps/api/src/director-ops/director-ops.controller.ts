@@ -120,8 +120,8 @@ export class DirectorOpsController {
   }
 
   @Get('circulars')
-  getCirculars() {
-    return this.directorOps.listCirculars();
+  getCirculars(@Query('audienceScope') audienceScope?: string) {
+    return this.directorOps.listCirculars(audienceScope);
   }
 
   @Post('circulars')

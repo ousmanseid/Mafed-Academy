@@ -944,7 +944,11 @@ export function buildAcademicStudentTools(deps: AcademicToolDeps): KelemeRegiste
             : Promise.resolve([]),
           subjectIds.length > 0
             ? prisma.markSubmission.findMany({
-                where: { subjectId: { in: subjectIds }, status: { in: ['Submitted', 'ReturnedToDeptHead'] } },
+                where: {
+                  subjectId: { in: subjectIds },
+                  status: { in: ['Submitted', 'ReturnedToDeptHead'] },
+                  ...(activeYear ? { examination: { academicYearId: activeYear.id } } : {}),
+                },
                 select: { id: true, status: true, subjectId: true, sectionId: true, submittedAt: true },
                 take: 200,
               })
@@ -1025,15 +1029,7 @@ export function buildAcademicStudentTools(deps: AcademicToolDeps): KelemeRegiste
           prisma.markSubmission.findMany({
             where: {
               status: 'SubjectApproved',
-              sectionId: {
-                in: (
-                  await prisma.section.findMany({
-                    where: { gradeId: appt.gradeId },
-                    select: { id: true },
-                    take: 100,
-                  })
-                ).map((s) => s.id),
-              },
+              section: { gradeId: appt.gradeId, academicYear: { isCurrent: true } },
             },
             select: { id: true, sectionId: true, subjectId: true },
             take: 200,
@@ -1161,6 +1157,7 @@ export function buildAcademicStudentTools(deps: AcademicToolDeps): KelemeRegiste
         const sinceDate = new Date(Date.now() - days * 86400_000);
 
         let sectionFilter: string[] | undefined;
+        let teacherPairs: Array<{ sectionId: string; subjectId: string }> | undefined;
         let scopeDesc = 'School-Wide';
 
         if (roles.has(ActorCode.ACT_01) || roles.has(ActorCode.ACT_02) || roles.has(ActorCode.ACT_03) || roles.has(ActorCode.ACT_04)) {
@@ -1170,7 +1167,7 @@ export function buildAcademicStudentTools(deps: AcademicToolDeps): KelemeRegiste
           if (!appt?.gradeId) {
             return { ok: false, sourceLabel: 'Attendance Analytics', office: 'Academics', observedAt: new Date().toISOString(), scope: 'Denied', summary: 'Active Head of Grade appointment required.' };
           }
-          const secs = await prisma.section.findMany({ where: { gradeId: appt.gradeId }, select: { id: true }, take: 100 });
+          const secs = await prisma.section.findMany({ where: { gradeId: appt.gradeId, academicYear: { isCurrent: true } }, select: { id: true }, take: 100 });
           sectionFilter = secs.map((s) => s.id);
           scopeDesc = `Appointed Grade (${secs.length} sections)`;
         } else if (roles.has(ActorCode.ACT_08) || roles.has(ActorCode.ACT_09)) {
@@ -1181,13 +1178,14 @@ export function buildAcademicStudentTools(deps: AcademicToolDeps): KelemeRegiste
               : null;
           const assigns = emp
             ? await prisma.teacherAssignment.findMany({
-                where: { employeeId: emp.id, isActive: true },
-                select: { sectionId: true },
+                where: { employeeId: emp.id, isActive: true, academicYear: { isCurrent: true } },
+                select: { sectionId: true, subjectId: true },
                 take: 100,
               })
             : [];
+          teacherPairs = assigns.map((a) => ({ sectionId: a.sectionId, subjectId: a.subjectId }));
           sectionFilter = [...new Set(assigns.map((a) => a.sectionId))];
-          scopeDesc = `Teacher Assigned Sections (${sectionFilter.length})`;
+          scopeDesc = `Teacher Assigned Classes (${teacherPairs.length})`;
         } else {
           return {
             ok: false,
@@ -1200,12 +1198,16 @@ export function buildAcademicStudentTools(deps: AcademicToolDeps): KelemeRegiste
         }
 
         const records =
-          sectionFilter && sectionFilter.length === 0
+          (sectionFilter && sectionFilter.length === 0) || (teacherPairs && teacherPairs.length === 0)
             ? []
             : await prisma.attendanceRecord.findMany({
                 where: {
                   attendanceDate: { gte: sinceDate },
-                  ...(sectionFilter ? { sectionId: { in: sectionFilter } } : {}),
+                  ...(teacherPairs
+                    ? { OR: teacherPairs.map((p) => ({ sectionId: p.sectionId, subjectId: p.subjectId })) }
+                    : sectionFilter
+                      ? { sectionId: { in: sectionFilter } }
+                      : {}),
                 },
                 select: { status: true },
                 take: 5000,

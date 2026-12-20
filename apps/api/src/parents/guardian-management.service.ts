@@ -1588,7 +1588,7 @@ export class GuardianManagementService {
     const [pendingPage, historyPage, allPage, guardianPage, statsRows, grades, sections, years, users] =
       await Promise.all([
         linkPage(Prisma.sql`l.is_active AND l.verification_status IN ('Pending', 'MoreDocumentsRequested')`),
-        linkPage(Prisma.sql`l.verification_status <> 'Pending'`),
+        linkPage(Prisma.sql`l.verification_status NOT IN ('Pending', 'MoreDocumentsRequested')`),
         linkPage(Prisma.sql`TRUE`),
         this.prisma.$queryRaw<Array<{ id: string; total: number }>>`
           SELECT g.id, COUNT(*) OVER()::int AS total

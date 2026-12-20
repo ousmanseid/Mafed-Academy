@@ -253,6 +253,10 @@ export class DirectorOpsService {
                   SELECT grade_id, COUNT(*)::int AS cnt
                     FROM student_enrollment
                    WHERE status IN ('Active', 'Repeating')
+                     AND (
+                       COALESCE(${academicYearId ?? null}::uuid, (SELECT id FROM academic_year WHERE is_current = TRUE LIMIT 1)) IS NULL
+                       OR academic_year_id = COALESCE(${academicYearId ?? null}::uuid, (SELECT id FROM academic_year WHERE is_current = TRUE LIMIT 1))
+                     )
                    GROUP BY grade_id
                 ) ec ON ec.grade_id = g.id
               ),
@@ -311,7 +315,10 @@ export class DirectorOpsService {
         () =>
           this.prisma.studentEnrollment.groupBy({
             by: ['gradeId'],
-            where: { status: { in: ['Active', 'Repeating'] } },
+            where: {
+              status: { in: ['Active', 'Repeating'] },
+              ...(overview?.academicYear?.id ? { academicYearId: overview.academicYear.id } : {}),
+            },
             _count: { id: true },
           }),
         () =>
@@ -762,8 +769,10 @@ export class DirectorOpsService {
     };
   }
 
-  async listCirculars() {
+  async listCirculars(audienceScope?: string) {
+    const scope = audienceScope && audienceScope !== 'ALL' ? audienceScope : undefined;
     const rows = await this.prisma.announcement.findMany({
+      where: scope ? { audienceScope: scope } : undefined,
       orderBy: { createdAt: 'desc' },
       take: 200,
     });

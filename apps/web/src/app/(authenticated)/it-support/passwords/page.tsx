@@ -58,7 +58,7 @@ export default function ItSupportPasswordsPage() {
           Account Recovery &amp; One-Time Reset Links
         </h1>
         <p className="text-xs sm:text-sm text-slate-600 mt-1">
-          Issue secure hashed one-time recovery tokens. Protected privileged accounts (Super Admin, Director, Auditor) require Super Admin sign-off.
+          Issue secure hashed one-time recovery tokens. Protected privileged accounts (Super Admin, Director) require Super Admin sign-off.
         </p>
       </div>
 
@@ -118,11 +118,10 @@ export default function ItSupportPasswordsPage() {
                   <td className="py-3 px-4">{acc.roleName}</td>
                   <td className="py-3 px-4">
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${
-                        acc.status === 'Locked'
-                          ? 'bg-red-50 text-red-700 border border-red-200'
-                          : 'bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]'
-                      }`}
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded ${acc.status === 'Locked'
+                        ? 'bg-red-50 text-red-700 border border-red-200'
+                        : 'bg-[#F2F4FA] text-[#0B1843] border border-[#D4DCF0]'
+                        }`}
                     >
                       {acc.status} {acc.failedLoginAttempts > 0 ? `(${acc.failedLoginAttempts} fails)` : ''}
                     </span>

@@ -326,14 +326,14 @@ function useParentStoreState(enabled = true) {
           updatedAt: req.createdAt || new Date().toISOString(),
           comments: req.details?.message
             ? [
-                {
-                  id: `${req.id}-init`,
-                  authorName: g.fullName || 'Guardian',
-                  authorRole: 'Parent',
-                  body: req.details.message,
-                  createdAt: req.createdAt || new Date().toISOString(),
-                },
-              ]
+              {
+                id: `${req.id}-init`,
+                authorName: g.fullName || 'Guardian',
+                authorRole: 'Parent',
+                body: req.details.message,
+                createdAt: req.createdAt || new Date().toISOString(),
+              },
+            ]
             : [],
         })),
       );
@@ -347,7 +347,7 @@ function useParentStoreState(enabled = true) {
     void loadPortal();
   }, [loadPortal, enabled]);
 
-  useRealtimeSync(['parents', 'students', 'results', 'registrar', 'academics', 'finance', 'notifications'], () => void loadPortal(true), enabled);
+  // Realtime subscription is registered once on sharedParentStore below (avoids double reloads).
 
   const selectChild = useCallback((studentCode: string) => {
     setSelectedChildCode(studentCode);
@@ -366,40 +366,40 @@ function useParentStoreState(enabled = true) {
 
   const activeAttendance = isAcademicAccessAllowed
     ? activeWard.attendance.map((a: any) => ({
-        ...a,
-        dayOfWeek: a.attendanceDate
-          ? new Date(a.attendanceDate).toLocaleDateString('en-US', { weekday: 'short' })
-          : '',
-        sessionType: a.periodNo ? `Period ${a.periodNo}` : 'Daily register',
-        // Real names from the server: the course of the register and the teacher assigned to it.
-        subjectName: a.subjectName ?? null,
-        subjectCode: a.subjectCode ?? null,
-        instructorName: a.instructorName ?? null,
-        recordedByTeacher: a.recordedByName ?? '',
-        explanationSubmitted: Boolean(a.explanationSubmitted),
-        explanationStatus: a.explanationStatus as string | undefined,
-        explanationText: a.explanationText as string | undefined,
-      }))
+      ...a,
+      dayOfWeek: a.attendanceDate
+        ? new Date(a.attendanceDate).toLocaleDateString('en-US', { weekday: 'short' })
+        : '',
+      sessionType: a.periodNo ? `Period ${a.periodNo}` : 'Daily register',
+      // Real names from the server: the course of the register and the teacher assigned to it.
+      subjectName: a.subjectName ?? null,
+      subjectCode: a.subjectCode ?? null,
+      instructorName: a.instructorName ?? null,
+      recordedByTeacher: a.recordedByName ?? '',
+      explanationSubmitted: Boolean(a.explanationSubmitted),
+      explanationStatus: a.explanationStatus as string | undefined,
+      explanationText: a.explanationText as string | undefined,
+    }))
     : [];
   const activeResults = isAcademicAccessAllowed ? activeWard.academicHistory : [];
   const activeFeeObligations = isFinancialAccessAllowed
     ? activeWard.finance.invoices.map((o: any) => ({
-        ...o,
-        monthName: o.monthName || o.invoiceNumber || 'Tuition Invoice',
-        dueDate: o.issuedAt ? new Date(o.issuedAt).toLocaleDateString() : '—',
-        amountDueEtb: Number(o.amountDueEtb ?? o.totalAmountEtb ?? 0),
-        amountAllocatedEtb: o.status === 'Paid' ? Number(o.totalAmountEtb ?? 0) : 0,
-      }))
+      ...o,
+      monthName: o.monthName || o.invoiceNumber || 'Tuition Invoice',
+      dueDate: o.issuedAt ? new Date(o.issuedAt).toLocaleDateString() : '—',
+      amountDueEtb: Number(o.amountDueEtb ?? o.totalAmountEtb ?? 0),
+      amountAllocatedEtb: o.status === 'Paid' ? Number(o.totalAmountEtb ?? 0) : 0,
+    }))
     : [];
   const activePayments = isFinancialAccessAllowed
     ? activeWard.finance.payments.map((p: any) => ({
-        ...p,
-        transactionReference: p.providerReference || p.id,
-        periodLabel: p.receiptNumber || 'Tuition Settlement',
-        amountEtb: Number(p.amount ?? p.amountEtb ?? 0),
-        paymentMethod: p.provider || 'Bank / Digital',
-        submittedAt: p.createdAt || new Date().toISOString(),
-      }))
+      ...p,
+      transactionReference: p.providerReference || p.id,
+      periodLabel: p.receiptNumber || 'Tuition Settlement',
+      amountEtb: Number(p.amount ?? p.amountEtb ?? 0),
+      paymentMethod: p.provider || 'Bank / Digital',
+      submittedAt: p.createdAt || new Date().toISOString(),
+    }))
     : [];
 
   const updateProfile = useCallback(

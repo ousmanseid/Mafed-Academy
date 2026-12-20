@@ -643,7 +643,10 @@ export class KelemeController {
       allowedScopes: ['Public', 'All'],
       isAnonymous: true,
     };
-    return this.docService.listApprovedDocuments(callerContext.allowedScopes);
+    const callerRoles = Array.from(
+      new Set([String(callerContext.actorCode), ...(callerContext.roles ?? []).map(String)]),
+    );
+    return this.docService.listApprovedDocuments(callerContext.allowedScopes, callerRoles);
   }
 
   @Get('documents/manage')

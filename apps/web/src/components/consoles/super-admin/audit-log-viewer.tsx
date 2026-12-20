@@ -1,5 +1,6 @@
 'use client';
 
+import { getActorDisplayName } from '@mafed/shared';
 import React, { useState } from 'react';
 import { Card } from '../../ui/card';
 import { Badge } from '../../ui/badge';
@@ -162,8 +163,8 @@ export const SuperAdminAuditLogViewer: React.FC<AuditLogViewerProps> = ({
                 <td className="py-3 px-3">
                   <div className="flex items-center gap-1.5">
                     <span className="font-semibold text-slate-800">{evt.actorName}</span>
-                    <span className="px-1 py-0.5 rounded bg-slate-100 text-[10px] font-mono font-bold text-slate-600">
-                      {evt.actorCode}
+                    <span className="px-1 py-0.5 rounded bg-slate-100 text-[10px] font-medium text-slate-600">
+                      {getActorDisplayName(evt.actorCode, 'Staff')}
                     </span>
                   </div>
                 </td>

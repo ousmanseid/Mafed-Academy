@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { CookieOptions } from 'express';
 import { ActorCode, Errors } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
+import { isDateOnlyRangeActive } from '../common/date-only.js';
 
 export interface ActiveAppointmentSummary {
   id: string;
@@ -535,8 +536,8 @@ export class SessionService {
                       JOIN employee e ON e.id = a.employee_id
                      WHERE e.person_id = u.person_id
                        AND a.status = 'Active'
-                       AND a.start_date <= NOW()
-                       AND a.end_date >= NOW()) AS apts_fp
+                       AND a.start_date <= (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date
+                       AND a.end_date >= (NOW() AT TIME ZONE 'Africa/Addis_Ababa')::date) AS apts_fp
               FROM session s
               JOIN user_account u ON u.id = s.user_id
               LEFT JOIN person p ON p.id = u.person_id
@@ -1041,8 +1042,7 @@ export class SessionService {
       .filter(
         (apt) =>
           apt.status === 'Active' &&
-          apt.startDate.getTime() <= now.getTime() &&
-          apt.endDate.getTime() >= now.getTime(),
+          isDateOnlyRangeActive(apt.startDate, apt.endDate, now),
       );
 
     const appointedRoleSet = new Set<string>();
@@ -1150,7 +1150,7 @@ export class SessionService {
           )
           INSERT INTO "audit_log" (
             "id", "actor_user_id", "actor_role", "event_category", "action",
-            "target_entity", "target_id", "ip_address", "created_at"
+            "target_entity", "target_id", "reason", "after_redacted", "ip_address", "created_at"
           )
           SELECT
             ${auditId}::uuid,
@@ -1165,6 +1165,8 @@ export class SessionService {
             'LOGOUT',
             'UserAccount',
             rev."user_id"::text,
+            'User signed out',
+            jsonb_build_object('reason', ${reason}::text, 'sessionId', rev."id"::text),
             ${safeIp},
             NOW()
           FROM rev

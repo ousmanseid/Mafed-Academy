@@ -335,21 +335,21 @@ export class AcademicRecordsService {
     const existing = isMinistry
       ? await db.studentAcademicRecord.findFirst({ where: { studentId: student.id, sourceType: 'MinistryExam' } })
       : await db.studentAcademicRecord
-          .findMany({ where: { studentId: student.id, semester: semesterName } })
-          .then(
-            (rows) =>
-              rows.find(
-                (r) => canonicalYearLabel(r.academicYear) === ayLabel && canonicalGradeLabel(r.grade) === gradeLabel,
-              ) ??
-              // A previous school's report card is one per grade and semester: correcting its year updates it
-              // instead of leaving a second copy of the same semester.
-              (isExternal
-                ? rows.find(
-                    (r) => EXTERNAL_RECORD_SOURCES.has(r.sourceType) && r.sourceType !== 'MinistryExam' && canonicalGradeLabel(r.grade) === gradeLabel,
-                  )
-                : undefined) ??
-              null,
-          );
+        .findMany({ where: { studentId: student.id, semester: semesterName } })
+        .then(
+          (rows) =>
+            rows.find(
+              (r) => canonicalYearLabel(r.academicYear) === ayLabel && canonicalGradeLabel(r.grade) === gradeLabel,
+            ) ??
+            // A previous school's report card is one per grade and semester: correcting its year updates it
+            // instead of leaving a second copy of the same semester.
+            (isExternal
+              ? rows.find(
+                (r) => EXTERNAL_RECORD_SOURCES.has(r.sourceType) && r.sourceType !== 'MinistryExam' && canonicalGradeLabel(r.grade) === gradeLabel,
+              )
+              : undefined) ??
+            null,
+        );
 
     if (existing && dto.preserveExisting) {
       // Historical academic records are immutable during registration (preserve prior years).
@@ -567,7 +567,7 @@ export class AcademicRecordsService {
         FROM subject s
         LEFT JOIN subject_grade sg ON sg.subject_id = s.id
         LEFT JOIN grade g ON g.id = sg.grade_id
-       WHERE s.id = ANY(${[...ids]}::uuid[])
+       WHERE s.id = ANY(${[...ids]}::uuid[]) AND s.is_active = TRUE
        GROUP BY s.id`;
     const byId = new Map(rows.map((r) => [r.id.toLowerCase(), r]));
     for (const r of reportCards) {
@@ -791,21 +791,26 @@ export class AcademicRecordsService {
 
     const sem1 = semRecords.find((r) => r.semester === 'Semester 1');
     const sem2 = semRecords.find((r) => r.semester === 'Semester 2');
-    const firstRec = semRecords[0];
     const annualAvg =
       sem1 && sem2
         ? Math.round(((Number(sem1.averageMarks ?? 0) + Number(sem2.averageMarks ?? 0)) / 2) * 100) / 100
-        : Number(firstRec?.averageMarks ?? 0);
+        : null;
 
     // A previous school's promotion decision is stored as printed, never derived here.
-    const promoStatus = !external && sem1 && sem2 ? (annualAvg >= 50 ? 'Promoted' : 'Retained') : null;
+    const promoStatus = !external && sem1 && sem2 && annualAvg !== null ? (annualAvg >= 50 ? 'Promoted' : 'Retained') : null;
 
     await db.studentAcademicRecord.updateMany({
-      where: { studentId, academicYear, grade, semester: { in: ['Semester 1', 'Semester 2'] } },
+      where: {
+        studentId,
+        academicYear,
+        grade,
+        semester: { in: ['Semester 1', 'Semester 2'] },
+        ...(external ? { sourceType: { in: ['TransferHistorical', 'Transfer', 'DirectEntry', 'ExcelImport'] } } : { sourceType: 'MAFED' }),
+      },
       data: {
         annualTotalMarks: new Prisma.Decimal(Math.round(annualTotalMarks * 100) / 100),
         annualMaxTotalMarks: new Prisma.Decimal(Math.round(annualMaxTotal * 100) / 100),
-        annualAverage: new Prisma.Decimal(annualAvg),
+        annualAverage: annualAvg !== null ? new Prisma.Decimal(annualAvg) : null,
         ...(promoStatus ? { promotionStatus: promoStatus } : {}),
       },
     });

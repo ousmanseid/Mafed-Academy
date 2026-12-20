@@ -30,6 +30,7 @@ export default function AdmissionsTransfersPage() {
   const [isLoading, setIsLoading] = useState(
     () => !getCachedSnapshot<{ data?: any[] }>('/api/v1/admissions/applications?pathway=Transfer')?.data,
   );
+  const [busyApp, setBusyApp] = useState<string | null>(null);
 
   const loadTransfers = useCallback(async (silent = false, force = false) => {
     if (!silent) setIsLoading(true);
@@ -58,19 +59,25 @@ export default function AdmissionsTransfersPage() {
   useRealtimeSync(['admissions'], () => void loadTransfers(true, true));
 
   const runAction = async (appNumber: string, payload: Record<string, any>, msg: string) => {
-    const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appNumber)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(payload),
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) {
-      invalidateClientCache('/api/v1/admissions/');
-      toast.success(msg);
-      await loadTransfers(true, true);
-    } else {
-      toast.error(`${json?.error?.message || json?.error || 'Action failed'}`);
+    if (busyApp) return;
+    setBusyApp(appNumber);
+    try {
+      const res = await fetch(`/api/v1/admissions/applications/${encodeURIComponent(appNumber)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) {
+        invalidateClientCache('/api/v1/admissions/');
+        toast.success(msg);
+        await loadTransfers(true, true);
+      } else {
+        toast.error(`${json?.error?.message || json?.error || 'Action failed'}`);
+      }
+    } finally {
+      setBusyApp(null);
     }
   };
 

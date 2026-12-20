@@ -155,13 +155,13 @@ export function PreviousRecordsEditor({
     setRows(
       editing.subjects.length
         ? editing.subjects.map((s) => ({
-            subjectId: s.subjectId ?? '',
-            subjectName: s.subjectName,
-            semester1: str(s.semester1),
-            semester2: str(s.semester2),
-            yearlyAverage: str(s.yearlyAverage),
-            maxMarks: str(s.maxMarks || 100),
-          }))
+          subjectId: s.subjectId ?? '',
+          subjectName: s.subjectName,
+          semester1: str(s.semester1),
+          semester2: str(s.semester2),
+          yearlyAverage: str(s.yearlyAverage),
+          maxMarks: str(s.maxMarks || 100),
+        }))
         : [emptyRow()],
     );
     setS1Rank(str(editing.semester1?.rank));
@@ -189,10 +189,10 @@ export function PreviousRecordsEditor({
     setRows((prev) =>
       prev.some((r) => !r.subjectId && r.subjectName)
         ? prev.map((r) => {
-            if (r.subjectId || !r.subjectName) return r;
-            const m = gradeCourses.courses.find((c) => c.name.toLowerCase() === r.subjectName.trim().toLowerCase());
-            return m ? { ...r, subjectId: m.id, subjectName: m.name } : r;
-          })
+          if (r.subjectId || !r.subjectName) return r;
+          const m = gradeCourses.courses.find((c) => c.name.toLowerCase() === r.subjectName.trim().toLowerCase());
+          return m ? { ...r, subjectId: m.id, subjectName: m.name } : r;
+        })
         : prev,
     );
   }, [gradeCourses.courses]);
@@ -255,7 +255,7 @@ export function PreviousRecordsEditor({
         const key = sem === 'Semester 1' ? 'semester1' : 'semester2';
         const subjects = filled
           .filter((r) => r[key].trim() !== '')
-          .map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName.trim(), score: toNum(r[key]), maxMarks: 100, yearlyAverage: toNum(r.yearlyAverage) }));
+          .map((r) => ({ subjectId: r.subjectId, subjectName: r.subjectName.trim(), score: toNum(r[key]), maxMarks: 100 }));
         if (subjects.length) {
           records.push({ ...base, sourceType: source, termName: sem, semesterRank: (sem === 'Semester 1' ? s1Rank : s2Rank) || null, subjects, ...annual });
         }

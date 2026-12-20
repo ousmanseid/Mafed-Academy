@@ -63,7 +63,7 @@ export class DocumentVerificationService {
           entityType: 'ApplicationDocument',
           entityId: params.documentId,
           action: 'APPROVE',
-          actorCode: ActorCode.ACT_04, // Admissions Officer
+          actorCode: ActorCode.ACT_05, // Admissions Officer
           beforeState: { verificationStatus: doc.verificationStatus },
           afterState: { verificationStatus: 'Verified' },
         },
@@ -123,7 +123,7 @@ export class DocumentVerificationService {
           entityType: 'ApplicationDocument',
           entityId: params.documentId,
           action: 'REJECT',
-          actorCode: ActorCode.ACT_04,
+          actorCode: ActorCode.ACT_05,
           beforeState: { verificationStatus: doc.verificationStatus },
           afterState: { verificationStatus: 'Rejected', reason: params.reason },
         },

@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import { cachedJsonFetch, getCachedSnapshot, invalidateClientCache } from '@/lib/client-cache';
+import { QrCodeSvg } from '@/components/registrar/qr-code-svg';
 
 interface ReceiptRow {
   id: string;
@@ -193,6 +194,24 @@ export default function OfficialReceiptsRegisterPage() {
               <div className="flex justify-between">
                 <span className="text-slate-500">Issued At:</span>
                 <span>{new Date(selectedReceipt.issuedAt).toLocaleString()}</span>
+              </div>
+              <div className="pt-3 mt-2 border-t border-slate-100 flex flex-col items-center gap-2 text-center">
+                <QrCodeSvg
+                  value={
+                    selectedReceipt.qrPayload ||
+                    (typeof window !== 'undefined'
+                      ? `${window.location.origin}/verify/receipt/${encodeURIComponent(selectedReceipt.receiptNumber)}`
+                      : selectedReceipt.receiptNumber)
+                  }
+                  size={108}
+                />
+                <Link
+                  href={`/verify/receipt/${encodeURIComponent(selectedReceipt.receiptNumber)}`}
+                  target="_blank"
+                  className="text-[11px] font-bold text-[#0B1843] hover:underline"
+                >
+                  Open public receipt verification
+                </Link>
               </div>
             </div>
             <div data-print-hide className="pt-3 border-t flex justify-end gap-2">

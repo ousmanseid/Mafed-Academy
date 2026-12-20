@@ -94,25 +94,35 @@ export class IamService {
   }
 
   private async ensureUniqueUsername(preferred: string): Promise<string> {
-    const base = preferred.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '.');
-    let candidate = base.slice(0, 50);
-    let suffix = 1;
-    while (await this.prisma.userAccount.findUnique({ where: { username: candidate } })) {
-      candidate = `${base.slice(0, 42)}.${suffix++}`;
+    const base = preferred.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '.').slice(0, 50);
+    const matches = await this.prisma.userAccount.findMany({
+      where: { username: { startsWith: base.slice(0, 42) } },
+      select: { username: true },
+      take: 200,
+    });
+    const taken = new Set(matches.map((m) => m.username.toLowerCase()));
+    if (!taken.has(base)) return base;
+    for (let suffix = 1; suffix <= 9999; suffix++) {
+      const candidate = `${base.slice(0, 42)}.${suffix}`;
+      if (!taken.has(candidate)) return candidate;
     }
-    return candidate;
+    return `${base.slice(0, 38)}.${randomBytes(4).toString('hex')}`;
   }
 
   private async generateNextEmployeeCode(): Promise<string> {
     const year = new Date().getFullYear();
-    const count = await this.prisma.employee.count();
-    let seq = count + 1;
-    while (true) {
-      const code = `EMP-${year}-${String(seq).padStart(4, '0')}`;
-      const exists = await this.prisma.employee.findUnique({ where: { employeeCode: code } });
-      if (!exists) return code;
-      seq++;
-    }
+    const prefix = `EMP-${year}-`;
+    const latest = await this.prisma.employee.findMany({
+      where: { employeeCode: { startsWith: prefix } },
+      orderBy: { employeeCode: 'desc' },
+      select: { employeeCode: true },
+      take: 1,
+    });
+    const lastNum = latest[0]?.employeeCode
+      ? Number.parseInt(latest[0].employeeCode.slice(prefix.length), 10)
+      : 0;
+    const seq = Number.isFinite(lastNum) && lastNum > 0 ? lastNum + 1 : 1;
+    return `${prefix}${String(seq).padStart(4, '0')}`;
   }
 
   async listActors(filters?: {
@@ -764,7 +774,7 @@ export class IamService {
       where: { id: userId },
       include: {
         userRoles: { include: { role: true } },
-        person: { include: { student: { select: { id: true, studentCode: true } }, employee: { select: { id: true, employeeCode: true } }, guardian: { select: { id: true } } } },
+        person: { include: { student: { select: { id: true, studentCode: true } }, employee: { select: { id: true, employeeCode: true } }, guardian: { select: { id: true } }, candidate: { select: { id: true } } } },
       },
     });
     if (!existing) throw Errors.notFound('Account not found. It may already have been deleted.');
@@ -816,7 +826,7 @@ export class IamService {
     // The person (and a staff record) go too when nothing references them any more. A foreign-key refusal
     // means the record is still part of the school's history, so it stays without a login.
     let personRemoved = false;
-    if (person && !person.student && !person.guardian) {
+    if (person && !person.student && !person.guardian && !person.candidate) {
       try {
         await this.prisma.$transaction(async (tx) => {
           if (person.employee) await tx.$executeRaw`DELETE FROM employee WHERE id = ${person.employee.id}::uuid`;
@@ -831,7 +841,13 @@ export class IamService {
       success: true,
       mode: 'Deleted',
       personRemoved,
-      keptRecords: person?.student ? 'Student academic and financial records' : !personRemoved && person ? 'Staff or guardian records still referenced by school history' : null,
+      keptRecords: person?.student
+        ? 'Student academic and financial records'
+        : person?.candidate
+          ? 'Recruitment candidate history'
+          : !personRemoved && person
+            ? 'Staff or guardian records still referenced by school history'
+            : null,
     };
   }
 
@@ -1457,6 +1473,7 @@ export class IamService {
       immutableAuditTriggerActive: triggerActive,
       mailerConfigured: this.mailer.isConfigured(),
       smsConfigured: Boolean(process.env.SMS_API_KEY?.trim()),
+      chapaConfigured: Boolean(process.env.CHAPA_SECRET_KEY?.trim()),
       kelemeAiConfigured: kelemeHealth
         ? kelemeHealth.healthy
         : Boolean(

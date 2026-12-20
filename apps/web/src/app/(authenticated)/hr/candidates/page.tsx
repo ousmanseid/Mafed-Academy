@@ -1,5 +1,6 @@
 'use client';
 
+import { getActorDisplayName } from '@mafed/shared';
 import React, { Suspense, useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useHrStore, HrCandidateRecord } from '@/lib/use-hr-store';
@@ -860,7 +861,7 @@ function HrCandidatesContent() {
                   <div key={h.id} className="py-2 flex items-center justify-between gap-2">
                     <span>
                       <strong>{h.fromStatus ? `${h.fromStatus} → ${h.toStatus}` : h.toStatus}</strong>{' '}
-                      by <span className="font-semibold text-slate-800">{h.changedByName || h.changedByActorCode || 'SYSTEM'}</span>
+                      by <span className="font-semibold text-slate-800">{h.changedByName || (h.changedByActorCode ? getActorDisplayName(h.changedByActorCode, 'Staff') : 'SYSTEM')}</span>
                       {h.comment ? ` — ${h.comment}` : ''}
                     </span>
                     <span className="text-slate-400 shrink-0">

@@ -351,6 +351,16 @@ input:is([type='checkbox'], [type='radio']):active:not(:disabled, .ui-motion-non
   html,
   body {
     background: #fff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  thead {
+    display: table-header-group;
+  }
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
   }
   [data-print-hide],
   [data-print-hide] * {

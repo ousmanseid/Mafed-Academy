@@ -184,7 +184,11 @@ export class AdmissionCampaignService {
       updateData.opensAt = now;
     }
     if (campaign.closesAt instanceof Date && campaign.closesAt <= now) {
-      updateData.closesAt = new Date(now.getTime() + 90 * 24 * 60 * 60 * 1000);
+      throw Errors.validation(
+        'Cannot activate a campaign whose closing date has already passed. Update its closing date first.',
+        undefined,
+        'CAMPAIGN_EXPIRED',
+      );
     }
 
     await this.prisma.admissionCampaign.update({

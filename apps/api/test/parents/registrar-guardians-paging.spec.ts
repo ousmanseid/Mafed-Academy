@@ -63,8 +63,8 @@ function buildPrisma() {
       return [{ totalGuardians: 3604, pendingCount: 7, verifiedCount: 3000, rejectedCount: 2, revokedCount: 1 }];
     }
     if (text.includes('FROM guardian g') && text.includes('COUNT(*) OVER()')) return [{ id: 'gB', total: 41 }, { id: 'gA', total: 41 }];
+    if (text.includes("NOT IN ('Pending', 'MoreDocumentsRequested')")) return [{ id: 'l1', total: 3010 }];
     if (text.includes("IN ('Pending', 'MoreDocumentsRequested')")) return [{ id: 'l2', total: 7 }];
-    if (text.includes("<> 'Pending'")) return [{ id: 'l1', total: 3010 }];
     return [{ id: 'l2', total: 3017 }, { id: 'l1', total: 3017 }];
   });
   const links = [link('l1', 'gA', 'Verified'), link('l2', 'gB', 'Pending'), link('l3', 'gA', 'Revoked', false)];

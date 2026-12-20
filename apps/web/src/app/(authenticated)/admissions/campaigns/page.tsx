@@ -28,6 +28,7 @@ interface LiveCampaign {
   startsAt?: string;
   endsAt?: string;
   applicationCount?: number;
+  approvedCount?: number;
   seatQuotaJson?: Record<string, any>;
 }
 
@@ -476,7 +477,7 @@ export default function AdmissionsCampaignsPage() {
                       Approved / Verified / Enrolled
                     </span>
                     <span className="text-xl font-bold font-serif text-emerald-700 mt-1 block">
-                      {approvedCount} Applicants
+                      {camp.approvedCount ?? approvedCount} Applicants
                     </span>
                   </div>
                 </div>

@@ -39,7 +39,7 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 @Injectable()
 export class AuditLogService {
   private readonly logger = new Logger(AuditLogService.name);
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) { }
 
   private isSensitiveKey(key: string): boolean {
     const lower = key.toLowerCase();
@@ -99,7 +99,7 @@ export class AuditLogService {
   }
 
   /**
-   * Read-only filtered query for Super Admin & Auditor audit trail inspection (SC-21, UC-45)
+   * Read-only filtered query for Super Admin & authorized governance audit trail inspection (SC-21, UC-45)
    */
   async queryLogs(filters?: {
     targetEntity?: string;
@@ -168,14 +168,14 @@ export class AuditLogService {
     const users =
       userIds.length > 0
         ? await this.prisma.userAccount.findMany({
-            where: { id: { in: userIds } },
-            select: {
-              id: true,
-              username: true,
-              email: true,
-              person: { select: { firstName: true, lastName: true } },
-            },
-          })
+          where: { id: { in: userIds } },
+          select: {
+            id: true,
+            username: true,
+            email: true,
+            person: { select: { firstName: true, lastName: true } },
+          },
+        })
         : [];
     const userMap = new Map(users.map((u) => [u.id, u]));
     // Readable names for rows about accounts (the account may since have been deleted: then the stored snapshot).
@@ -184,10 +184,10 @@ export class AuditLogService {
     const targetAccounts =
       accountTargets.length > 0
         ? await this.prisma.userAccount.findMany({
-            where: { id: { in: accountTargets } },
-            select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
-            take: accountTargets.length,
-          })
+          where: { id: { in: accountTargets } },
+          select: { id: true, username: true, person: { select: { firstName: true, lastName: true } } },
+          take: accountTargets.length,
+        })
         : [];
     for (const t of targetAccounts) userMap.set(t.id, { ...t, email: null } as any);
 
@@ -227,7 +227,7 @@ export class AuditLogService {
     }
     const snap = (row.afterRedacted ?? row.beforeRedacted) as Record<string, unknown> | null;
     if (snap && typeof snap === 'object') {
-      for (const k of ['name', 'title', 'username', 'invoiceNumber', 'receiptNumber', 'studentCode', 'examination', 'subject']) {
+      for (const k of ['name', 'title', 'username', 'invoiceNumber', 'receiptNumber', 'studentCode', 'employeeCode', 'applicationNumber', 'subjectCode', 'sectionName', 'roleCode', 'code', 'examination', 'subject', 'email']) {
         if (typeof snap[k] === 'string' && snap[k]) return String(snap[k]);
       }
     }
@@ -235,12 +235,15 @@ export class AuditLogService {
   }
 
   /** One line describing what changed: the reason, or the changed fields of before -> after. */
-  private static summarize(row: { reason: string | null; beforeRedacted: unknown; afterRedacted: unknown }): string | null {
+  private static summarize(row: { action?: string; reason: string | null; beforeRedacted: unknown; afterRedacted: unknown }): string | null {
     if (row.reason) return row.reason;
     const before = (row.beforeRedacted && typeof row.beforeRedacted === 'object' ? row.beforeRedacted : {}) as Record<string, unknown>;
     const after = (row.afterRedacted && typeof row.afterRedacted === 'object' ? row.afterRedacted : {}) as Record<string, unknown>;
     const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
-    if (keys.length === 0) return null;
+    if (keys.length === 0) {
+      if (row.action === 'LOGOUT') return 'User signed out';
+      return null;
+    }
     const show = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v).slice(0, 40) : String(v).slice(0, 40));
     const parts = keys
       .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))

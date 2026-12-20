@@ -33,10 +33,26 @@ type Listener = (domain: string | null) => void;
 const listeners = new Set<Listener>();
 let sharedSource: EventSource | null = null;
 
+const DOMAIN_CACHE_PREFIXES: Record<string, string[]> = {
+  admissions: ['/api/v1/admissions/', '/api/v1/registrar/', '/api/v1/finance/', '/api/v1/director/'],
+  finance: ['/api/v1/finance/', '/api/v1/students/', '/api/v1/parents/', '/api/v1/admissions/', '/api/v1/director/'],
+  registrar: ['/api/v1/registrar/', '/api/v1/students/', '/api/v1/parents/', '/api/v1/academics/', '/api/v1/admissions/', '/api/v1/student-services/'],
+  academics: ['/api/v1/academics/', '/api/v1/teacher/', '/api/v1/depthead/', '/api/v1/gradehead/', '/api/v1/students/', '/api/v1/parents/', '/api/v1/registrar/'],
+  students: ['/api/v1/students/', '/api/v1/parents/', '/api/v1/registrar/', '/api/v1/teacher/', '/api/v1/gradehead/'],
+  parents: ['/api/v1/parents/', '/api/v1/registrar/'],
+  results: ['/api/v1/examinations/', '/api/v1/students/', '/api/v1/parents/', '/api/v1/teacher/', '/api/v1/depthead/', '/api/v1/gradehead/', '/api/v1/registrar/'],
+  director: ['/api/v1/director/', '/api/v1/finance/', '/api/v1/hr/'],
+  notifications: ['/api/v1/notifications'],
+  messages: ['/api/v1/messaging/', '/api/v1/messages'],
+  hr: ['/api/v1/hr/', '/api/v1/staff/', '/api/v1/depthead/', '/api/v1/director/'],
+  admin: ['/api/v1/superadmin/', '/api/v1/audit'],
+};
+
 function openSharedStream() {
   if (sharedSource || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
   try {
     sharedSource = new EventSource('/api/v1/realtime/stream', { withCredentials: true });
+    let lastErrorAt = 0;
     sharedSource.addEventListener('smis_update', (evt) => {
       let domain: string | null = null;
       try {
@@ -44,8 +60,8 @@ function openSharedStream() {
       } catch {
         domain = null;
       }
-      // The change is in the database now: cached reads made before it are stale.
-      invalidatePrivateClientCache();
+      // Drop only the cache prefixes affected by this domain so unrelated tabs keep warm snapshots.
+      invalidatePrivateClientCache(domain ? DOMAIN_CACHE_PREFIXES[domain] : undefined);
       for (const l of [...listeners]) l(domain);
     });
     // The browser reconnects by itself after a dropped connection; events sent while it was down are not
@@ -53,6 +69,22 @@ function openSharedStream() {
     let dropped = false;
     sharedSource.addEventListener('error', () => {
       dropped = true;
+      const now = Date.now();
+      if (now - lastErrorAt > 5_000) {
+        lastErrorAt = now;
+        // Confirm the session is still valid (kicked/revoked sessions close SSE immediately and fail /auth/me with 401).
+        void fetch('/api/v1/auth/me', { credentials: 'include', cache: 'no-store' })
+          .then((res) => {
+            if (res.status === 401) {
+              closeSharedStream();
+              window.dispatchEvent(new Event('mafed:logout'));
+              if (window.location.pathname !== '/login') {
+                window.location.replace('/login?reason=session_ended');
+              }
+            }
+          })
+          .catch(() => {});
+      }
     });
     sharedSource.addEventListener('open', () => {
       if (!dropped) return;

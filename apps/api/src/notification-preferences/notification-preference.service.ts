@@ -124,7 +124,12 @@ export class NotificationPreferenceService {
       );
     });
 
-    return this.getForUser(userId);
+    const now = new Date();
+    const updatedMap = new Map(before.map((r) => [r.category, r]));
+    for (const r of nextRows) {
+      updatedMap.set(r.category, { ...r, updatedAt: now });
+    }
+    return this.toResponse([...updatedMap.values()]);
   }
 
   private toResponse(

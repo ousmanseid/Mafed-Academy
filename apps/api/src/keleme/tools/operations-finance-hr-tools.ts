@@ -113,12 +113,12 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
             isOpen: Boolean(activeCampaign),
             campaign: activeCampaign
               ? {
-                  name: activeCampaign.name,
-                  opensAt: isoDate(activeCampaign.opensAt),
-                  closesAt: isoDate(activeCampaign.closesAt),
-                  allowGrade9Transfer: activeCampaign.allowGrade9Transfer,
-                  applicationFeeRequired: activeCampaign.applicationFeeRequired,
-                }
+                name: activeCampaign.name,
+                opensAt: isoDate(activeCampaign.opensAt),
+                closesAt: isoDate(activeCampaign.closesAt),
+                allowGrade9Transfer: activeCampaign.allowGrade9Transfer,
+                applicationFeeRequired: activeCampaign.applicationFeeRequired,
+              }
               : null,
             seatCapacities: capacities,
             approvedApplicationFees: appFees,
@@ -287,7 +287,7 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
 
     {
       name: 'list_admissions_queue_and_stats',
-      description: 'Analyze admission application counts by stage, pending document screenings, and campaign seat fill statistics for Admissions, Registrar, Director, Admin, Auditor.',
+      description: 'Analyze admission application counts by stage, pending document screenings, and campaign seat fill statistics for Admissions, Registrar, Director, Admin.',
       category: 'analytics',
       mode: 'read',
       allowedActors: [ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_03, ActorCode.ACT_02, ActorCode.ACT_01],
@@ -392,19 +392,19 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
         const [invoices, studentPayments] = await Promise.all([
           enrollmentIds.length > 0
             ? prisma.invoice.findMany({
-                where: { studentEnrollmentId: { in: enrollmentIds }, status: { not: 'Cancelled' } },
-                include: {
-                  feeVersion: { select: { name: true, versionNo: true, status: true } },
-                  invoiceItems: { include: { feeItem: { select: { category: true, description: true, dueDate: true } } } },
-                  monthlyObligations: { orderBy: { periodNo: 'asc' } },
-                  payments: {
-                    include: { receipt: { select: { receiptNumber: true, issuedAt: true, amountEtb: true } } },
-                    orderBy: { createdAt: 'desc' },
-                  },
+              where: { studentEnrollmentId: { in: enrollmentIds }, status: { not: 'Cancelled' } },
+              include: {
+                feeVersion: { select: { name: true, versionNo: true, status: true } },
+                invoiceItems: { include: { feeItem: { select: { category: true, description: true, dueDate: true } } } },
+                monthlyObligations: { orderBy: { periodNo: 'asc' } },
+                payments: {
+                  include: { receipt: { select: { receiptNumber: true, issuedAt: true, amountEtb: true } } },
+                  orderBy: { createdAt: 'desc' },
                 },
-                orderBy: { issuedAt: 'desc' },
-                take: 50,
-              })
+              },
+              orderBy: { issuedAt: 'desc' },
+              take: 50,
+            })
             : Promise.resolve([]),
           prisma.payment.findMany({
             where: { studentId: target.studentId },
@@ -546,10 +546,10 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
           where: isFinanceOrLeadership
             ? {}
             : {
-                status: { in: ['Approved', 'Active'] },
-                effectiveFrom: { lte: now },
-                OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
-              },
+              status: { in: ['Approved', 'Active'] },
+              effectiveFrom: { lte: now },
+              OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+            },
           include: { feeItems: true },
           orderBy: { versionNo: 'desc' },
           take: 12,
@@ -737,11 +737,11 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
             acceptedContractsAwaitingHrOnboarding: isBoardOnly
               ? { count: acceptedApps.length }
               : acceptedApps.map((a) => ({
-                  applicationCode: a.applicationCode,
-                  candidateName: formatPersonName(a.candidate?.person),
-                  vacancyTitle: a.vacancy?.title,
-                  acceptedAt: isoDate(a.offerRespondedAt),
-                })),
+                applicationCode: a.applicationCode,
+                candidateName: formatPersonName(a.candidate?.person),
+                vacancyTitle: a.vacancy?.title,
+                acceptedAt: isoDate(a.offerRespondedAt),
+              })),
             matchedCandidate,
           },
         };
@@ -835,11 +835,11 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
           }),
           caller.userId && !caller.isAnonymous
             ? prisma.notification.findMany({
-                where: { recipientUserId: caller.userId, ...(args.unreadOnly ? { readAt: null } : {}) },
-                orderBy: { createdAt: 'desc' },
-                take: 10,
-                select: { id: true, category: true, title: true, body: true, readAt: true, createdAt: true },
-              })
+              where: { recipientUserId: caller.userId, ...(args.unreadOnly ? { readAt: null } : {}) },
+              orderBy: { createdAt: 'desc' },
+              take: 10,
+              select: { id: true, category: true, title: true, body: true, readAt: true, createdAt: true },
+            })
             : Promise.resolve([]),
           caller.userId && !caller.isAnonymous
             ? prisma.notification.count({ where: { recipientUserId: caller.userId, readAt: null } })
@@ -958,13 +958,13 @@ export function buildOperationsFinanceHrTools(deps: OperationsToolDeps): KelemeR
           data: {
             executiveMetrics: overview
               ? {
-                  academicYear: overview.academicYear,
-                  students: overview.students,
-                  staffing: overview.staffing,
-                  attendance: overview.attendance,
-                  finance: overview.finance,
-                  resultsSummary: overview.resultsSummary,
-                }
+                academicYear: overview.academicYear,
+                students: overview.students,
+                staffing: overview.staffing,
+                attendance: overview.attendance,
+                finance: overview.finance,
+                resultsSummary: overview.resultsSummary,
+              }
               : null,
             pendingExecutiveApprovals: {
               hiringDecisions: pendingHiring,

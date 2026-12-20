@@ -72,7 +72,7 @@ export interface YearResultsTable {
 
 const COUNTED_ENROLLMENT = ['Active', 'Repeating', 'Completed'];
 const RECEIVED_BY_HEAD_OF_GRADE = new Set(['SubjectApproved', 'GradeApproved']);
-const PREVIOUS_SOURCES = ['TransferHistorical', 'DirectEntry', 'ExcelImport'];
+const PREVIOUS_SOURCES = ['TransferHistorical', 'Transfer', 'DirectEntry', 'ExcelImport'];
 
 @Injectable()
 export class YearResultsService {
@@ -156,7 +156,7 @@ export class YearResultsService {
         FROM student_academic_record r
         WHERE r.student_id = ANY(${cohort.map((c) => c.student_id)}::uuid[])
           AND r.source_type = ANY(${PREVIOUS_SOURCES}::text[])
-          AND (r.academic_year_id = ${academicYearId}::uuid OR r.academic_year = ANY(${[meta.year_name, meta.year_code].filter(Boolean) as string[]}::text[]))
+          AND (r.academic_year_id = ${academicYearId}::uuid OR REPLACE(r.academic_year, '-', '/') = ANY(${[meta.year_name, meta.year_code].filter(Boolean).map((y) => y!.replace(/-/g, '/'))}::text[]))
           AND (r.grade_id = ${gradeId}::uuid OR r.grade = ${meta.grade_name ?? ''})
           AND r.semester IN ('Semester 1', 'Semester 2')`,
     ]);
@@ -332,7 +332,7 @@ export class YearResultsService {
     };
     assignRanks((r) => (r.semester1.includesPreviousSchool ? null : r.semester1.average), (r, g, s) => { r.semester1.gradeRank = g; r.semester1.sectionRank = s; });
     assignRanks((r) => (r.semester2.includesPreviousSchool ? null : r.semester2.average), (r, g, s) => { r.semester2.gradeRank = g; r.semester2.sectionRank = s; });
-    assignRanks((r) => r.yearly.average, (r, g, s) => { r.yearly.gradeRank = g; r.yearly.sectionRank = s; });
+    assignRanks((r) => (r.semester1.includesPreviousSchool || r.semester2.includesPreviousSchool ? null : r.yearly.average), (r, g, s) => { r.yearly.gradeRank = g; r.yearly.sectionRank = s; });
 
     const usedSubjects = new Set(rows.flatMap((r) => r.subjects.map((s) => s.subjectId)));
     return {

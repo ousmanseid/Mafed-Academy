@@ -394,13 +394,25 @@ export class RefundAdjustmentService {
             metadataJson: { step: 'refund_reversal', refundId: refund.id, amountEtb: Number(refund.amountEtb), reversedEtb: reversed },
           },
         });
-        // If refund equals or covers total payment amount, transition payment to 'Refunded'
+        // Transition payment to 'Refunded' when cumulative Approved/Processed refunds cover total payment amount.
         const payment = refund.payment;
-        if (Number(refund.amountEtb) >= Number(payment.amount)) {
+        const sumAgg = await tx.refund.aggregate({
+          where: { paymentId: payment.id, status: { in: ['Approved', 'Processed'] } },
+          _sum: { amountEtb: true },
+        });
+        const totalRefunded = Number(sumAgg._sum.amountEtb ?? refund.amountEtb);
+        if (totalRefunded >= Number(payment.amount) - 0.005) {
           await tx.payment.update({
             where: { id: payment.id },
             data: { status: 'Refunded' },
           });
+
+          if ((payment as { applicationId?: string | null }).applicationId) {
+            await tx.application.update({
+              where: { id: (payment as { applicationId: string }).applicationId },
+              data: { financeStatus: 'Refunded' },
+            }).catch(() => undefined);
+          }
 
           await tx.paymentEvent.create({
             data: {
@@ -411,6 +423,7 @@ export class RefundAdjustmentService {
               metadataJson: {
                 refundId: refund.id,
                 amountEtb: Number(refund.amountEtb),
+                cumulativeRefundedEtb: totalRefunded,
                 comment: comment || 'Approved by Director',
               },
             },

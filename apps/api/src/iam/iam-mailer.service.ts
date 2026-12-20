@@ -3,6 +3,7 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
+import { Prisma } from '@prisma/client';
 import { AuditLogService } from '../audit/audit-log.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { shouldSuppressEmailByPreference } from '../notification-preferences/notification-preference.policy.js';
@@ -536,50 +537,61 @@ export class IamMailerService {
       return [];
     }
     const take = Math.min(Math.max(Number(params?.limit || 100), 1), 300);
-    // Status is filtered in the database (not after the newest N rows), so older failures are never hidden.
+    // Status and search are filtered in the database before LIMIT so older matches are never hidden.
     const status = params?.status?.trim();
-    const logs = await this.prisma.auditLog.findMany({
-      where: {
-        targetEntity: 'EmailDelivery',
-        ...(status ? { afterRedacted: { path: ['deliveryStatus'], equals: status } } : {}),
-      },
-      orderBy: { createdAt: 'desc' },
-      take,
-    });
+    const q = params?.search?.trim();
+    const logs = q && typeof (this.prisma as any).$queryRaw === 'function'
+      ? await this.prisma.$queryRaw<Array<{ id: string; target_id: string | null; action: string; reason: string | null; after_redacted: any; created_at: Date }>>`
+          SELECT id, target_id, action, reason, after_redacted, created_at
+            FROM audit_log
+           WHERE target_entity = 'EmailDelivery'
+             ${status ? Prisma.sql`AND after_redacted->>'deliveryStatus' = ${status}` : Prisma.empty}
+             AND (
+               COALESCE(after_redacted->>'recipientEmail', '') ILIKE ${`%${q}%`}
+               OR COALESCE(after_redacted->>'subject', '') ILIKE ${`%${q}%`}
+               OR COALESCE(after_redacted->>'templateType', '') ILIKE ${`%${q}%`}
+             )
+           ORDER BY created_at DESC
+           LIMIT ${take}`
+      : (
+          await this.prisma.auditLog.findMany({
+            where: {
+              targetEntity: 'EmailDelivery',
+              ...(status ? { afterRedacted: { path: ['deliveryStatus'], equals: status } } : {}),
+            },
+            orderBy: { createdAt: 'desc' },
+            take,
+          })
+        ).map((r) => ({
+          id: r.id,
+          target_id: r.targetId,
+          action: r.action,
+          reason: r.reason,
+          after_redacted: r.afterRedacted,
+          created_at: r.createdAt,
+        }));
 
-    return logs
-      .map((row) => {
-        const after = (row.afterRedacted as Record<string, any> | null) || {};
-        return {
-          id: row.id,
-          targetId: row.targetId,
-          action: row.action,
-          templateType: after.templateType || 'GENERAL',
-          recipientEmail: after.recipientEmail || '',
-          senderEmail: after.senderEmail || OFFICIAL_SCHOOL_EMAIL,
-          replyToEmail: after.replyToEmail || OFFICIAL_SCHOOL_EMAIL,
-          subject: after.subject || '',
-          bodyPreview: after.bodyPreview || '',
-          deliveryStatus: after.deliveryStatus || (row.action.includes('SENT') ? 'SENT' : 'SEND_FAILED'),
-          providerMessageId: after.providerMessageId || null,
-          errorMessage: after.errorMessage || row.reason || null,
-          retryable: Boolean(after.retryable && after.retryPayload),
-          // Activation / credential emails are never replayed (their links are single-use); they are re-issued.
-          sensitive: Boolean(after.sensitiveCredential),
-          createdAt: row.createdAt,
-        };
-      })
-      .filter((item) => {
-        if (params?.search) {
-          const q = params.search.trim().toLowerCase();
-          return (
-            item.recipientEmail.toLowerCase().includes(q) ||
-            item.subject.toLowerCase().includes(q) ||
-            item.templateType.toLowerCase().includes(q)
-          );
-        }
-        return true;
-      });
+    return logs.map((row) => {
+      const after = (row.after_redacted as Record<string, any> | null) || {};
+      return {
+        id: row.id,
+        targetId: row.target_id,
+        action: row.action,
+        templateType: after.templateType || 'GENERAL',
+        recipientEmail: after.recipientEmail || '',
+        senderEmail: after.senderEmail || OFFICIAL_SCHOOL_EMAIL,
+        replyToEmail: after.replyToEmail || OFFICIAL_SCHOOL_EMAIL,
+        subject: after.subject || '',
+        bodyPreview: after.bodyPreview || '',
+        deliveryStatus: after.deliveryStatus || (row.action.includes('SENT') ? 'SENT' : 'SEND_FAILED'),
+        providerMessageId: after.providerMessageId || null,
+        errorMessage: after.errorMessage || row.reason || null,
+        retryable: Boolean(after.retryable && after.retryPayload),
+        // Activation / credential emails are never replayed (their links are single-use); they are re-issued.
+        sensitive: Boolean(after.sensitiveCredential),
+        createdAt: row.created_at,
+      };
+    });
   }
 
   /** Delivery totals of the last N days (for the administrator's email page). */

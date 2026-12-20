@@ -720,9 +720,10 @@ export class TeacherMaterialsService {
         notes: sub.notes || null,
         status: latestFb
           ? isResubmitRequested
-            ? 'Resubmission Requested'
+            ? 'ResubmissionRequested'
             : 'Graded'
           : 'Pending Review',
+        isMissing: false,
         score: latestFb?.score != null ? Number(latestFb.score) : null,
         comment: displayComment,
         gradedAt: latestFb?.createdAt?.toISOString() || null,
@@ -797,6 +798,7 @@ export class TeacherMaterialsService {
           isLate: Date.now() > asn.dueAt.getTime(),
           notes: null,
           status: 'Missing',
+          isMissing: true,
           score: null,
           comment: null,
           gradedAt: null,

@@ -79,7 +79,7 @@ model UserAccount {
 
 model Role {
   id                String   @id @default(uuid()) @db.Uuid
-  code              String   @unique @db.VarChar(50) // ACT-01..ACT-16
+  code              String   @unique @db.VarChar(50) // ACT-01..ACT-15
   name              String   @db.VarChar(100)
   isSystemRole      Boolean  @default(true) @map("is_system_role")
   authorityBoundary String?  @map("authority_boundary") @db.Text
@@ -1916,6 +1916,7 @@ model Conversation {
   messages     Message[]
   participants ConversationParticipant[]
 
+  @@index([lastMessageAt(sort: Desc)])
   @@map("conversation")
 }
 
@@ -1945,6 +1946,7 @@ model Message {
   attachments  MessageAttachment[]
 
   @@index([conversationId, createdAt])
+  @@index([conversationId, senderUserId, createdAt])
   @@map("message")
 }
 
@@ -2481,6 +2483,7 @@ model AuditLog {
 
   // IC-14 / SC-21: Database trigger rejects UPDATE and DELETE
   @@index([targetEntity, targetId])
+  @@index([targetEntity, targetId, action, createdAt])
   @@index([actorUserId, createdAt])
   @@index([eventCategory, createdAt])
   @@index([createdAt])

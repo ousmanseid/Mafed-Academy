@@ -31,7 +31,7 @@ export function clearAllStudentState(): void {
       'timetable',
       'attendance',
       'assignments',
-      'examinations', // legacy cache of the removed final-exam schedule
+      'examinations', // legacy cache key removed with exam scheduling
       'results',
       'fee_obligations',
       'payments',
@@ -191,7 +191,12 @@ function mapAssignment(a: any): AssignmentItem {
           fileName: subFiles.map((f) => f.name).join(', '),
           fileSize: subFiles.map((f) => f.size).filter(Boolean).join(' + '),
           notes: sub.notes || undefined,
-          status: sub.status === 'Graded' ? 'Graded' : 'Submitted',
+          status:
+            sub.status === 'Graded'
+              ? 'Graded'
+              : sub.status === 'ResubmissionRequested' || sub.status === 'Resubmission Requested'
+                ? 'ResubmissionRequested'
+                : 'Submitted',
           score: sub.score ?? undefined,
           teacherFeedback: sub.teacherFeedback || undefined,
           gradedAt: sub.gradedAt || undefined,
@@ -233,7 +238,7 @@ function notificationCategory(raw: string, title: string): StudentNotificationIt
 const NOTIFICATION_LINKS: Record<StudentNotificationItem['category'], string> = {
   ASSIGNMENT: '/student/assignments',
   ATTENDANCE: '/student/attendance',
-  EXAMINATION: '/student/examinations',
+  EXAMINATION: '/student/results',
   RESULT: '/student/results',
   FINANCE: '/student/finance',
   SERVICE: '/student/requests',
@@ -477,7 +482,7 @@ function useStudentStoreState(enabled = true) {
         })
         .catch(() => {});
 
-    // Timetable, coursework, exam schedule, announcements, notifications and requests each come from their
+    // Timetable, coursework, announcements, notifications and requests each come from their
     // own endpoint. A failed read keeps what is already shown (never replaced by invented rows).
     const loadInto = <T,>(url: string, map: (row: any) => T, set: (rows: T[]) => void, ...keys: string[]) =>
       getList(url, ...keys)

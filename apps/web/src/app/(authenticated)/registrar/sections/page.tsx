@@ -183,11 +183,13 @@ export default function RegistrarSectionsPage() {
                 className="w-full p-2 rounded border border-slate-300 bg-white"
               >
                 <option value="">-- Select Student --</option>
-                {students.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.studentCode} — {s.fullName} ({s.latestEnrollment?.sectionName || 'No Section'})
-                  </option>
-                ))}
+                {students
+                  .filter((s) => s.lifecycleStatus !== 'Withdrawn')
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.studentCode} — {s.fullName} ({s.latestEnrollment?.sectionName || 'No Section'})
+                    </option>
+                  ))}
               </select>
             </div>
             <div>
@@ -199,11 +201,22 @@ export default function RegistrarSectionsPage() {
                 className="w-full p-2 rounded border border-slate-300 bg-white"
               >
                 <option value="">-- Select Target Section --</option>
-                {sections.map((s) => (
-                  <option key={s.id} value={s.id} disabled={s.occupied >= s.capacity}>
-                    {s.name} — {s.grade?.name} ({s.occupied}/{s.capacity})
-                  </option>
-                ))}
+                {sections
+                  .filter((s) => {
+                    const selected = students.find((st) => st.id === selectedStudentId);
+                    if (!selected?.latestEnrollment?.gradeId) return true;
+                    const sameGrade = s.grade?.id ? s.grade.id === selected.latestEnrollment.gradeId : true;
+                    const sameYear =
+                      !selected.latestEnrollment.academicYearId || !s.academicYearId
+                        ? true
+                        : s.academicYearId === selected.latestEnrollment.academicYearId;
+                    return sameGrade && sameYear;
+                  })
+                  .map((s) => (
+                    <option key={s.id} value={s.id} disabled={s.occupied >= s.capacity}>
+                      {s.name} — {s.grade?.name} ({s.occupied}/{s.capacity})
+                    </option>
+                  ))}
               </select>
             </div>
             <div className="flex justify-end gap-2">

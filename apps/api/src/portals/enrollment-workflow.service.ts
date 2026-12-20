@@ -1938,13 +1938,6 @@ export class EnrollmentWorkflowService {
           }
         }
 
-        if (app.pathway === 'Transfer') {
-          await tx.transferRecord.updateMany({
-            where: { applicationId: app.id },
-            data: { verificationStatus: 'Verified', verifiedByUserId: caller.userId! },
-          });
-        }
-
         const nextStatus = ['ApprovedByAdmissions', 'PaymentVerified', 'Enrolled'].includes(app.status)
           ? app.status
           : 'UnderReview';
@@ -2031,6 +2024,22 @@ export class EnrollmentWorkflowService {
     }
 
     if (action === 'APPROVE') {
+      if (!['Submitted', 'UnderReview'].includes(app.status)) {
+        throw Errors.illegalState(
+          `Cannot approve application in status '${app.status}'. Only Submitted or UnderReview applications may be approved.`,
+          'INVALID_APPLICATION_TRANSITION',
+        );
+      }
+      if (
+        app.pathway === 'Transfer' &&
+        app.transferRecords.length > 0 &&
+        app.transferRecords.some((tr) => tr.verificationStatus !== 'Verified')
+      ) {
+        throw Errors.illegalState(
+          'Transfer clearance must be verified before approving this transfer application (BR-010).',
+          'TRANSFER_CLEARANCE_REQUIRED',
+        );
+      }
       // C-21 gate 1: the applicant may have paid the application fee before the decision (verified with Chapa or
       // by Finance). Approval then forwards the application directly; the fee is never charged twice.
       const feePaidBeforeDecision = app.financeStatus === 'Verified';
@@ -2039,12 +2048,6 @@ export class EnrollmentWorkflowService {
           where: { applicationId: app.id },
           data: { verificationStatus: 'Verified' },
         });
-        if (app.pathway === 'Transfer') {
-          await tx.transferRecord.updateMany({
-            where: { applicationId: app.id },
-            data: { verificationStatus: 'Verified', verifiedByUserId: caller.userId! },
-          });
-        }
         await tx.admissionDecision.create({
           data: {
             applicationId: app.id,
@@ -2676,17 +2679,60 @@ export class EnrollmentWorkflowService {
       throw Errors.conflict(`Payment transaction reference '${providerReference}' has already been used for another record.`);
     }
 
-    const existingPendingPayment = await this.prisma.payment.findFirst({
-      where: { applicationId: app.id, provider: { not: 'chapa' } },
-      orderBy: { createdAt: 'desc' },
-    });
-
     const result = await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await (tx as any).$queryRaw`SELECT id FROM application WHERE id = ${app.id}::uuid FOR UPDATE`;
+      }
+      const lockedApp = await tx.application.findUnique({
+        where: { id: app.id },
+        select: { status: true, financeStatus: true },
+      });
+      if (
+        lockedApp &&
+        !['ApprovedByAdmissions', 'FinancePending', 'FinanceRejected'].includes(lockedApp.status)
+      ) {
+        throw Errors.illegalState(
+          `Application payment cannot be verified in status '${lockedApp.status}'.`,
+          'INVALID_APPLICATION_TRANSITION',
+        );
+      }
+      const alreadySettled = await tx.payment.findFirst({
+        where: {
+          applicationId: app.id,
+          status: { in: ['Verified', 'Allocated', 'Receipted'] },
+        },
+        select: { id: true, provider: true, providerReference: true },
+      });
+      if (alreadySettled) {
+        throw Errors.conflict(
+          `This application fee was already verified (${alreadySettled.provider} ${alreadySettled.providerReference}).`,
+          'ALREADY_PAID',
+        );
+      }
+      const duplicateRefInTx = await tx.payment.findFirst({
+        where: {
+          provider,
+          providerReference,
+          applicationId: { not: app.id },
+        },
+        select: { id: true },
+      });
+      if (duplicateRefInTx) {
+        throw Errors.conflict(`Payment transaction reference '${providerReference}' has already been used for another record.`);
+      }
+      const pendingPaymentInTx = await tx.payment.findFirst({
+        where: {
+          applicationId: app.id,
+          provider: { not: 'chapa' },
+          status: { in: ['Initiated', 'Pending'] },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
       // Sequential receipt number under a lock (a count + 1 outside the transaction could repeat).
       const receiptNumber = await nextReceiptNumber(tx);
-      const payment = existingPendingPayment
+      const payment = pendingPaymentInTx
         ? await tx.payment.update({
-            where: { id: existingPendingPayment.id },
+            where: { id: pendingPaymentInTx.id },
             data: {
               provider,
               providerReference,
@@ -2715,7 +2761,7 @@ export class EnrollmentWorkflowService {
       await tx.paymentEvent.create({
         data: {
           paymentId: payment.id,
-          fromStatus: existingPendingPayment?.status || 'Pending',
+          fromStatus: pendingPaymentInTx?.status || 'Pending',
           toStatus: 'Receipted',
           actorUserId: caller.userId,
           metadataJson: { receiptNumber, applicationNumber: app.applicationNumber, notes: financeNotes },
@@ -2723,10 +2769,8 @@ export class EnrollmentWorkflowService {
       });
 
       const issuedTo = app.studentName || 'Applicant';
-      const receipt = await tx.receipt.upsert({
-        where: { paymentId: payment.id },
-        update: { amountEtb: new Prisma.Decimal(amountEtb.toFixed(2)) },
-        create: {
+      const receipt = await tx.receipt.create({
+        data: {
           receiptNumber,
           paymentId: payment.id,
           issuedToName: issuedTo.slice(0, 160),
@@ -4675,6 +4719,16 @@ export class EnrollmentWorkflowService {
     const courseIds = Array.from(new Set(plannedCourses.map((c) => c.subjectId)));
 
     const enrollment = await this.prisma.$transaction(async (tx) => {
+      if (body.sectionId) {
+        await tx.$executeRaw`SELECT 1 FROM section WHERE id = ${body.sectionId}::uuid FOR UPDATE`;
+        const secLocked = await tx.section.findUnique({ where: { id: body.sectionId }, select: { id: true, name: true, capacity: true } });
+        if (secLocked) {
+          const occ = await tx.studentEnrollment.count({ where: { sectionId: secLocked.id, status: 'Active' } });
+          if (occ >= secLocked.capacity) {
+            throw Errors.conflict(`Section ${secLocked.name} has reached capacity (${secLocked.capacity}).`);
+          }
+        }
+      }
       await tx.student.update({
         where: { id: student.id },
         data: {

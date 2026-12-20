@@ -1125,6 +1125,30 @@ export class CurriculumService {
       data.maxMarks = n;
     }
     if (Object.keys(data).length === 0) throw Errors.validation('Nothing to change.');
+    const affectsPublishedScale =
+      data.maxMarks !== undefined ||
+      data.passingMark !== undefined ||
+      data.semester !== undefined ||
+      data.isActive === false;
+    if (affectsPublishedScale && typeof (this.prisma as any).publishedResult?.count === 'function') {
+      const publishedCount = await (this.prisma as any).publishedResult.count({
+        where: {
+          subjectId: existing.subjectId,
+          studentEnrollment: {
+            academicYearId: existing.academicYearId,
+            gradeId: existing.gradeId,
+            ...(existing.streamId ? { streamId: existing.streamId } : {}),
+            ...(existing.sectionId ? { sectionId: existing.sectionId } : {}),
+          },
+        },
+      });
+      if (publishedCount > 0) {
+        throw Errors.illegalState(
+          'Published results already exist for this course. Marking scale, passing mark, semester, and active status are locked to protect historical grades.',
+          'PUBLISHED_RESULTS_LOCKED',
+        );
+      }
+    }
     const updated = await this.prisma.curriculum.update({
       where: { id },
       data,

@@ -426,7 +426,12 @@ export class MessagingService {
           ? Prisma.sql`AND (c.subject ILIKE ${like}
               OR EXISTS (SELECT 1 FROM conversation_participant op JOIN user_account oua ON oua.id = op.user_id
                          JOIN person opp ON opp.id = oua.person_id
-                         WHERE op.conversation_id = c.id AND opp.first_name || ' ' || opp.last_name ILIKE ${like})
+                         WHERE op.conversation_id = c.id
+                           AND (opp.first_name || ' ' || opp.last_name ILIKE ${like}
+                                OR opp.first_name || ' ' || opp.middle_name || ' ' || opp.last_name ILIKE ${like}
+                                OR oua.username ILIKE ${like}
+                                OR EXISTS (SELECT 1 FROM student sx WHERE sx.person_id = opp.id AND sx.student_code ILIKE ${like})
+                                OR EXISTS (SELECT 1 FROM employee ex WHERE ex.person_id = opp.id AND ex.employee_code ILIKE ${like})))
               OR EXISTS (SELECT 1 FROM message sm WHERE sm.conversation_id = c.id AND sm.body_sanitized ILIKE ${like}))`
           : Prisma.empty}
       ORDER BY c.last_message_at DESC
@@ -458,21 +463,53 @@ export class MessagingService {
   }
 
   private async participantsOf(conversationIds: string[]) {
-    const map = new Map<string, Array<{ userId: string; name: string; label: string; lastReadAt: string | null }>>();
+    const map = new Map<string, Array<{ userId: string; name: string; label: string; username: string | null; code: string | null; detail: string | null; lastReadAt: string | null }>>();
     if (conversationIds.length === 0) return map;
     const rows = await this.prisma.$queryRaw<
-      Array<{ conversation_id: string; user_id: string; name: string; label: string | null; last_read_at: Date | null }>
+      Array<{
+        conversation_id: string;
+        user_id: string;
+        name: string;
+        label: string | null;
+        username: string | null;
+        code: string | null;
+        detail: string | null;
+        last_read_at: Date | null;
+      }>
     >`
-      SELECT cp.conversation_id::text, cp.user_id::text, p.first_name || ' ' || p.last_name AS name,
+      SELECT cp.conversation_id::text, cp.user_id::text,
+             trim(concat_ws(' ', p.first_name, NULLIF(p.middle_name, ''), p.last_name)) AS name,
              (SELECT r.name FROM user_role ur JOIN role r ON r.id = ur.role_id
                WHERE ur.user_id = cp.user_id AND ur.revoked_at IS NULL ORDER BY r.code LIMIT 1) AS label,
+             ua.username,
+             COALESCE(st.student_code, e.employee_code) AS code,
+             COALESCE(
+               (SELECT g.name || COALESCE(' · ' || sec.name, '')
+                  FROM student_enrollment se JOIN academic_year y ON y.id = se.academic_year_id AND y.is_current
+                  JOIN grade g ON g.id = se.grade_id LEFT JOIN section sec ON sec.id = se.section_id
+                 WHERE se.student_id = st.id AND se.status IN ('Active', 'Repeating') LIMIT 1),
+               NULLIF(trim(concat_ws(' · ', NULLIF(e.job_title, ''), d.name)), '')
+             ) AS detail,
              cp.last_read_at
-      FROM conversation_participant cp JOIN user_account ua ON ua.id = cp.user_id JOIN person p ON p.id = ua.person_id
+      FROM conversation_participant cp
+      JOIN user_account ua ON ua.id = cp.user_id
+      JOIN person p ON p.id = ua.person_id
+      LEFT JOIN student st ON st.person_id = ua.person_id
+      LEFT JOIN employee e ON e.person_id = ua.person_id
+      LEFT JOIN department d ON d.id = e.department_id
       WHERE cp.conversation_id = ANY(${conversationIds}::uuid[]) AND cp.left_at IS NULL
       ORDER BY p.first_name, p.last_name`;
     for (const r of rows) {
       const list = map.get(r.conversation_id) ?? [];
-      list.push({ userId: r.user_id, name: r.name, label: r.label ?? '', lastReadAt: r.last_read_at?.toISOString() ?? null });
+      list.push({
+        userId: r.user_id,
+        name: r.name,
+        label: r.label ?? '',
+        username: r.username ?? null,
+        code: r.code ?? null,
+        detail: r.detail ?? null,
+        lastReadAt: r.last_read_at?.toISOString() ?? null,
+      });
       map.set(r.conversation_id, list);
     }
     return map;

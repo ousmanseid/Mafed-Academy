@@ -172,13 +172,19 @@ export class DigitalStudentCardService {
     }
 
     return await this.prisma.$transaction(async (tx) => {
-      // Generate monotonic serial: MAFED-ID-YYYY-NNNNNN
+      // Generate monotonic serial: MAFED-ID-YYYY-NNNNNN (with collision guard inside transaction)
       const currentYear = new Date().getFullYear();
       const prefix = `MAFED-ID-${currentYear}-`;
-      const count = await tx.digitalIdCard.count({
+      const latest = await tx.digitalIdCard.findMany({
         where: { cardSerial: { startsWith: prefix } },
+        orderBy: { cardSerial: 'desc' },
+        select: { cardSerial: true },
+        take: 1,
       });
-      const cardSerial = `${prefix}${String(count + 1).padStart(6, '0')}`;
+      const lastSeq = latest[0]?.cardSerial
+        ? Number.parseInt(latest[0].cardSerial.slice(prefix.length), 10)
+        : 0;
+      const cardSerial = `${prefix}${String((Number.isFinite(lastSeq) && lastSeq > 0 ? lastSeq : 0) + 1).padStart(6, '0')}`;
 
       const now = new Date();
       const validUntil = new Date(currentYear + 1, 7, 31);
@@ -631,6 +637,13 @@ export class DigitalStudentCardService {
     if (!card) {
       throw Errors.notFound(`Digital ID card ${cardSerial} not found.`);
     }
+    if (card.status === 'Revoked') {
+      throw Errors.conflict(`Digital ID card ${cardSerial} is already revoked.`, 'CARD_ALREADY_REVOKED');
+    }
+    const cleanReason = reason?.trim() || '';
+    if (cleanReason.length < 5) {
+      throw Errors.validation('Provide a revocation reason of at least 5 characters.');
+    }
 
     return await this.prisma.$transaction(async (tx) => {
       const updated = await tx.digitalIdCard.update({
@@ -638,7 +651,7 @@ export class DigitalStudentCardService {
         data: {
           status: 'Revoked',
           revokedAt: new Date(),
-          revokedReason: reason?.trim() || 'Revoked by Registrar',
+          revokedReason: cleanReason,
         },
       });
 

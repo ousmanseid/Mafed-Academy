@@ -310,28 +310,41 @@ export class OutboxPollerWorker {
         where: { id: row.id },
         data: { status: 'Processing' },
       });
-      await this.routeEventToNotificationQueue(
-        row.eventType,
-        row.aggregateType,
-        row.aggregateId,
-        (row.payload as Record<string, any>) || {},
-      );
-      await this.prisma.outboxEvent.update({
-        where: { id: row.id },
-        data: { status: 'Published' },
-      });
-      return {
-        id: row.id,
-        eventType: row.eventType,
-        aggregateType: row.aggregateType,
-        aggregateId: row.aggregateId,
-        payloadJson: (row.payload as Record<string, any>) || {},
-        status: 'PUBLISHED',
-        retryCount: row.attempts ?? 0,
-        maxRetries: DB_MAX_ATTEMPTS,
-        createdAt: row.createdAt,
-        processedAt: new Date(),
-      };
+      try {
+        await this.routeEventToNotificationQueue(
+          row.eventType,
+          row.aggregateType,
+          row.aggregateId,
+          (row.payload as Record<string, any>) || {},
+        );
+        await this.prisma.outboxEvent.update({
+          where: { id: row.id },
+          data: { status: 'Published' },
+        });
+        return {
+          id: row.id,
+          eventType: row.eventType,
+          aggregateType: row.aggregateType,
+          aggregateId: row.aggregateId,
+          payloadJson: (row.payload as Record<string, any>) || {},
+          status: 'PUBLISHED',
+          retryCount: row.attempts ?? 0,
+          maxRetries: DB_MAX_ATTEMPTS,
+          createdAt: row.createdAt,
+          processedAt: new Date(),
+        };
+      } catch (err: any) {
+        const attempts = (row.attempts ?? 0) + 1;
+        const dead = attempts >= DB_MAX_ATTEMPTS;
+        await this.prisma.outboxEvent.update({
+          where: { id: row.id },
+          data: {
+            status: dead ? 'DeadLetter' : 'Failed',
+            attempts,
+          },
+        });
+        throw err;
+      }
     }
 
     const event = this.outboxStore.get(eventId);

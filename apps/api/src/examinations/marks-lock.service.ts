@@ -280,7 +280,7 @@ export class MarksLockService {
               include: {
                 person: { select: { firstName: true, lastName: true, primaryEmail: true } },
                 parentStudentLinks: {
-                  where: { verificationStatus: 'Verified', notificationAccess: true },
+                  where: { verificationStatus: 'Verified', isActive: true, notificationAccess: true },
                   include: { guardian: { include: { person: { select: { primaryEmail: true } } } } },
                 },
               },

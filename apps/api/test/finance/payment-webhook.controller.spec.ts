@@ -147,5 +147,68 @@ describe('PaymentWebhookController (SC-14..SC-18, TC-044, TC-047, TC-084)', () =
         }),
       );
     });
+
+    it('should quarantine invalid callback with null paymentId when ID is not a UUID', async () => {
+      await expect(
+        controller.handleCbeBirrWebhook({
+          merchantTransactionId: 'not-a-uuid',
+          cbeTransactionId: 'CBE-BAD-1',
+          amount: 2500,
+          timestamp: new Date().toISOString(),
+          checksum: 'bad',
+        }),
+      ).rejects.toThrow(SmisDomainError);
+
+      expect(mockPrisma.reconciliationRecord.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ paymentId: null, status: 'Quarantined' }),
+        }),
+      );
+    });
+
+    it('should never downgrade a settled payment when a delayed Telebirr Failed callback arrives', async () => {
+      mockPrisma.payment.findUnique.mockResolvedValueOnce({
+        id: paymentId,
+        provider: 'telebirr',
+        currency: 'ETB',
+        amount: new Prisma.Decimal(2500),
+        status: 'Receipted',
+      });
+      const data = {
+        outTradeNo: paymentId,
+        tradeNo: 'TBR-LATE-FAIL',
+        totalAmount: 2500,
+        tradeDate: new Date().toISOString(),
+        tradeStatus: 'Failed',
+      };
+      const sign = telebirrAdapter.generateSignature(data, testSecret);
+      const result = await controller.handleTelebirrWebhook({ ...data, sign });
+
+      expect(result.code).toBe(0);
+      expect(result.message).toBe('already_settled');
+      expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+    });
+
+    it('should reject webhook callbacks targeting a payment owned by another provider', async () => {
+      mockPrisma.payment.findUnique.mockResolvedValueOnce({
+        id: paymentId,
+        provider: 'chapa',
+        currency: 'ETB',
+        amount: new Prisma.Decimal(2500),
+        status: 'Initiated',
+      });
+      const timestamp = new Date().toISOString();
+      const checksum = cbeBirrAdapter.generateChecksum(paymentId, 'CBE-WRONG-PROV', 2500, timestamp, cbeSecret);
+      await expect(
+        controller.handleCbeBirrWebhook({
+          merchantTransactionId: paymentId,
+          cbeTransactionId: 'CBE-WRONG-PROV',
+          amount: 2500,
+          timestamp,
+          checksum,
+        }),
+      ).rejects.toThrow(SmisDomainError);
+      expect(mockPrisma.payment.update).not.toHaveBeenCalled();
+    });
   });
 });

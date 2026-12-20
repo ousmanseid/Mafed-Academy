@@ -18,7 +18,7 @@ describe('ACT-11: Student Actor Specification & Data Integrity', () => {
   it('defines the official 12 dedicated student navigation items', () => {
     // Profile entries are merged into the shared /profile account item and Keleme is a branded
     // pinned entry (KELEME_NAV_BY_ACTOR), so neither is part of the workspace list anymore.
-    expect(STUDENT_NAV_ITEMS).toHaveLength(10);
+    expect(STUDENT_NAV_ITEMS).toHaveLength(9);
 
     const labels = STUDENT_NAV_ITEMS.map((item) => item.label);
     expect(labels).toContain('Dashboard');
@@ -26,7 +26,7 @@ describe('ACT-11: Student Actor Specification & Data Integrity', () => {
     expect(labels).toContain('Timetable');
     expect(labels).toContain('Attendance');
     expect(labels).toContain('Assignments');
-    expect(labels).toContain('Examinations');
+    expect(labels).not.toContain('Examinations');
     expect(labels).toContain('Results');
     expect(labels).toContain('Fees & Payments');
     expect(labels).toContain('Announcements');

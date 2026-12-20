@@ -95,7 +95,8 @@ export default function PaymentVerificationDeskPage() {
   const [search, setSearch] = useState('');
   const [appliedSearch, setAppliedSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState('ALL');
-  const [filterProvider, setFilterProvider] = useState<'ALL' | 'chapa' | 'manual'>('chapa');
+  const [filterProvider, setFilterProvider] = useState<'ALL' | 'chapa' | 'manual'>('ALL');
+  const [busyPaymentId, setBusyPaymentId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(() => !Array.isArray(getCachedSnapshot<PaymentRecord[]>(LIST_URL)));
   const [viewerDoc, setViewerDoc] = useState<ViewableDocumentItem | null>(null);
 
@@ -131,30 +132,36 @@ export default function PaymentVerificationDeskPage() {
       toast.error('A rejection reason of at least 5 characters is required.');
       return;
     }
-    const res = await fetch(LIST_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({
-        applicationNumber: pay.applicationNumber,
-        action,
-        provider: pay.provider,
-        providerReference: pay.providerReference,
-        reason,
-        rejectionReason: reason,
-        financeNotes: action === 'VERIFY' ? 'Checked against the bank statement at the Finance desk.' : undefined,
-      }),
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json?.success !== false) {
-      invalidateClientCache('/api/v1/finance/');
-      invalidateClientCache('/api/v1/registrar/');
-      toast.success(
-        action === 'VERIFY' ? `Payment ${pay.providerReference} verified at the Finance desk.` : `Payment ${pay.providerReference} rejected.`,
-      );
-      await loadPayments(true, true);
-    } else {
-      toast.error(json?.error?.message || json?.error || 'The action failed.');
+    if (busyPaymentId) return;
+    setBusyPaymentId(pay.id);
+    try {
+      const res = await fetch(LIST_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          applicationNumber: pay.applicationNumber,
+          action,
+          provider: pay.provider,
+          providerReference: pay.providerReference,
+          reason,
+          rejectionReason: reason,
+          financeNotes: action === 'VERIFY' ? 'Checked against the bank statement at the Finance desk.' : undefined,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.success !== false) {
+        invalidateClientCache('/api/v1/finance/');
+        invalidateClientCache('/api/v1/registrar/');
+        toast.success(
+          action === 'VERIFY' ? `Payment ${pay.providerReference} verified at the Finance desk.` : `Payment ${pay.providerReference} rejected.`,
+        );
+        await loadPayments(true, true);
+      } else {
+        toast.error(json?.error?.message || json?.error || 'The action failed.');
+      }
+    } finally {
+      setBusyPaymentId(null);
     }
   };
 

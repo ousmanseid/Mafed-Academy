@@ -59,12 +59,14 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.createActor(body, {
+    const res = await this.iamService.createActor(body, {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
+    this.realtime?.publish({ domain: 'admin', action: 'actor.created', broad: true });
+    return res;
   }
 
   @Patch('actors/:id')
@@ -74,12 +76,17 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.updateActor(id, body, {
+    const res = await this.iamService.updateActor(id, body, {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
+    if (body?.status === 'Suspended' || body?.status === 'Archived' || body?.roleCode) {
+      this.realtime?.closeUserStreams(id);
+    }
+    this.realtime?.publish({ domain: 'admin', action: 'actor.updated', broad: true });
+    return res;
   }
 
   @Delete('actors/:id')
@@ -90,12 +97,15 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.deleteOrArchiveActor(id, hard === 'true', {
+    const res = await this.iamService.deleteOrArchiveActor(id, hard === 'true', {
       userId: session.userId,
       actorCode: session.actorCode,
       reason,
       ipAddress: req.ip,
     });
+    this.realtime?.closeUserStreams(id);
+    this.realtime?.publish({ domain: 'admin', action: 'actor.deleted', broad: true });
+    return res;
   }
 
   @Post('actors/:id/reset-password')
@@ -105,12 +115,15 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.issuePasswordReset(id, {
+    const res = await this.iamService.issuePasswordReset(id, {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
       userAgent: req.headers['user-agent'],
     });
+    this.realtime?.closeUserStreams(id);
+    this.realtime?.publish({ domain: 'admin', action: 'actor.password_reset', broad: true });
+    return res;
   }
 
   @Get('actors/:id/history')
@@ -159,11 +172,13 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.updateRolePermissions(code, body?.permissions ?? [], {
+    const res = await this.iamService.updateRolePermissions(code, body?.permissions ?? [], {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
     });
+    this.realtime?.publish({ domain: 'admin', action: 'role.permissions_updated', broad: true });
+    return res;
   }
 
   @Get('sessions')
@@ -200,6 +215,7 @@ export class IamController {
       beforeState: { username: target.username, ipAddress: target.ipAddress, userAgent: target.userAgent, createdAt: target.createdAt },
       afterState: { revokedAt: new Date().toISOString() },
     });
+    this.realtime?.publish({ domain: 'admin', action: 'session.revoked', broad: true });
     return { success: true, sessionId, revoked: true };
   }
 
@@ -215,19 +231,23 @@ export class IamController {
     @CurrentSession() session: SmisSession,
     @Req() req: Request,
   ) {
-    return this.iamService.unlockAccount(userId, {
+    const res = await this.iamService.unlockAccount(userId, {
       userId: session.userId,
       actorCode: session.actorCode,
       ipAddress: req.ip,
     });
+    this.realtime?.publish({ domain: 'admin', action: 'lockout.unlocked', broad: true });
+    return res;
   }
 
   @Get('backups')
+  @RequireActor(ActorCode.ACT_01)
   async listBackups() {
     return this.iamService.listBackups();
   }
 
   @Post('backups')
+  @RequireActor(ActorCode.ACT_01)
   async createBackup(@CurrentSession() session: SmisSession, @Req() req: Request) {
     return this.iamService.createBackup({
       userId: session.userId,

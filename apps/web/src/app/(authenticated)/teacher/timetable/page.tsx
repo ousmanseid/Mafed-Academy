@@ -92,7 +92,7 @@ export default function TeacherTimetablePage() {
 
       {viewMode === 'daily' && (
         <div className="flex flex-wrap gap-2">
-          {[1, 2, 3, 4, 5, 6].map((dayNum) => (
+          {[1, 2, 3, 4, 5, 6, 7].map((dayNum) => (
             <button
               key={dayNum}
               type="button"

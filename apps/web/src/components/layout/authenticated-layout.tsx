@@ -240,7 +240,7 @@ export const FINANCE_NAV_ITEMS: NavItem[] = [
 export const GRADE_HEAD_NAV_ITEMS: NavItem[] = [
   { label: 'Grade Cohort Overview', href: '/teacher/grade', icon: Shield, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
   { label: 'Disciplinary & Pastoral Cases', href: '/teacher/grade/cases', icon: ShieldAlert, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
-  { label: 'Cohort Academic Consensus', href: '/teacher/grade/academics', icon: GraduationCap, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
+  { label: 'Cohort Academic Census', href: '/teacher/grade/academics', icon: GraduationCap, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
   { label: 'Grade Timetable Builder', href: '/teacher/grade/timetable', icon: CalendarClock, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
   { label: 'Academic Probation & At-Risk', href: '/teacher/grade/probation', icon: TriangleAlert, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
   { label: 'Cross-Section Attendance', href: '/teacher/grade/attendance', icon: ClipboardList, section: 'Head of Grade', allowedActors: [ActorCode.ACT_10], badge: 'Grade Head' },
@@ -301,7 +301,6 @@ export const STUDENT_NAV_ITEMS: NavItem[] = [
   { label: 'Timetable', href: '/student/timetable', icon: CalendarClock, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
   { label: 'Attendance', href: '/student/attendance', icon: ClipboardList, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
   { label: 'Assignments', href: '/student/assignments', icon: NotebookPen, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
-  { label: 'Examinations', href: '/student/examinations', icon: FileText, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
   { label: 'Results', href: '/student/results', icon: Award, section: 'Learning', allowedActors: [ActorCode.ACT_11] },
   { label: 'Fees & Payments', href: '/student/finance', icon: Wallet, section: 'Fees & Payments', allowedActors: [ActorCode.ACT_11] },
   { label: 'Announcements', href: '/student/announcements', icon: Megaphone, section: 'Communication', allowedActors: [ActorCode.ACT_11] },

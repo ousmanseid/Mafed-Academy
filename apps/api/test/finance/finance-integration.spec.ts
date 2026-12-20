@@ -110,6 +110,7 @@ describe('MOD-10 Finance & Student Billing Integration Suite (WF-14, IC-07..IC-1
         findUnique: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amountEtb: null } }),
       },
       adjustment: {
         create: vi.fn(),

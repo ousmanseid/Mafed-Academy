@@ -1334,7 +1334,13 @@ export class ChapaPaymentService implements OnModuleInit, OnModuleDestroy {
       await this.completeOutcomes(p.id).catch((err) => this.logger.warn(`Workflow update for Chapa payment ${p.id} deferred: ${err?.message ?? err}`));
     }
 
-    this.realtime?.publish({ domain: 'finance', action: 'PAYMENT_VERIFIED', targetStudentId: p.studentId ?? undefined } as any);
+    this.realtime?.publish({
+      domain: 'finance',
+      action: 'PAYMENT_VERIFIED',
+      ...(p.studentId ? { targetStudentId: p.studentId } : {}),
+      ...(p.applicationId ? { targetApplicationId: p.applicationId } : {}),
+      ...(!p.studentId && !p.applicationId ? { broad: true } : {}),
+    } as any);
   }
 
   /**

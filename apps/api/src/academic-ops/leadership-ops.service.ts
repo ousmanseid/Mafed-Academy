@@ -587,18 +587,24 @@ export class LeadershipOpsService {
     if (subjectIds.length === 0) return [];
     const subjectMap = new Map(subjects.map((s) => [s.id, s]));
 
-    const [plans, sections] = await Promise.all([
-      this.prisma.lessonPlan.findMany({
-        where: { teacherAssignment: { subjectId: { in: subjectIds } } },
-        include: {
-          teacherAssignment: {
-            include: { employee: { include: { person: true } } },
-          },
+    const plans = await this.prisma.lessonPlan.findMany({
+      where: { teacherAssignment: { subjectId: { in: subjectIds } } },
+      include: {
+        teacherAssignment: {
+          include: { employee: { include: { person: true } } },
         },
-        orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
-      }),
-      this.prisma.section.findMany({ include: { grade: true } }),
-    ]);
+      },
+      orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }],
+      take: 200,
+    });
+    const planSectionIds = [...new Set(plans.map((lp) => lp.teacherAssignment.sectionId).filter(Boolean))];
+    const sections =
+      planSectionIds.length > 0
+        ? await this.prisma.section.findMany({
+            where: { id: { in: planSectionIds } },
+            include: { grade: true },
+          })
+        : [];
 
     const sectionMap = new Map(sections.map((s) => [s.id, `${s.grade.name}-${s.name}`]));
 
@@ -1526,6 +1532,31 @@ export class LeadershipOpsService {
     }
     if (Object.keys(data).length === 0) throw Errors.validation('Nothing to update.');
 
+    const affectsPublishedScale =
+      data.maxMarks !== undefined ||
+      data.passingMark !== undefined ||
+      data.semester !== undefined ||
+      data.isActive === false;
+    if (affectsPublishedScale && typeof this.prisma.publishedResult?.count === 'function') {
+      const publishedCount = await this.prisma.publishedResult.count({
+        where: {
+          subjectId: existing.subjectId,
+          studentEnrollment: {
+            academicYearId: existing.academicYearId,
+            gradeId: existing.gradeId,
+            ...(existing.streamId ? { streamId: existing.streamId } : {}),
+            ...(existing.sectionId ? { sectionId: existing.sectionId } : {}),
+          },
+        },
+      });
+      if (publishedCount > 0) {
+        throw Errors.illegalState(
+          'Published results already exist for this course. Marking scale, passing mark, semester, and active status are locked to protect historical grades.',
+          'PUBLISHED_RESULTS_LOCKED',
+        );
+      }
+    }
+
     const updated = await this.prisma.curriculum.update({
       where: { id },
       data,
@@ -1607,19 +1638,35 @@ export class LeadershipOpsService {
     if (subjectIds.length === 0) return { corrections: [], returnedSubmissions: [] };
     const subjectMap = new Map(subjects.map((s) => [s.id, s.name]));
 
+    const openYearIds =
+      typeof this.prisma.academicYear?.findMany === 'function'
+        ? (
+            await this.prisma.academicYear.findMany({
+              where: { status: { notIn: ['Closed', 'Archived'] } },
+              select: { id: true },
+              take: 50,
+            })
+          ).map((y) => y.id)
+        : [];
     const [corrections, returnedSubmissions] = await Promise.all([
       this.prisma.correctionRequest.findMany({
-        where: { subjectId: { in: subjectIds } },
+        where: {
+          subjectId: { in: subjectIds },
+          ...(openYearIds.length > 0 ? { studentEnrollment: { academicYearId: { in: openYearIds } } } : {}),
+        },
         include: { studentEnrollment: { include: { student: { include: { person: true } } } } },
         orderBy: { createdAt: 'desc' },
+        take: 200,
       }),
       this.prisma.markSubmission.findMany({
         where: {
           subjectId: { in: subjectIds },
           status: { in: ['ReturnedToTeacher', 'ReturnedToDeptHead'] },
+          ...(openYearIds.length > 0 ? { examination: { academicYearId: { in: openYearIds } } } : {}),
         },
-        include: { examination: true, markApprovals: { orderBy: { createdAt: 'desc' } } },
+        include: { examination: true, markApprovals: { orderBy: { createdAt: 'desc' }, take: 1 } },
         orderBy: { createdAt: 'desc' },
+        take: 200,
       }),
     ]);
 
@@ -2971,7 +3018,11 @@ export class LeadershipOpsService {
     }
 
     const currentInTarget = await this.prisma.studentEnrollment.count({
-      where: { sectionId: targetSection.id, status: { in: ['Active', 'Repeating'] } },
+      where: {
+        sectionId: targetSection.id,
+        academicYearId: targetSection.academicYearId,
+        status: { in: ['Active', 'Repeating'] },
+      },
     });
     if (currentInTarget >= targetSection.capacity) {
       throw Errors.conflict(`Section ${targetSection.name} is at full capacity (${targetSection.capacity}).`);
@@ -3082,19 +3133,39 @@ export class LeadershipOpsService {
       'HeadOfGrade',
       activeAppointment,
     );
-    if (!dto.houseName?.trim() || !dto.reason?.trim()) {
+    const houseName = dto.houseName?.trim() || '';
+    const reason = dto.reason?.trim() || '';
+    const category = dto.category?.trim() || 'Conduct';
+    const prefectTitle = dto.prefectTitle?.trim() || null;
+    if (!houseName || !reason) {
       throw Errors.validation('House name and citation reason are required.');
+    }
+    if (houseName.length > 80 || category.length > 60 || reason.length > 500 || (prefectTitle && prefectTitle.length > 80)) {
+      throw Errors.validation('House record field length exceeds allowed maximum.');
+    }
+    const points = Number(dto.points);
+    if (!Number.isFinite(points) || !Number.isInteger(points) || points === 0 || points < -100 || points > 100) {
+      throw Errors.validation('Points must be a non-zero integer between -100 and 100.');
+    }
+    if (dto.sectionId) {
+      const section = await this.prisma.section.findFirst({
+        where: { id: dto.sectionId, gradeId: appointment.gradeId! },
+        select: { id: true },
+      });
+      if (!section) {
+        throw Errors.forbidden('Selected section does not belong to your appointed grade.');
+      }
     }
 
     const created = await this.prisma.houseRecord.create({
       data: {
         gradeId: appointment.gradeId!,
         sectionId: dto.sectionId || null,
-        houseName: dto.houseName.trim(),
-        category: dto.category?.trim() || 'Conduct',
-        points: Number(dto.points || 0),
-        prefectTitle: dto.prefectTitle?.trim() || null,
-        reason: dto.reason.trim(),
+        houseName,
+        category,
+        points,
+        prefectTitle,
+        reason,
         awardedByUserId: session.userId,
       },
     });
@@ -3255,9 +3326,22 @@ export class LeadershipOpsService {
     session: SmisSession,
     activeAppointment?: Appointment,
   ) {
-    await this.resolveActiveAppointment(session.personId, 'HeadOfGrade', activeAppointment);
+    const appointment = await this.resolveActiveAppointment(session.personId, 'HeadOfGrade', activeAppointment);
     const existing = await this.prisma.meetingRequest.findUnique({ where: { id } });
     if (!existing) throw Errors.notFound(`Conference ${id} not found.`);
+    if (existing.studentId) {
+      const inGrade = await this.prisma.studentEnrollment.findFirst({
+        where: {
+          studentId: existing.studentId,
+          gradeId: appointment.gradeId ?? undefined,
+          status: { in: ['Active', 'Repeating'] },
+        },
+        select: { id: true },
+      });
+      if (!inGrade) {
+        throw Errors.forbidden('Conference belongs to a student outside your appointed grade.', 'GRADE_SCOPE_MISMATCH');
+      }
+    }
 
     return await this.prisma.meetingRequest.update({
       where: { id },

@@ -122,7 +122,12 @@ export default function StudentDashboardPage() {
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
       <DashboardWelcome
         meta={<>
-          <span className="font-semibold text-slate-900">{profile.grade} ({profile.section})</span>
+          {(profile.grade || profile.section) && (
+            <span className="font-semibold text-slate-900">
+              {profile.grade || 'Grade pending'}
+              {profile.section ? ` (${profile.section})` : ''}
+            </span>
+          )}
           {profile.stream && <span className="text-stitch-primary font-medium">{profile.stream}</span>}
           {profile.studentIdNumber && (
             <span className="text-slate-500 font-mono bg-slate-100 px-2 py-0.5 rounded">ID: {profile.studentIdNumber}</span>
@@ -210,11 +215,17 @@ export default function StudentDashboardPage() {
               {attendanceRate.toFixed(1)}%
             </span>
             <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border ${
-              attendanceRate >= 85
-                ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                : 'text-amber-700 bg-amber-50 border-amber-200'
+              attendance.length === 0
+                ? 'text-slate-600 bg-slate-50 border-slate-200'
+                : attendanceRate >= 85
+                  ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                  : 'text-amber-700 bg-amber-50 border-amber-200'
             }`}>
-              {attendanceRate >= 85 ? 'Eligible (Exam)' : 'At Risk (<85%)'}
+              {attendance.length === 0
+                ? 'No records yet'
+                : attendanceRate >= 85
+                  ? 'Eligible (Exam)'
+                  : 'At Risk (<85%)'}
             </span>
           </div>
           <div className="mt-3 text-[11px] text-slate-500 border-t border-slate-100 pt-2 flex items-center justify-between">

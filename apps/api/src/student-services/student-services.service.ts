@@ -446,10 +446,14 @@ export class StudentServicesService {
       const target = to as DocumentRequestStatus;
 
       if (issuedFileId) {
-        const file = await tx.$queryRaw<Array<{ scanStatus: string }>>`
-          SELECT scan_status AS "scanStatus" FROM document_file WHERE id = ${issuedFileId}::uuid`;
+        const file = await tx.$queryRaw<Array<{ scanStatus: string; uploadedByUserId: string | null }>>`
+          SELECT scan_status AS "scanStatus", uploaded_by_user_id::text AS "uploadedByUserId"
+            FROM document_file WHERE id = ${issuedFileId}::uuid`;
         if (!file[0]) throw Errors.notFound('The attached document file was not found. Upload it again.');
         if (file[0].scanStatus !== 'Clean') throw Errors.validation('The attached document file did not pass screening.');
+        if (file[0].uploadedByUserId && file[0].uploadedByUserId !== session.userId && session.actorCode !== ActorCode.ACT_01) {
+          throw Errors.forbidden('You can only attach an official document file uploaded by your own account.', 'FILE_OWNERSHIP_MISMATCH');
+        }
       }
 
       const updated = await tx.$queryRaw<Array<{ updatedAt: Date; decisionNote: string | null }>>`

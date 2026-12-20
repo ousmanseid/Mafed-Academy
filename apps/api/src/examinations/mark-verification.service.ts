@@ -5,6 +5,7 @@ import { LeadershipAppointmentService } from '../staff/leadership-appointment.se
 import { MarksWorkflowNotifierService } from './marks-workflow-notifier.service.js';
 import { Errors } from '@mafed/shared';
 import { bumpSyncEpoch } from '../common/sync-epoch.js';
+import { addisTodayDateOnly } from '../common/date-only.js';
 
 function assertSubmissionId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || !id.trim()) {
@@ -86,7 +87,7 @@ export class MarkVerificationService {
       scope = { gradeId: section.gradeId };
     }
 
-    const today = new Date();
+    const today = addisTodayDateOnly();
     const appointment = await this.prisma.appointment.findFirst({
       where: {
         ...(requestedAppointmentId ? { id: requestedAppointmentId } : {}),

@@ -105,7 +105,7 @@ export default function RolesAndPbacMatrixPage() {
         </span>
         <h1 className="text-2xl font-bold text-slate-900 font-heading">Institutional Roles &amp; Permissions Matrix</h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Live database assignment across all 16 institutional roles and 40 granular permissions with BR-030 enforcement.
+          Live database assignment across all 15 institutional roles and 40 granular permissions with BR-030 enforcement.
         </p>
       </div>
 

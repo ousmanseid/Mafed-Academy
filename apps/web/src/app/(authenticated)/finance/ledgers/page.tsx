@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowDownLeft, ArrowUpRight, Calendar, RefreshCw, Search, X 
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useRealtimeSync } from '@/hooks/use-realtime-sync';
 import {
   billingGet,
   ETB,
@@ -81,16 +82,20 @@ export default function StudentObligationLedgersPage() {
     void loadInvoices();
   }, [loadInvoices]);
 
+  useRealtimeSync(['finance'], () => void loadInvoices());
+
   const openLedger = async (row: InvoiceRow) => {
     const student: LedgerStudent = { studentCode: row.studentCode, studentName: row.studentName, grade: row.grade };
     setLedger(null);
     setLedgerError(null);
     setLedgerLoading(true);
     try {
-      // Every invoice of this student (or applicant), then the full record of each.
-      const all = await billingGet<{ total: number; rows: InvoiceRow[] }>('invoices', { q: row.studentCode, take: 200 });
-      const mine = (all.rows ?? []).filter((r) => r.studentCode === row.studentCode);
-      const ids = mine.length > 0 ? mine.map((r) => r.invoiceId) : [row.invoiceId];
+      let ids: string[] = [row.invoiceId];
+      if (row.studentCode && row.studentCode.trim()) {
+        const all = await billingGet<{ total: number; rows: InvoiceRow[] }>('invoices', { q: row.studentCode.trim(), take: 200 });
+        const mine = (all.rows ?? []).filter((r) => r.studentCode === row.studentCode);
+        if (mine.length > 0) ids = mine.map((r) => r.invoiceId);
+      }
       const invoices = await Promise.all(ids.map((id) => billingGet<InvoiceDetail>(`invoices/${id}`)));
       setLedger({ student, invoices });
     } catch (e) {
@@ -112,7 +117,7 @@ export default function StudentObligationLedgersPage() {
   const totalPaid = live.reduce((s, i) => s + i.amountPaidEtb, 0);
   const totalOutstanding = live.reduce((s, i) => s + i.outstandingEtb, 0);
   const debitLines = ledger
-    ? ledger.invoices.flatMap((inv) =>
+    ? live.flatMap((inv) =>
         inv.obligations.length > 0
           ? inv.obligations.map((o) => ({
               key: o.id,
@@ -137,7 +142,7 @@ export default function StudentObligationLedgersPage() {
       )
     : [];
   const creditLines = ledger
-    ? ledger.invoices.flatMap((inv) => inv.payments.map((p) => ({ ...p, invoiceNumber: inv.invoiceNumber })))
+    ? live.flatMap((inv) => inv.payments.map((p) => ({ ...p, invoiceNumber: inv.invoiceNumber })))
     : [];
 
   const pageEnd = Math.min(skip + PAGE_SIZE, total);

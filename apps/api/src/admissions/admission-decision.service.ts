@@ -101,7 +101,7 @@ export class AdmissionDecisionService {
           entityType: 'AdmissionDecision',
           entityId: decision.id,
           action: dto.outcome === 'Accepted' ? 'APPROVE' : dto.outcome === 'Rejected' ? 'REJECT' : 'UPDATE',
-          actorCode: ActorCode.ACT_02, // Director or Admissions Committee
+          actorCode: ActorCode.ACT_05, // Admissions Officer / Committee
           beforeState: { status: application.status },
           afterState: { status: targetAppStatus, outcome: dto.outcome },
         },

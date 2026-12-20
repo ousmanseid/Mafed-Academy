@@ -88,8 +88,8 @@ function prepareHistoricalRecords(records: HistoricalRecordBlock[]) {
         subjects: isMinistry
           ? []
           : r.subjects
-              .filter((sub) => sub.subjectId && sub.score !== '')
-              .map((sub) => ({ ...sub, subjectName: sub.subjectName.trim(), score: Number(sub.score) })),
+            .filter((sub) => sub.subjectId && sub.score !== '')
+            .map((sub) => ({ ...sub, subjectName: sub.subjectName.trim(), score: Number(sub.score) })),
       };
     })
     .filter((r) => r.sourceType === 'MinistryExam' || r.subjects.length > 0);
@@ -210,14 +210,14 @@ export function EnrollmentRegistrationModal({
   React.useEffect(() => {
     if (accountManagementMode !== 'Guardian' || availableGuardians.length > 0) return;
     // Picker of existing guardians: newest 1,000 (the API caps lists; the guardians page has full search).
-    fetch('/api/v1/registrar/guardians?limit=1000', { credentials: 'include' })
+    fetch('/api/v1/registrar/guardians?limit=100', { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => {
         if (j?.success && Array.isArray(j.guardians)) {
           setAvailableGuardians(j.guardians);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [accountManagementMode, availableGuardians.length]);
 
   const handleGuardianDocUpload = async (file: File) => {
@@ -368,34 +368,34 @@ export function EnrollmentRegistrationModal({
       const payload: Record<string, any> =
         mode === 'APPLICANT'
           ? {
-              applicationNumber: applicant?.applicationNumber,
-              academicYearId,
-              gradeId,
-              sectionId: chosenSection?.id,
-              streamId: activeGrade?.requiresStream ? streamId || undefined : undefined,
-              subjectIds: selectedSubjectIds,
-              accountManagementMode: accountManagementMode || 'Self',
-              guardian: guardianPayload,
-              historicalRecords: preparedHistory,
-            }
+            applicationNumber: applicant?.applicationNumber,
+            academicYearId,
+            gradeId,
+            sectionId: chosenSection?.id,
+            streamId: activeGrade?.requiresStream ? streamId || undefined : undefined,
+            subjectIds: selectedSubjectIds,
+            accountManagementMode: accountManagementMode || 'Self',
+            guardian: guardianPayload,
+            historicalRecords: preparedHistory,
+          }
           : {
-              existingStudentId: directStudentType === 'EXISTING' ? existingStudentId : undefined,
-              fullName: fullName.trim(),
-              email: email.trim().toLowerCase(),
-              phone: phone.trim(),
-              gender,
-              dateOfBirth,
-              academicYearId,
-              gradeId,
-              gradeLevel: activeGrade?.name || 'Grade 9',
-              sectionId: chosenSection?.id,
-              streamId: activeGrade?.requiresStream ? streamId || undefined : undefined,
-              pathway,
-              subjectIds: selectedSubjectIds,
-              accountManagementMode: accountManagementMode || undefined,
-              guardian: guardianPayload,
-              historicalRecords: preparedHistory,
-            };
+            existingStudentId: directStudentType === 'EXISTING' ? existingStudentId : undefined,
+            fullName: fullName.trim(),
+            email: email.trim().toLowerCase(),
+            phone: phone.trim(),
+            gender,
+            dateOfBirth,
+            academicYearId,
+            gradeId,
+            gradeLevel: activeGrade?.name || 'Grade 9',
+            sectionId: chosenSection?.id,
+            streamId: activeGrade?.requiresStream ? streamId || undefined : undefined,
+            pathway,
+            subjectIds: selectedSubjectIds,
+            accountManagementMode: accountManagementMode || undefined,
+            guardian: guardianPayload,
+            historicalRecords: preparedHistory,
+          };
 
       const res = await fetch(url, {
         method: 'POST',
@@ -476,18 +476,16 @@ export function EnrollmentRegistrationModal({
                 <button
                   type="button"
                   onClick={() => setDirectStudentType('NEW')}
-                  className={`px-3 py-1.5 rounded-lg font-bold ${
-                    directStudentType === 'NEW' ? 'bg-[#0B1843] text-white' : 'bg-white border border-slate-300'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg font-bold ${directStudentType === 'NEW' ? 'bg-[#0B1843] text-white' : 'bg-white border border-slate-300'
+                    }`}
                 >
                   New Student
                 </button>
                 <button
                   type="button"
                   onClick={() => setDirectStudentType('EXISTING')}
-                  className={`px-3 py-1.5 rounded-lg font-bold ${
-                    directStudentType === 'EXISTING' ? 'bg-[#0B1843] text-white' : 'bg-white border border-slate-300'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg font-bold ${directStudentType === 'EXISTING' ? 'bg-[#0B1843] text-white' : 'bg-white border border-slate-300'
+                    }`}
                 >
                   Existing Student in Registry
                 </button>
@@ -660,7 +658,21 @@ export function EnrollmentRegistrationModal({
 
             {historicalRecords.map((rec, rIdx) => (
               <div key={rIdx} className="p-3 bg-white rounded-xl border border-purple-200 space-y-2">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
+                  <input
+                    type="text"
+                    value={rec.schoolName}
+                    onChange={(e) =>
+                      setHistoricalRecords((prev) =>
+                        prev.map((row, idx) =>
+                          idx === rIdx ? { ...row, schoolName: e.target.value } : row,
+                        ),
+                      )
+                    }
+                    placeholder="Previous school name *"
+                    aria-label="Issuing school name"
+                    className="p-1.5 rounded border"
+                  />
                   <input
                     type="text"
                     value={rec.academicYear}
@@ -753,93 +765,76 @@ export function EnrollmentRegistrationModal({
                     <span className="font-mono font-bold text-slate-500">/ 100</span>
                   </div>
                 ) : (
-                <div className="space-y-1.5">
-                  {rec.subjects.map((sub, sIdx) => (
-                    <div key={sIdx} className="flex items-center gap-2">
-                      <div className="flex-1 min-w-0">
-                        <GradeCoursePickerCell
-                          gradeLevel={rec.gradeLevel}
-                          value={sub.subjectId}
-                          takenIds={new Set(rec.subjects.map((x) => x.subjectId).filter(Boolean))}
-                          label={`Previous course ${sIdx + 1}`}
-                          onChange={(c) =>
-                            setHistoricalRecords((prev) =>
-                              prev.map((row, idx) =>
-                                idx === rIdx
-                                  ? {
+                  <div className="space-y-1.5">
+                    {rec.subjects.map((sub, sIdx) => (
+                      <div key={sIdx} className="flex items-center gap-2">
+                        <div className="flex-1 min-w-0">
+                          <GradeCoursePickerCell
+                            gradeLevel={rec.gradeLevel}
+                            value={sub.subjectId}
+                            takenIds={new Set(rec.subjects.map((x) => x.subjectId).filter(Boolean))}
+                            label={`Previous course ${sIdx + 1}`}
+                            onChange={(c) =>
+                              setHistoricalRecords((prev) =>
+                                prev.map((row, idx) =>
+                                  idx === rIdx
+                                    ? {
                                       ...row,
                                       subjects: row.subjects.map((s, si) =>
                                         si === sIdx ? { ...s, subjectId: c?.id ?? '', subjectName: c?.name ?? '' } : s,
                                       ),
                                     }
-                                  : row,
-                              ),
-                            )
-                          }
-                        />
-                      </div>
-                      <input
-                        type="number"
-                        value={sub.score}
-                        onChange={(e) =>
-                          setHistoricalRecords((prev) =>
-                            prev.map((row, idx) =>
-                              idx === rIdx
-                                ? {
+                                    : row,
+                                ),
+                              )
+                            }
+                          />
+                        </div>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step="0.01"
+                          value={sub.score}
+                          onChange={(e) =>
+                            setHistoricalRecords((prev) =>
+                              prev.map((row, idx) =>
+                                idx === rIdx
+                                  ? {
                                     ...row,
                                     subjects: row.subjects.map((s, si) =>
                                       si === sIdx ? { ...s, score: e.target.value === '' ? '' : Number(e.target.value) } : s,
                                     ),
                                   }
-                                : row,
-                            ),
-                          )
-                        }
-                        placeholder="Score"
-                        className="w-20 p-1.5 rounded border font-mono"
-                      />
-                      <span className="text-slate-400">/</span>
-                      <input
-                        type="number"
-                        value={sub.maxMarks}
-                        onChange={(e) =>
-                          setHistoricalRecords((prev) =>
-                            prev.map((row, idx) =>
-                              idx === rIdx
-                                ? {
-                                    ...row,
-                                    subjects: row.subjects.map((s, si) =>
-                                      si === sIdx ? { ...s, maxMarks: Number(e.target.value) } : s,
-                                    ),
-                                  }
-                                : row,
-                            ),
-                          )
-                        }
-                        placeholder="Max"
-                        className="w-20 p-1.5 rounded border font-mono"
-                      />
-                    </div>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setHistoricalRecords((prev) =>
-                        prev.map((row, idx) =>
-                          idx === rIdx
-                            ? {
+                                  : row,
+                              ),
+                            )
+                          }
+                          placeholder="Score"
+                          className="w-20 p-1.5 rounded border font-mono"
+                        />
+                        <span className="text-slate-400 font-mono text-[11px] font-bold">/ 100</span>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setHistoricalRecords((prev) =>
+                          prev.map((row, idx) =>
+                            idx === rIdx
+                              ? {
                                 ...row,
                                 subjects: [...row.subjects, { subjectId: '', subjectName: '', score: '', maxMarks: 100 }],
                               }
-                            : row,
-                        ),
-                      )
-                    }
-                    className="text-[11px] font-bold text-[#0B1843] hover:underline"
-                  >
-                    + Add Course Score
-                  </button>
-                </div>
+                              : row,
+                          ),
+                        )
+                      }
+                      className="text-[11px] font-bold text-[#0B1843] hover:underline"
+                    >
+                      + Add Course Score
+                    </button>
+                  </div>
                 )}
               </div>
             ))}
@@ -859,11 +854,10 @@ export function EnrollmentRegistrationModal({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label
-                className={`p-3 rounded-xl border cursor-pointer transition-colors flex items-start gap-2.5 ${
-                  accountManagementMode === 'Self'
-                    ? 'border-[#0B1843] bg-[#F2F4FA] ring-1 ring-[#0B1843]'
-                    : 'border-slate-300 bg-white hover:bg-slate-50'
-                }`}
+                className={`p-3 rounded-xl border cursor-pointer transition-colors flex items-start gap-2.5 ${accountManagementMode === 'Self'
+                  ? 'border-[#0B1843] bg-[#F2F4FA] ring-1 ring-[#0B1843]'
+                  : 'border-slate-300 bg-white hover:bg-slate-50'
+                  }`}
               >
                 <input
                   type="radio"
@@ -885,11 +879,10 @@ export function EnrollmentRegistrationModal({
               </label>
 
               <label
-                className={`p-3 rounded-xl border cursor-pointer transition-colors flex items-start gap-2.5 ${
-                  accountManagementMode === 'Guardian'
-                    ? 'border-[#0B1843] bg-[#F2F4FA] ring-1 ring-[#0B1843]'
-                    : 'border-slate-300 bg-white hover:bg-slate-50'
-                }`}
+                className={`p-3 rounded-xl border cursor-pointer transition-colors flex items-start gap-2.5 ${accountManagementMode === 'Guardian'
+                  ? 'border-[#0B1843] bg-[#F2F4FA] ring-1 ring-[#0B1843]'
+                  : 'border-slate-300 bg-white hover:bg-slate-50'
+                  }`}
               >
                 <input
                   type="radio"
@@ -929,18 +922,16 @@ export function EnrollmentRegistrationModal({
                     <button
                       type="button"
                       onClick={() => setGuardianMode('NEW')}
-                      className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${
-                        guardianMode === 'NEW' ? 'bg-[#0B1843] text-white' : 'bg-slate-100 text-slate-700'
-                      }`}
+                      className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${guardianMode === 'NEW' ? 'bg-[#0B1843] text-white' : 'bg-slate-100 text-slate-700'
+                        }`}
                     >
                       New Guardian
                     </button>
                     <button
                       type="button"
                       onClick={() => setGuardianMode('EXISTING')}
-                      className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${
-                        guardianMode === 'EXISTING' ? 'bg-[#0B1843] text-white' : 'bg-slate-100 text-slate-700'
-                      }`}
+                      className={`px-2.5 py-1 rounded-lg font-bold text-[11px] ${guardianMode === 'EXISTING' ? 'bg-[#0B1843] text-white' : 'bg-slate-100 text-slate-700'
+                        }`}
                     >
                       Existing Guardian ({availableGuardians.length})
                     </button>
@@ -1138,7 +1129,9 @@ export function ExcelImportModal({
     setIsBusy(true);
     setErrorMsg(null);
     try {
-      const validRows = (previewData.rows as any[]).filter((r) => !r.errors || r.errors.length === 0);
+      const validRows = (previewData.rows as any[]).filter(
+        (r) => !r.isDuplicate && (!r.errors || r.errors.length === 0),
+      );
       const res = await fetch('/api/v1/registrar/import/commit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1214,7 +1207,7 @@ export function ExcelImportModal({
                 <CheckCircle2 className="w-4 h-4" /> Valid: {previewData.validCount}
               </span>
               <span className="text-amber-700 inline-flex items-center gap-1">
-                <AlertTriangle className="w-4 h-4" /> Errors/Duplicates: {previewData.invalidCount}
+                <AlertTriangle className="w-4 h-4" /> Errors/Duplicates: {previewData.errorCount ?? previewData.invalidCount ?? 0}
               </span>
             </div>
 

@@ -618,7 +618,7 @@ export class ItSupportService {
 
   /**
    * Supervised Password / Recovery Dispatch (SC-05 / BR-030)
-   * Blocks IT Support (ACT-14) from recovering SuperAdmin/Director/Auditor accounts.
+   * Blocks IT Support (ACT-14) from recovering SuperAdmin/Director accounts.
    * Never exposes or generates plaintext passwords.
    */
   async issueSupervisedRecoveryLink(
@@ -645,7 +645,7 @@ export class ItSupportService {
       (user.isProtected || roleCodes.some((code) => PRIVILEGED_RECOVERY_BLOCKED_ACTORS.has(code)))
     ) {
       throw Errors.forbidden(
-        'SC-05 / BR-030 Separation of Duties: IT Support cannot issue password resets for Super Admin, Director, or Auditor accounts. Escalate to Super Admin.',
+        'SC-05 / BR-030 Separation of Duties: IT Support cannot issue password resets for Super Admin or Director accounts. Escalate to Super Admin.',
         'PRIVILEGED_ACCOUNT_RECOVERY_BLOCKED',
       );
     }

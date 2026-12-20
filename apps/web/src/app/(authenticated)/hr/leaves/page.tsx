@@ -204,7 +204,7 @@ export default function HrLeavesPage() {
               <span>Document Leave Rejection Rationale</span>
             </h3>
             <Input
-              placeholder="e.g., Overlapping invigilation duty during Grade 12 midterms..."
+              placeholder="e.g., Overlapping classroom coverage during the requested dates..."
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               className="bg-white border-red-200"

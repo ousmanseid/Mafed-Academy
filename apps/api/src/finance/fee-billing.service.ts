@@ -1146,24 +1146,26 @@ export class FeeBillingService {
       const cat = l.feeItem.category || 'Other';
       byCategory.set(cat, round2((byCategory.get(cat) ?? 0) + Number(l.amountEtb) * periods));
     }
-    const invoiceIds = rows.map((r) => r.id);
+    const paymentInvoiceScope: Prisma.PaymentWhereInput = {
+      invoice: { ...yearFilter, OR: [...BILLED_TARGETS] },
+    };
     const [settled, states, refunds] = await Promise.all([
       // Verified money received, including payments later refunded in full ('Refunded'): approved refunds are
       // subtracted once, in net revenue. Leaving 'Refunded' payments out here subtracted a full refund twice.
       this.prisma.payment.findMany({
-        where: { invoiceId: { in: invoiceIds }, status: { in: [...SETTLED_PAYMENT_STATUSES, 'Refunded'] } },
+        where: { ...paymentInvoiceScope, status: { in: [...SETTLED_PAYMENT_STATUSES, 'Refunded'] } },
         select: { provider: true, amount: true, verifiedAt: true, createdAt: true },
         take: 50000,
       }),
       this.prisma.payment.groupBy({
         by: ['provider', 'status'],
-        where: { invoiceId: { in: invoiceIds } },
+        where: paymentInvoiceScope,
         _sum: { amount: true },
         _count: { _all: true },
       }),
       this.prisma.refund.groupBy({
         by: ['status'],
-        where: { payment: { invoiceId: { in: invoiceIds } } },
+        where: { payment: paymentInvoiceScope },
         _sum: { amountEtb: true },
         _count: { _all: true },
       }),

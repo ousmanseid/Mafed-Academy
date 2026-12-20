@@ -69,6 +69,8 @@ export interface StudentReportCard {
     maxTotalScore: number;
     averageScore: number;
     averagePercentage: number;
+    /** False when published results do not yet cover every registered course for the semester. */
+    isComplete?: boolean;
     /** Null while the student's semester is incomplete (not every registered course has a published total). */
     sectionRank: number | null;
     totalStudentsInSection: number;
@@ -211,6 +213,27 @@ export class StudentReportCardService {
 
     // Calculate numerical totals, percentage average, and promotion status
     const summaryResult = this.gradeScale.calculateNumericalSummary(scoreInputs);
+    const examTermName = (exam as any).term?.name ?? '';
+    const examSemester = examTermName ? semesterForTerm(examTermName) : null;
+    const expectedCourseRegs =
+      examSemester && regRepo && typeof regRepo.findMany === 'function'
+        ? await regRepo.findMany({
+            where: {
+              studentEnrollmentId,
+              status: { not: 'Dropped' },
+              OR: [{ semester: examSemester }, { semester: 'Both' }],
+            },
+            select: { subjectId: true },
+            take: 100,
+          })
+        : courseRegs;
+    const publishedSubjectIds = new Set(publishedResults.map((r) => r.subjectId));
+    const requiredSubjectIds = expectedCourseRegs
+      .map((r: { subjectId?: string }) => r.subjectId)
+      .filter((id: string | undefined): id is string => Boolean(id));
+    const isComplete =
+      requiredSubjectIds.length === 0 ||
+      requiredSubjectIds.every((id: string) => publishedSubjectIds.has(id));
 
     // Calculate Grade/Section Cohort Rank (including Active & Repeating enrollments) & Attendance Summary concurrently
     const [sectionRank, attendanceMetrics] = await Promise.all([
@@ -260,9 +283,10 @@ export class StudentReportCardService {
         maxTotalScore: summaryResult.maxTotalScore,
         averageScore: summaryResult.averageScore,
         averagePercentage: summaryResult.averagePercentage,
-        sectionRank: sectionRank.rank,
+        isComplete,
+        sectionRank: isComplete ? sectionRank.rank : null,
         totalStudentsInSection: sectionRank.totalStudents,
-        isPromotedEligible: summaryResult.isPromotedEligible,
+        isPromotedEligible: isComplete ? summaryResult.isPromotedEligible : false,
       },
       attendance: {
         totalSessions: attendanceMetrics.totalSessions,

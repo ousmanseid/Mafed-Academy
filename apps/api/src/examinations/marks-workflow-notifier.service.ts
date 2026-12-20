@@ -3,6 +3,7 @@ import { ActorCode } from '@mafed/shared';
 import { PrismaService } from '../database/prisma.service.js';
 import { RealtimeService } from '../events/realtime.service.js';
 import { filterRecipientsByPreference } from '../notification-preferences/notification-preference.policy.js';
+import { addisTodayDateOnly } from '../common/date-only.js';
 
 /**
  * Routes each step of the marks approval chain (WF-06/WF-07) to the next responsible actor:
@@ -40,7 +41,7 @@ export class MarksWorkflowNotifierService {
     departmentId?: string | null;
     gradeId?: string | null;
   }): Promise<string[]> {
-    const today = new Date();
+    const today = addisTodayDateOnly();
     const appointments = await this.prisma.appointment.findMany({
       where: {
         appointmentType: where.appointmentType,
@@ -165,8 +166,8 @@ export class MarksWorkflowNotifierService {
       if (notice && submission.submittedByUserId && !recipients.includes(submission.submittedByUserId)) {
         await this.createMany([submission.submittedByUserId], notice.title, notice.body);
       }
-      this.realtime?.publish({ domain: 'academics', action: `marks.${step}` });
-      this.realtime?.publish({ domain: 'results', action: `marks.${step}` });
+      this.realtime?.publish({ domain: 'academics', action: `marks.${step}`, broad: true });
+      this.realtime?.publish({ domain: 'results', action: `marks.${step}`, broad: true });
     } catch (err) {
       this.logger.warn(`Marks workflow notification failed (${step}): ${(err as Error).message}`);
     }

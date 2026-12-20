@@ -17,6 +17,7 @@ import { SessionService, type SmisSession } from './session.service.js';
 import { MfaService } from './mfa.service.js';
 import { RateLimiterService } from '../common/guards/rate-limiter.service.js';
 import { normalizePhoneOnWrite } from '../common/phone-input.js';
+import { addisTodayDateOnly, isDateOnlyRangeActive } from '../common/date-only.js';
 import { RateLimiterGuard, AuthRateLimit } from '../common/guards/rate-limiter.guard.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { AuditLogService } from '../audit/audit-log.service.js';
@@ -326,8 +327,7 @@ export class AuthController {
       .filter(
         (apt) =>
           apt.status === 'Active' &&
-          apt.startDate.getTime() <= nowMs &&
-          apt.endDate.getTime() >= nowMs,
+          isDateOnlyRangeActive(apt.startDate, apt.endDate),
       );
 
     const user = {
@@ -388,14 +388,14 @@ export class AuthController {
     if (!personId || !this.prisma.appointment?.findMany) {
       return [];
     }
-    const now = new Date();
+    const today = addisTodayDateOnly();
     const rows = await this.withDbRetry(() =>
       this.prisma.appointment.findMany({
         where: {
           employee: { personId },
           status: 'Active',
-          startDate: { lte: now },
-          endDate: { gte: now },
+          startDate: { lte: today },
+          endDate: { gte: today },
         },
         select: {
           id: true,

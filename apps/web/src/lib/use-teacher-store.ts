@@ -523,6 +523,7 @@ function useTeacherStoreState(enabled = true) {
   // whenever the tab regains focus; any change in the assignment set reloads every teacher slice.
   useEffect(() => {
     if (!enabled || typeof window === 'undefined') return;
+    if (!getTeacherSlices(pathname).includes('overview')) return;
     let cancelled = false;
     let inFlight = false;
     const check = async () => {
@@ -556,7 +557,7 @@ function useTeacherStoreState(enabled = true) {
       window.removeEventListener('focus', onVisible);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [enabled, refresh]);
+  }, [enabled, pathname, refresh]);
 
   const postJson = useCallback(
     async (url: string, body: unknown, method: 'POST' | 'PUT' = 'POST') => {
@@ -743,7 +744,7 @@ function useTeacherStoreState(enabled = true) {
         throw new Error(await extractApiError(res, 'Unable to upload teaching material.'));
       }
       const data = await res.json();
-      await refresh();
+      await refresh(true);
       return data;
     },
     [refresh],

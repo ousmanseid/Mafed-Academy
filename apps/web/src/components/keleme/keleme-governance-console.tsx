@@ -1,5 +1,6 @@
 'use client';
 
+import { getActorDisplayName } from '@mafed/shared';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
@@ -785,7 +786,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
               monitoring.logs.map((log) => (
                 <div key={log.id} className="p-2.5 text-xs space-y-0.5">
                   <div className="flex items-center justify-between font-mono text-[10px]">
-                    <span className="font-bold text-slate-800">{log.actorCode} · {log.queryClassification}</span>
+                    <span className="font-bold text-slate-800">{getActorDisplayName(log.actorCode, 'User')} · {log.queryClassification}</span>
                     <span className={log.errorCode ? 'text-red-700 font-bold' : 'text-emerald-700 font-bold'}>{log.outcome}</span>
                   </div>
                   <p className="text-[11px] text-slate-600">{log.errorDetail || log.redactedSummary}</p>
@@ -814,7 +815,7 @@ export function KelemeGovernanceConsole({ mode }: { mode: 'director' | 'superadm
               feedbackReview.items.map((item) => (
                 <div key={item.messageId} className="p-2.5 text-xs space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] text-slate-600">{item.actorCode} · {item.providerMode || 'ai'}</span>
+                    <span className="font-mono text-[10px] text-slate-600">{getActorDisplayName(item.actorCode, 'User')} · {item.providerMode || 'ai'}</span>
                     <span
                       className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                         item.rating === 'helpful' ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'

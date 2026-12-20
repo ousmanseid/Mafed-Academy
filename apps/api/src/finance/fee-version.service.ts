@@ -215,6 +215,16 @@ export class FeeVersionService {
     const dayBefore = new Date(effectiveFrom.getTime() - 86_400_000);
 
     return await this.prisma.$transaction(async (tx) => {
+      if (typeof (tx as any).$queryRaw === 'function') {
+        await (tx as any).$queryRaw`SELECT id FROM academic_year WHERE id = ${feeVersion.academicYearId}::uuid FOR UPDATE`;
+        await (tx as any).$queryRaw`SELECT id FROM fee_version WHERE id = ${feeVersionId}::uuid FOR UPDATE`;
+      }
+      if (typeof (tx as any).feeItem?.count === 'function') {
+        const lockedItemsCount = await tx.feeItem.count({ where: { feeVersionId } });
+        if (lockedItemsCount === 0) {
+          throw Errors.validation('Add at least one fee item before approving this fee version.', undefined, 'FEE_VERSION_EMPTY');
+        }
+      }
       // 1. Earlier approved versions of the year: fully replaced ones (same or later start, or the new one
       //    already in force) become Superseded; one still in force until the new start date ends the day before.
       const earlier = await tx.feeVersion.findMany({

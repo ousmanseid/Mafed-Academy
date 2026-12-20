@@ -344,6 +344,7 @@ export class AssessmentWeightingService {
     const component = await this.prisma.assessmentComponent.findUnique({
       where: { id: componentId },
       include: {
+        examination: { select: { status: true } },
         _count: {
           select: { studentMarks: true },
         },
@@ -352,6 +353,13 @@ export class AssessmentWeightingService {
 
     if (!component) {
       throw Errors.notFound(`Assessment component ${componentId} not found.`);
+    }
+
+    if (component.examination && ['Closed', 'Completed'].includes(component.examination.status)) {
+      throw Errors.illegalState(
+        `Cannot delete assessment component from a ${component.examination.status.toLowerCase()} examination.`,
+        'EXAMINATION_CLOSED',
+      );
     }
 
     if (component._count.studentMarks > 0) {

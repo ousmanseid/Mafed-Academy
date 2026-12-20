@@ -739,7 +739,9 @@ export default function TeacherGradebookPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
-                {visibleRoster.map((stu) => {
+                {(() => {
+                  const rosterIndexById = new Map(data.roster.map((r, i) => [r.studentEnrollmentId, i + 1]));
+                  return visibleRoster.map((stu) => {
                   let total = 0;
                   let entered = 0;
                   for (const comp of data.components) {
@@ -751,7 +753,7 @@ export default function TeacherGradebookPage() {
                   }
                   const rowComplete = entered === data.components.length;
                   const pubResult = data.publication?.resultsByEnrollment?.[stu.studentEnrollmentId];
-                  const no = data.roster.indexOf(stu) + 1;
+                  const no = rosterIndexById.get(stu.studentEnrollmentId) ?? 0;
 
                   return (
                     <tr key={stu.studentEnrollmentId} className="hover:bg-slate-50/70">
@@ -816,7 +818,8 @@ export default function TeacherGradebookPage() {
                       )}
                     </tr>
                   );
-                })}
+                });
+                })()}
               </tbody>
             </table>
           </div>

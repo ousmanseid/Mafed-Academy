@@ -87,35 +87,43 @@ export class StudentCourseManagementService {
     };
   }
 
-  /** Semesters of a subject that already carry marks, submitted sheets or published results for this enrollment. */
-  private async semestersWithHistory(enrollmentId: string, subjectId: string): Promise<Set<AcademicSemester>> {
-    const rows = await this.prisma.$queryRaw<Array<{ name: string; sequence_no: number }>>(Prisma.sql`
-      SELECT t.name, t.sequence_no FROM student_mark sm
+  /** Batched lookup of semesters that already hold marks, submitted sheets or published results for every subject of an enrollment. */
+  private async semestersWithHistoryMap(enrollmentId: string, subjectIds: string[]): Promise<Map<string, Set<AcademicSemester>>> {
+    const out = new Map<string, Set<AcademicSemester>>();
+    if (subjectIds.length === 0) return out;
+    const rows = await this.prisma.$queryRaw<Array<{ subject_id: string; name: string; sequence_no: number }>>(Prisma.sql`
+      SELECT ac.subject_id::text AS subject_id, t.name, t.sequence_no FROM student_mark sm
         JOIN assessment_component ac ON ac.id = sm.assessment_component_id
         JOIN examination e ON e.id = ac.examination_id
         JOIN term t ON t.id = e.term_id
-       WHERE sm.student_enrollment_id = ${enrollmentId}::uuid AND ac.subject_id = ${subjectId}::uuid
+       WHERE sm.student_enrollment_id = ${enrollmentId}::uuid AND ac.subject_id = ANY(${subjectIds}::uuid[])
       UNION
-      SELECT t.name, t.sequence_no FROM mark_submission_line l
+      SELECT ms.subject_id::text AS subject_id, t.name, t.sequence_no FROM mark_submission_line l
         JOIN mark_submission ms ON ms.id = l.mark_submission_id
         JOIN examination e ON e.id = ms.examination_id
         JOIN term t ON t.id = e.term_id
-       WHERE l.student_enrollment_id = ${enrollmentId}::uuid AND ms.subject_id = ${subjectId}::uuid
+       WHERE l.student_enrollment_id = ${enrollmentId}::uuid AND ms.subject_id = ANY(${subjectIds}::uuid[])
       UNION
-      SELECT t.name, t.sequence_no FROM published_result pr
+      SELECT pr.subject_id::text AS subject_id, t.name, t.sequence_no FROM published_result pr
         JOIN result_publication rp ON rp.id = pr.result_publication_id
         JOIN examination e ON e.id = rp.examination_id
         JOIN term t ON t.id = e.term_id
-       WHERE pr.student_enrollment_id = ${enrollmentId}::uuid AND pr.subject_id = ${subjectId}::uuid
+       WHERE pr.student_enrollment_id = ${enrollmentId}::uuid AND pr.subject_id = ANY(${subjectIds}::uuid[])
     `);
-    const out = new Set<AcademicSemester>();
     for (const r of rows) {
+      const set = out.get(r.subject_id) ?? new Set<AcademicSemester>();
       const sem = semesterForTerm({ name: r.name, sequenceNo: Number(r.sequence_no) });
-      // A term that cannot be mapped protects both semesters.
-      if (sem) out.add(sem);
-      else ACADEMIC_SEMESTERS.forEach((s) => out.add(s));
+      if (sem) set.add(sem);
+      else ACADEMIC_SEMESTERS.forEach((s) => set.add(s));
+      out.set(r.subject_id, set);
     }
     return out;
+  }
+
+  /** Semesters of a subject that already carry marks, submitted sheets or published results for this enrollment. */
+  private async semestersWithHistory(enrollmentId: string, subjectId: string): Promise<Set<AcademicSemester>> {
+    const map = await this.semestersWithHistoryMap(enrollmentId, [subjectId]);
+    return map.get(subjectId) ?? new Set<AcademicSemester>();
   }
 
   async listStudentCourses(studentIdOrCode: string, query: { academicYearId?: string; enrollmentId?: string }) {
@@ -138,7 +146,10 @@ export class StudentCourseManagementService {
       orderBy: [{ subject: { name: 'asc' } }, { semester: 'asc' }],
       take: 500,
     });
-    const eligible = await this.eligibleCourses(enrollment);
+    const [eligible, history] = await Promise.all([
+      this.eligibleCourses(enrollment),
+      this.semestersWithHistoryMap(enrollment.id, [...new Set(regs.map((r) => r.subjectId))]),
+    ]);
     const eligibleIds = new Set(eligible.courses.map((c) => c.subjectId));
     const registeredSemesters = new Map<string, Set<string>>();
     for (const r of regs) {
@@ -146,10 +157,6 @@ export class StudentCourseManagementService {
       const set = registeredSemesters.get(r.subjectId) ?? new Set<string>();
       set.add(r.semester);
       registeredSemesters.set(r.subjectId, set);
-    }
-    const history = new Map<string, Set<AcademicSemester>>();
-    for (const subjectId of new Set(regs.map((r) => r.subjectId))) {
-      history.set(subjectId, await this.semestersWithHistory(enrollment.id, subjectId));
     }
     const year = yearOf.get(enrollment.academicYearId);
 
@@ -174,7 +181,7 @@ export class StudentCourseManagementService {
         sectionId: enrollment.sectionId,
         sectionName: enrollment.sectionId ? sectionOf.get(enrollment.sectionId) ?? null : null,
         status: enrollment.status,
-        editable: year?.status !== 'Closed',
+        editable: year?.status !== 'Closed' && year?.status !== 'Archived' && !['Withdrawn', 'Completed'].includes(enrollment.status),
         requiresStream: eligible.requiresStream,
         streamMissing: eligible.streamMissing,
       },

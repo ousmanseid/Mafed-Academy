@@ -46,7 +46,8 @@ describe('C266 - Institutional Role Consoles & Interactive Modals Suite (ACT-01.
       expect(html).toContain('Welcome back');
       // Visible text never shows raw actor codes (attribute values such as <option value> may).
       expect(html.replace(/<[^>]+>/g, ' ')).not.toMatch(/ACT-\d{2}/);
-      expect(html).toContain('Create User');
+      expect(html).not.toContain('Create User');
+      expect(html).not.toContain('Create Admin');
       expect(html).not.toContain('Create New Actor');
     });
 

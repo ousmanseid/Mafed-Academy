@@ -68,7 +68,7 @@ export const CATEGORY_HELP: Record<string, string> = {
 };
 
 const feeLineKey = (i: { category: string; description?: string | null; gradeId?: string | null }) =>
-  `${i.category.toLowerCase()}|${(i.description ?? '').trim().toLowerCase()}|${i.gradeId ?? ''}`;
+  `${i.category.toLowerCase()}|${i.category.toLowerCase() === 'other' ? (i.description ?? '').trim().toLowerCase() : ''}|${i.gradeId ?? ''}`;
 
 /**
  * Fees of the published tariff that a draft or submitted tariff does not carry. Publishing that tariff replaces the

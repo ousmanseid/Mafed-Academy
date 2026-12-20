@@ -67,6 +67,12 @@ export function StudentRecordsModal({
   }, [loadHistory]);
 
 
+  const resolvedStudentId =
+    history?.student?.id ||
+    (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(studentIdOrCode)
+      ? studentIdOrCode
+      : null);
+
   const inner = (
     <div className="space-y-6">
       <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -93,9 +99,9 @@ export function StudentRecordsModal({
         </div>
       </div>
 
-      {history?.student?.id && (
+      {resolvedStudentId && (
         <RegistrarHistorySection
-          studentId={history.student.id}
+          studentId={resolvedStudentId}
           grades={grades}
           onChanged={async () => {
             await loadHistory();

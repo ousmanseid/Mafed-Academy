@@ -87,6 +87,19 @@ export default function ApiIntegrationsPage() {
       manageHref: '/admin/super/telemetry',
     },
     {
+      id: 'INT-CHAPA',
+      name: 'Chapa Payment Gateway',
+      provider: 'Chapa API & Verified Webhooks',
+      endpoint: 'Configured via CHAPA_SECRET_KEY / CHAPA_WEBHOOK_SECRET',
+      authMethod: 'Secret Key + HMAC Webhook Signature',
+      healthy: Boolean((telemetry as any)?.chapaConfigured),
+      statusLabel: (telemetry as any)?.chapaConfigured ? 'CONFIGURED' : 'UNCONFIGURED',
+      detail: (telemetry as any)?.chapaConfigured
+        ? 'Chapa checkout secret is loaded in the backend environment.'
+        : 'Set CHAPA_SECRET_KEY in backend environment to enable live payments.',
+      manageHref: '/finance/payments',
+    },
+    {
       id: 'INT-PG',
       name: 'Primary PostgreSQL / Neon Cluster',
       provider: 'PostgreSQL + Immutable Triggers (IC-14)',
@@ -163,15 +176,21 @@ export default function ApiIntegrationsPage() {
                 <span>Open Configuration</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </Link>
-              <button
-                type="button"
-                disabled={probing}
-                onClick={() => void handleProbeAll()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Test Live Ping</span>
-              </button>
+              {c.id === 'INT-KELEME' ? (
+                <button
+                  type="button"
+                  disabled={probing}
+                  onClick={() => void handleProbeAll()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Probe Keleme AI</span>
+                </button>
+              ) : (
+                <span className="text-[11px] font-medium text-slate-400">
+                  Status read from server config
+                </span>
+              )}
             </div>
           </Card>
         ))}

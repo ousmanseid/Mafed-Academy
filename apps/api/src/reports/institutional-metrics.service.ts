@@ -219,9 +219,12 @@ export class InstitutionalMetricsService {
              WHERE ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
           ) AS "totalInvoicedEtb",
           (
-            SELECT COALESCE(SUM(amount), 0)::double precision
-              FROM payment
-             WHERE status IN ('Verified', 'Allocated', 'Receipted')
+            SELECT COALESCE(SUM(p.amount), 0)::double precision
+              FROM payment p
+              LEFT JOIN invoice inv ON inv.id = p.invoice_id
+              LEFT JOIN fee_version fv ON fv.id = inv.fee_version_id
+             WHERE p.status IN ('Verified', 'Allocated', 'Receipted')
+               AND ((SELECT id FROM resolved_ay) IS NULL OR fv.academic_year_id = (SELECT id FROM resolved_ay))
           ) AS "totalCollectedEtb",
           COALESCE(
             (
@@ -275,12 +278,12 @@ export class InstitutionalMetricsService {
           ) AS "subjects",
           (
             SELECT json_build_object(
-              'prCount', (SELECT COUNT(*)::int FROM (SELECT pr.final_score FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay)) LIMIT 500) pr),
-              'prPass', (SELECT COUNT(*)::int FROM (SELECT pr.final_score FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay)) LIMIT 500) pr WHERE final_score >= 50),
-              'prSum', (SELECT COALESCE(SUM(final_score), 0)::double precision FROM (SELECT pr.final_score FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay)) LIMIT 500) pr),
-              'sarCount', (SELECT COUNT(*)::int FROM (SELECT average_marks FROM student_academic_record WHERE ((SELECT id FROM resolved_ay) IS NULL OR academic_year_id = (SELECT id FROM resolved_ay)) AND average_marks > 0 LIMIT 500) sr),
-              'sarPass', (SELECT COUNT(*)::int FROM (SELECT average_marks FROM student_academic_record WHERE ((SELECT id FROM resolved_ay) IS NULL OR academic_year_id = (SELECT id FROM resolved_ay)) AND average_marks > 0 LIMIT 500) sr WHERE average_marks >= 50),
-              'sarSum', (SELECT COALESCE(SUM(average_marks), 0)::double precision FROM (SELECT average_marks FROM student_academic_record WHERE ((SELECT id FROM resolved_ay) IS NULL OR academic_year_id = (SELECT id FROM resolved_ay)) AND average_marks > 0 LIMIT 500) sr)
+              'prCount', (SELECT COUNT(*)::int FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay))),
+              'prPass', (SELECT COUNT(*) FILTER (WHERE pr.final_score >= 50)::int FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay))),
+              'prSum', (SELECT COALESCE(SUM(pr.final_score), 0)::double precision FROM published_result pr JOIN result_publication rp ON rp.id = pr.result_publication_id JOIN examination ex ON ex.id = rp.examination_id WHERE rp.is_current = TRUE AND ((SELECT id FROM resolved_ay) IS NULL OR ex.academic_year_id = (SELECT id FROM resolved_ay))),
+              'sarCount', (SELECT COUNT(*)::int FROM student_academic_record sr WHERE ((SELECT id FROM resolved_ay) IS NULL OR sr.academic_year_id = (SELECT id FROM resolved_ay)) AND sr.average_marks > 0),
+              'sarPass', (SELECT COUNT(*) FILTER (WHERE sr.average_marks >= 50)::int FROM student_academic_record sr WHERE ((SELECT id FROM resolved_ay) IS NULL OR sr.academic_year_id = (SELECT id FROM resolved_ay)) AND sr.average_marks > 0),
+              'sarSum', (SELECT COALESCE(SUM(sr.average_marks), 0)::double precision FROM student_academic_record sr WHERE ((SELECT id FROM resolved_ay) IS NULL OR sr.academic_year_id = (SELECT id FROM resolved_ay)) AND sr.average_marks > 0)
             )
           ) AS "resultsRaw"
       `;
@@ -462,6 +465,7 @@ export class InstitutionalMetricsService {
       this.prisma.payment.aggregate({
         where: {
           status: { in: ['Verified', 'Allocated', 'Receipted'] },
+          ...(yearId ? { invoice: { feeVersion: { academicYearId: yearId } } } : {}),
         },
         _sum: { amount: true },
       }),

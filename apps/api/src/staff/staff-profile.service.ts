@@ -1297,7 +1297,7 @@ export class StaffProfileService {
   }
 
   async getMyProfile(userId: string, personId: string) {
-    const [user, employee, departments] = await Promise.all([
+    const [user, employee] = await Promise.all([
       this.prisma.userAccount.findUnique({
         where: { id: userId },
         include: {
@@ -1318,14 +1318,16 @@ export class StaffProfileService {
           },
         },
       }),
-      this.prisma.department.findMany({ select: { id: true, name: true } }),
     ]);
 
     if (!user) {
       throw Errors.notFound('User account not found.');
     }
 
-    const deptMap = new Map(departments.map((d) => [d.id, d.name]));
+    const dept = employee?.departmentId
+      ? await this.prisma.department.findUnique({ where: { id: employee.departmentId }, select: { name: true } })
+      : null;
+    const isStaff = Boolean(employee);
     const address = (user.person?.addressJson as Record<string, unknown> | null) || {};
     const fullName =
       `${user.person?.firstName ?? ''} ${user.person?.middleName ?? ''} ${user.person?.lastName ?? ''}`
@@ -1339,11 +1341,8 @@ export class StaffProfileService {
       fullName,
       email: user.email || user.person?.primaryEmail || '',
       phone: user.phone || user.person?.primaryPhone || '',
-      department:
-        (employee?.departmentId ? deptMap.get(employee.departmentId) : null) ||
-        user.department ||
-        'Institutional Staff',
-      roleTitle: employee?.jobTitle || user.userRoles?.[0]?.role?.name || 'Institutional Staff',
+      department: dept?.name || user.department || (isStaff ? 'Institutional Staff' : ''),
+      roleTitle: employee?.jobTitle || user.userRoles?.[0]?.role?.name || 'Member',
       actorCode: user.userRoles?.[0]?.role?.code || '',
       staffId: employee?.employeeCode || '',
       employeeId: employee?.id || null,
@@ -1353,11 +1352,13 @@ export class StaffProfileService {
       officeLocation:
         typeof address.officeLocation === 'string'
           ? address.officeLocation
-          : 'Main Administration Wing',
+          : isStaff
+            ? 'Main Administration Wing'
+            : '',
       campusAllocation:
         typeof address.campusAllocation === 'string'
           ? address.campusAllocation
-          : 'MAFED Academy Campus',
+          : 'Bole Bulbula Campus',
       appointments: employee?.appointments ?? [],
       teacherAssignments: employee?.teacherAssignments ?? [],
     };

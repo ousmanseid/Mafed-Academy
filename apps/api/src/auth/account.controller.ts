@@ -81,7 +81,11 @@ export class AccountController {
         canRequestNew:
           Boolean(tokenRecord) &&
           tokenRecord!.purpose === 'Activation' &&
-          (account?.status === 'PendingActivation' || account?.status === 'Invited'),
+          (account?.status === 'PendingActivation' ||
+            account?.status === 'Invited' ||
+            (account?.status === 'Active' &&
+              Boolean((account as any)?.mustChangePassword) &&
+              !(account as any)?.activatedAt)),
         reason:
           code === 'ACCOUNT_ALREADY_ACTIVE'
             ? 'This account is already activated. Sign in with your username and password.'

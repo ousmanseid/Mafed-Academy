@@ -27,6 +27,7 @@ describe('RefundAdjustmentService (BR-024, BR-025, SC-06, SC-29, TC-046)', () =>
         findUnique: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
+        aggregate: vi.fn().mockResolvedValue({ _sum: { amountEtb: null } }),
       },
       paymentEvent: {
         create: vi.fn(),

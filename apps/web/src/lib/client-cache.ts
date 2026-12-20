@@ -262,16 +262,21 @@ export function markClientCacheWrite(): void {
 }
 
 /**
- * Drops the cached private (per-user) reads, keeping public reference data (grades, years, subjects). Called when
- * the live stream reports a change, so the refetch it triggers reads the database instead of a cached answer.
+ * Drops cached private (per-user) reads matching the given URL prefixes (or all private reads when omitted),
+ * keeping public reference data (grades, years, subjects).
  */
-export function invalidatePrivateClientCache(): void {
+export function invalidatePrivateClientCache(prefixes?: string[]): void {
   invalidationVersion += 1;
-  for (const key of cache.keys()) {
-    if (!key.startsWith('public\u0000')) cache.delete(key);
+  const shouldDrop = (key: string, path: string) => {
+    if (key.startsWith('public\u0000')) return false;
+    if (!prefixes || prefixes.length === 0) return true;
+    return prefixes.some((p) => matchesPrefix(path, p));
+  };
+  for (const [key, entry] of cache) {
+    if (shouldDrop(key, entry.path)) cache.delete(key);
   }
-  for (const key of inFlight.keys()) {
-    if (!key.startsWith('public\u0000')) inFlight.delete(key);
+  for (const [key, entry] of inFlight) {
+    if (shouldDrop(key, entry.path)) inFlight.delete(key);
   }
 }
 

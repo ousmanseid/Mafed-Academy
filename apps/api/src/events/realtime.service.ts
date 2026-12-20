@@ -85,6 +85,8 @@ export class RealtimeService implements OnModuleDestroy {
   private readonly logger = new Logger(RealtimeService.name);
   /** Open streams by session record id -> close signals (one session may have several tabs). */
   private readonly openStreams = new Map<string, Set<Subject<void>>>();
+  /** Maps session record id -> owning userId so revoking a user closes all their SSE streams instantly. */
+  private readonly streamOwners = new Map<string, string>();
   private recheckTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(@Optional() private readonly prisma?: PrismaService) {}
@@ -121,10 +123,11 @@ export class RealtimeService implements OnModuleDestroy {
     return n;
   }
 
-  private register(sessionKey: string, close$: Subject<void>) {
+  private register(sessionKey: string, userId: string, close$: Subject<void>) {
     const set = this.openStreams.get(sessionKey) ?? new Set();
     set.add(close$);
     this.openStreams.set(sessionKey, set);
+    if (userId) this.streamOwners.set(sessionKey, userId);
     if (!this.recheckTimer && this.prisma) {
       this.recheckTimer = setInterval(() => void this.recheckSessions(), SESSION_RECHECK_MS);
       this.recheckTimer.unref?.();
@@ -135,7 +138,10 @@ export class RealtimeService implements OnModuleDestroy {
     const set = this.openStreams.get(sessionKey);
     if (!set) return;
     set.delete(close$);
-    if (set.size === 0) this.openStreams.delete(sessionKey);
+    if (set.size === 0) {
+      this.openStreams.delete(sessionKey);
+      this.streamOwners.delete(sessionKey);
+    }
     if (this.openStreams.size === 0 && this.recheckTimer) {
       clearInterval(this.recheckTimer);
       this.recheckTimer = null;
@@ -151,6 +157,18 @@ export class RealtimeService implements OnModuleDestroy {
       closed++;
     }
     this.openStreams.delete(sessionId);
+    this.streamOwners.delete(sessionId);
+    return closed;
+  }
+
+  /** Ends every live stream owned by a user (password reset, suspension, deletion, role change). */
+  closeUserStreams(userId: string, exceptSessionId?: string): number {
+    let closed = 0;
+    for (const [sessionKey, ownerId] of [...this.streamOwners.entries()]) {
+      if (ownerId !== userId) continue;
+      if (exceptSessionId && sessionKey === exceptSessionId) continue;
+      closed += this.closeSessionStreams(sessionKey);
+    }
     return closed;
   }
 
@@ -273,7 +291,7 @@ export class RealtimeService implements OnModuleDestroy {
     const sessionKey = session.sessionRecordId ?? session.id;
     return defer(() => {
       const close$ = new Subject<void>();
-      this.register(sessionKey, close$);
+      this.register(sessionKey, session.userId, close$);
       return merge(updates$, heartbeat$).pipe(
         takeUntil(close$),
         finalize(() => this.unregister(sessionKey, close$)),

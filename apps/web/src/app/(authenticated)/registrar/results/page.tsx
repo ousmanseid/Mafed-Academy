@@ -326,45 +326,45 @@ export default function RegistrarResultsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
                     {splitTestAssignment ? (
                       <>
-                    <div className="text-[11px] text-slate-700">
-                      <span className="font-bold text-slate-900">Set up every subject:</span>{' '}
-                      Test + Assignment (= {shares.sharedMax}){active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''} for subjects not yet configured.
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <label className="text-[10px] font-bold text-slate-600">Test</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={shares.sharedMax - 1}
-                        value={presetTest}
-                        onChange={(e) => setPresetTest(e.target.value)}
-                        className="w-14 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
-                      />
-                      <span className="text-[10px] text-slate-500 font-mono">
-                        / Assign {shares.sharedMax - (Number(presetTest) || shares.sharedMax / 2)}{active.includes('final') ? ` / Final ${shares.finalMax}` : ''}
-                      </span>
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy || !(Number(presetTest) > 0 && Number(presetTest) < shares.sharedMax)}
-                        onClick={() => {
-                          const testMax = Number(presetTest) || shares.sharedMax / 2;
-                          const assignmentMax = shares.sharedMax - testMax;
-                          void run(
-                            () =>
-                              send('/api/v1/registrar/examinations/components/preset', 'POST', {
-                                examinationId: exam.id,
-                                testMax,
-                                assignmentMax,
-                              }),
-                            `Set up Test (${testMax}) + Assignment (${assignmentMax})${active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''} for every unconfigured subject.`,
-                          );
-                        }}
-                        className="bg-[#0B1843] text-white text-[11px] font-bold"
-                      >
-                        Apply Preset to All
-                      </Button>
-                    </div>
+                        <div className="text-[11px] text-slate-700">
+                          <span className="font-bold text-slate-900">Set up every subject:</span>{' '}
+                          Test + Assignment (= {shares.sharedMax}){active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''} for subjects not yet configured.
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <label className="text-[10px] font-bold text-slate-600">Test</label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={shares.sharedMax - 1}
+                            value={presetTest}
+                            onChange={(e) => setPresetTest(e.target.value)}
+                            className="w-14 px-2 py-1 rounded border border-slate-300 bg-white text-xs font-mono"
+                          />
+                          <span className="text-[10px] text-slate-500 font-mono">
+                            / Assign {shares.sharedMax - (Number(presetTest) || shares.sharedMax / 2)}{active.includes('final') ? ` / Final ${shares.finalMax}` : ''}
+                          </span>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busy || !(Number(presetTest) > 0 && Number(presetTest) < shares.sharedMax)}
+                            onClick={() => {
+                              const testMax = Number(presetTest) || shares.sharedMax / 2;
+                              const assignmentMax = shares.sharedMax - testMax;
+                              void run(
+                                () =>
+                                  send('/api/v1/registrar/examinations/components/preset', 'POST', {
+                                    examinationId: exam.id,
+                                    testMax,
+                                    assignmentMax,
+                                  }),
+                                `Set up Test (${testMax}) + Assignment (${assignmentMax})${active.includes('final') ? ` + Final Examination (${shares.finalMax})` : ''} for every unconfigured subject.`,
+                              );
+                            }}
+                            className="bg-[#0B1843] text-white text-[11px] font-bold"
+                          >
+                            Apply Preset to All
+                          </Button>
+                        </div>
                       </>
                     ) : (
                       <>
@@ -517,7 +517,7 @@ export default function RegistrarResultsPage() {
 
             {exam && (
               <Card className="p-4 space-y-3 text-xs">
-                <h2 className="font-bold text-slate-900 text-sm">Final approval &amp; publication — {exam.name}</h2>
+                <h2 className="font-bold text-slate-900 text-sm">Mark Submission Approval &amp; Publication — {exam.name}</h2>
                 {!examPackages || examPackages.sections.length === 0 ? (
                   <p className="text-slate-500">No sections have registered courses for this examination&apos;s semester yet.</p>
                 ) : (
@@ -623,8 +623,8 @@ export default function RegistrarResultsPage() {
                                                 <td className="py-1 text-slate-600">
                                                   {l.componentBreakdown
                                                     ? Object.values(l.componentBreakdown as Record<string, { name?: string; rawScore?: number; maxScore?: number }>)
-                                                        .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
-                                                        .join(' · ')
+                                                      .map((b) => `${b.name || 'Comp'}: ${b.rawScore ?? 0}/${b.maxScore ?? 100}`)
+                                                      .join(' · ')
                                                     : '—'}
                                                 </td>
                                                 <td className="px-2 py-1 text-right font-mono font-bold">{l.score}</td>

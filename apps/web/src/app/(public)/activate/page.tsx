@@ -1,5 +1,6 @@
 'use client';
 
+import { getActorDisplayName } from '@mafed/shared';
 import React, { useEffect, useState, useMemo, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -304,7 +305,7 @@ function AccountActivationContent() {
                 </div>
                 <div>
                   <span className="text-slate-400 block text-[9px] uppercase font-sans font-bold">Role:</span>
-                  <span className="font-bold text-slate-800">{tokenData.roleTitle || tokenData.actorCode || 'Staff'}</span>
+                  <span className="font-bold text-slate-800">{tokenData.roleTitle || (tokenData.actorCode ? getActorDisplayName(tokenData.actorCode, 'Staff') : 'Staff')}</span>
                 </div>
               </div>
             </div>

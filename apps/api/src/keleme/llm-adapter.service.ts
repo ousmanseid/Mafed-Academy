@@ -876,7 +876,7 @@ export class LlmAdapterService {
 
     if (lower.includes('fee') || lower.includes('tuition') || lower.includes('payment') || lower.includes('telebirr') || lower.includes('bank')) {
       escalationTarget = this.officeEscalationMap.finance!;
-    } else if (lower.includes('admissions') || lower.includes('apply') || lower.includes('entrance') || lower.includes('transfer')) {
+    } else if (lower.includes('admissions') || lower.includes('apply') || lower.includes('transfer')) {
       escalationTarget = this.officeEscalationMap.admissions!;
     } else if (lower.includes('grade') || lower.includes('mark') || lower.includes('exam') || lower.includes('curriculum') || lower.includes('class') || lower.includes('attendance')) {
       escalationTarget = this.officeEscalationMap.academics!;

@@ -1,5 +1,6 @@
 'use client';
 
+import { getActorDisplayName } from '@mafed/shared';
 import React, { useState, useEffect } from 'react';
 import { useHrStore } from '@/lib/use-hr-store';
 import type { EmployeeRecord } from '@/lib/hr-data';
@@ -218,7 +219,7 @@ export default function HrEmployeesPage() {
 
       if (Array.isArray(res?.policyConflictFlags) && res.policyConflictFlags.length > 0) {
         for (const w of res.policyConflictFlags as Array<{ roleCode: string; message: string }>) {
-          toast.warning(`Role-Assignment Governance Policy (${w.roleCode})`, { description: w.message });
+          toast.warning(`Role-Assignment Governance Policy (${getActorDisplayName(w.roleCode, 'Role')})`, { description: w.message });
         }
       }
 
@@ -539,7 +540,6 @@ export default function HrEmployeesPage() {
                 <label className="block text-xs font-bold text-slate-700 mb-1">Campus</label>
                 <select value={campus} onChange={(e) => setCampus(e.target.value)} className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold">
                   <option value="Bole Bulbula Campus">Bole Bulbula Campus</option>
-                  <option value="Main Campus">Main Campus</option>
                 </select>
               </div>
             </div>
@@ -568,6 +568,10 @@ export default function HrEmployeesPage() {
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Salary (ETB)</label>
                 <Input type="number" min={1} value={salary} onChange={(e) => setSalary(Number(e.target.value))} required className="rounded-xl text-xs" />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Hire Date</label>
+                <Input type="date" value={hireDate} onChange={(e) => setHireDate(e.target.value)} required className="rounded-xl text-xs" />
               </div>
             </div>
 

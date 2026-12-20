@@ -35,6 +35,7 @@ import { DocumentVerificationService } from './document-verification.service.js'
 import { AdmissionDecisionService } from './admission-decision.service.js';
 import { SeatReservationService } from './seat-reservation.service.js';
 import { OfferAcceptanceService } from './offer-acceptance.service.js';
+import { TransferVerificationService } from './transfer-verification.service.js';
 import { EnrollmentWorkflowService } from '../portals/enrollment-workflow.service.js';
 import { PrismaService } from '../database/prisma.service.js';
 
@@ -50,6 +51,7 @@ export class AdmissionsController {
     private readonly offerAcceptanceService: OfferAcceptanceService,
     @Optional() private readonly workflowService?: EnrollmentWorkflowService,
     @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly transferVerificationService?: TransferVerificationService,
   ) {}
 
   /**
@@ -400,6 +402,36 @@ export class AdmissionsController {
       return await this.offerAcceptanceService.acceptOffer(offerId, session.userId, true);
     }
     return await this.offerAcceptanceService.acceptOffer(offerId, session.userId);
+  }
+
+  /**
+   * Verify or reject prior institution clearance for a transfer record (BR-010, WF-02, TC-008)
+   */
+  @Post('transfers/:id/verify')
+  @RequireActor(ActorCode.ACT_05, ActorCode.ACT_04, ActorCode.ACT_02, ActorCode.ACT_01)
+  @HttpCode(HttpStatus.OK)
+  async verifyTransferClearance(
+    @Param('id') transferRecordId: string,
+    @Body() body: { isApproved?: boolean; approved?: boolean; rejectionReason?: string; reason?: string },
+    @CurrentSession() session: SmisSession,
+  ) {
+    if (!this.transferVerificationService) {
+      throw Errors.illegalState('Transfer verification service is unavailable.', 'SERVICE_UNAVAILABLE');
+    }
+    const isApproved = body?.isApproved ?? body?.approved;
+    if (typeof isApproved !== 'boolean') {
+      throw Errors.validation('isApproved boolean is required.');
+    }
+    await this.transferVerificationService.verifyClearance({
+      transferRecordId,
+      officerUserId: session.userId,
+      isApproved,
+      rejectionReason: body?.rejectionReason ?? body?.reason,
+    });
+    return {
+      success: true,
+      message: isApproved ? 'Transfer clearance verified.' : 'Transfer clearance rejected.',
+    };
   }
 
   /**

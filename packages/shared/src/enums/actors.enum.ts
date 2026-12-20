@@ -1,7 +1,7 @@
 /**
- * MAFED Academy SMIS — Official 16-Actor Inventory & Identifiers
+ * MAFED Academy SMIS — Official 15-Actor Inventory & Identifiers
  * Source Authority: Section 2.1, Table 3.3, Table 7.5, Appendix Table A3.1
- * Conflict Resolution C-01: Baseline standardises on 16 distinct actors.
+ * Note: Auditor (ACT-16) was permanently retired; see RETIRED_ACTOR_NAMES for historical audit labels.
  */
 
 export enum ActorCode {
